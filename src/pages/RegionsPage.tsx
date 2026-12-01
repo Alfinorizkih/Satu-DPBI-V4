@@ -250,7 +250,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
             Wilayah 38 Provinsi, Kab/Kota &amp; Handover Center
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Pemetaan GeoJSON resmi 38 provinsi dan Kabupaten/Kota, pemisahan Duta domisili vs penugasan, serta serah terima koordinator.
+            Pemetaan wilayah resmi 38 provinsi dan Kabupaten/Kota, pemisahan Duta domisili vs penugasan, serta serah terima koordinator.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

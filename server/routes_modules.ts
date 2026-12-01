@@ -2,14 +2,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Response } from 'express';
+import multer from 'multer';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
-import { BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, resetDbConnection } from './db';
+import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection } from './db';
 import {
   type AuthenticatedRequest,
+  createNotificationIdempotent,
   getApiMetricsSnapshot,
+  getMaintenanceSnapshot,
   getSessionPolicy,
   hashPassword,
+  inspectFileMagicBytes,
   readAppVersion,
   requireAuth,
   requirePermission,
@@ -19,8 +23,43 @@ import {
 } from './security';
 import { calculateAlumniWindow, csvSafeCell, ROLE_LABELS } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
+import {
+  computeEffectiveBannerStatus,
+  sanitizeBannerImageUrl,
+  sanitizeBannerLink,
+  type BannerLinkType,
+  type BannerStatus,
+  type PublicBannerRecord,
+} from '../src/lib/banners';
 import type { RoleCode } from '../src/lib/types';
 import { sendTransactionalEmail } from './email';
+
+const bannerImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+function formatAdminBannerRow(r: Record<string, unknown>): PublicBannerRecord {
+  const rec: PublicBannerRecord = {
+    id: String(r.id),
+    internalTitle: String(r.internal_title || ''),
+    altText: String(r.alt_text || ''),
+    desktopImageUrl: String(r.desktop_image_url || ''),
+    mobileImageUrl: r.mobile_image_url ? String(r.mobile_image_url) : null,
+    linkType: (r.link_type ? String(r.link_type) : 'none') as BannerLinkType,
+    linkTarget: r.link_target ? String(r.link_target) : null,
+    status: (r.status ? String(r.status) : 'draft') as BannerStatus,
+    sortOrder: Number(r.sort_order ?? 10),
+    startsAt: r.starts_at ? String(r.starts_at) : null,
+    endsAt: r.ends_at ? String(r.ends_at) : null,
+    createdBy: r.created_by ? String(r.created_by) : null,
+    updatedBy: r.updated_by ? String(r.updated_by) : null,
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+  };
+  rec.effectiveStatus = computeEffectiveBannerStatus(rec);
+  return rec;
+}
 
 export function registerModuleRoutes(app: Express): void {
   // ==================== TASKS ====================
@@ -255,10 +294,45 @@ export function registerModuleRoutes(app: Express): void {
   });
 
   // ==================== DOCUMENTS, SOP LIBRARY & BULK GENERATOR ====================
+  const validateGoogleDriveUrl = (rawUrl: unknown): { valid: boolean; normalized: string | null; reason?: string } => {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) return { valid: false, normalized: null, reason: 'Tautan Google Drive wajib diisi.' };
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'https:') {
+        return { valid: false, normalized: null, reason: 'Tautan harus menggunakan protokol HTTPS.' };
+      }
+      const host = u.hostname.toLowerCase();
+      if (!['drive.google.com', 'docs.google.com'].includes(host)) {
+        return {
+          valid: false,
+          normalized: null,
+          reason: 'Hanya tautan resmi Google Drive (drive.google.com atau docs.google.com) yang diizinkan.',
+        };
+      }
+      return { valid: true, normalized: u.toString() };
+    } catch {
+      return { valid: false, normalized: null, reason: 'Format tautan Google Drive tidak valid.' };
+    }
+  };
+
+  const logDocHistory = (
+    db: ReturnType<typeof getDb>,
+    documentId: string,
+    action: string,
+    actorName: string,
+    actorRole: string,
+    note: string
+  ) => {
+    db.prepare(
+      'INSERT INTO document_history (id, document_id, action, actor_name, actor_role, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(crypto.randomUUID(), documentId, action, actorName, actorRole, note, new Date().toISOString());
+  };
+
   app.get('/api/documents', requireAuth, requirePermission('dokumen', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
-    let sql = 'SELECT * FROM documents WHERE 1=1';
+    let sql = 'SELECT * FROM documents WHERE soft_deleted_at IS NULL';
     if (user.role === 'duta' || user.role === 'alumni') {
       sql += " AND access_level IN ('internal_semua')";
     } else if (user.role === 'koordinator_wilayah') {
@@ -286,6 +360,11 @@ export function registerModuleRoutes(app: Express): void {
         parentDocumentId: d.parent_document_id ? String(d.parent_document_id) : null,
         replacedById: d.replaced_by_id ? String(d.replaced_by_id) : null,
         programId: d.program_id ? String(d.program_id) : null,
+        sourceType: (d.source_type ? String(d.source_type) : 'file') as 'file' | 'gdrive_link',
+        externalUrl: d.external_url ? String(d.external_url) : null,
+        verificationStatus: d.verification_status ? String(d.verification_status) : 'terverifikasi',
+        verifiedBy: d.verified_by ? String(d.verified_by) : null,
+        verifiedAt: d.verified_at ? String(d.verified_at) : null,
       })),
     });
   });
@@ -296,27 +375,146 @@ export function registerModuleRoutes(app: Express): void {
       res.status(422).json({ error: 'Judul dan kategori dokumen wajib diisi.' });
       return;
     }
+    const sourceType = b.sourceType === 'gdrive_link' ? 'gdrive_link' : 'file';
+    let externalUrl: string | null = null;
+    if (sourceType === 'gdrive_link') {
+      const urlCheck = validateGoogleDriveUrl(b.externalUrl);
+      if (!urlCheck.valid || !urlCheck.normalized) {
+        res.status(422).json({ error: urlCheck.reason || 'Tautan Google Drive tidak valid.' });
+        return;
+      }
+      externalUrl = urlCheck.normalized;
+    }
     const db = getDb();
     const docNo = nextReferenceNumber(db, 'DOC');
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const parentDocId = b.parentDocumentId ? String(b.parentDocumentId) : null;
+    const isAdminPublisher = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
+    const verificationStatus = isAdminPublisher ? 'terverifikasi' : 'menunggu_verifikasi';
+
     db.prepare(
-      `INSERT INTO documents (id, document_number, title, category, owner_name, issuer_name, issued_date, status, version, access_level, file_id, file_name, file_size_bytes, notes, expires_at, parent_document_id, program_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO documents (id, document_number, title, category, owner_name, issuer_name, issued_date, status, version, access_level, file_id, file_name, file_size_bytes, notes, expires_at, parent_document_id, program_id, source_type, external_url, verification_status, verified_by, verified_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
-      id, docNo, String(b.title), String(b.category), String(b.ownerName || req.authUser!.fullName),
+      id, docNo, String(b.title).trim(), String(b.category), String(b.ownerName || req.authUser!.fullName),
       req.authUser!.fullName, String(b.issuedDate || now.slice(0, 10)), String(b.version || '1.0'),
-      String(b.accessLevel || 'internal_semua'), b.fileId ? String(b.fileId) : null, b.fileName ? String(b.fileName) : null,
-      Number(b.fileSizeBytes || 0), String(b.notes || ''), b.expiresAt ? String(b.expiresAt) : null,
-      parentDocId, b.programId ? String(b.programId) : null, now
+      String(b.accessLevel || 'internal_semua'), sourceType === 'file' && b.fileId ? String(b.fileId) : null,
+      sourceType === 'file' && b.fileName ? String(b.fileName) : null,
+      sourceType === 'file' ? Number(b.fileSizeBytes || 0) : 0, String(b.notes || ''), b.expiresAt ? String(b.expiresAt) : null,
+      parentDocId, b.programId ? String(b.programId) : null, sourceType, externalUrl, verificationStatus,
+      isAdminPublisher ? req.authUser!.fullName : null, isAdminPublisher ? now : null, now
     );
     if (parentDocId) {
       db.prepare("UPDATE documents SET status = 'diarsipkan', replaced_by_id = ? WHERE id = ?").run(id, parentDocId);
+      logDocHistory(db, parentDocId, 'DIGANTIKAN_VERSI_BARU', req.authUser!.fullName, req.authUser!.role, `Digantikan oleh ${docNo}`);
     }
+    logDocHistory(db, id, 'DITERBITKAN', req.authUser!.fullName, req.authUser!.role, sourceType === 'gdrive_link' ? 'Tautan Google Drive' : 'Unggahan berkas resmi');
     writeAuditLog(db, req.authUser!, 'PUBLISH_DOCUMENT', 'document', docNo, 'berhasil', parentDocId ? `Menggantikan dokumen ${parentDocId}` : '');
     writeActivityTimeline(db, 'Dokumen', `Dokumen ${docNo} Diterbitkan`, `${b.title} (${b.category}) diterbitkan.`, req.authUser!.fullName, null, null, '/dokumen');
     res.status(201).json({ ok: true, id, documentNumber: docNo });
+  });
+
+  app.patch('/api/documents/:id', requireAuth, requirePermission('dokumen', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM documents WHERE id = ? AND soft_deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const nextSourceType = b.sourceType ? (b.sourceType === 'gdrive_link' ? 'gdrive_link' : 'file') : String(existing.source_type || 'file');
+    let nextExternalUrl = existing.external_url ? String(existing.external_url) : null;
+    if (nextSourceType === 'gdrive_link' && b.externalUrl !== undefined) {
+      const check = validateGoogleDriveUrl(b.externalUrl);
+      if (!check.valid || !check.normalized) {
+        res.status(422).json({ error: check.reason || 'Tautan Google Drive tidak valid.' });
+        return;
+      }
+      nextExternalUrl = check.normalized;
+    } else if (nextSourceType === 'file' && b.sourceType === 'file') {
+      nextExternalUrl = null;
+    }
+
+    db.prepare(
+      `UPDATE documents SET
+         title = COALESCE(?, title),
+         category = COALESCE(?, category),
+         status = COALESCE(?, status),
+         version = COALESCE(?, version),
+         access_level = COALESCE(?, access_level),
+         notes = COALESCE(?, notes),
+         file_id = COALESCE(?, file_id),
+         file_name = COALESCE(?, file_name),
+         file_size_bytes = COALESCE(?, file_size_bytes),
+         source_type = ?,
+         external_url = ?
+       WHERE id = ?`
+    ).run(
+      b.title ? String(b.title).trim() : null,
+      b.category ? String(b.category) : null,
+      b.status ? String(b.status) : null,
+      b.version ? String(b.version) : null,
+      b.accessLevel ? String(b.accessLevel) : null,
+      b.notes !== undefined ? String(b.notes) : null,
+      b.fileId ?? null,
+      b.fileName ?? null,
+      b.fileSizeBytes !== undefined ? Number(b.fileSizeBytes) : null,
+      nextSourceType,
+      nextExternalUrl,
+      id
+    );
+    logDocHistory(db, id, 'DIPERBARUI', req.authUser!.fullName, req.authUser!.role, String(b.changeNote || 'Pembaruan metadata atau berkas dokumen'));
+    writeAuditLog(db, req.authUser!, 'UPDATE_DOCUMENT', 'document', String(existing.document_number));
+    res.json({ ok: true });
+  });
+
+  app.post('/api/documents/:id/verify', requireAuth, requirePermission('dokumen', 'publish'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM documents WHERE id = ? AND soft_deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    const status = String(req.body?.verificationStatus || 'terverifikasi');
+    if (!['terverifikasi', 'perlu_revisi', 'ditolak'].includes(status)) {
+      res.status(422).json({ error: 'Status verifikasi dokumen tidak valid.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE documents SET verification_status = ?, verified_by = ?, verified_at = ? WHERE id = ?').run(
+      status,
+      req.authUser!.fullName,
+      now,
+      id
+    );
+    logDocHistory(db, id, 'VERIFIKASI_DOKUMEN', req.authUser!.fullName, req.authUser!.role, `${status}: ${String(req.body?.note || '-')}`);
+    writeAuditLog(db, req.authUser!, 'VERIFY_DOCUMENT', 'document', String(existing.document_number), 'berhasil', status);
+    res.json({ ok: true, verificationStatus: status });
+  });
+
+  app.delete('/api/documents/:id', requireAuth, requirePermission('dokumen', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM documents WHERE id = ? AND soft_deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare("UPDATE documents SET soft_deleted_at = ?, status = 'diarsipkan' WHERE id = ?").run(now, id);
+    logDocHistory(db, id, 'DIHAPUS_KE_ARSIP', req.authUser!.fullName, req.authUser!.role, 'Dokumen dipindahkan ke arsip nonaktif');
+    writeAuditLog(db, req.authUser!, 'DELETE_DOCUMENT', 'document', String(existing.document_number));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/documents/:id/history', requireAuth, requirePermission('dokumen', 'view'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const history = db.prepare('SELECT * FROM document_history WHERE document_id = ? ORDER BY created_at DESC').all(id);
+    res.json({ history });
   });
 
   app.post('/api/documents/bulk-generate', requireAuth, requirePermission('dokumen', 'publish'), async (req: AuthenticatedRequest, res: Response) => {
@@ -347,6 +545,30 @@ export function registerModuleRoutes(app: Express): void {
         .replace(/\{\{tanggal\}\}/g, dateStr);
 
       const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      try {
+        const patternPath = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'assets-pattern_b40affe5.png');
+        if (fs.existsSync(patternPath)) {
+          const patternBase64 = `data:image/png;base64,${fs.readFileSync(patternPath).toString('base64')}`;
+          const GStateCtor = (doc as unknown as { GState?: new (opts: { opacity: number }) => unknown }).GState;
+          if (GStateCtor) {
+            (doc as unknown as { setGState: (s: unknown) => void }).setGState(new GStateCtor({ opacity: 0.055 }));
+          }
+          const pageW = doc.internal.pageSize.getWidth();
+          const pageH = doc.internal.pageSize.getHeight();
+          const tileW = 190;
+          const tileH = 160;
+          for (let y = 16; y < pageH; y += tileH + 16) {
+            for (let x = 16; x < pageW; x += tileW + 16) {
+              doc.addImage(patternBase64, 'PNG', x, y, tileW, tileH);
+            }
+          }
+          if (GStateCtor) {
+            (doc as unknown as { setGState: (s: unknown) => void }).setGState(new GStateCtor({ opacity: 1 }));
+          }
+        }
+      } catch {
+        // Non-fatal fallback if watermark image cannot be embedded
+      }
       doc.setFontSize(16);
       doc.text('DUTA PELAJAR BERBUDAYA INDONESIA (DPBI)', 50, 60);
       doc.setFontSize(12);
@@ -387,8 +609,8 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ announcements });
   });
 
-  app.post('/api/announcements', requireAuth, requirePermission('pengumuman', 'create'), (req: AuthenticatedRequest, res: Response) => {
-    const { title, body, scope, provinceCode, priority, isPublic } = req.body ?? {};
+  app.post('/api/announcements', requireAuth, requirePermission('pengumuman', 'create'), async (req: AuthenticatedRequest, res: Response) => {
+    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail } = req.body ?? {};
     if (!title || !body) {
       res.status(422).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
       return;
@@ -397,12 +619,78 @@ export function registerModuleRoutes(app: Express): void {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const allowPublic = Boolean(isPublic) && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
+    const cleanRoles: string[] = Array.isArray(roleTargets) ? roleTargets.map(String).filter(Boolean) : [];
+    const targetProv = provinceCode ? String(provinceCode) : null;
+    const targetBatch = batchId ? String(batchId) : 'batch-3';
+
     db.prepare(
-      `INSERT INTO announcements (id, title, body, scope, province_code, batch_id, priority, author_name, published_at, status, is_public)
-       VALUES (?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'terbit', ?)`
-    ).run(id, String(title), String(body), String(scope || 'nasional'), provinceCode ? String(provinceCode) : null, String(priority || 'normal'), req.authUser!.fullName, now, allowPublic ? 1 : 0);
-    writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, provinceCode ? String(provinceCode) : null, null, '/pengumuman');
-    res.status(201).json({ ok: true, id });
+      `INSERT INTO announcements (id, title, body, scope, province_code, batch_id, priority, author_name, published_at, status, is_public, role_targets_json, send_email)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'terbit', ?, ?, ?)`
+    ).run(
+      id,
+      String(title),
+      String(body),
+      String(scope || 'nasional'),
+      targetProv,
+      targetBatch,
+      String(priority || 'normal'),
+      req.authUser!.fullName,
+      now,
+      allowPublic ? 1 : 0,
+      cleanRoles.length > 0 ? JSON.stringify(cleanRoles) : null,
+      sendEmail ? 1 : 0
+    );
+
+    // Targeted notification fan-out to matching active portal users
+    const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
+    const fanParams: string[] = [];
+    if (cleanRoles.length > 0) {
+      conds.push(`role IN (${cleanRoles.map(() => '?').join(',')})`);
+      fanParams.push(...cleanRoles);
+    }
+    if (targetProv) {
+      conds.push('province_code = ?');
+      fanParams.push(targetProv);
+    } else if (String(scope || 'nasional') === 'wilayah' && req.authUser!.provinceCode) {
+      conds.push('province_code = ?');
+      fanParams.push(req.authUser!.provinceCode);
+    }
+    if (batchId) {
+      conds.push('batch_id = ?');
+      fanParams.push(targetBatch);
+    }
+    const targets = db
+      .prepare(`SELECT id, email, full_name, role, province_code FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
+      .all(...fanParams) as { id: string; email: string; full_name: string; role: string; province_code: string | null }[];
+
+    for (const t of targets) {
+      createNotificationIdempotent(db, {
+        userId: t.id,
+        title: `Pengumuman: ${String(title).slice(0, 90)}`,
+        message: String(body).slice(0, 180),
+        category: 'Pengumuman',
+        targetPath: '/pengumuman',
+        eventKey: `ann:${id}:${t.id}`,
+      });
+      if (sendEmail && targets.length <= 25) {
+        await sendTransactionalEmail(db, {
+          templateCode: 'pengumuman_organisasi',
+          toEmail: t.email,
+          toName: t.full_name,
+          userId: t.id,
+          role: ROLE_LABELS[t.role as RoleCode] ?? t.role,
+          provinsi: t.province_code ? PROVINCE_BY_CODE.get(t.province_code)?.name ?? 'Nasional' : 'Nasional',
+          fallbackSubject: `[Pengumuman SATU DPBI] ${String(title)}`,
+          fallbackBody: `Yth. ${t.full_name},\n\n${String(body)}`,
+          actorId: req.authUser!.id,
+          actorName: req.authUser!.fullName,
+        });
+      }
+    }
+
+    writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, targetProv, null, '/pengumuman');
+    writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Target notifikasi: ${targets.length} akun`);
+    res.status(201).json({ ok: true, id, notifiedCount: targets.length });
   });
 
   app.patch('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -742,6 +1030,9 @@ export function registerModuleRoutes(app: Express): void {
     const backups = db.prepare('SELECT * FROM backups ORDER BY created_at DESC').all();
     const automationJobs = db.prepare('SELECT * FROM automation_jobs ORDER BY id ASC').all();
     const auditLogs = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 50').all();
+    const maintenanceHistory = db
+      .prepare("SELECT id, actor_name, actor_role, outcome, context_note, created_at FROM audit_logs WHERE action = 'TOGGLE_MAINTENANCE_MODE' ORDER BY created_at DESC LIMIT 15")
+      .all();
     const timeline = db.prepare('SELECT * FROM activity_timeline ORDER BY created_at DESC LIMIT 50').all();
     const settings = db.prepare('SELECT * FROM system_settings').all();
     const systemErrors = db.prepare('SELECT id, reference_code, http_status, route, error_message, created_at FROM system_errors ORDER BY created_at DESC LIMIT 30').all();
@@ -843,8 +1134,7 @@ export function registerModuleRoutes(app: Express): void {
     }
 
     const kemendikdasmenStatus = (db.prepare("SELECT value FROM system_settings WHERE key = 'kemendikdasmen_status'").get() as { value: string } | undefined)?.value || 'nonaktif';
-    const maintMode = (db.prepare("SELECT value FROM system_settings WHERE key = 'maintenance_mode'").get() as { value: string } | undefined)?.value === 'true';
-    const maintMsg = (db.prepare("SELECT value FROM system_settings WHERE key = 'maintenance_message'").get() as { value: string } | undefined)?.value || '';
+    const maintSnap = getMaintenanceSnapshot(db);
 
     const probeStart = performance.now();
     db.prepare('SELECT 1').get();
@@ -860,9 +1150,9 @@ export function registerModuleRoutes(app: Express): void {
     const emailCounts = db
       .prepare(
         `SELECT
-          SUM(CASE WHEN status = 'terantre_outbox' THEN 1 ELSE 0 END) AS pending,
-          SUM(CASE WHEN status = 'terkirim' THEN 1 ELSE 0 END) AS sent,
-          SUM(CASE WHEN status = 'gagal' THEN 1 ELSE 0 END) AS failed
+          SUM(CASE WHEN status IN ('dalam_antrean', 'sedang_diproses', 'terantre_outbox') THEN 1 ELSE 0 END) AS pending,
+          SUM(CASE WHEN status IN ('terkirim', 'diterima_server_email') THEN 1 ELSE 0 END) AS sent,
+          SUM(CASE WHEN status IN ('gagal', 'tidak_dapat_dipastikan') THEN 1 ELSE 0 END) AS failed
          FROM email_logs`
       )
       .get() as { pending: number | null; sent: number | null; failed: number | null };
@@ -878,8 +1168,7 @@ export function registerModuleRoutes(app: Express): void {
 
     res.json({
       version: readAppVersion(),
-      maintenanceMode: maintMode,
-      maintenanceMessage: maintMsg,
+      ...maintSnap,
       storage: {
         quotaBytes,
         usedFilesBytes: totalUsedBytes,
@@ -901,7 +1190,7 @@ export function registerModuleRoutes(app: Express): void {
         storage: totalUsedBytes + dbSizeBytes < quotaBytes * 0.85 ? 'sehat' : 'peringatan',
         authSessionEngine: 'sehat',
         demoMode: IS_DEMO_MODE,
-        maintenanceMode: maintMode,
+        maintenanceMode: maintSnap.maintenanceMode,
         version: readAppVersion(),
         kemendikdasmenIntegration: kemendikdasmenStatus,
         uptimeSeconds: Math.round(process.uptime()),
@@ -920,6 +1209,7 @@ export function registerModuleRoutes(app: Express): void {
         recentSystemErrorsCount: systemErrors.length,
       },
       auditLogs,
+      maintenanceHistory,
       timeline,
       settings,
       systemErrors,
@@ -929,17 +1219,35 @@ export function registerModuleRoutes(app: Express): void {
   app.post('/api/system/maintenance', requireAuth, requirePermission('sistem', 'configure'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const enabled = Boolean(req.body?.enabled);
+    if (enabled && req.body?.confirmed !== true) {
+      res.status(422).json({
+        error: 'Konfirmasi eksplisit diperlukan sebelum mengaktifkan Mode Maintenance (lockdown HTTP 404).',
+        code: 422,
+      });
+      return;
+    }
+    const title = String(
+      req.body?.title || 'Portal Sedang Dalam Pemeliharaan Terjadwal'
+    ).trim();
     const message = String(
       req.body?.message ||
-        'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Operasi tulis sementara ditangguhkan.'
+        'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Akses publik dan pengguna non-Super Admin diblokir dengan HTTP 404.'
     ).trim();
+    const eta = String(req.body?.eta || 'Segera selesai sesuai jadwal pemeliharaan').trim();
+    const contact = String(req.body?.contact || 'sekretariat@dpbi.or.id').trim();
+    const blockPublic = req.body?.blockPublic !== undefined ? Boolean(req.body.blockPublic) : true;
     const now = new Date().toISOString();
-    db.prepare(
-      "INSERT INTO system_settings (key, value, updated_at) VALUES ('maintenance_mode', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
-    ).run(enabled ? 'true' : 'false', now);
-    db.prepare(
-      "INSERT INTO system_settings (key, value, updated_at) VALUES ('maintenance_message', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
-    ).run(message, now);
+    const upsertSetting = db.prepare(
+      'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+    );
+    upsertSetting.run('maintenance_mode', enabled ? 'true' : 'false', now);
+    upsertSetting.run('maintenance_title', title, now);
+    upsertSetting.run('maintenance_message', message, now);
+    upsertSetting.run('maintenance_eta', eta, now);
+    upsertSetting.run('maintenance_contact', contact, now);
+    upsertSetting.run('maintenance_block_public', blockPublic ? 'true' : 'false', now);
+    upsertSetting.run('maintenance_started_at', enabled ? now : '', now);
+    upsertSetting.run('maintenance_started_by', enabled ? req.authUser!.fullName : '', now);
 
     writeAuditLog(
       db,
@@ -948,9 +1256,19 @@ export function registerModuleRoutes(app: Express): void {
       'system_settings',
       'maintenance_mode',
       'berhasil',
-      `${enabled ? 'DIAKTIFKAN' : 'DINONAKTIFKAN'}: ${message}`
+      `${enabled ? 'DIAKTIFKAN (Lockdown 404)' : 'DINONAKTIFKAN'}: ${title} — ${message}`
     );
-    res.json({ ok: true, maintenanceMode: enabled, maintenanceMessage: message });
+    res.json({
+      ok: true,
+      maintenanceMode: enabled,
+      maintenanceTitle: title,
+      maintenanceMessage: message,
+      maintenanceEta: eta,
+      maintenanceContact: contact,
+      maintenanceBlockPublic: blockPublic,
+      maintenanceStartedAt: enabled ? now : null,
+      maintenanceStartedBy: enabled ? req.authUser!.fullName : null,
+    });
   });
 
   app.post('/api/system/backup', requireAuth, requirePermission('sistem', 'manage'), async (req: AuthenticatedRequest, res: Response) => {
@@ -1225,7 +1543,7 @@ export function registerModuleRoutes(app: Express): void {
       }
       const persId = crypto.randomUUID();
       const refNo = nextReferenceNumber(db, 'PERS');
-      const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+      const memberNo = assignPersonnelMemberCode(db, String(role), refNo);
       db.prepare(
         `INSERT INTO personnel (id, member_number, reference_number, user_id, full_name, email, province_code, batch_id, position_title, bidang, role_code, personnel_status, verification_status, docs_checklist_json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'aktif', 'terverifikasi', '{}', ?, ?)`
@@ -1433,6 +1751,7 @@ export function registerModuleRoutes(app: Express): void {
     'duta_auto_approve',
     'invite_expiry_hours',
     'require_sekretariat_duta_review',
+    'otp_required',
   ]);
 
   app.patch('/api/system/settings', requireAuth, requirePermission('sistem', 'configure'), (req: AuthenticatedRequest, res: Response) => {
@@ -1475,7 +1794,11 @@ export function registerModuleRoutes(app: Express): void {
           return;
         }
         cleanVal = String(Math.round(num));
-      } else if (k === 'duta_auto_approve' || k === 'require_sekretariat_duta_review') {
+      } else if (
+        k === 'duta_auto_approve' ||
+        k === 'require_sekretariat_duta_review' ||
+        k === 'otp_required'
+      ) {
         cleanVal = cleanVal === 'true' ? 'true' : 'false';
       }
       stmt.run(k, cleanVal, now);
@@ -1653,4 +1976,349 @@ export function registerModuleRoutes(app: Express): void {
     writeAuditLog(db, req.authUser!, 'DELETE_HELP_ARTICLE', 'help_article', String(req.params.id));
     res.json({ ok: true });
   });
+
+  // ==================== PROMOTIONAL HEADER BANNERS (1920x480 / 4:1) ====================
+  app.post(
+    '/api/banners/upload-image',
+    requireAuth,
+    requireCmsEditor,
+    bannerImageUpload.single('file'),
+    (req: AuthenticatedRequest, res: Response) => {
+      if (!req.file) {
+        res.status(422).json({ error: 'Berkas gambar banner wajib dilampirkan.' });
+        return;
+      }
+      const inspection = inspectFileMagicBytes(req.file.buffer, req.file.mimetype, req.file.originalname);
+      if (
+        !inspection.valid ||
+        !['image/png', 'image/jpeg', 'image/webp'].includes(inspection.detectedMime)
+      ) {
+        res.status(422).json({
+          error:
+            inspection.reason ||
+            'Format gambar banner wajib PNG, JPG/JPEG, atau WebP yang valid.',
+        });
+        return;
+      }
+      const ext =
+        inspection.detectedMime === 'image/png'
+          ? 'png'
+          : inspection.detectedMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+      const safeName = `banner-${crypto.randomUUID()}.${ext}`;
+      const destPath = path.resolve(PUBLIC_BANNERS_DIR, safeName);
+      if (!destPath.startsWith(PUBLIC_BANNERS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Path penyimpanan gambar tidak sah.' });
+        return;
+      }
+      fs.writeFileSync(destPath, req.file.buffer);
+      const db = getDb();
+      writeAuditLog(
+        db,
+        req.authUser!,
+        'UPLOAD_PUBLIC_BANNER_IMAGE',
+        'public_banner',
+        safeName,
+        'berhasil',
+        `${req.file.originalname} (${req.file.size} bytes)`
+      );
+      res.status(201).json({
+        url: `/api/public/banners/assets/${safeName}`,
+        mimeType: inspection.detectedMime,
+        sizeBytes: req.file.size,
+      });
+    }
+  );
+
+  app.get('/api/banners', requireAuth, requireCmsEditor, (_req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT * FROM public_banners ORDER BY sort_order ASC, updated_at DESC')
+      .all() as Record<string, unknown>[];
+    res.json({ banners: rows.map(formatAdminBannerRow) });
+  });
+
+  app.post('/api/banners', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
+    const {
+      internalTitle,
+      altText,
+      desktopImageUrl,
+      mobileImageUrl,
+      linkType = 'none',
+      linkTarget,
+      status = 'draft',
+      sortOrder = 10,
+      startsAt,
+      endsAt,
+    } = req.body ?? {};
+
+    const cleanTitle = String(internalTitle || '').trim();
+    const cleanAlt = String(altText || '').trim();
+    if (!cleanTitle || cleanTitle.length > 140) {
+      res.status(422).json({ error: 'Judul internal banner wajib diisi (maks 140 karakter).' });
+      return;
+    }
+    if (!cleanAlt || cleanAlt.length > 220) {
+      res.status(422).json({ error: 'Teks alternatif (Alt Text) untuk aksesibilitas wajib diisi.' });
+      return;
+    }
+
+    const desktopCheck = sanitizeBannerImageUrl(desktopImageUrl);
+    if (!desktopCheck.valid || !desktopCheck.normalizedUrl) {
+      res.status(422).json({ error: desktopCheck.reason || 'Gambar banner desktop tidak valid.' });
+      return;
+    }
+
+    let cleanMobileUrl: string | null = null;
+    if (mobileImageUrl !== undefined && mobileImageUrl !== null && String(mobileImageUrl).trim() !== '') {
+      const mobileCheck = sanitizeBannerImageUrl(mobileImageUrl);
+      if (!mobileCheck.valid || !mobileCheck.normalizedUrl) {
+        res.status(422).json({ error: mobileCheck.reason || 'Gambar banner mobile tidak valid.' });
+        return;
+      }
+      cleanMobileUrl = mobileCheck.normalizedUrl;
+    }
+
+    const allowedLinkTypes = new Set<BannerLinkType>(['none', 'internal', 'program', 'external']);
+    const parsedLinkType = String(linkType) as BannerLinkType;
+    if (!allowedLinkTypes.has(parsedLinkType)) {
+      res.status(422).json({ error: 'Tipe tautan tujuan tidak valid.' });
+      return;
+    }
+
+    const linkCheck = sanitizeBannerLink(parsedLinkType, linkTarget);
+    if (!linkCheck.valid) {
+      res.status(422).json({ error: linkCheck.reason || 'Tautan tujuan banner tidak valid.' });
+      return;
+    }
+
+    const allowedStatuses = new Set<BannerStatus>(['draft', 'aktif', 'terjadwal', 'nonaktif']);
+    const parsedStatus = String(status) as BannerStatus;
+    if (!allowedStatuses.has(parsedStatus)) {
+      res.status(422).json({ error: 'Status banner tidak valid.' });
+      return;
+    }
+
+    const cleanStart = startsAt ? String(startsAt).trim() : null;
+    const cleanEnd = endsAt ? String(endsAt).trim() : null;
+    if (cleanStart && !Number.isFinite(Date.parse(cleanStart))) {
+      res.status(422).json({ error: 'Format waktu mulai tayang tidak valid.' });
+      return;
+    }
+    if (cleanEnd && !Number.isFinite(Date.parse(cleanEnd))) {
+      res.status(422).json({ error: 'Format waktu selesai tayang tidak valid.' });
+      return;
+    }
+    if (cleanStart && cleanEnd && Date.parse(cleanStart) > Date.parse(cleanEnd)) {
+      res.status(422).json({ error: 'Waktu selesai tayang tidak boleh lebih awal dari waktu mulai.' });
+      return;
+    }
+
+    const db = getDb();
+    const id = `bnr-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    const cleanOrder = Math.max(0, Math.min(9999, Number(sortOrder) || 10));
+
+    db.prepare(
+      `INSERT INTO public_banners
+       (id, internal_title, alt_text, desktop_image_url, mobile_image_url, link_type, link_target, status, sort_order, starts_at, ends_at, created_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      cleanTitle,
+      cleanAlt,
+      desktopCheck.normalizedUrl,
+      cleanMobileUrl,
+      parsedLinkType,
+      linkCheck.normalizedTarget,
+      parsedStatus,
+      cleanOrder,
+      cleanStart,
+      cleanEnd,
+      req.authUser!.fullName,
+      req.authUser!.fullName,
+      now,
+      now
+    );
+
+    const created = db.prepare('SELECT * FROM public_banners WHERE id = ?').get(id) as Record<string, unknown>;
+    writeAuditLog(db, req.authUser!, 'CREATE_PUBLIC_BANNER', 'public_banner', id, 'berhasil', cleanTitle);
+    res.status(201).json({ ok: true, banner: formatAdminBannerRow(created) });
+  });
+
+  app.patch('/api/banners/:id', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM public_banners WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Banner tidak ditemukan.' });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const internalTitle =
+      body.internalTitle !== undefined ? String(body.internalTitle).trim() : String(existing.internal_title);
+    const altText = body.altText !== undefined ? String(body.altText).trim() : String(existing.alt_text);
+    if (!internalTitle || internalTitle.length > 140 || !altText || altText.length > 220) {
+      res.status(422).json({ error: 'Judul internal dan Alt Text banner wajib diisi dengan panjang wajar.' });
+      return;
+    }
+
+    const desktopRaw =
+      body.desktopImageUrl !== undefined ? body.desktopImageUrl : existing.desktop_image_url;
+    const desktopCheck = sanitizeBannerImageUrl(desktopRaw);
+    if (!desktopCheck.valid || !desktopCheck.normalizedUrl) {
+      res.status(422).json({ error: desktopCheck.reason || 'URL gambar banner desktop tidak valid.' });
+      return;
+    }
+
+    let mobileImageUrl: string | null = existing.mobile_image_url
+      ? String(existing.mobile_image_url)
+      : null;
+    if (body.mobileImageUrl !== undefined) {
+      if (body.mobileImageUrl === null || String(body.mobileImageUrl).trim() === '') {
+        mobileImageUrl = null;
+      } else {
+        const mobCheck = sanitizeBannerImageUrl(body.mobileImageUrl);
+        if (!mobCheck.valid || !mobCheck.normalizedUrl) {
+          res.status(422).json({ error: mobCheck.reason || 'URL gambar banner mobile tidak valid.' });
+          return;
+        }
+        mobileImageUrl = mobCheck.normalizedUrl;
+      }
+    }
+
+    const linkType = (
+      body.linkType !== undefined ? String(body.linkType) : String(existing.link_type || 'none')
+    ) as BannerLinkType;
+    if (!['none', 'internal', 'program', 'external'].includes(linkType)) {
+      res.status(422).json({ error: 'Tipe tautan tidak valid.' });
+      return;
+    }
+    const rawTarget =
+      body.linkTarget !== undefined
+        ? body.linkTarget
+        : body.linkType === 'none'
+        ? null
+        : existing.link_target;
+    const linkCheck = sanitizeBannerLink(linkType, rawTarget);
+    if (!linkCheck.valid) {
+      res.status(422).json({ error: linkCheck.reason || 'Target tautan tidak valid.' });
+      return;
+    }
+
+    const status = (
+      body.status !== undefined ? String(body.status) : String(existing.status || 'draft')
+    ) as BannerStatus;
+    if (!['draft', 'aktif', 'terjadwal', 'kedaluwarsa', 'nonaktif'].includes(status)) {
+      res.status(422).json({ error: 'Status banner tidak valid.' });
+      return;
+    }
+
+    const startsAt =
+      body.startsAt !== undefined
+        ? body.startsAt
+          ? String(body.startsAt).trim()
+          : null
+        : existing.starts_at
+        ? String(existing.starts_at)
+        : null;
+    const endsAt =
+      body.endsAt !== undefined
+        ? body.endsAt
+          ? String(body.endsAt).trim()
+          : null
+        : existing.ends_at
+        ? String(existing.ends_at)
+        : null;
+
+    if (startsAt && !Number.isFinite(Date.parse(startsAt))) {
+      res.status(422).json({ error: 'Format waktu mulai tayang tidak valid.' });
+      return;
+    }
+    if (endsAt && !Number.isFinite(Date.parse(endsAt))) {
+      res.status(422).json({ error: 'Format waktu selesai tayang tidak valid.' });
+      return;
+    }
+    if (startsAt && endsAt && Date.parse(startsAt) > Date.parse(endsAt)) {
+      res.status(422).json({ error: 'Waktu selesai tayang harus setelah waktu mulai.' });
+      return;
+    }
+
+    const sortOrder =
+      body.sortOrder !== undefined
+        ? Math.max(0, Math.min(9999, Number(body.sortOrder) || 0))
+        : Number(existing.sort_order ?? 10);
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE public_banners SET
+         internal_title = ?,
+         alt_text = ?,
+         desktop_image_url = ?,
+         mobile_image_url = ?,
+         link_type = ?,
+         link_target = ?,
+         status = ?,
+         sort_order = ?,
+         starts_at = ?,
+         ends_at = ?,
+         updated_by = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      internalTitle,
+      altText,
+      desktopCheck.normalizedUrl,
+      mobileImageUrl,
+      linkType,
+      linkCheck.normalizedTarget,
+      status,
+      sortOrder,
+      startsAt,
+      endsAt,
+      req.authUser!.fullName,
+      now,
+      id
+    );
+
+    const updated = db.prepare('SELECT * FROM public_banners WHERE id = ?').get(id) as Record<string, unknown>;
+    writeAuditLog(
+      db,
+      req.authUser!,
+      'UPDATE_PUBLIC_BANNER',
+      'public_banner',
+      id,
+      'berhasil',
+      `${internalTitle} (${status})`
+    );
+    res.json({ ok: true, banner: formatAdminBannerRow(updated) });
+  });
+
+  app.delete('/api/banners/:id', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const db = getDb();
+    const existing = db.prepare('SELECT internal_title FROM public_banners WHERE id = ?').get(id) as
+      | { internal_title: string }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Banner tidak ditemukan.' });
+      return;
+    }
+    db.prepare('DELETE FROM public_banners WHERE id = ?').run(id);
+    writeAuditLog(
+      db,
+      req.authUser!,
+      'DELETE_PUBLIC_BANNER',
+      'public_banner',
+      id,
+      'berhasil',
+      existing.internal_title
+    );
+    res.json({ ok: true });
+  });
 }
+

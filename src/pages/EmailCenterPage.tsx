@@ -126,6 +126,21 @@ export function EmailCenterPage() {
   const [logCampaignFilter, setLogCampaignFilter] = useState('');
   const [cancelCampaignId, setCancelCampaignId] = useState<string | null>(null);
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
+  const [liveProgressById, setLiveProgressById] = useState<
+    Record<
+      string,
+      {
+        status: string;
+        totalRecipients: number;
+        sentCount: number;
+        failedCount: number;
+        queuedCount: number;
+        processingCount: number;
+        progressPercent: number;
+        processingDurationMs: number;
+      }
+    >
+  >({});
 
   // Template create / edit / history / attachments / filters
   const [tplSearch, setTplSearch] = useState('');
@@ -161,6 +176,34 @@ export function EmailCenterPage() {
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  useEffect(() => {
+    if (!data?.campaigns) return;
+    const activeIds = data.campaigns
+      .filter((c) => !c.paused && ['dalam_antrean', 'sedang_diproses', 'sedang_dikirim'].includes(c.status))
+      .map((c) => c.id);
+    if (activeIds.length === 0) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      for (const cid of activeIds) {
+        try {
+          const prog = await apiGet<any>(`/api/email/campaigns/${cid}/progress`);
+          if (!cancelled) {
+            setLiveProgressById((prev) => ({ ...prev, [cid]: prog }));
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, 2200);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [data?.campaigns]);
 
   const parsedManualEmails = useMemo(
     () =>
@@ -344,17 +387,18 @@ export function EmailCenterPage() {
 
       const modeInfo =
         res.deliveryMode === 'smtp_live'
-          ? 'melalui SMTP Live'
-          : 'ke antrean Sandbox Outbox (SQLite)';
+          ? 'melalui Server SMTP Resmi'
+          : 'ke Antrean Internal Sistem';
       if (actionMode === 'save_draft') {
         notify('Draf kampanye email berhasil disimpan.', 'success');
       } else if (actionMode === 'schedule') {
         notify('Kampanye email berhasil dijadwalkan.', 'success');
       } else if (res.queuedCount && res.queuedCount > 0) {
         notify(
-          `Kampanye masuk antrean (${res.sentCount} selesai, ${res.queuedCount} mengantre dari ${res.totalRecipients} penerima). Pantau di tab Riwayat Kampanye.`,
+          `Kampanye masuk antrean (${res.sentCount} diproses, ${res.queuedCount} mengantre dari ${res.totalRecipients} penerima).`,
           'success'
         );
+        setActiveTab('campaigns');
       } else {
         notify(
           `Berhasil diproses ${modeInfo}: ${res.sentCount} dari ${res.totalRecipients} penerima.`,
@@ -363,6 +407,20 @@ export function EmailCenterPage() {
       }
       setConfirmSendOpen(false);
       await loadOverview();
+      if (res.campaignId && res.queuedCount && res.queuedCount > 0) {
+        apiGet<{
+          status: string;
+          totalRecipients: number;
+          sentCount: number;
+          failedCount: number;
+          queuedCount: number;
+          processingCount: number;
+          progressPercent: number;
+          processingDurationMs: number;
+        }>(`/api/email/campaigns/${res.campaignId}/progress`)
+          .then((prog) => setLiveProgressById((prev) => ({ ...prev, [res.campaignId]: prog })))
+          .catch(() => {});
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memproses pengiriman email.', 'error');
     } finally {
@@ -634,13 +692,13 @@ export function EmailCenterPage() {
           <div>
             <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
               {data.runtime.deliveryMode === 'smtp_live'
-                ? `Mode Pengiriman Aktif: SMTP Live (${data.runtime.hostLabel})`
-                : 'Mode Pengiriman Saat Ini: Sandbox Outbox (Simulasi Antrean SQLite)'}
+                ? `Mode Pengiriman Aktif: SMTP Resmi (${data.runtime.hostLabel})`
+                : 'Mode Pengiriman Saat Ini: Antrean Internal Portal (Mode Evaluasi)'}
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
               {data.runtime.deliveryMode === 'smtp_live'
                 ? `Email dikirim langsung melalui server SMTP resmi (${data.runtime.hostLabel}) dengan batas laju ${data.runtime.ratePerMin}/menit.`
-                : 'SMTP_HOST belum dikonfigurasi di server. Email dicatat dan dipratinjau secara aman di log antrean SQLite tanpa mengirimkan email keluar sungguhan.'}
+                : 'Server pengirim email eksternal belum diaktifkan pada lingkungan ini. Email dicatat dan dipratinjau secara aman di antrean internal tanpa mengirim pesan keluar sungguhan.'}
             </p>
           </div>
         </div>
@@ -762,23 +820,74 @@ export function EmailCenterPage() {
               )}
 
               {composerView === 'preview' && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-4 space-y-2 text-xs min-h-[168px]">
-                  <p className="text-[11px] font-semibold text-slate-500 border-b border-slate-200 dark:border-slate-800 pb-2">
-                    Subjek Pratinjau:{' '}
-                    <span className="text-slate-900 dark:text-white">{subject || '(Belum ada subjek)'}</span>
-                  </p>
-                  {bodyHtml.trim() ? (
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-[#0EA5E9] font-semibold">Pratinjau Konten HTML (Teks Terbersihkan Aman):</p>
-                      <pre className="whitespace-pre-wrap font-sans text-slate-700 dark:text-slate-200">
-                        {bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-                      </pre>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900 p-3 sm:p-4 text-xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden shadow-xs">
+                    {/* Top Horizontal Dual-Logo Header */}
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-sky-50/70 dark:bg-slate-900/80 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src="/assets/aistudio/logotp_bf31c116.png"
+                          alt="Logo Resmi DPBI"
+                          className="h-8 w-auto object-contain shrink-0"
+                        />
+                        <span className="h-5 w-px bg-slate-300 dark:bg-slate-700 shrink-0" aria-hidden="true" />
+                        <img
+                          src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                          alt="Logo SATU DPBI"
+                          className="h-7 w-auto object-contain shrink-0"
+                        />
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+                        PORTAL RESMI NASIONAL
+                      </span>
                     </div>
-                  ) : (
-                    <p className="whitespace-pre-line text-slate-700 dark:text-slate-200">
-                      {bodyText || 'Belum ada isi pesan.'}
-                    </p>
-                  )}
+
+                    {/* Email Subject & Content Body */}
+                    <div className="p-4 space-y-2.5 min-h-[140px]">
+                      <p className="text-[11px] font-semibold text-slate-500 border-b border-slate-200 dark:border-slate-800 pb-2">
+                        Subjek Pratinjau:{' '}
+                        <span className="text-slate-900 dark:text-white">{subject || '(Belum ada subjek)'}</span>
+                      </p>
+                      {bodyHtml.trim() ? (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-[#0EA5E9] font-semibold">
+                            Pratinjau Konten HTML (Teks Terbersihkan Aman):
+                          </p>
+                          <pre className="whitespace-pre-wrap font-sans text-slate-700 dark:text-slate-200">
+                            {bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
+                          </pre>
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-line text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {bodyText || 'Belum ada isi pesan.'}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Bottom Dual-Logo Footer */}
+                    <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Didukung oleh
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <img
+                            src="/assets/aistudio/logotp_bf31c116.png"
+                            alt="Logo DPBI"
+                            className="h-6 w-auto object-contain"
+                          />
+                          <img
+                            src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                            alt="Logo SATU DPBI"
+                            className="h-6 w-auto object-contain"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia (SATU DPBI).
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1084,14 +1193,26 @@ export function EmailCenterPage() {
         <Card className="p-5">
           {data.campaigns.length === 0 ? (
             <EmptyState
+              variant="email"
               title="Belum ada riwayat kampanye email"
               description="Kampanye yang dikirim, dijadwalkan, atau disimpan sebagai draf akan tercatat di sini."
             />
           ) : (
             <div className="space-y-3">
               {data.campaigns.map((c) => {
-                const pct = c.totalRecipients > 0 ? Math.min(100, Math.round((c.sentCount / c.totalRecipients) * 100)) : 0;
-                const isQueued = ['dalam_antrean', 'sedang_dikirim'].includes(c.status);
+                const live = liveProgressById[c.id];
+                const sentCount = live ? live.sentCount : c.sentCount;
+                const failedCount = live ? live.failedCount : c.failedCount;
+                const queuedCount = live ? live.queuedCount + live.processingCount : (c.queuedCount ?? 0);
+                const totalRecipients = live ? live.totalRecipients : c.totalRecipients;
+                const pct = live
+                  ? live.progressPercent
+                  : totalRecipients > 0
+                  ? Math.min(100, Math.round((sentCount / totalRecipients) * 100))
+                  : 0;
+                const isQueued = ['dalam_antrean', 'sedang_diproses', 'sedang_dikirim'].includes(
+                  live?.status || c.status
+                );
                 return (
                   <div
                     key={c.id}
@@ -1100,29 +1221,51 @@ export function EmailCenterPage() {
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-bold text-slate-900 dark:text-white">{c.title}</p>
-                        <StatusIndicator status={c.paused ? 'menunggu' : c.status} customLabel={c.paused ? 'Dijeda' : undefined} />
-                        <span className="text-[11px] font-mono text-slate-500">
-                          {c.deliveryMode === 'smtp_live' ? 'SMTP Live' : 'Sandbox Outbox'}
+                        <StatusIndicator
+                          status={c.paused ? 'menunggu' : (live?.status || c.status)}
+                          customLabel={c.paused ? 'Dijeda' : undefined}
+                        />
+                        <span className="text-xs font-mono text-slate-500">
+                          {c.deliveryMode === 'smtp_live' ? 'Server SMTP Resmi' : 'Antrean Internal'}
                         </span>
                         {c.attachments && c.attachments.length > 0 && (
-                          <span className="text-[11px] text-[#0EA5E9] inline-flex items-center gap-1 font-medium">
+                          <span className="text-xs text-[#0EA5E9] inline-flex items-center gap-1 font-medium">
                             <Paperclip className="w-3 h-3" /> {c.attachments.length} lampiran
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 truncate">Subjek: {c.subject}</p>
-                      <div className="max-w-md space-y-1">
-                        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                          <div className="h-full bg-[#0EA5E9] transition-all" style={{ width: `${pct}%` }} />
+                      <div className="max-w-lg space-y-1">
+                        <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div className="h-full bg-[#0EA5E9] transition-all duration-300" style={{ width: `${pct}%` }} />
                         </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                          Mengirim {totalRecipients} email · Berhasil diproses: <strong>{sentCount}/{totalRecipients}</strong> · Gagal: {failedCount} · Dalam antrean: {queuedCount} · Progres: <strong>{pct}%</strong>
+                          {live?.processingDurationMs ? ` (${(live.processingDurationMs / 1000).toFixed(1)}d)` : ''}
+                        </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          Oleh {c.createdByName} · {c.sentCount}/{c.totalRecipients} terkirim ({pct}%) · {c.queuedCount ?? 0} antre · {c.failedCount} gagal ·{' '}
-                          {formatTanggalIndonesia(c.sentAt || c.scheduledAt || c.createdAt, true)}
+                          Oleh {c.createdByName} · {formatTanggalIndonesia(c.sentAt || c.scheduledAt || c.createdAt, true)}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {isQueued && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={async () => {
+                            try {
+                              const prog = await apiGet<any>(`/api/email/campaigns/${c.id}/progress`);
+                              setLiveProgressById((prev) => ({ ...prev, [c.id]: prog }));
+                            } catch {
+                              // ignore transient
+                            }
+                          }}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" /> Segarkan Progres
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="secondary"
@@ -1209,6 +1352,7 @@ export function EmailCenterPage() {
 
           {filteredLogs.length === 0 ? (
             <EmptyState
+              variant="email"
               title="Belum ada log pengiriman email"
               description="Setiap pengiriman atau simulasi outbox akan mencatat status penerima secara individual di sini."
             />
@@ -1284,6 +1428,7 @@ export function EmailCenterPage() {
 
           {filteredTemplates.length === 0 ? (
             <EmptyState
+              variant="search"
               title="Templat tidak ditemukan"
               description="Sesuaikan kata kunci atau kategori untuk menampilkan templat email resmi."
             />
@@ -1542,7 +1687,7 @@ export function EmailCenterPage() {
         message={
           preview
             ? `Pesan "${subject}" akan diproses untuk ${preview.selectedCount} penerima unik melalui mode ${
-                data.runtime.deliveryMode === 'smtp_live' ? 'SMTP Live' : 'Sandbox Outbox (SQLite)'
+                data.runtime.deliveryMode === 'smtp_live' ? 'Server SMTP Resmi' : 'Antrean Internal Sistem'
               }. Lanjutkan?`
             : `Kirim pesan "${subject}" sekarang?`
         }

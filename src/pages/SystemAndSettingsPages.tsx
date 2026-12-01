@@ -6,6 +6,7 @@ import {
   DatabaseBackup,
   Download,
   Edit3,
+  Eye,
   Globe,
   HardDrive,
   Hash,
@@ -32,6 +33,8 @@ import {
   Modal,
   StatusIndicator,
 } from '../components/ui/Primitives';
+import { ErrorView } from '../components/ui/Feedback';
+import { BannerManager } from '../components/BannerManager';
 import { BASE_ROLE_PERMISSIONS, formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import type { ModuleCode, PersonnelRecord, RoleCode } from '../lib/types';
 
@@ -49,7 +52,13 @@ export function SystemAdminPage({
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState<string | null>(null);
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<'semua' | 'tinggi' | 'sedang' | 'rendah'>('semua');
+  const [maintTitleDraft, setMaintTitleDraft] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintMsgDraft, setMaintMsgDraft] = useState('');
+  const [maintEtaDraft, setMaintEtaDraft] = useState('Segera selesai sesuai jadwal pemeliharaan');
+  const [maintContactDraft, setMaintContactDraft] = useState('sekretariat@dpbi.or.id');
+  const [maintBlockPublicDraft, setMaintBlockPublicDraft] = useState(false);
+  const [maintPreviewOpen, setMaintPreviewOpen] = useState(false);
+  const [maintConfirmOpen, setMaintConfirmOpen] = useState(false);
   const [togglingMaint, setTogglingMaint] = useState(false);
 
   useEffect(() => {
@@ -61,10 +70,20 @@ export function SystemAdminPage({
     apiGet<any>('/api/system/overview')
       .then((res) => {
         setData(res);
+        setMaintTitleDraft(
+          res?.maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal'
+        );
         setMaintMsgDraft(
           res?.maintenanceMessage ||
             'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Operasi tulis sementara ditangguhkan.'
         );
+        setMaintEtaDraft(
+          res?.maintenanceEta || 'Segera selesai sesuai jadwal pemeliharaan'
+        );
+        setMaintContactDraft(
+          res?.maintenanceContact || 'sekretariat@dpbi.or.id'
+        );
+        setMaintBlockPublicDraft(Boolean(res?.maintenanceBlockPublic));
       })
       .catch((err) => notify(err instanceof Error ? err.message : 'Gagal memuat ikhtisar sistem.', 'error'))
       .finally(() => setLoading(false));
@@ -73,19 +92,36 @@ export function SystemAdminPage({
     load();
   }, []);
 
-  const handleToggleMaintenance = async (nextEnabled: boolean) => {
+  const handleToggleMaintenance = async (
+    nextEnabled: boolean,
+    keepCurrentMode = false,
+    confirmed = false
+  ) => {
     setTogglingMaint(true);
     try {
-      const res = await apiPost<{ maintenanceMode: boolean; maintenanceMessage: string }>('/api/system/maintenance', {
-        enabled: nextEnabled,
+      const targetEnabled = keepCurrentMode ? Boolean(data?.maintenanceMode) : nextEnabled;
+      const res = await apiPost<{
+        maintenanceMode: boolean;
+        maintenanceTitle: string;
+        maintenanceMessage: string;
+      }>('/api/system/maintenance', {
+        enabled: targetEnabled,
+        confirmed: confirmed || !targetEnabled || keepCurrentMode,
+        title: maintTitleDraft,
         message: maintMsgDraft,
+        eta: maintEtaDraft,
+        contact: maintContactDraft,
+        blockPublic: targetEnabled ? true : maintBlockPublicDraft,
       });
       await refreshSystemMeta();
+      setMaintConfirmOpen(false);
       notify(
-        res.maintenanceMode
-          ? 'Mode Pemeliharaan DIAKTIFKAN. Operasi tulis pengguna lain ditangguhkan sementara.'
-          : 'Mode Pemeliharaan DINONAKTIFKAN. Seluruh operasi normal kembali berjalan.',
-        res.maintenanceMode ? 'warning' : 'success'
+        keepCurrentMode
+          ? 'Konfigurasi informasi Mode Pemeliharaan disimpan.'
+          : res.maintenanceMode
+          ? 'Mode Pemeliharaan DIAKTIFKAN (HTTP 404 Lockdown). Akses masuk khusus tersedia melalui /admin-access.'
+          : 'Mode Pemeliharaan DINONAKTIFKAN. Seluruh halaman publik dan internal kembali beroperasi normal.',
+        keepCurrentMode ? 'success' : res.maintenanceMode ? 'warning' : 'success'
       );
       load();
     } catch (err) {
@@ -183,15 +219,23 @@ export function SystemAdminPage({
 
       {data.maintenanceMode && (
         <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="space-y-0.5">
-            <p className="font-bold text-amber-900 dark:text-amber-200">Mode Pemeliharaan Sedang Aktif</p>
+          <div className="space-y-1">
+            <p className="font-bold text-amber-900 dark:text-amber-200">
+              Mode Pemeliharaan Aktif (HTTP 404 Lockdown — Publik &amp; Non-Super Admin Diblokir)
+            </p>
             <p className="text-amber-800 dark:text-amber-300">{data.maintenanceMessage}</p>
+            {(data.maintenanceStartedAt || data.maintenanceStartedBy) && (
+              <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 tabular-nums">
+                Diaktifkan{data.maintenanceStartedBy ? ` oleh ${data.maintenanceStartedBy}` : ''}
+                {data.maintenanceStartedAt ? ` pada ${formatTanggalIndonesia(data.maintenanceStartedAt, true)}` : ''} · Portal masuk khusus: <code className="font-mono font-bold">/admin-access</code>
+              </p>
+            )}
           </div>
           {can('sistem', 'configure') && (
             <button
               type="button"
               disabled={togglingMaint}
-              onClick={() => handleToggleMaintenance(false)}
+              onClick={() => handleToggleMaintenance(false, false, true)}
               className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold"
             >
               Nonaktifkan Pemeliharaan
@@ -373,10 +417,10 @@ export function SystemAdminPage({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <GlassCard className="p-5 space-y-1.5">
               <Activity className="w-5 h-5 text-emerald-500" />
-              <p className="font-bold text-sm mt-1">Database SQLite ({data.health.dbJournalMode || 'WAL'})</p>
+              <p className="font-bold text-sm mt-1">Basis Data Utama Terpadu</p>
               <StatusIndicator status={data.health.database} />
               <p className="text-slate-500 font-mono tabular-nums">
-                Latensi: {data.health.dbLatencyMs ?? '—'} ms · Migrasi: {data.health.migrationsApplied ?? 0}
+                Latensi: {data.health.dbLatencyMs ?? '—'} ms · Pembaruan Skema: {data.health.migrationsApplied ?? 0}
               </p>
               {data.health.latestMigration && (
                 <p className="text-[11px] text-slate-400 truncate" title={data.health.latestMigration.name}>
@@ -403,7 +447,7 @@ export function SystemAdminPage({
               <p className="font-bold text-sm mt-1">Antrean Email &amp; Kendala</p>
               <StatusIndicator
                 status={data.health.authSessionEngine}
-                customLabel={data.health.emailQueue?.mode === 'smtp_live' ? 'SMTP Aktif' : 'Sandbox Outbox'}
+                customLabel={data.health.emailQueue?.mode === 'smtp_live' ? 'SMTP Aktif' : 'Mode Simulasi'}
               />
               <p className="text-slate-500 font-mono tabular-nums">
                 Antre: {data.health.emailQueue?.pending ?? 0} · Terkirim: {data.health.emailQueue?.sent ?? 0} · Gagal: {data.health.emailQueue?.failed ?? 0}
@@ -427,45 +471,159 @@ export function SystemAdminPage({
           </div>
 
           {can('sistem', 'configure') && (
-            <GlassCard className="p-5 space-y-3 text-xs">
+            <GlassCard className="p-5 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Kendali Mode Pemeliharaan (Maintenance Mode)
+                    Kendali Mode Pemeliharaan Ketat (HTTP 404 Lockdown)
                   </h2>
                   <p className="text-slate-500 mt-0.5">
-                    Saat aktif, operasi tulis (POST/PUT/PATCH/DELETE) untuk peran selain Super Admin akan diblokir sementara (HTTP 503).
+                    Saat aktif, seluruh halaman publik, rute masuk standar, dan API non-Super Admin mengembalikan HTTP 404 tanpa menampilkan pesan pemeliharaan kepada publik. Hanya Super Admin via{' '}
+                    <code className="font-mono text-[#0EA5E9] font-semibold">/admin-access</code> yang dapat masuk dan mengelola sistem.
                   </p>
                 </div>
                 <StatusIndicator
                   status={data.maintenanceMode ? 'peringatan' : 'aktif'}
-                  customLabel={data.maintenanceMode ? 'Pemeliharaan Aktif' : 'Operasional Normal'}
+                  customLabel={data.maintenanceMode ? 'Pemeliharaan Aktif (404)' : 'Operasional Normal'}
                 />
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Pesan Pemeliharaan untuk Pengguna</label>
+
+              {(data.maintenanceStartedAt || data.maintenanceStartedBy) && data.maintenanceMode && (
+                <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                  <span>
+                    Diaktifkan oleh <strong>{data.maintenanceStartedBy || 'Super Admin'}</strong> ·{' '}
+                    <span className="tabular-nums">
+                      {data.maintenanceStartedAt ? formatTanggalIndonesia(data.maintenanceStartedAt, true) : 'Baru saja'}
+                    </span>
+                  </span>
+                  <span className="font-mono font-semibold">/admin-access</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="maint-title" className="block font-semibold mb-1">
+                    Judul Catatan Internal Pemeliharaan
+                  </label>
+                  <input
+                    id="maint-title"
+                    value={maintTitleDraft}
+                    onChange={(e) => setMaintTitleDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-eta" className="block font-semibold mb-1">
+                    Estimasi Waktu Selesai
+                  </label>
+                  <input
+                    id="maint-eta"
+                    value={maintEtaDraft}
+                    onChange={(e) => setMaintEtaDraft(e.target.value)}
+                    placeholder="Contoh: Pukul 22.00 WIB"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="maint-msg" className="block font-semibold mb-1">
+                    Catatan Internal Pemeliharaan
+                  </label>
+                  <input
+                    id="maint-msg"
+                    value={maintMsgDraft}
+                    onChange={(e) => setMaintMsgDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-contact" className="block font-semibold mb-1">
+                    Kontak Internal Pengelola
+                  </label>
+                  <input
+                    id="maint-contact"
+                    value={maintContactDraft}
+                    onChange={(e) => setMaintContactDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
                 <input
-                  value={maintMsgDraft}
-                  onChange={(e) => setMaintMsgDraft(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  type="checkbox"
+                  checked={maintBlockPublicDraft || Boolean(data.maintenanceMode)}
+                  onChange={(e) => setMaintBlockPublicDraft(e.target.checked)}
                 />
-              </div>
-              <div className="flex justify-end">
+                <span>Kunci total seluruh rute publik &amp; non-Super Admin dengan HTTP 404 (hanya /admin-access yang aktif)</span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMaintPreviewOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                  <span>Pratinjau Tampilan 404</span>
+                </button>
                 <button
                   type="button"
                   disabled={togglingMaint}
-                  onClick={() => handleToggleMaintenance(!data.maintenanceMode)}
-                  className={`px-4 py-2 rounded-xl font-semibold text-white ${
+                  onClick={() => handleToggleMaintenance(Boolean(data.maintenanceMode), true, true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Simpan Teks</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={togglingMaint}
+                  onClick={() => {
+                    if (data.maintenanceMode) {
+                      handleToggleMaintenance(false, false, true);
+                    } else {
+                      setMaintConfirmOpen(true);
+                    }
+                  }}
+                  className={`px-4 py-2 rounded-xl font-semibold text-white disabled:opacity-50 ${
                     data.maintenanceMode
                       ? 'bg-emerald-600 hover:bg-emerald-700'
                       : 'bg-amber-600 hover:bg-amber-700'
                   }`}
                 >
-                  {data.maintenanceMode ? 'Nonaktifkan Mode Pemeliharaan' : 'Aktifkan Mode Pemeliharaan'}
+                  {data.maintenanceMode ? 'Nonaktifkan Mode Pemeliharaan' : 'Aktifkan Mode Pemeliharaan (404)'}
                 </button>
               </div>
             </GlassCard>
           )}
+
+          <GlassCard className="p-5 space-y-3 text-xs">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Riwayat Aktivitas Mode Pemeliharaan ({Array.isArray(data.maintenanceHistory) ? data.maintenanceHistory.length : 0})
+            </h2>
+            {!Array.isArray(data.maintenanceHistory) || data.maintenanceHistory.length === 0 ? (
+              <p className="text-slate-500">Belum ada riwayat perubahan Mode Pemeliharaan.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {data.maintenanceHistory.map((mh: any) => (
+                  <div key={mh.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {mh.actor_name} ({mh.actor_role})
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300">{mh.context_note || mh.outcome}</p>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                      {formatTanggalIndonesia(mh.created_at, true)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
 
           <GlassCard className="p-5 space-y-3 text-xs">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -603,6 +761,28 @@ export function SystemAdminPage({
           </button>
         </div>
       </Modal>
+      <ConfirmDialog
+        open={maintConfirmOpen}
+        title="Aktifkan Mode Pemeliharaan (HTTP 404 Lockdown)?"
+        message="Seluruh halaman publik, formulir masuk standar (/login), dan akun non-Super Admin akan diblokir dengan HTTP 404 tanpa petunjuk pemeliharaan. Untuk masuk kembali sebagai Super Admin saat pemeliharaan aktif, gunakan jalur khusus /admin-access."
+        danger
+        confirmLabel="Ya, Aktifkan Penguncian 404"
+        onConfirm={() => handleToggleMaintenance(true, false, true)}
+        onCancel={() => setMaintConfirmOpen(false)}
+      />
+      <Modal
+        open={maintPreviewOpen}
+        onClose={() => setMaintPreviewOpen(false)}
+        title="Pratinjau Tampilan Pengunjung Saat Pemeliharaan (HTTP 404)"
+        maxWidth="max-w-2xl"
+      >
+        <ErrorView
+          code={404}
+          title="404 — Halaman Tidak Ditemukan"
+          message="Halaman atau sumber daya yang Anda minta tidak tersedia."
+          hideRecoveryHint
+        />
+      </Modal>
     </div>
   );
 }
@@ -669,6 +849,8 @@ export function SettingsPage({
   }, [initialTab]);
 
   const [sessions, setSessions] = useState<any[]>([]);
+  const [trustedDevices, setTrustedDevices] = useState<any[]>([]);
+  const [confirmRevokeAllTrusted, setConfirmRevokeAllTrusted] = useState(false);
   const [loginLogs, setLoginLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [config, setConfig] = useState<{ settings: Record<string, string>; sequences: any[] }>({
@@ -724,6 +906,8 @@ export function SettingsPage({
   } | null>(null);
   const [confirmForceLogoutUser, setConfirmForceLogoutUser] = useState<{ id: string; name: string } | null>(null);
   const [confirmDeleteArticle, setConfirmDeleteArticle] = useState<{ id: string; title: string } | null>(null);
+  const [cmsPreviewOpen, setCmsPreviewOpen] = useState(false);
+  const [cmsSubTab, setCmsSubTab] = useState<'banner' | 'konten' | 'bantuan'>('banner');
 
   const load = async () => {
     setLoading(true);
@@ -736,6 +920,10 @@ export function SettingsPage({
       setSessions(sRes.sessions);
       setLoginLogs(hRes.logs);
       setConfig(cRes);
+      if (user?.role === 'super_admin') {
+        const tdRes = await apiGet<{ devices: any[] }>('/api/auth/trusted-devices').catch(() => ({ devices: [] }));
+        setTrustedDevices(tdRes.devices || []);
+      }
       if (can('pengaturan', 'manage')) {
         const uRes = await apiGet<{ users: any[] }>('/api/settings/users');
         setUsers(uRes.users);
@@ -812,6 +1000,27 @@ export function SettingsPage({
     await apiPost('/api/auth/sessions/revoke-all');
     setConfirmRevokeAll(false);
     await logout();
+  };
+
+  const revokeTrustedDevice = async (deviceId: string) => {
+    try {
+      await apiDelete(`/api/auth/trusted-devices/${deviceId}`);
+      notify('Perangkat tepercaya dicabut. Login berikutnya dari browser tersebut wajib OTP.', 'success');
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencabut perangkat tepercaya.', 'error');
+    }
+  };
+
+  const revokeAllTrusted = async () => {
+    try {
+      await apiPost('/api/auth/trusted-devices/revoke-all');
+      setConfirmRevokeAllTrusted(false);
+      notify('Seluruh perangkat tepercaya dicabut. Semua browser wajib verifikasi OTP saat masuk kembali.', 'success');
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencabut semua perangkat tepercaya.', 'error');
+    }
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -1189,6 +1398,65 @@ export function SettingsPage({
               ))}
             </div>
           </GlassCard>
+
+          {user?.role === 'super_admin' && (
+            <GlassCard className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+                    <Shield className="w-4 h-4 text-[#0EA5E9]" /> Perangkat Tepercaya Super Admin (Lewati OTP 30 Hari)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Browser yang ditandai sebagai perangkat tepercaya saat verifikasi OTP dapat masuk tanpa OTP ulang hingga 30 hari atau hingga dicabut.
+                  </p>
+                </div>
+                {trustedDevices.some((d) => !d.revokedAt) && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRevokeAllTrusted(true)}
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  >
+                    Cabut Semua Perangkat Tepercaya
+                  </button>
+                )}
+              </div>
+              {trustedDevices.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Belum ada perangkat tepercaya terdaftar. Centang opsi "Percayai perangkat ini selama 30 hari" saat memasukkan OTP untuk mendaftarkan browser ini.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
+                  {trustedDevices.map((td) => (
+                    <div key={td.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          {td.deviceLabel} {td.isCurrent ? '— Browser Ini' : ''}
+                        </p>
+                        <p className="text-slate-500 font-mono text-[11px] tabular-nums">
+                          IP: {td.ipAddress} · Terakhir dipakai: {formatTanggalIndonesia(td.lastUsedAt, true)} · Berlaku hingga: {formatTanggalIndonesia(td.expiresAt, true)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusIndicator
+                          status={td.revokedAt ? 'nonaktif' : 'aktif'}
+                          customLabel={td.revokedAt ? 'Dicabut' : 'Tepercaya'}
+                        />
+                        {!td.revokedAt && (
+                          <button
+                            type="button"
+                            onClick={() => revokeTrustedDevice(td.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Cabut
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          )}
 
           <GlassCard className="p-5 space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Aktivitas Autentikasi</h2>
@@ -1618,6 +1886,20 @@ export function SettingsPage({
                   />
                   <span>Wajib verifikasi Sekretariat Nasional sebelum undangan Duta diterbitkan</span>
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    disabled={!can('sistem', 'configure')}
+                    checked={(config.settings.otp_required ?? 'true') !== 'false'}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        settings: { ...config.settings, otp_required: e.target.checked ? 'true' : 'false' },
+                      })
+                    }
+                  />
+                  <span>Wajibkan verifikasi OTP Email 2-Langkah setiap pengguna masuk ke portal</span>
+                </label>
               </div>
               {can('sistem', 'configure') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -1658,166 +1940,202 @@ export function SettingsPage({
       )}
 
       {tab === 'cms' && canManageCms && (
-        <div className="space-y-6">
-          <GlassCard className="p-5 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-[#0EA5E9]" /> Konten Website Publik SATU DPBI
-                </h2>
-                <p className="text-slate-500 mt-0.5">
-                  Perubahan pada bagian ini langsung tampil pada halaman depan (/), Tentang (/tentang), dan footer Website Publik.
-                </p>
-              </div>
-              <a
-                href="/tentang"
-                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
-              >
-                Lihat Website Publik
-              </a>
-            </div>
-
-            {can('sistem', 'configure') && (
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Visibilitas Jumlah Duta Aktif di Portal Publik</p>
-                  <p className="text-slate-500">Secara default disembunyikan (nonaktif) untuk menjaga privasi dan memprioritaskan indikator cakupan wilayah.</p>
-                </div>
-                <select
-                  value={config.settings.public_show_duta_count || 'false'}
-                  onChange={(e) => handleTogglePublicDutaCount(e.target.value)}
-                  aria-label="Visibilitas jumlah Duta di website publik"
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3 pr-8 py-2 min-w-[235px] font-semibold"
-                >
-                  <option value="false">Disembunyikan (Privasi Ketat)</option>
-                  <option value="true">Tampilkan Jumlah Agregat Duta</option>
-                </select>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {cmsContents.map((sec) => (
-                <div
-                  key={sec.key}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-[#0EA5E9]">{sec.key}</span>
-                    {sec.updated_by && (
-                      <span className="text-[11px] text-slate-400">Diperbarui: {sec.updated_by}</span>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Judul Bagian</label>
-                    <input
-                      value={sec.title}
-                      onChange={(e) =>
-                        setCmsContents((prev) =>
-                          prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
-                        )
-                      }
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Isi Konten</label>
-                    <textarea
-                      rows={5}
-                      value={sec.body}
-                      onChange={(e) =>
-                        setCmsContents((prev) =>
-                          prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
-                        )
-                      }
-                      className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={cmsSavingKey === sec.key}
-                      onClick={() => handleSaveCmsSection(sec.key, sec.title, sec.body)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
-                    >
-                      <Save className="w-3.5 h-3.5" /> {cmsSavingKey === sec.key ? 'Menyimpan...' : 'Simpan Konten'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </GlassCard>
-
-          <GlassCard className="p-5 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Artikel Pusat Bantuan & Panduan (/bantuan) ({helpArticles.length})
-                </h2>
-                <p className="text-slate-500">Artikel bertanda terbit akan otomatis dapat dicari oleh publik maupun pengguna portal internal.</p>
-              </div>
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            {[
+              { id: 'banner' as const, label: 'Banner Header 4:1' },
+              { id: 'konten' as const, label: `Konten Website (${cmsContents.length})` },
+              { id: 'bantuan' as const, label: `Pusat Bantuan (${helpArticles.length})` },
+            ].map((item) => (
               <button
+                key={item.id}
                 type="button"
-                onClick={() => {
-                  setEditingArticleId(null);
-                  setArticleForm({
-                    title: '',
-                    category: 'Umum & Publik',
-                    roleTarget: 'umum',
-                    summary: '',
-                    content: '',
-                    sortOrder: (helpArticles.length + 1) * 10,
-                    isPublished: true,
-                  });
-                  setArticleModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                onClick={() => setCmsSubTab(item.id)}
+                className={`motion-cta px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  cmsSubTab === item.id
+                    ? 'bg-[#0EA5E9] text-white shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]'
+                }`}
               >
-                <Plus className="w-4 h-4" /> Tambah Artikel Bantuan
+                {item.label}
               </button>
-            </div>
+            ))}
+          </div>
 
-            <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-              {helpArticles.map((art) => (
-                <div key={String(art.id)} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 max-w-2xl">
-                    <p className="font-bold text-slate-900 dark:text-white">{String(art.title)}</p>
-                    <p className="text-slate-500 mt-0.5">
-                      {String(art.category)} · Sasaran: {String(art.role_target)} · {art.is_published ? 'Terbit' : 'Draft'}
-                    </p>
-                    <p className="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">{String(art.summary)}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingArticleId(String(art.id));
-                        setArticleForm({
-                          title: String(art.title),
-                          category: String(art.category),
-                          roleTarget: String(art.role_target || 'umum'),
-                          summary: String(art.summary || ''),
-                          content: String(art.content || ''),
-                          sortOrder: Number(art.sort_order || 10),
-                          isPublished: Boolean(art.is_published),
-                        });
-                        setArticleModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Ubah
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteArticle({ id: String(art.id), title: String(art.title) })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Hapus
-                    </button>
-                  </div>
+          {cmsSubTab === 'banner' && <BannerManager />}
+
+          {cmsSubTab === 'konten' && (
+            <GlassCard className="p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-[#0EA5E9]" /> Konten Website Publik SATU DPBI
+                  </h2>
+                  <p className="text-slate-500 mt-0.5">
+                    Perubahan pada bagian ini langsung tampil pada halaman depan (/), Tentang (/tentang), SEO meta, FAQ, dan footer Website Publik.
+                  </p>
                 </div>
-              ))}
-            </div>
-          </GlassCard>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCmsPreviewOpen(true)}
+                    className="motion-cta inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#0EA5E9]" /> Pratinjau Langsung
+                  </button>
+                  <a
+                    href="/"
+                    className="motion-cta px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                  >
+                    Lihat Halaman Depan
+                  </a>
+                </div>
+              </div>
+
+              {can('sistem', 'configure') && (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">Visibilitas Jumlah Duta Aktif di Portal Publik</p>
+                    <p className="text-slate-500">Secara default disembunyikan (nonaktif) untuk menjaga privasi dan memprioritaskan indikator cakupan wilayah.</p>
+                  </div>
+                  <select
+                    value={config.settings.public_show_duta_count || 'false'}
+                    onChange={(e) => handleTogglePublicDutaCount(e.target.value)}
+                    aria-label="Visibilitas jumlah Duta di website publik"
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3 pr-8 py-2 min-w-[235px] font-semibold"
+                  >
+                    <option value="false">Disembunyikan (Privasi Ketat)</option>
+                    <option value="true">Tampilkan Jumlah Agregat Duta</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {cmsContents.map((sec) => (
+                  <div
+                    key={sec.key}
+                    className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-[#0EA5E9]">{sec.key}</span>
+                      {sec.updated_by && (
+                        <span className="text-[11px] text-slate-400">Diperbarui: {sec.updated_by}</span>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Judul Bagian</label>
+                      <input
+                        value={sec.title}
+                        onChange={(e) =>
+                          setCmsContents((prev) =>
+                            prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
+                          )
+                        }
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Isi Konten</label>
+                      <textarea
+                        rows={5}
+                        value={sec.body}
+                        onChange={(e) =>
+                          setCmsContents((prev) =>
+                            prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
+                          )
+                        }
+                        className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={cmsSavingKey === sec.key}
+                        onClick={() => handleSaveCmsSection(sec.key, sec.title, sec.body)}
+                        className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
+                      >
+                        <Save className="w-3.5 h-3.5" /> {cmsSavingKey === sec.key ? 'Menyimpan...' : 'Simpan Konten'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
+
+          {cmsSubTab === 'bantuan' && (
+            <GlassCard className="p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Artikel Pusat Bantuan & Panduan (/bantuan) ({helpArticles.length})
+                  </h2>
+                  <p className="text-slate-500">Artikel bertanda terbit akan otomatis dapat dicari oleh publik maupun pengguna portal internal.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingArticleId(null);
+                    setArticleForm({
+                      title: '',
+                      category: 'Umum & Publik',
+                      roleTarget: 'umum',
+                      summary: '',
+                      content: '',
+                      sortOrder: (helpArticles.length + 1) * 10,
+                      isPublished: true,
+                    });
+                    setArticleModalOpen(true);
+                  }}
+                  className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                >
+                  <Plus className="w-4 h-4" /> Tambah Artikel Bantuan
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {helpArticles.map((art) => (
+                  <div key={String(art.id)} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 max-w-2xl">
+                      <p className="font-bold text-slate-900 dark:text-white">{String(art.title)}</p>
+                      <p className="text-slate-500 mt-0.5">
+                        {String(art.category)} · Sasaran: {String(art.role_target)} · {art.is_published ? 'Terbit' : 'Draft'}
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">{String(art.summary)}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingArticleId(String(art.id));
+                          setArticleForm({
+                            title: String(art.title),
+                            category: String(art.category),
+                            roleTarget: String(art.role_target || 'umum'),
+                            summary: String(art.summary || ''),
+                            content: String(art.content || ''),
+                            sortOrder: Number(art.sort_order || 10),
+                            isPublished: Boolean(art.is_published),
+                          });
+                          setArticleModalOpen(true);
+                        }}
+                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteArticle({ id: String(art.id), title: String(art.title) })}
+                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
         </div>
       )}
 
@@ -1942,7 +2260,7 @@ export function SettingsPage({
                   <option value="">Pilih personel...</option>
                   {personnelList.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.memberNumber} — {p.fullName} ({p.provinceName})
+                      {p.memberNumber ? `${p.memberNumber} — ` : ''}{p.fullName} ({p.provinceName})
                     </option>
                   ))}
                 </select>
@@ -2139,6 +2457,100 @@ export function SettingsPage({
         onConfirm={revokeAll}
         onCancel={() => setConfirmRevokeAll(false)}
       />
+
+      <ConfirmDialog
+        open={confirmRevokeAllTrusted}
+        title="Cabut Semua Perangkat Tepercaya?"
+        message="Semua browser yang sebelumnya ditandai tepercaya untuk melewati OTP Super Admin akan dicabut. Login berikutnya akan kembali meminta kode OTP 6 digit."
+        danger
+        confirmLabel="Ya, Cabut Semua"
+        onConfirm={revokeAllTrusted}
+        onCancel={() => setConfirmRevokeAllTrusted(false)}
+      />
+
+      <Modal
+        open={cmsPreviewOpen}
+        onClose={() => setCmsPreviewOpen(false)}
+        title="Pratinjau Langsung Konten Website Publik (Draf CMS)"
+        maxWidth="max-w-3xl"
+      >
+        {(() => {
+          const getSec = (k: string) => cmsContents.find((item) => item.key === k);
+          const heroHeadline = getSec('hero_headline');
+          const heroSub = getSec('hero_subtitle');
+          const servicesOverview = getSec('services_overview');
+          const accessGuide = getSec('access_guide');
+          const about = getSec('about_dpbi');
+          const footerCp = getSec('footer_copyright');
+          const seoMeta = getSec('seo_meta');
+          const faqPub = getSec('faq_public');
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-4 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0EA5E9]">
+                  Hero Halaman Depan (/)
+                </p>
+                <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                  {heroHeadline?.title || 'Berbudaya, Bergerak, dan Berdampak Untuk Negeri.'}
+                </h3>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {heroSub?.body || '—'}
+                </p>
+                <span className="inline-block px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+                  {heroHeadline?.body || 'Lihat Persebaran Wilayah'}
+                </span>
+              </div>
+
+              {servicesOverview && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                  <p className="font-bold text-slate-900 dark:text-white">{servicesOverview.title}</p>
+                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                    {servicesOverview.body}
+                  </p>
+                </div>
+              )}
+
+              {accessGuide && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                  <p className="font-bold text-slate-900 dark:text-white">{accessGuide.title}</p>
+                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                    {accessGuide.body}
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                <p className="font-bold text-slate-900 dark:text-white">{about?.title || 'Tentang DPBI'}</p>
+                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                  {about?.body || '—'}
+                </p>
+              </div>
+
+              {faqPub && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                  <p className="font-bold text-slate-900 dark:text-white">{faqPub.title}</p>
+                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
+                    {faqPub.body}
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">
+                <p className="font-semibold text-slate-900 dark:text-white">SEO Meta Title &amp; Description</p>
+                <p className="font-mono text-[11px] text-[#0EA5E9]">{seoMeta?.title || '—'}</p>
+                <p className="text-slate-600 dark:text-slate-300">{seoMeta?.body || '—'}</p>
+              </div>
+
+              <div className="rounded-xl border-t border-slate-200 dark:border-slate-800 pt-3 text-[11px] text-slate-500">
+                <p className="font-semibold text-slate-800 dark:text-slate-200">
+                  {footerCp?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
+                </p>
+                <p>{footerCp?.body || 'Portal resmi administrasi dan koordinasi program.'}</p>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

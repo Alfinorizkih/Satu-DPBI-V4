@@ -1,8 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckSquare, Download, Eye, FileText, FolderOpen, Link2, Lock, MessageSquare, Paperclip, Plus, Printer, RefreshCw, Search, Users } from 'lucide-react';
-import { ApiError, apiGet, apiPatch, apiPost, apiUrl } from '../lib/api';
+import {
+  AlertTriangle,
+  CheckSquare,
+  Download,
+  Edit3,
+  ExternalLink,
+  Eye,
+  FileText,
+  FolderOpen,
+  History,
+  Link2,
+  Lock,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
+import { ConfirmDialog } from '../components/ui';
 import {
   EmptyState,
   FileDropzone,
@@ -839,6 +861,32 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
   const [previewDoc, setPreviewDoc] = useState<DocumentRecord | null>(null);
   const [printConfig, setPrintConfig] = useState<PrintDocumentConfig | null>(null);
 
+  const [editDoc, setEditDoc] = useState<DocumentRecord | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    category: 'SK',
+    version: '1.0',
+    accessLevel: 'internal_semua',
+    notes: '',
+    sourceType: 'file' as 'file' | 'gdrive_link',
+    externalUrl: '',
+    fileId: null as string | null,
+    fileName: null as string | null,
+    fileSizeBytes: 0,
+    changeNote: '',
+  });
+  const [verifyDoc, setVerifyDoc] = useState<DocumentRecord | null>(null);
+  const [verifyForm, setVerifyForm] = useState({
+    verificationStatus: 'terverifikasi' as 'terverifikasi' | 'perlu_revisi' | 'ditolak',
+    note: '',
+  });
+  const [historyDoc, setHistoryDoc] = useState<DocumentRecord | null>(null);
+  const [docHistory, setDocHistory] = useState<
+    { id: string; action: string; actor_name: string; note: string | null; created_at: string }[]
+  >([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [deleteConfirmDoc, setDeleteConfirmDoc] = useState<DocumentRecord | null>(null);
+
   const openDocumentA4Print = (d: DocumentRecord) => {
     const template =
       d.category === 'Sertifikat'
@@ -878,6 +926,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
     programId: '',
     parentDocumentId: '',
     notes: '',
+    sourceType: 'file' as 'file' | 'gdrive_link',
+    externalUrl: '',
     fileId: null as string | null,
     fileName: null as string | null,
     fileSizeBytes: 0,
@@ -923,6 +973,7 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
     try {
       const res = await apiPost<{ documentNumber: string }>('/api/documents', {
         ...docForm,
+        externalUrl: docForm.sourceType === 'gdrive_link' ? docForm.externalUrl.trim() : null,
         programId: docForm.programId || null,
         parentDocumentId: docForm.parentDocumentId || null,
       });
@@ -932,6 +983,77 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menerbitkan dokumen.', 'error');
+    }
+  };
+
+  const openEditDocModal = (d: DocumentRecord) => {
+    setEditDoc(d);
+    setEditForm({
+      title: d.title,
+      category: d.category,
+      version: d.version,
+      accessLevel: d.accessLevel,
+      notes: d.notes || '',
+      sourceType: (d.sourceType as 'file' | 'gdrive_link') || 'file',
+      externalUrl: d.externalUrl || '',
+      fileId: d.fileId || null,
+      fileName: d.fileName || null,
+      fileSizeBytes: d.fileSizeBytes || 0,
+      changeNote: '',
+    });
+  };
+
+  const handleSaveEditDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editDoc) return;
+    try {
+      await apiPatch(`/api/documents/${editDoc.id}`, {
+        ...editForm,
+        externalUrl: editForm.sourceType === 'gdrive_link' ? editForm.externalUrl.trim() : null,
+      });
+      notify(`Dokumen ${editDoc.documentNumber} berhasil diperbarui.`, 'success');
+      setEditDoc(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui dokumen.', 'error');
+    }
+  };
+
+  const handleVerifyDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyDoc) return;
+    try {
+      await apiPost(`/api/documents/${verifyDoc.id}/verify`, verifyForm);
+      notify(`Status verifikasi ${verifyDoc.documentNumber} diperbarui menjadi ${verifyForm.verificationStatus}.`, 'success');
+      setVerifyDoc(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memverifikasi dokumen.', 'error');
+    }
+  };
+
+  const openDocHistory = async (d: DocumentRecord) => {
+    setHistoryDoc(d);
+    setHistoryLoading(true);
+    try {
+      const res = await apiGet<{ history: any[] }>(`/api/documents/${d.id}/history`);
+      setDocHistory(res.history || []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat riwayat dokumen.', 'error');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleSoftDeleteDoc = async () => {
+    if (!deleteConfirmDoc) return;
+    try {
+      await apiDelete(`/api/documents/${deleteConfirmDoc.id}`);
+      notify(`Dokumen ${deleteConfirmDoc.documentNumber} dipindahkan ke arsip.`, 'info');
+      setDeleteConfirmDoc(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengarsipkan dokumen.', 'error');
     }
   };
 
@@ -1089,7 +1211,11 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
       {tab !== 'generator' ? (
         <GlassCard className="p-5 space-y-4">
           {pagedDocs.length === 0 ? (
-            <EmptyState title="Dokumen tidak ditemukan" description="Sesuaikan kata kunci pencarian atau filter kategori dokumen." />
+            <EmptyState
+              variant="document"
+              title="Dokumen tidak ditemukan"
+              description="Sesuaikan kata kunci pencarian atau filter kategori dokumen."
+            />
           ) : (
             <>
               <div className="hidden md:block overflow-x-auto">
@@ -1144,28 +1270,89 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                           </td>
                           <td className="py-3 pr-4 font-mono">{d.category} · v{d.version}</td>
                           <td className="py-3 pr-4 tabular-nums">{formatTanggalIndonesia(d.issuedDate)}</td>
-                          <td className="py-3 pr-4"><StatusIndicator status={d.status} /></td>
-                          <td className="py-3 text-right whitespace-nowrap space-x-1.5">
+                          <td className="py-3 pr-4 space-y-1">
+                            <StatusIndicator status={d.status} />
+                            {d.verificationStatus && (
+                              <p className="text-[11px] font-medium text-slate-500">
+                                Verifikasi: {d.verificationStatus === 'terverifikasi' ? 'Terverifikasi' : d.verificationStatus === 'perlu_revisi' ? 'Perlu Revisi' : 'Ditolak'}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3 text-right whitespace-nowrap space-x-1">
                             <button
                               type="button"
                               onClick={() => openDocumentA4Print(d)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                              title="Cetak ringkasan A4"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
                             >
-                              <Printer className="w-3.5 h-3.5 text-[#0EA5E9]" /> Cetak A4
+                              <Printer className="w-3.5 h-3.5 text-[#0EA5E9]" /> Cetak
                             </button>
                             <button
                               type="button"
                               onClick={() => setPreviewDoc(d)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
                             >
                               <Eye className="w-3.5 h-3.5" /> Detail
                             </button>
-                            {d.fileId ? (
+                            <button
+                              type="button"
+                              onClick={() => openDocHistory(d)}
+                              title="Riwayat dokumen"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                            >
+                              <History className="w-3.5 h-3.5" />
+                            </button>
+                            {can('dokumen', 'edit') && (
+                              <button
+                                type="button"
+                                onClick={() => openEditDocModal(d)}
+                                title="Edit metadata atau ganti berkas"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {can('dokumen', 'publish') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVerifyDoc(d);
+                                  setVerifyForm({
+                                    verificationStatus: (d.verificationStatus as 'terverifikasi' | 'perlu_revisi' | 'ditolak') || 'terverifikasi',
+                                    note: '',
+                                  });
+                                }}
+                                title="Verifikasi dokumen"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {can('dokumen', 'delete') && d.status !== 'diarsipkan' && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirmDoc(d)}
+                                title="Arsipkan dokumen"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-600 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {d.sourceType === 'gdrive_link' && d.externalUrl ? (
+                              <a
+                                href={d.externalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Drive
+                              </a>
+                            ) : d.fileId ? (
                               <a
                                 href={apiUrl(`/api/files/${d.fileId}?download=1`)}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold"
                               >
                                 <Download className="w-3.5 h-3.5" /> Unduh
                               </a>
@@ -1337,7 +1524,22 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                 </div>
               );
             })()}
-            {previewDoc.fileId ? (
+            {previewDoc.sourceType === 'gdrive_link' && previewDoc.externalUrl ? (
+              <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white">Tautan Google Drive Terhubung</p>
+                  <p className="text-slate-600 dark:text-slate-300 break-all">{previewDoc.externalUrl}</p>
+                </div>
+                <a
+                  href={previewDoc.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold shrink-0"
+                >
+                  <ExternalLink className="w-4 h-4" /> Buka Tautan Drive
+                </a>
+              </div>
+            ) : previewDoc.fileId ? (
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-950">
                 <iframe
                   title={`Pratinjau ${previewDoc.title}`}
@@ -1352,6 +1554,13 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
               </div>
             )}
             <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => openDocHistory(previewDoc)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9]"
+              >
+                <History className="w-4 h-4" /> Riwayat
+              </button>
               <button
                 type="button"
                 onClick={() => openDocumentA4Print(previewDoc)}
@@ -1482,15 +1691,58 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
             />
           </div>
-          <FileDropzone
-            label="Unggah Berkas PDF Dokumen"
-            accept=".pdf,application/pdf"
-            moduleName="dokumen"
-            uploadedFileName={docForm.fileName}
-            onUploaded={(res) =>
-              setDocForm({ ...docForm, fileId: res.fileId, fileName: res.fileName, fileSizeBytes: res.sizeBytes })
-            }
-          />
+          <div className="space-y-2">
+            <span className="block font-semibold">Sumber Berkas Dokumen</span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDocForm({ ...docForm, sourceType: 'file' })}
+                className={`py-2 px-3 rounded-xl border font-semibold ${
+                  docForm.sourceType === 'file'
+                    ? 'border-[#0EA5E9] bg-sky-50/80 dark:bg-sky-950/50 text-[#0EA5E9]'
+                    : 'border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Unggah PDF / Gambar
+              </button>
+              <button
+                type="button"
+                onClick={() => setDocForm({ ...docForm, sourceType: 'gdrive_link' })}
+                className={`py-2 px-3 rounded-xl border font-semibold ${
+                  docForm.sourceType === 'gdrive_link'
+                    ? 'border-[#0EA5E9] bg-sky-50/80 dark:bg-sky-950/50 text-[#0EA5E9]'
+                    : 'border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Tautan Google Drive
+              </button>
+            </div>
+          </div>
+
+          {docForm.sourceType === 'file' ? (
+            <FileDropzone
+              label="Unggah Berkas Dokumen (PDF, JPG, JPEG, PNG, WebP)"
+              accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+              moduleName="dokumen"
+              uploadedFileName={docForm.fileName}
+              onUploaded={(res) =>
+                setDocForm({ ...docForm, fileId: res.fileId, fileName: res.fileName, fileSizeBytes: res.sizeBytes })
+              }
+            />
+          ) : (
+            <div>
+              <label className="block font-semibold mb-1">URL Google Drive Resmi *</label>
+              <input
+                type="url"
+                required
+                value={docForm.externalUrl}
+                onChange={(e) => setDocForm({ ...docForm, externalUrl: e.target.value })}
+                placeholder="https://drive.google.com/file/d/..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+          )}
+
           <div className="flex justify-end pt-2">
             <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
               Simpan & Terbitkan
@@ -1498,6 +1750,149 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
           </div>
         </form>
       </Modal>
+
+      {/* Edit Metadata / Replace File Modal */}
+      <Modal open={Boolean(editDoc)} onClose={() => setEditDoc(null)} title={`Edit Dokumen — ${editDoc?.documentNumber || ''}`}>
+        {editDoc && (
+          <form onSubmit={handleSaveEditDoc} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Judul Dokumen</label>
+              <input
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-semibold mb-1">Kategori</label>
+                <input
+                  value={editForm.category}
+                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Versi</label>
+                <input
+                  value={editForm.version}
+                  onChange={(e) => setEditForm({ ...editForm, version: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Hak Akses</label>
+                <select
+                  value={editForm.accessLevel}
+                  onChange={(e) => setEditForm({ ...editForm, accessLevel: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="internal_semua">Semua Aktif</option>
+                  <option value="koordinator_ke_atas">Koordinator+</option>
+                  <option value="nasional_saja">Nasional</option>
+                  <option value="pribadi">Pribadi</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Catatan Pembaruan (Audit Trail)</label>
+              <input
+                value={editForm.changeNote}
+                onChange={(e) => setEditForm({ ...editForm, changeNote: e.target.value })}
+                placeholder="Mis. Perbaikan lampiran halaman 2"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <FileDropzone
+              label="Ganti Berkas (Opsional · PDF / Gambar)"
+              accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+              moduleName="dokumen"
+              uploadedFileName={editForm.fileName}
+              onUploaded={(res) =>
+                setEditForm({
+                  ...editForm,
+                  sourceType: 'file',
+                  fileId: res.fileId,
+                  fileName: res.fileName,
+                  fileSizeBytes: res.sizeBytes,
+                })
+              }
+            />
+            <div className="flex justify-end pt-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+                Simpan Perubahan
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Verify Document Modal */}
+      <Modal open={Boolean(verifyDoc)} onClose={() => setVerifyDoc(null)} title={`Verifikasi Dokumen — ${verifyDoc?.documentNumber || ''}`}>
+        {verifyDoc && (
+          <form onSubmit={handleVerifyDoc} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Status Verifikasi</label>
+              <select
+                value={verifyForm.verificationStatus}
+                onChange={(e) => setVerifyForm({ ...verifyForm, verificationStatus: e.target.value as any })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="terverifikasi">Terverifikasi Resmi</option>
+                <option value="perlu_revisi">Perlu Revisi</option>
+                <option value="ditolak">Ditolak</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Catatan Verifikator</label>
+              <textarea
+                rows={3}
+                value={verifyForm.note}
+                onChange={(e) => setVerifyForm({ ...verifyForm, note: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end pt-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+                Simpan Keputusan Verifikasi
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Document Audit History Modal */}
+      <Modal open={Boolean(historyDoc)} onClose={() => setHistoryDoc(null)} title={`Riwayat Dokumen — ${historyDoc?.documentNumber || ''}`}>
+        {historyLoading ? (
+          <p className="text-xs text-slate-500 py-4">Memuat riwayat...</p>
+        ) : docHistory.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">Belum ada catatan riwayat perubahan.</p>
+        ) : (
+          <div className="space-y-2.5 max-h-80 overflow-y-auto text-xs">
+            {docHistory.map((h) => (
+              <div key={h.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white uppercase">{h.action}</span>
+                  <span className="text-slate-400 tabular-nums">{formatTanggalIndonesia(h.created_at, true)}</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">Oleh {h.actor_name}</p>
+                {h.note && <p className="text-slate-500">{h.note}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteConfirmDoc)}
+        title="Arsipkan Dokumen Ini?"
+        message={`Dokumen "${deleteConfirmDoc?.title}" (${deleteConfirmDoc?.documentNumber}) akan dipindahkan ke arsip tanpa menghapus jejak audit.`}
+        danger
+        confirmLabel="Ya, Arsipkan"
+        onCancel={() => setDeleteConfirmDoc(null)}
+        onConfirm={handleSoftDeleteDoc}
+      />
 
       <A4PrintModal
         open={Boolean(printConfig)}

@@ -420,6 +420,12 @@ export interface DocumentRecord {
   parentDocumentId?: string | null;
   replacedById?: string | null;
   programId?: string | null;
+  sourceType?: 'file' | 'gdrive_link';
+  externalUrl?: string | null;
+  verificationStatus?: string;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  softDeletedAt?: string | null;
 }
 
 export interface NotificationRecord {
@@ -534,7 +540,15 @@ export interface EmailLogRecord {
   recipientEmail: string;
   recipientName: string;
   subjectRendered: string;
-  status: 'terkirim' | 'terantre_outbox' | 'gagal' | 'dibatalkan';
+  status:
+    | 'dalam_antrean'
+    | 'sedang_diproses'
+    | 'diterima_server_email'
+    | 'terantre_outbox'
+    | 'terkirim'
+    | 'gagal'
+    | 'tidak_dapat_dipastikan'
+    | 'dibatalkan';
   deliveryMode: 'smtp_live' | 'sandbox_outbox';
   deliveryChannel?: string;
   errorMessage: string | null;
@@ -577,6 +591,8 @@ export interface InvitationRecord {
 export interface ImportBatchRecord {
   id: string;
   fileName: string;
+  fileChecksum?: string | null;
+  invitationsCreatedCount?: number;
   totalRows: number;
   successCount: number;
   skippedCount: number;
@@ -861,6 +877,39 @@ export interface PersonalWorkspacePayload {
     primary?: boolean;
   }[];
 }
+
+export interface OtpChallengeResponse {
+  ok?: boolean;
+  requiresOtp: boolean;
+  challengeId: string;
+  maskedEmail: string;
+  expiresAt: string;
+  resendCooldownSec: number;
+  deliveryStatus: string;
+  deliveryMode: 'smtp_live' | 'sandbox_outbox';
+  sandboxOtpPreview?: string;
+}
+
+export interface DataCorrectionRequestRecord {
+  id: string;
+  personnelId: string;
+  personnelName?: string;
+  requesterUserId: string;
+  requesterName: string;
+  fieldName: string;
+  currentValue: string;
+  requestedValue: string;
+  reason: string;
+  evidenceFileId: string | null;
+  status: 'menunggu' | 'disetujui' | 'ditolak';
+  decidedBy: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export type { BannerLinkType, BannerStatus, PublicBannerRecord } from './banners';
+
 
 
 

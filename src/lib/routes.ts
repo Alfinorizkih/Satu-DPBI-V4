@@ -56,10 +56,15 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p === '/hak-cipta' ||
     p === '/pemeliharaan' ||
     p === '/login' ||
+    p === '/forgot-password' ||
     p === '/lupa-password' ||
     p === '/reset-password' ||
+    p === '/reset-sandi' ||
+    p === '/admin-access' ||
+    p === '/superadmin-access' ||
     p === '/aktivasi' ||
     p === '/aktivasi-akun' ||
+    p === '/aktivasi-undangan' ||
     p === '/verifikasi-undangan'
   );
 }
@@ -105,7 +110,7 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/bantuan' || p === '/pusat-bantuan') return { kind: 'help', title: 'Pusat Bantuan & Panduan' };
   if (p === '/kendala' || p === '/lapor-error') return { kind: 'support', title: 'Pusat Kendala & Laporan Error' };
   if (p === '/privasi') return { kind: 'legal', section: 'privasi', title: 'Kebijakan Privasi & Data Pelajar' };
-  if (p === '/ketentuan' || p === '/hak-cipta') return { kind: 'legal', section: 'ketentuan', title: 'Hak Cipta & Ketentuan Penggunaan' };
+  if (p === '/ketentuan' || p === '/hak-cipta') return { kind: 'legal', section: 'ketentuan', title: 'Ketentuan Penggunaan & Tata Kelola' };
 
   // System & Governance sub-routes
   if (p === '/sistem') return { kind: 'system', module: 'sistem', title: 'Kontrol Sistem, Storage & Backup', initialTab: 'storage' };

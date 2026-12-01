@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,10 +12,12 @@ const DATA_ROOT = process.env.SATU_DPBI_DATA_ROOT
   : process.cwd();
 const DATA_DIR = path.resolve(DATA_ROOT, 'data');
 export const PRIVATE_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'private');
+export const PUBLIC_BANNERS_DIR = path.resolve(DATA_ROOT, 'storage', 'public_banners');
 export const BACKUP_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'backups');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+fs.mkdirSync(PUBLIC_BANNERS_DIR, { recursive: true });
 fs.mkdirSync(BACKUP_STORAGE_DIR, { recursive: true });
 
 export const DB_PATH = path.join(
@@ -1143,7 +1146,131 @@ function initSchema(db: DatabaseSync): void {
     "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('require_sekretariat_duta_review', 'true', ?)"
   ).run(migNow);
 
-  // Record schema migration versions cleanly (1..14)
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_title', 'Portal Sedang Dalam Pemeliharaan Terjadwal', ?)"
+  ).run(migNow);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_eta', 'Segera selesai sesuai jadwal pemeliharaan', ?)"
+  ).run(migNow);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_contact', 'sekretariat@dpbi.or.id', ?)"
+  ).run(migNow);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_block_public', 'false', ?)"
+  ).run(migNow);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS public_banners (
+      id TEXT PRIMARY KEY,
+      internal_title TEXT NOT NULL,
+      alt_text TEXT NOT NULL,
+      desktop_image_url TEXT NOT NULL,
+      mobile_image_url TEXT,
+      link_type TEXT NOT NULL DEFAULT 'none',
+      link_target TEXT,
+      status TEXT NOT NULL DEFAULT 'draft',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      starts_at TEXT,
+      ends_at TEXT,
+      created_by TEXT,
+      updated_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_public_banners_status_order ON public_banners(status, sort_order);
+
+    CREATE TABLE IF NOT EXISTS otp_challenges (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 5,
+      ip_address TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      resend_available_at TEXT NOT NULL,
+      verified_at TEXT,
+      invalidated_at TEXT,
+      delivery_mode TEXT NOT NULL DEFAULT 'sandbox_outbox',
+      delivery_status TEXT NOT NULL DEFAULT 'terantre_outbox',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_otp_challenges_user_active ON otp_challenges(user_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS data_correction_requests (
+      id TEXT PRIMARY KEY,
+      personnel_id TEXT NOT NULL,
+      requester_user_id TEXT NOT NULL,
+      requester_name TEXT NOT NULL,
+      field_name TEXT NOT NULL,
+      current_value TEXT NOT NULL,
+      requested_value TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      evidence_file_id TEXT,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      decided_by TEXT,
+      decision_note TEXT,
+      decided_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_data_correction_requests_status ON data_correction_requests(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS document_history (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_document_history_doc ON document_history(document_id, created_at);
+  `);
+
+  addColumnIfMissing('documents', 'source_type', "TEXT NOT NULL DEFAULT 'file'");
+  addColumnIfMissing('documents', 'external_url', 'TEXT');
+  addColumnIfMissing('documents', 'verification_status', "TEXT NOT NULL DEFAULT 'terverifikasi'");
+  addColumnIfMissing('documents', 'verified_by', 'TEXT');
+  addColumnIfMissing('documents', 'verified_at', 'TEXT');
+  addColumnIfMissing('documents', 'soft_deleted_at', 'TEXT');
+
+  addColumnIfMissing('import_batches', 'file_checksum', 'TEXT');
+  addColumnIfMissing('import_batches', 'invitations_created_count', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('announcements', 'role_targets_json', 'TEXT');
+  addColumnIfMissing('announcements', 'send_email', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('email_campaigns', 'processing_duration_ms', 'INTEGER');
+
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('otp_required', 'true', ?)"
+  ).run(migNow);
+
+  // Migration 17: Trusted Devices & Maintenance Audit Metadata
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS trusted_devices (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      device_label TEXT NOT NULL,
+      ip_address TEXT NOT NULL,
+      user_agent TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      last_used_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON trusted_devices(user_id, revoked_at);
+  `);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_started_at', '', ?)"
+  ).run(migNow);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_started_by', '', ?)"
+  ).run(migNow);
+
+  // Record schema migration versions cleanly (1..17)
   const migStmt = db.prepare('INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)');
   migStmt.run(1, 'baseline_satu_dpbi_v4', migNow);
   migStmt.run(2, 'security_hardening_file_grants_and_24h_session_cap', migNow);
@@ -1159,6 +1286,9 @@ function initSchema(db: DatabaseSync): void {
   migStmt.run(12, 'idempotency_optimistic_concurrency_and_soft_delete', migNow);
   migStmt.run(13, 'user_preferences_and_accessibility', migNow);
   migStmt.run(14, 'master_directive_email_attachments_queue_lifecycle_policy', migNow);
+  migStmt.run(15, 'public_promotional_banners_and_visual_overhaul', migNow);
+  migStmt.run(16, 'otp_login_batch100_document_lifecycle_maintenance_lock', migNow);
+  migStmt.run(17, 'trusted_devices_maintenance_404_dual_logo_email', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {
@@ -1180,7 +1310,7 @@ export function cleanupSqliteSidecarFiles(dbPath: string): void {
 
 export function nextReferenceNumber(
   db: DatabaseSync,
-  category: 'PROP' | 'LKL' | 'LKW' | 'AKUN' | 'DOC' | 'TGS' | 'ADU' | 'INS' | 'PERS' | 'HND' | 'SURAT' | 'PROG' | 'TIKET',
+  category: 'PROP' | 'LKL' | 'LKW' | 'AKUN' | 'DOC' | 'TGS' | 'ADU' | 'INS' | 'PERS' | 'HND' | 'SURAT' | 'PROG' | 'TIKET' | 'DUTA',
   year: number = new Date().getFullYear()
 ): string {
   db.exec('SAVEPOINT next_ref_sp;');
@@ -1203,10 +1333,35 @@ export function nextReferenceNumber(
       );
     }
     db.exec('RELEASE SAVEPOINT next_ref_sp;');
+    if (category === 'DUTA') {
+      return `DPBI-${year}-${String(nextSeq).padStart(4, '0')}`;
+    }
     return `DPBI/${category}/${year}/${String(nextSeq).padStart(4, '0')}`;
   } catch (err) {
     db.exec('ROLLBACK TO SAVEPOINT next_ref_sp;');
     db.exec('RELEASE SAVEPOINT next_ref_sp;');
     throw err;
   }
+}
+
+/**
+ * Assigns a formal DPBI-YYYY-XXXX member number strictly for Duta & Alumni roles.
+ * Non-Duta structural personnel receive a unique internal staff key (STAF-...) to satisfy DB uniqueness
+ * without assigning or displaying a Duta membership number.
+ */
+export function assignPersonnelMemberCode(
+  db: DatabaseSync,
+  roleCode: string,
+  refNo: string,
+  year: number = new Date().getFullYear()
+): string {
+  if (roleCode !== 'duta' && roleCode !== 'alumni') {
+    return `STAF-${refNo}`;
+  }
+  for (let i = 0; i < 20; i += 1) {
+    const candidate = nextReferenceNumber(db, 'DUTA', year);
+    const exists = db.prepare('SELECT id FROM personnel WHERE member_number = ?').get(candidate);
+    if (!exists) return candidate;
+  }
+  return `DPBI-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }

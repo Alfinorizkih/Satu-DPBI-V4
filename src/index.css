@@ -64,15 +64,15 @@
 
 /* Minimal Institutional Dashboard subtle glassmorphism surfaces */
 .glass-surface {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(226, 232, 240, 0.95);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 6px 20px -8px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 24px -12px rgba(15, 23, 42, 0.06);
 }
 
 .dark .glass-surface {
-  background: rgba(15, 23, 42, 0.88);
+  background: rgba(15, 23, 42, 0.9);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(51, 65, 85, 0.72);
@@ -80,22 +80,81 @@
 }
 
 .glass-sidebar {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
 .dark .glass-sidebar {
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(15, 23, 42, 0.95);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+/* Compositor-only motion grammar (transform & opacity only) */
+@keyframes sdpbi-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sdpbi-char-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.motion-page-enter {
+  animation: sdpbi-fade-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-char-float {
+  animation: sdpbi-char-float 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.motion-card {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.motion-card:hover {
+  transform: translateY(-2px);
+}
+
+.motion-cta {
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.motion-cta:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .motion-card:hover,
+  .motion-cta:active:not(:disabled) {
+    transform: none !important;
   }
 }
 
@@ -110,6 +169,8 @@
 }
 
 .a4-sheet {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   max-width: 210mm;
   margin-left: auto;
@@ -121,6 +182,24 @@
 .a4-sheet.landscape {
   max-width: 297mm;
   page: a4-landscape;
+}
+
+.a4-watermark-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: url('/assets/aistudio/assets-pattern_b40affe5.png');
+  background-repeat: repeat;
+  background-size: 165px 165px;
+  opacity: 0.055;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.a4-sheet > *:not(.a4-watermark-layer) {
+  position: relative;
+  z-index: 1;
 }
 
 @media print {
@@ -150,6 +229,9 @@
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+  }
+  .a4-watermark-layer {
+    opacity: 0.055 !important;
   }
   table.a4-table thead {
     display: table-header-group;

@@ -1,104 +1,49 @@
 # Security Summary
 
-**Reviewed Files**: 22
-**Issues Resolved**: 8
+Audit keamanan aplikasi **SATU DPBI** dilaksanakan pada lapisan backend Express + SQLite dan frontend React + TypeScript dengan ruang lingkup pengendalian autentikasi 2 langkah, otorisasi RBAC lintas peran dan provinsi, integritas data keanggotaan, pengelolaan email massal, impor CSV massal, serta pencegahan SSRF/XSS pada dokumen dan spanduk promosi publik.
 
-### Issues Resolved
-| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
-|---|---|---|---|---|---|---|
-| Login Rate Limiting Reset | `server/security.ts` | 39 | Login failure throttling reset the attempt counter when `lockedUntil === 0` because `now - 0 > 5 * 60 * 1000` always evaluated true, preventing lockouts after repeated wrong passwords. | High | Fixed | Added `lastAttemptAt` tracking to each failure record so expired lockouts only clear when `lockedUntil > 0` or after 15 minutes of inactivity. |
-| SQLite Nested Transaction Lock in Reference Generator | `server/db.ts` | 1048 | `nextReferenceNumber()` issued `BEGIN IMMEDIATE` / `COMMIT`, failing with `cannot start a transaction within a transaction` when called inside `accept-invitation` or `personnel/import` atomic transactions. | High | Fixed | Converted `nextReferenceNumber()` to use SQLite `SAVEPOINT next_ref_sp` / `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT` so sequence increments remain atomic inside outer transactions. |
-| Self-Approval Bypass Prevention | `server/routes_workflow_email.ts` | 64 | Reviewers could potentially approve submissions linked to their own `userId` or `personnelId` across multi-stage workflows. | High | Fixed | Added strict server-side self-approval guard returning `HTTP 403` when the reviewer matches the submission applicant or linked personnel record. |
-| Duplicate Personnel Account Linking | `server/routes_modules.ts` | 145 | Linking an existing personnel profile to a new login account without duplicate checks risked silent multiple credentials for one member. | Medium | Fixed | Added `HTTP 409` duplicate-account guard on `link_existing` mode unless `allowMultipleAccounts` is explicitly authorized by Super Admin. |
-| Outgoing Coordinator Session Persistence After Handover | `server/routes_modules.ts` | 520 | Approving a regional coordinator handover updated province metadata without terminating active sessions of the outgoing coordinator. | Medium | Fixed | Added automatic `user_sessions` revocation for `outgoing_user_id` and closed active `org_position_history` tenure upon handover approval. |
-| SQLite WAL Backup & Restore Consistency | `server/routes_modules.ts` | 810 | Copying the active `.db` file directly risked missing uncheckpointed `-wal` frames or leaving stale `-wal`/`-shm` sidecars on restore. | Medium | Fixed | Switched backups to atomic SQLite `VACUUM INTO` snapshots with SHA-256 checksums and cleaned `-wal`/`-shm` files on verified restore. |
-| Proposal Approval Task Creation | `server/workflow.ts` | 148 | Approving a proposal omitted the required `creator_id` column when inserting automatic follow-up tasks. | Medium | Fixed | Bound `approver.id` for `creator_id` alongside `approver.fullName` in `onProposalApproved`. |
-| Email Template Variable & CSV Export Safety | `server/email.ts` | 228 | Outgoing campaign templates and CSV log exports required strict placeholder validation and spreadsheet formula escaping before bulk delivery. | Medium | Fixed | Enforced 11-variable allowlisted checks via `validateEmailTemplatePlaceholders` and wrapped exported CSV cells with `csvSafeCell`. |
+## Safeguards Implemented
 
-### Safeguards Verified
-| Area | File | How It's Protected |
-|---|---|---|
-| Password & Token Storage | `server/security.ts` | Uses random 16-byte salts with `scryptSync` and constant-time comparison (`timingSafeEqual`); session, invitation, and reset tokens are stored as SHA-256 digests. |
-| Session Policy & Admin Revocation | `server/security.ts`, `server/routes_modules.ts` | Session TTL is capped at 24 hours (`Math.min(24, ...)`), idle timeouts invalidate sessions with HTTP 419, role/status updates purge user sessions, and admins can inspect or force-logout active sessions per user. |
-| Maintenance Write-Lock | `server/security.ts`, `server.ts` | `requireNotInMaintenance` rejects non-Super Admin mutating requests (`POST`/`PUT`/`PATCH`/`DELETE`) with `HTTP 503` while allowing read/health inspection. |
-| Provincial Scope & Role Isolation | `src/lib/rbac.ts`, `server/security.ts` | Enforces server-side permissions (`requirePermission`) and provincial boundaries (`hasScopedPermission`) across proposals, LKL, coordinator reports, correspondence, and delegations. |
-| Private File Access Control | `server/security.ts`, `server/routes.ts` | Validates uploaded file magic bytes, stores files outside the web root with canonical path containment checks (`startsWith(PRIVATE_STORAGE_DIR)`), and verifies record/province ownership on every download or preview. |
-| Parameterized Database Queries | `server/*.ts` | All SQLite queries bind user inputs through prepared statement placeholders (`?`). |
-| Dependency Security | `bun.lock` | `bun audit` checked 341 packages with 0 known vulnerabilities. |
+1. **Otentikasi 2 Langkah OTP & Manajemen Sesi (`server/routes.ts`, `server/security.ts`, `server/db.ts`)**
+   - Login kredensial (`/api/auth/login`) memverifikasi kata sandi *scrypt* dan menerbitkan tantangan OTP 6 digit acak secara kriptografis (`crypto.randomInt`) yang disimpan sebagai hash SHA-256 (`otp_hash`) di tabel `otp_challenges`.
+   - Kode OTP dibatasi sekali pakai (`consumed_at`), masa berlaku 5 menit (`expires_at`), batas maksimal 5 percobaan (`attempts`), serta pembatalan kode lama saat pengiriman ulang (`resend` dengan jeda tunggu 45 detik).
+   - Toggle kebijakan `otp_required` pada `system_settings` dikontrol oleh administrator berwenang dan tercatat pada `audit_logs`.
+   - Sesi dibatasi maksimal 24 jam (`session_ttl_hours`) dengan cookie `HttpOnly`, `SameSite=Lax`, serta dukungan pencabutan sesi aktif per perangkat atau massal.
+   - Pratinjau kode OTP uji (`sandboxOtpPreview`) hanya dikembalikan ketika `IS_DEMO_MODE` aktif dan SMTP belum dikonfigurasi.
 
----
+2. **Kontrol Akses (RBAC) & Batas Wilayah (`src/lib/rbac.ts`, `server/routes_modules.ts`)**
+   - Pemisahan kewenangan antarperan (`super_admin`, `wakil_super_admin`, `penanggung_jawab`, `pengurus_nasional`, `sekretariat_nasional`, `koordinator_wilayah`, `duta`, `alumni`) ditegakkan pada setiap rute API melalui middleware `requireAuth`, `requirePermission`, dan pemeriksaan ruang lingkup provinsi (`hasScopedPermission`).
+   - Pengawasan akun `last Super Admin` mencegah penurunan atau pengarsipan Super Admin terakhir.
+   - Penolakan persetujuan diri sendiri (*self-approval*) mengembalikan HTTP `403`.
+
+3. **Kunci Identitas Inti & Alur Koreksi Data (`server/routes_modules.ts`, `src/pages/PersonnelPage.tsx`)**
+   - Bidang identitas inti personel (`full_name`, `email`, `member_number`, `role`) dikunci terhadap pengeditan langsung oleh selain administrator nasional yang berwenang.
+   - Operator wilayah atau pemilik profil mengajukan perubahan lewat `/api/data-correction-requests`; administrator nasional menyetujui atau menolak secara atomik melalui `/api/data-correction-requests/:id/decide` yang langsung memperbarui profil sekaligus menulis log audit.
+
+4. **Keamanan Impor CSV & Pusat Email (`server/routes_workflow_email.ts`, `server/email.ts`, `src/lib/domain.ts`)**
+   - Pratinjau impor CSV (`/api/personnel/import/preview`) memvalidasi baris sebelum eksekusi, menghitung *checksum* SHA-256 berkas, menolak unggahan ulang berkas identik tanpa persetujuan eksplisit (HTTP `409`), memblokir eskalasi peran `super_admin` melalui CSV, dan menyediakan ekspor baris gagal yang disanitasi menggunakan `csvSafeCell` terhadap injeksi formula spreadsheet (`=`, `+`, `-`, `@`).
+   - Pengiriman email massal dibatasi maksimal 100 penerima per batch (`batchLimit: 100`) melalui `resolveEmailAudience`, memvalidasi placeholder hanya dari 22 variabel resmi (`ALLOWED_EMAIL_VARIABLES`), meng-*escape* seluruh nilai variabel HTML via `renderEmailTemplate(..., { htmlEscape: true })`, serta memantau progres antrean melalui `/api/email/campaigns/:id/progress`.
+
+5. **Pencegahan SSRF & XSS pada Dokumen, Pengumuman, & Banner Publik (`server/routes_modules.ts`, `src/lib/banner.ts`)**
+   - Dokumen bertipe tautan eksternal (`gdrive_link`) divalidasi ketat terhadap daftar domain resmi Google Drive/Docs (`drive.google.com`, `docs.google.com`), memblokir protokol non-HTTPS maupun alamat IP privat/metadata seperti `169.254.169.254` (HTTP `422`).
+   - Pengunggahan aset banner memverifikasi *magic bytes* gambar pada sisi server dan tautan aksi disanitasi dari skema berbahaya (`javascript:`, `data:`).
+   - Pengumuman terarah (`roleTargets`, `provinceCode`) melakukan *fan-out* notifikasi secara idempoten berdasarkan peran dan wilayah target yang sah.
 
 ## PoC Verification
 
-### Repeated Failed Login Lockout Bypass
+Seluruh kontrol keamanan dan alur fungsional diverifikasi melalui uji unit (`src/lib/domain.test.ts`) serta uji integrasi API terhadap aplikasi Express + SQLite aktual (`server/api.security.test.ts`):
 
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Broken Brute-Force Throttling Reset |
-| Impact | High |
-| Affected File | `server/security.ts:32-54` |
-| Test Scenario | Send 6 consecutive `POST /api/auth/login` requests with wrong passwords for `duta.jabar@simulasi.dpbi.or.id`. |
-
-#### How It Was Fixed
-Added `lastAttemptAt` to the in-memory throttle record in `server/security.ts` and guarded the cleanup condition in `checkLoginThrottle` so active failure counts under 5 attempts are preserved until either a temporary lockout expires or 15 minutes pass without attempts.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Wrong-password requests 1 through 5 hit `POST /api/auth/login` (`server/routes.ts`) | `checkLoginThrottle` preserves existing failure count |
-| 2 | Each failure increments `rec.count` and updates `rec.lastAttemptAt` in `recordLoginFailure` | At attempt 5, `rec.lockedUntil` is set into the future |
-| 3 | Attempt 6 checks `rec.lockedUntil > now` | Request is rejected with **HTTP 429** and `Retry-After` guidance |
-
-#### Conclusion
-**Fix Verified** — Verified in `server/api.security.test.ts` (`Auth, session policy bounds (<= 24h), admin session inspection/revocation, and login failure lockout`), where the 6th consecutive failed login consistently receives HTTP `429`.
-
----
-
-### Nested Transaction Error During Invitation Acceptance & Bulk Personnel Import
-
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | SQLite Nested Transaction Failure |
-| Impact | High |
-| Affected File | `server/db.ts:1048-1079` |
-| Test Scenario | Accept an invitation (`POST /api/auth/accept-invitation`) or bulk import personnel (`POST /api/personnel/import`) while an outer `BEGIN IMMEDIATE` transaction is open. |
-
-#### How It Was Fixed
-Replaced inner `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` statements inside `nextReferenceNumber()` with `SAVEPOINT next_ref_sp`, `RELEASE SAVEPOINT next_ref_sp`, and `ROLLBACK TO SAVEPOINT next_ref_sp`.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | `accept-invitation` or `personnel/import` begins outer `BEGIN IMMEDIATE` transaction | Outer lock acquired |
-| 2 | `nextReferenceNumber(db, 'PERS')` acquires `SAVEPOINT next_ref_sp` and increments sequence | Unique `DPBI/PERS/YYYY/XXXX` returned safely |
-| 3 | Outer handler commits transaction and returns generated record | **HTTP 200** with atomic sequence consistency |
-
-#### Conclusion
-**Fix Verified** — Verified in `server/api.security.test.ts` (`v4.1.0 Personnel Import + duplicate rejection + batch rollback, Invitation Lifecycle, and 3 User Link Modes`), passing all 26 automated tests.
-
----
-
-### Cross-Province Coordinator & Duta Object Access Control
-
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Cross-Scope Authorization Check |
-| Impact | High |
-| Affected File | `server/security.ts` |
-| Test Scenario | `koordinator_wilayah` for Jawa Barat attempts to review a proposal in Bali (`POST /api/proposals/:id/decide`), and `duta` attempts to download another user's private uploaded file (`GET /api/files/:id`). |
-
-#### How It Was Fixed
-Every regional action validates `hasScopedUserPermission` against the record's `province_code`, and file endpoints invoke `canAccessStoredFile` with audit logging (`ACCESS_DENIED_IDOR`).
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Requests reach `POST /api/proposals/:id/decide` or `GET /api/files/:id` | Session authenticated via `requireAuth` |
-| 2 | `hasScopedUserPermission` and `canAccessStoredFile` compare user role, ownership, province, and active delegations | Foreign province or foreign file ownership fails check |
-| 3 | Handler logs denial and aborts access | **HTTP 403** returned cleanly |
-
-#### Conclusion
-**Fix Verified** — Verified by `server/api.security.test.ts`, where cross-province review and cross-user private file download both return HTTP `403` and only succeed when an explicit province-scoped delegation is active.
+- **Uji Unit (`npm test`)**: `24 / 24` skenario lulus (`pass 24`, `fail 0`), mencakup validasi 22 variabel email, sanitasi formula `csvSafeCell`, *escape* HTML `escapeHtml`, pengurai CSV RFC-4180, batas wewenang `hasScopedPermission`, sanitasi tautan banner, dan batasan 4 tab navigasi seluler berdasarkan RBAC.
+- **Uji Integrasi Keamanan & Fungsional API (`npx --yes tsx --test server/api.security.test.ts`)**: `13 / 13` skenario lulus (`pass 13`, `fail 0`), mencakup:
+  - *Subtest 1*: Pembatasan durasi sesi <= 24 jam, pencabutan sesi aktif, dan penguncian kegagalan login.
+  - *Subtest 2*: Penegakan batas IDOR & lintas provinsi antara Duta dan Koordinator Wilayah.
+  - *Subtest 4–5*: Pencegahan duplikasi penerima email, validasi placeholder, jeda/lanjut antrean, ekspor CSV aman formula.
+  - *Subtest 6, 9, 11*: Impor CSV personel dengan *rollback* batch, penolakan eskalasi peran CSV, penguncian Super Admin terakhir, *masking* nomor anggota per peran, serta pencetakan dokumen ber-*watermark*.
+  - *Subtest 12*: CRUD *promotional header banner*, pemeriksaan *magic bytes*, pemblokiran tautan XSS.
+  - *Subtest 13 (`v4.5.0 Final Audit`)*:
+    - Uji siklus OTP 2 langkah penuh: penolakan OTP salah hingga penguncian percobaan ke-5 (`423`/`429`), batas jeda kirim ulang 45 detik (`429`), pembatalan OTP lama saat kode baru diterbitkan, penolakan kode kedaluwarsa, verifikasi kode terbaru (`200`), penolakan *replay* kode yang sudah terpakai (`401`/`409`), serta pengubahan toggle `otp_required`.
+    - Uji *Core Identity Lock* (HTTP `403` saat pihak non-admin nasional mencoba mengubah identitas inti langsung) dan persetujuan pengajuan koreksi data (`/api/data-correction-requests`).
+    - Uji pratinjau CSV dengan *checksum* SHA-256 dan pemblokiran impor ganda (`409`).
+    - Uji batas batch 100 penerima pada `/api/email/audience-preview` (`totalMatched: 105`, `selectedCount: 100`, `truncatedByLimit: true`, `batchLimit: 100`) dan pelacakan progres `/api/email/campaigns/:id/progress`.
+    - Uji pemblokiran SSRF/domain eksternal pada dokumen Google Drive (`https://169.254.169.254/latest/meta-data` -> `422`, `https://evil-site.example/doc.pdf` -> `422`, tautan Drive resmi -> `201`), verifikasi dokumen, dan riwayat dokumen.
+    - Uji *fan-out* pengumuman terarah berdasarkan `roleTargets` dan `provinceCode`.

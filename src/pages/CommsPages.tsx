@@ -12,8 +12,17 @@ import {
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, GlassCard, LoadingSkeleton, Modal } from '../components/ui/Primitives';
-import { formatTanggalIndonesia } from '../lib/rbac';
-import type { NotificationRecord, TaskRecord } from '../lib/types';
+import { INDONESIA_PROVINCES } from '../lib/provinces';
+import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
+import type { NotificationRecord, RoleCode, TaskRecord } from '../lib/types';
+
+const TARGETABLE_ROLES: RoleCode[] = [
+  'pengurus_nasional',
+  'sekretariat_nasional',
+  'koordinator_wilayah',
+  'duta',
+  'alumni',
+];
 
 export function AnnouncementsPage() {
   const { user, can, notify } = useAuth();
@@ -21,7 +30,16 @@ export function AnnouncementsPage() {
   const [scopeTab, setScopeTab] = useState<'semua' | 'nasional' | 'wilayah' | 'angkatan'>('semua');
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ title: '', body: '', scope: 'nasional', priority: 'normal', isPublic: false });
+  const [form, setForm] = useState({
+    title: '',
+    body: '',
+    scope: 'nasional',
+    provinceCode: '',
+    priority: 'normal',
+    isPublic: false,
+    roleTargets: [] as RoleCode[],
+    sendEmail: false,
+  });
   const canPublishPublic = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(
     user?.role || ''
   );
@@ -40,10 +58,33 @@ export function AnnouncementsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiPost('/api/announcements', form);
-      notify('Pengumuman diterbitkan.', 'success');
+      const res = await apiPost<{ ok: boolean; notifiedCount?: number }>('/api/announcements', {
+        title: form.title,
+        body: form.body,
+        scope: form.scope,
+        provinceCode: form.scope === 'wilayah' && form.provinceCode ? form.provinceCode : null,
+        priority: form.priority,
+        isPublic: form.isPublic,
+        roleTargets: form.roleTargets,
+        sendEmail: form.sendEmail,
+      });
+      notify(
+        res.notifiedCount
+          ? `Pengumuman diterbitkan & notifikasi dikirim ke ${res.notifiedCount} pengguna.`
+          : 'Pengumuman diterbitkan.',
+        'success'
+      );
       setOpen(false);
-      setForm({ title: '', body: '', scope: 'nasional', priority: 'normal', isPublic: false });
+      setForm({
+        title: '',
+        body: '',
+        scope: 'nasional',
+        provinceCode: '',
+        priority: 'normal',
+        isPublic: false,
+        roleTargets: [],
+        sendEmail: false,
+      });
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menerbitkan pengumuman.', 'error');
@@ -73,7 +114,7 @@ export function AnnouncementsPage() {
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Pusat Pengumuman</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Informasi resmi berjenjang: Nasional, Wilayah Provinsi, dan Angkatan.
+            Informasi resmi berjenjang: Nasional, Wilayah Provinsi, dan Angkatan dengan distribusi notifikasi tertarget.
           </p>
         </div>
         {can('pengumuman', 'create') && (
@@ -197,6 +238,46 @@ export function AnnouncementsPage() {
               </select>
             </div>
           </div>
+
+          {form.scope === 'wilayah' && (
+            <div>
+              <label className="block font-semibold mb-1">Provinsi Target</label>
+              <select
+                value={form.provinceCode}
+                onChange={(e) => setForm({ ...form, provinceCode: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="">Seluruh Provinsi</option>
+                {INDONESIA_PROVINCES.map((p) => (
+                  <option key={p.code} value={p.code}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <span className="block font-semibold mb-1.5">Target Role Notifikasi (Kosongkan untuk semua role sesuai lingkup)</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {TARGETABLE_ROLES.map((r) => (
+                <label key={r} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={form.roleTargets.includes(r)}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        roleTargets: e.target.checked
+                          ? [...prev.roleTargets, r]
+                          : prev.roleTargets.filter((x) => x !== r),
+                      }))
+                    }
+                  />
+                  <span>{ROLE_LABELS[r]}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div>
             <label className="block font-semibold mb-1">Isi Pengumuman *</label>
             <textarea
@@ -207,8 +288,18 @@ export function AnnouncementsPage() {
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
             />
           </div>
+
+          <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={form.sendEmail}
+              onChange={(e) => setForm({ ...form, sendEmail: e.target.checked })}
+            />
+            <span>Kirim notifikasi email ke target penerima aktif</span>
+          </label>
+
           {canPublishPublic && (
-            <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-300">
+            <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={form.isPublic}
@@ -697,7 +788,11 @@ export function NotificationsPage() {
 
       <GlassCard className="p-5 divide-y divide-slate-200/70 dark:divide-slate-800">
         {filtered.length === 0 ? (
-          <EmptyState title="Tidak ada notifikasi" description="Semua pemberitahuan pada kategori ini telah ditindaklanjuti." />
+          <EmptyState
+            variant="notification"
+            title="Tidak ada notifikasi"
+            description="Semua pemberitahuan pada kategori ini telah ditindaklanjuti."
+          />
         ) : (
           filtered.map((n) => (
             <div key={n.id} className="py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">

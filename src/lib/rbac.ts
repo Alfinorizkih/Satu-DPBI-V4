@@ -669,6 +669,8 @@ export const ALLOWED_EMAIL_VARIABLES = [
   'nama_pemeriksa',
   'nama_organisasi',
   'referensi',
+  'jumlah_notifikasi',
+  'kode_otp',
 ] as const;
 
 export function escapeHtml(value: string): string {

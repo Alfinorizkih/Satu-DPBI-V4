@@ -49,6 +49,15 @@ import {
   type GeoJsonFeature,
 } from './geojson';
 import { isPublicWebsitePath, matchPrivateRoute, normalizePathname, resolveBaseNavPath } from './routes';
+import {
+  computeEffectiveBannerStatus,
+  filterActivePublicBanners,
+  resolveBannerHref,
+  sanitizeBannerImageUrl,
+  sanitizeBannerLink,
+  type PublicBannerRecord,
+} from './banners';
+import { resolveMobileBottomTabs } from './navigation';
 import type { DelegationRecord, RegencyRecord } from './types';
 
 test('supports all 38 official Indonesian provinces', () => {
@@ -386,7 +395,7 @@ test('Clean parameterized router resolves public paths, CMS route, deep links, a
   assert.deepEqual(matchPrivateRoute('/hak-cipta'), {
     kind: 'legal',
     section: 'ketentuan',
-    title: 'Hak Cipta & Ketentuan Penggunaan',
+    title: 'Ketentuan Penggunaan & Tata Kelola',
   });
   assert.equal(matchPrivateRoute('/pusat-bantuan')?.kind, 'help');
 });
@@ -494,8 +503,8 @@ test('Approval Center and Email Center routes and BASE_ROLE_PERMISSIONS enforce 
   assert.equal(BASE_ROLE_PERMISSIONS.alumni.email, undefined);
 });
 
-test('v4.1.0: supports all 20 email template variables, Flagship Program & Persuratan routes/RBAC, and SURAT/PROG numbers', () => {
-  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 20);
+test('v4.1.0: supports all 22 email template variables, Flagship Program & Persuratan routes/RBAC, and SURAT/PROG numbers', () => {
+  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 22);
   assert.deepEqual(
     [...ALLOWED_EMAIL_VARIABLES],
     [
@@ -519,12 +528,14 @@ test('v4.1.0: supports all 20 email template variables, Flagship Program & Persu
       'nama_pemeriksa',
       'nama_organisasi',
       'referensi',
+      'jumlah_notifikasi',
+      'kode_otp',
     ]
   );
   const allVarsTemplate = ALLOWED_EMAIL_VARIABLES.map((v) => `{{${v}}}`).join(' | ');
   const check = validateEmailTemplatePlaceholders(allVarsTemplate);
   assert.equal(check.valid, true);
-  assert.equal(check.variables.length, 20);
+  assert.equal(check.variables.length, 22);
 
   assert.equal(formatReferenceNumber('SURAT', 2026, 7), 'DPBI/SURAT/2026/0007');
   assert.equal(formatReferenceNumber('PROG', 2026, 3), 'DPBI/PROG/2026/0003');
@@ -665,5 +676,164 @@ test('v4.2.0: Zero-Confusion guidance helpers resolve page help, normalize scale
   assert.deepEqual(calculateChecklistCompleteness([]), { completed: 0, total: 0, percent: 100 });
 });
 
+test('v4.3.0: /reset-sandi and /aktivasi-undangan are recognized as public website auth routes', () => {
+  assert.equal(isPublicWebsitePath('/reset-sandi'), true);
+  assert.equal(isPublicWebsitePath('/aktivasi-undangan'), true);
+  assert.equal(isPublicWebsitePath('/lupa-password'), true);
+  assert.equal(matchPrivateRoute('/reset-sandi'), null);
+  assert.equal(matchPrivateRoute('/aktivasi-undangan'), null);
+});
+
+test('v4.4.0: banner link & image sanitization blocks XSS and computes schedule lifecycles accurately', () => {
+  assert.equal(sanitizeBannerLink('external', 'javascript:alert(1)').valid, false);
+  assert.equal(sanitizeBannerLink('external', 'data:text/html,<script>').valid, false);
+  assert.equal(sanitizeBannerLink('internal', '//evil.example/steal').valid, false);
+  assert.deepEqual(sanitizeBannerLink('internal', '/wilayah'), {
+    valid: true,
+    normalizedTarget: '/wilayah',
+  });
+  assert.deepEqual(sanitizeBannerLink('program', 'behind-the-culture'), {
+    valid: true,
+    normalizedTarget: '/program/behind-the-culture',
+  });
+  assert.deepEqual(sanitizeBannerLink('external', 'https://dpbi.or.id/kegiatan'), {
+    valid: true,
+    normalizedTarget: 'https://dpbi.or.id/kegiatan',
+  });
+  assert.equal(sanitizeBannerImageUrl('javascript:alert(1)').valid, false);
+  assert.equal(sanitizeBannerImageUrl('/assets/banners/banner-satu-dpbi-default.svg').valid, true);
+  assert.deepEqual(resolveBannerHref('program', 'behind-the-culture'), {
+    href: '/program/behind-the-culture',
+    external: false,
+  });
+
+  const now = '2026-11-29T12:00:00Z';
+  const banners: PublicBannerRecord[] = [
+    {
+      id: 'b-active-2',
+      internalTitle: 'Banner Urutan Kedua',
+      altText: 'Banner 2',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      mobileImageUrl: null,
+      linkType: 'internal',
+      linkTarget: '/program',
+      status: 'aktif',
+      sortOrder: 20,
+      startsAt: '2026-11-01T00:00:00Z',
+      endsAt: '2026-12-31T23:59:59Z',
+      createdBy: 'usr-super',
+      updatedBy: 'usr-super',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b-active-1',
+      internalTitle: 'Banner Urutan Pertama',
+      altText: 'Banner 1',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      mobileImageUrl: null,
+      linkType: 'internal',
+      linkTarget: '/wilayah',
+      status: 'aktif',
+      sortOrder: 5,
+      startsAt: null,
+      endsAt: null,
+      createdBy: 'usr-super',
+      updatedBy: 'usr-super',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b-scheduled',
+      internalTitle: 'Banner Terjadwal',
+      altText: 'Terjadwal',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      mobileImageUrl: null,
+      linkType: 'none',
+      linkTarget: null,
+      status: 'aktif',
+      sortOrder: 1,
+      startsAt: '2026-12-10T00:00:00Z',
+      endsAt: null,
+      createdBy: 'usr-super',
+      updatedBy: 'usr-super',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b-expired',
+      internalTitle: 'Banner Kedaluwarsa',
+      altText: 'Kedaluwarsa',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      mobileImageUrl: null,
+      linkType: 'none',
+      linkTarget: null,
+      status: 'aktif',
+      sortOrder: 2,
+      startsAt: null,
+      endsAt: '2026-11-01T00:00:00Z',
+      createdBy: 'usr-super',
+      updatedBy: 'usr-super',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'b-draft',
+      internalTitle: 'Banner Draft',
+      altText: 'Draft',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      mobileImageUrl: null,
+      linkType: 'none',
+      linkTarget: null,
+      status: 'draft',
+      sortOrder: 3,
+      startsAt: null,
+      endsAt: null,
+      createdBy: 'usr-super',
+      updatedBy: 'usr-super',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  assert.equal(computeEffectiveBannerStatus(banners[2], now), 'terjadwal');
+  assert.equal(computeEffectiveBannerStatus(banners[3], now), 'kedaluwarsa');
+  assert.equal(computeEffectiveBannerStatus(banners[4], now), 'draft');
+
+  const active = filterActivePublicBanners(banners, now);
+  assert.deepEqual(
+    active.map((b) => b.id),
+    ['b-active-1', 'b-active-2']
+  );
+});
+
+test('v4.4.0: resolveMobileBottomTabs returns strictly <= 4 role-appropriate tabs constrained by RBAC', () => {
+  const dutaPerms = resolveEffectivePermissions('duta');
+  const dutaTabs = resolveMobileBottomTabs({ role: 'duta' }, (m, a = 'view') => hasPermission(dutaPerms, m, a));
+  assert.deepEqual(
+    dutaTabs.map((t) => t.path),
+    ['/beranda', '/tugas-saya', '/proposal', '/laporan-kegiatan']
+  );
+
+  const superPerms = resolveEffectivePermissions('super_admin');
+  const superTabs = resolveMobileBottomTabs({ role: 'super_admin' }, (m, a = 'view') =>
+    hasPermission(superPerms, m, a)
+  );
+  assert.deepEqual(
+    superTabs.map((t) => t.path),
+    ['/beranda', '/dashboard', '/persetujuan', '/pengaturan']
+  );
+
+  const alumniPerms = resolveEffectivePermissions('alumni');
+  const alumniTabs = resolveMobileBottomTabs({ role: 'alumni' }, (m, a = 'view') =>
+    hasPermission(alumniPerms, m, a)
+  );
+  assert.ok(alumniTabs.length <= 4);
+  assert.ok(alumniTabs.some((t) => t.path === '/arsip'));
+  assert.equal(
+    alumniTabs.some((t) => t.path === '/persetujuan'),
+    false
+  );
+});
 
 

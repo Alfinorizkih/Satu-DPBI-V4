@@ -9,6 +9,7 @@ import type { AuthUser, DelegationRecord, ModuleCode, PermissionAction, RoleCode
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 
 const SESSION_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_sid' : 'satu_dpbi_sid';
+const TRUSTED_DEVICE_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_td' : 'satu_dpbi_td';
 const LOGIN_ATTEMPTS = new Map<string, { count: number; lockedUntil: number; lastAttemptAt: number }>();
 const GENERIC_THROTTLES = new Map<string, number[]>();
 
@@ -151,6 +152,74 @@ export function clearSessionCookie(res: Response): void {
   res.clearCookie(SESSION_COOKIE_NAME, opts);
 }
 
+export function setTrustedDeviceCookie(res: Response, rawToken: string, maxAgeMs = 30 * 24 * 60 * 60 * 1000): void {
+  res.cookie(TRUSTED_DEVICE_COOKIE_NAME, rawToken, resolveCookieOptions(maxAgeMs));
+}
+
+export function clearTrustedDeviceCookie(res: Response): void {
+  const opts = resolveCookieOptions();
+  res.clearCookie(TRUSTED_DEVICE_COOKIE_NAME, opts);
+}
+
+export function getTrustedDeviceTokenFromReq(req: Request): string | null {
+  const fromCookie = req.cookies?.[TRUSTED_DEVICE_COOKIE_NAME];
+  if (typeof fromCookie === 'string' && fromCookie.length >= 32) {
+    return fromCookie;
+  }
+  return null;
+}
+
+export function createTrustedDevice(
+  db: DatabaseSync,
+  userId: string,
+  deviceLabel: string,
+  ipAddress: string,
+  userAgent: string,
+  ttlDays = 30
+): { id: string; rawToken: string; expiresAt: string } {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = sha256(rawToken);
+  const id = crypto.randomUUID();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO trusted_devices (id, user_id, token_hash, device_label, ip_address, user_agent, expires_at, revoked_at, last_used_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+  ).run(
+    id,
+    userId,
+    tokenHash,
+    deviceLabel.slice(0, 100) || 'Perangkat Super Admin',
+    ipAddress.slice(0, 64) || '127.0.0.1',
+    userAgent.slice(0, 200),
+    expiresAt,
+    now.toISOString(),
+    now.toISOString()
+  );
+  return { id, rawToken, expiresAt };
+}
+
+export function verifyTrustedDevice(
+  db: DatabaseSync,
+  userId: string,
+  rawToken: string | null
+): { id: string; deviceLabel: string; expiresAt: string } | null {
+  if (!rawToken || rawToken.length < 32) return null;
+  const row = db
+    .prepare(
+      `SELECT id, device_label, expires_at, revoked_at
+       FROM trusted_devices
+       WHERE user_id = ? AND token_hash = ? LIMIT 1`
+    )
+    .get(userId, sha256(rawToken)) as
+    | { id: string; device_label: string; expires_at: string; revoked_at: string | null }
+    | undefined;
+  if (!row || row.revoked_at) return null;
+  if (Date.parse(row.expires_at) <= Date.now()) return null;
+  db.prepare('UPDATE trusted_devices SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+  return { id: row.id, deviceLabel: row.device_label, expiresAt: row.expires_at };
+}
+
 export function getSessionTokenFromReq(req: Request): string | null {
   const fromCookie = req.cookies?.[SESSION_COOKIE_NAME];
   if (typeof fromCookie === 'string' && fromCookie.length >= 32) {
@@ -264,11 +333,11 @@ export function resolveOptionalAuth(
     return { user: null, expiredReason: 'idle' };
   }
 
-  if (row.account_status === 'menunggu_persetujuan') {
+  if (['menunggu_persetujuan', 'menunggu_aktivasi', 'menunggu_verifikasi', 'belum_diundang'].includes(String(row.account_status))) {
     return { user: null, expiredReason: 'pending' };
   }
 
-  if (row.account_status === 'nonaktif' || row.account_status === 'terkunci') {
+  if (['nonaktif', 'terkunci', 'ditangguhkan', 'dibatalkan'].includes(String(row.account_status))) {
     clearSessionCookie(res);
     return { user: null, expiredReason: 'inactive' };
   }
@@ -334,12 +403,16 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     return;
   }
 
-  if (row.account_status === 'menunggu_persetujuan') {
-    res.status(403).json({ error: 'Akun Anda masih menunggu persetujuan Sekretariat Nasional.', code: 403, accountStatus: 'menunggu_persetujuan' });
+  if (['menunggu_persetujuan', 'menunggu_aktivasi', 'menunggu_verifikasi', 'belum_diundang'].includes(String(row.account_status))) {
+    res.status(403).json({
+      error: 'Akun Anda belum aktif atau masih menunggu verifikasi Sekretariat Nasional.',
+      code: 403,
+      accountStatus: String(row.account_status),
+    });
     return;
   }
 
-  if (row.account_status === 'nonaktif' || row.account_status === 'terkunci') {
+  if (['nonaktif', 'terkunci', 'ditangguhkan', 'dibatalkan'].includes(String(row.account_status))) {
     clearSessionCookie(res);
     res.status(403).json({ error: 'Akun dinonaktifkan atau terkunci oleh administrator.', code: 403 });
     return;
@@ -699,41 +772,112 @@ export function readAppVersion(): string {
   return cachedAppVersion;
 }
 
-const MAINTENANCE_MUTATION_EXEMPT_PATHS = new Set([
+const MAINTENANCE_EXEMPT_EXACT_PATHS = new Set([
+  '/health',
+  '/system/version',
   '/auth/login',
+  '/auth/verify-otp',
+  '/auth/resend-otp',
   '/auth/logout',
-  '/auth/demo-switch',
+  '/auth/session',
   '/auth/forgot-password',
   '/auth/reset-password',
+  '/auth/reset-password/validate',
+  '/auth/request-reset',
+  '/auth/complete-reset',
   '/auth/accept-invitation',
+  '/auth/bootstrap',
   '/system/maintenance',
 ]);
 
+function isMaintenanceExemptPath(cleanPath: string): boolean {
+  return MAINTENANCE_EXEMPT_EXACT_PATHS.has(cleanPath);
+}
+
+export interface MaintenanceSnapshot {
+  maintenanceMode: boolean;
+  maintenanceTitle: string;
+  maintenanceMessage: string;
+  maintenanceEta: string;
+  maintenanceContact: string;
+  maintenanceBlockPublic: boolean;
+  maintenanceStartedAt: string;
+  maintenanceStartedBy: string;
+}
+
+export function getMaintenanceSnapshot(db: DatabaseSync): MaintenanceSnapshot {
+  const rows = db
+    .prepare(
+      `SELECT key, value FROM system_settings
+       WHERE key IN (
+         'maintenance_mode',
+         'maintenance_title',
+         'maintenance_message',
+         'maintenance_eta',
+         'maintenance_contact',
+         'maintenance_block_public',
+         'maintenance_started_at',
+         'maintenance_started_by'
+       )`
+    )
+    .all() as { key: string; value: string }[];
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    maintenanceMode: map.get('maintenance_mode') === 'true',
+    maintenanceTitle:
+      map.get('maintenance_title') || 'Portal Sedang Dalam Pemeliharaan Terjadwal',
+    maintenanceMessage:
+      map.get('maintenance_message') ||
+      'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Halaman ini sementara tidak tersedia.',
+    maintenanceEta: map.get('maintenance_eta') || 'Segera selesai sesuai jadwal pemeliharaan',
+    maintenanceContact: map.get('maintenance_contact') || 'sekretariat@dpbi.or.id',
+    maintenanceBlockPublic: map.get('maintenance_block_public') === 'true',
+    maintenanceStartedAt: map.get('maintenance_started_at') || '',
+    maintenanceStartedBy: map.get('maintenance_started_by') || '',
+  };
+}
+
+export function isActiveSuperAdminRequest(req: Request, db: DatabaseSync): boolean {
+  const token = getSessionTokenFromReq(req);
+  if (!token) return false;
+  const actor = db
+    .prepare(
+      `SELECT u.role, u.account_status, s.expires_at
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`
+    )
+    .get(sha256(token)) as { role: string; account_status: string; expires_at: string } | undefined;
+  return Boolean(
+    actor &&
+      actor.role === 'super_admin' &&
+      actor.account_status === 'aktif' &&
+      Date.parse(actor.expires_at) >= Date.now()
+  );
+}
+
 export function requireNotInMaintenance(req: Request, res: Response, next: NextFunction): void {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+  if (['HEAD', 'OPTIONS'].includes(req.method)) {
     next();
     return;
   }
   const cleanPath = (req.path || '').replace(/\/+$/, '') || '/';
-  if (MAINTENANCE_MUTATION_EXEMPT_PATHS.has(cleanPath)) {
+  if (isMaintenanceExemptPath(cleanPath)) {
     next();
     return;
   }
   try {
     const db = getDb();
-    const row = db
-      .prepare("SELECT value FROM system_settings WHERE key = 'maintenance_mode'")
-      .get() as { value: string } | undefined;
-    if (row?.value === 'true') {
-      const msgRow = db
-        .prepare("SELECT value FROM system_settings WHERE key = 'maintenance_message'")
-        .get() as { value: string } | undefined;
-      res.status(503).json({
-        error:
-          msgRow?.value ||
-          'Sistem sedang dalam mode pemeliharaan terjadwal. Operasi tulis sementara ditangguhkan oleh Super Admin.',
-        code: 503,
-        maintenanceMode: true,
+    const snap = getMaintenanceSnapshot(db);
+    if (snap.maintenanceMode) {
+      if (isActiveSuperAdminRequest(req, db)) {
+        next();
+        return;
+      }
+
+      res.status(404).json({
+        error: 'Halaman atau layanan tidak tersedia.',
+        code: 404,
       });
       return;
     }

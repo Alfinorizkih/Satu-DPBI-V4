@@ -79,7 +79,7 @@ export function IndonesiaMap({
     let active = true;
     fetch('/maps/indonesia-38-provinces.geojson')
       .then((res) => {
-        if (!res.ok) throw new Error('Gagal memuat peta GeoJSON 38 provinsi.');
+        if (!res.ok) throw new Error('Gagal memuat peta wilayah 38 provinsi.');
         return res.json() as Promise<GeoJsonCollection<ProvFeatureProps>>;
       })
       .then((data) => {
@@ -434,10 +434,6 @@ export function IndonesiaMap({
             </p>
           )}
         </div>
-
-        <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-          Sumber batas administratif: GeoJSON 38 Provinsi &amp; Kabupaten/Kota Indonesia (BIG/BPS · Lisensi MIT / CC BY 4.0)
-        </p>
       </div>
     </div>
   );

@@ -173,6 +173,7 @@ export function ensureSeeded(db: DatabaseSync): void {
     ['eval_weight_coordination', '20'],
     ['session_ttl_hours', '24'],
     ['idle_timeout_minutes', '45'],
+    ['otp_required', 'true'],
   ];
   const sStmt = db.prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)');
   if (settingsCount === 0) {
@@ -183,45 +184,89 @@ export function ensureSeeded(db: DatabaseSync): void {
     sStmt.run('public_show_duta_count', 'true', now);
     sStmt.run('session_ttl_hours', '24', now);
     sStmt.run('idle_timeout_minutes', '45', now);
+    sStmt.run('otp_required', 'true', now);
   }
 
-  // 2b. Always seed CMS Public Contents & Help Center Articles if empty
-  const cmsCount = (db.prepare('SELECT COUNT(*) AS c FROM cms_contents').get() as { c: number }).c;
-  if (cmsCount === 0) {
-    const cmsItems: [string, string, string][] = [
-      [
-        'hero_subtitle',
-        'Duta Pelajar Berbudaya Indonesia',
-        'Program kepemimpinan pelajar independen berskala nasional yang menghubungkan generasi muda di 38 provinsi untuk berkarya melalui literasi budaya, pendidikan karakter, dan kolaborasi daerah.',
-      ],
-      [
-        'about_dpbi',
-        'Tentang Duta Pelajar Berbudaya Indonesia (DPBI)',
-        'Duta Pelajar Berbudaya Indonesia (DPBI) adalah organisasi kepemimpinan dan penggerak literasi budaya pelajar yang berdiri secara independen di Indonesia.\n\nDengan semangat "Berbudaya, Bergerak, dan Berdampak Untuk Negeri", DPBI membina pelajar SMA/SMK/MA/sederajat di 38 provinsi dan lebih dari 500 kabupaten/kota melalui masa tugas terstruktur per angkatan, pelaporan berbasis bukti, serta standar perlindungan peserta didik.',
-      ],
-      [
-        'vision_mission',
-        'Visi, Misi, dan Prinsip Tata Kelola',
-        'Visi: Mewujudkan generasi pelajar Indonesia yang berakar pada nilai budaya Nusantara, aktif bergerak di daerahnya, dan memberi dampak sosial yang terukur.\n\nMisi:\n1. Menghadirkan pembinaan terstruktur lintas 38 provinsi dan kabupaten/kota.\n2. Menyelenggarakan kegiatan literasi, edukasi, dan pelestarian budaya berbasis bukti lapangan.\n3. Menjaga integritas administrasi, keamanan data peserta didik, dan tata kelola organisasi yang akuntabel.',
-      ],
-      [
-        'official_contact',
-        'Sekretariat Nasional & Kontak Resmi',
-        'Sekretariat Nasional Duta Pelajar Berbudaya Indonesia\nEmail Resmi: sekretariat@dpbi.or.id\nPortal Administrasi: https://satu.dpbi.or.id\nJam Layanan Administrasi: Senin–Jumat, 09.00–17.00 WIB',
-      ],
-      [
-        'social_links',
-        'Kanal Informasi Resmi',
-        'Instagram: @dutapelajarberbudaya.id | YouTube: DPBI Official Nusantara | Portal Dokumentasi: SATU DPBI',
-      ],
-    ];
-    const cmsStmt = db.prepare(
-      'INSERT OR IGNORE INTO cms_contents (key, title, body, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)'
-    );
-    for (const [k, t, b] of cmsItems) {
-      cmsStmt.run(k, t, b, 'Sekretariat Nasional', now);
-    }
+  // 2b. Always seed CMS Public Contents & Help Center Articles (INSERT OR IGNORE so upgrades pick up new keys)
+  const cmsItems: [string, string, string][] = [
+    [
+      'hero_headline',
+      'Berbudaya, Bergerak, dan Berdampak Untuk Negeri.',
+      'Lihat Persebaran Wilayah',
+    ],
+    [
+      'hero_subtitle',
+      'Portal Layanan & Koordinasi Resmi DPBI',
+      'Satu pintu resmi untuk akses portal internal, panduan anggota, serta informasi sebaran layanan Duta Pelajar Berbudaya Indonesia di 38 provinsi.',
+    ],
+    [
+      'services_overview',
+      'Layanan Utama SATU DPBI',
+      'Pengelolaan proposal, laporan kegiatan, personalia 38 provinsi, arsip dokumen resmi, dan koordinasi persuratan dalam satu alur kerja.',
+    ],
+    [
+      'access_guide',
+      'Panduan Singkat Masuk Portal',
+      'Masuk dengan email resmi DPBI Anda, lalu selesaikan verifikasi kode OTP 6 digit yang dikirim ke email terdaftar untuk menjaga keamanan data organisasi.',
+    ],
+    [
+      'about_dpbi',
+      'Tentang Duta Pelajar Berbudaya Indonesia (DPBI)',
+      'Duta Pelajar Berbudaya Indonesia (DPBI) menghubungkan pelajar dan koordinator wilayah di 38 provinsi dalam satu sistem koordinasi administrasi, pelaporan kegiatan, dan arsip resmi.',
+    ],
+    [
+      'vision_mission',
+      'Visi, Misi, dan Prinsip Tata Kelola',
+      'Visi: Generasi pelajar Indonesia yang berbudaya, bergerak aktif, dan berdampak terukur di setiap provinsi.\n\nMisi:\n1. Pembinaan terstruktur lintas 38 provinsi.\n2. Pelaporan kegiatan berbasis bukti dan dokumen resmi.\n3. Tata kelola administrasi yang aman dan mudah dipahami.',
+    ],
+    [
+      'official_contact',
+      'Sekretariat Nasional & Kontak Resmi',
+      'Sekretariat Nasional DPBI · Email: sekretariat@dpbi.or.id · Layanan: Senin–Jumat, 09.00–17.00 WIB',
+    ],
+    [
+      'social_links',
+      'Kanal Informasi Resmi',
+      'Instagram: @dutapelajarberbudaya.id | YouTube: DPBI Official Nusantara',
+    ],
+    [
+      'footer_copyright',
+      'SATU DPBI',
+      'Portal Administrasi Terpadu Duta Pelajar Berbudaya Indonesia',
+    ],
+    [
+      'seo_meta',
+      'SATU DPBI — Portal Resmi Duta Pelajar Berbudaya Indonesia',
+      'Portal resmi administrasi, koordinasi wilayah, dan pusat informasi Duta Pelajar Berbudaya Indonesia.',
+    ],
+    [
+      'faq_public',
+      'Pertanyaan Umum SATU DPBI',
+      'Siapa yang dapat masuk ke portal internal?\nHanya personel resmi yang telah menerima undangan atau persetujuan Sekretariat Nasional.\n\nMengapa diminta kode OTP saat login?\nSetiap login akun internal dilindungi verifikasi 2 langkah (kode OTP 6 digit ke email terdaftar) agar data aman.',
+    ],
+  ];
+  const cmsStmt = db.prepare(
+    'INSERT OR IGNORE INTO cms_contents (key, title, body, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)'
+  );
+  for (const [k, t, b] of cmsItems) {
+    cmsStmt.run(k, t, b, 'Sekretariat Nasional', now);
   }
+  // Ensure pre-existing DB rows don't retain stale pipe-packed services_overview or legacy footer boilerplate
+  db.prepare(
+    `UPDATE cms_contents
+     SET body = ?, updated_at = ?
+     WHERE key = 'services_overview' AND body LIKE '%|%'`
+  ).run(
+    'Pengelolaan proposal, laporan kegiatan, personalia 38 provinsi, arsip dokumen resmi, dan koordinasi persuratan dalam satu alur kerja.',
+    now
+  );
+  db.prepare(
+    `UPDATE cms_contents
+     SET title = 'Duta Pelajar Berbudaya Indonesia (DPBI)',
+         body = 'Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia — Berbudaya, Bergerak, Berdampak Untuk Negeri.',
+         updated_at = ?
+     WHERE key = 'footer_copyright' AND (body LIKE '%dilindungi%' OR body LIKE '%kekayaan intelektual%')`
+  ).run(now);
 
   const helpCount = (db.prepare('SELECT COUNT(*) AS c FROM help_articles').get() as { c: number }).c;
   if (helpCount === 0) {
@@ -311,9 +356,10 @@ export function ensureSeeded(db: DatabaseSync): void {
     for (const j of jobs) jStmt.run(...j);
   }
 
-  // Always ensure flagship programs & 18 official email templates exist in both Prod & Demo
+  // Always ensure flagship programs, public header banner, & official email templates exist in both Prod & Demo
   seedFlagshipPrograms(db, now);
   seedDefaultEmailTemplates(db, now);
+  seedDefaultBanners(db, now);
 
   // Stop here if NOT in Demo Mode — production starts clean with zero demo accounts!
   if (!IS_DEMO_MODE) return;
@@ -982,22 +1028,84 @@ function seedOrgHierarchyPositions(db: DatabaseSync, now: string) {
 }
 
 function wrapOfficialEmailHtml(heading: string, bodyParagraphs: string): string {
+  const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+  const logoSatuUrl = `${appUrl}/assets/aistudio/icon-utama_7bb14cc7.png`;
+  const logoDpbiUrl = `${appUrl}/assets/aistudio/logotp_bf31c116.png`;
   const htmlBody = bodyParagraphs
     .split('\n\n')
-    .map((p) => `<p style="margin:0 0 12px 0;line-height:1.6;color:#334155;">${p.replace(/\n/g, '<br/>')}</p>`)
+    .map((p) => `<p style="margin:0 0 14px 0;line-height:1.65;color:#334155;font-size:14px;">${p.replace(/\n/g, '<br/>')}</p>`)
     .join('');
   return `<!DOCTYPE html>
-<html lang="id"><body style="margin:0;padding:24px;background:#F1F5F9;font-family:Inter,Segoe UI,Arial,sans-serif;">
-<div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">
-  <div style="background:#1E293B;color:#FFFFFF;padding:18px 24px;">
-    <p style="margin:0;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#38BDF8;font-weight:700;">SATU DPBI · RESMI</p>
-    <h1 style="margin:6px 0 0 0;font-size:18px;font-weight:700;">${heading}</h1>
-  </div>
-  <div style="padding:24px;">${htmlBody}</div>
-  <div style="background:#F8FAFC;border-top:1px solid #E2E8F0;padding:14px 24px;font-size:11px;color:#64748B;">
-    <strong>SATU DPBI</strong> — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia · Satu Sistem, Satu Data, Satu Koordinasi.
-  </div>
-</div></body></html>`;
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>${heading}</title>
+</head>
+<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:Inter,'Segoe UI',Arial,sans-serif;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${heading} — Informasi resmi SATU DPBI.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+    <tr>
+      <td style="background-color:#0F172A;color:#FFFFFF;padding:20px 24px;border-bottom:3px solid #0EA5E9;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td style="vertical-align:middle;padding-bottom:14px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:10px;">
+                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="40" style="display:block;height:40px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
+                  </td>
+                </tr>
+              </table>
+            </td>
+            <td style="text-align:right;vertical-align:middle;padding-bottom:14px;">
+              <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
+            </td>
+          </tr>
+          <tr>
+            <td colspan="2" style="vertical-align:top;">
+              <h1 style="margin:0;font-size:18px;line-height:1.35;font-weight:700;color:#FFFFFF;">${heading}</h1>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:24px;color:#334155;font-size:14px;line-height:1.65;">${htmlBody}</td>
+    </tr>
+    <tr>
+      <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 24px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td style="padding-bottom:10px;">
+              <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Didukung oleh</p>
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:10px;">
+                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:2px;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:3px 7px;" />
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:11px;color:#64748B;line-height:1.55;">
+              <strong style="color:#0F172A;">SATU DPBI</strong> — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia<br/>
+              Satu Sistem, Satu Data, Satu Koordinasi · <a href="${appUrl}" style="color:#0EA5E9;text-decoration:none;">${appUrl}</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 }
 
 function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
@@ -1052,6 +1160,11 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
       'etpl-23', 'akun_diaktifkan_kembali', 'Pemberitahuan Aktivasi Ulang Akses Akun', 'Akun & Keamanan',
       '[SATU DPBI] Akses Akun Anda Telah Diaktifkan Kembali — {{nama}}',
       'Yth. {{nama}},\n\nAkun {{email}} ({{jabatan}} — {{provinsi}}) telah diaktifkan kembali per {{tanggal}} dan seluruh hak akses sesuai peran {{role}} telah pulih.\nSilakan masuk melalui: {{tautan}}\n\nReferensi: {{referensi}}',
+    ],
+    [
+      'etpl-otp-login', 'kode_otp_login', 'Kode Verifikasi Login (OTP 6 Digit)', 'Akun & Keamanan',
+      '[SATU DPBI] Kode Verifikasi Masuk Portal — {{kode_otp}}',
+      'Yth. {{nama}},\n\nGunakan kode OTP berikut untuk menyelesaikan proses masuk ke portal {{nama_organisasi}}:\nKode OTP: {{kode_otp}}\n\nKode berlaku hingga {{tenggat}} (5 menit) dan hanya dapat digunakan satu kali.\nJangan bagikan kode ini kepada siapa pun. Jika Anda tidak merasa melakukan percobaan masuk, segera hubungi Sekretariat Nasional.',
     ],
 
     // 2. Persetujuan & Alur Kerja (9)
@@ -1263,6 +1376,16 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
       '[SATU DPBI] Penutupan & Pengarsipan Resmi {{angkatan}}',
       'Yth. {{nama}} ({{jabatan}} — {{provinsi}}),\n\nRangkaian program {{angkatan}} telah resmi selesai dan seluruh catatan operasional telah diarsipkan dalam repositori SATU DPBI per {{tanggal}}.\nTerima kasih atas dedikasi Anda. Ringkasan arsip tersedia pada:\n{{tautan}}',
     ],
+    [
+      'etpl-51', 'peringatan_keamanan_login', 'Pemberitahuan Keamanan Login & Perangkat Tepercaya', 'Akun & Keamanan',
+      '[SATU DPBI] Aktivitas Masuk & Keamanan Akun — {{nama}}',
+      'Yth. {{nama}},\n\nTerdeteksi aktivitas masuk portal pada akun {{email}} ({{tanggal}}).\nJika ini bukan Anda, segera cabut sesi dan ubah kata sandi Anda melalui:\n{{tautan}}\n\nReferensi: {{referensi}}',
+    ],
+    [
+      'etpl-52', 'pemeliharaan_sistem_info', 'Pemberitahuan Status Mode Pemeliharaan Sistem', 'Akun & Keamanan',
+      '[SATU DPBI] Pembaruan Status Pemeliharaan Sistem ({{tanggal}})',
+      'Yth. {{nama}},\n\nStatus Mode Pemeliharaan portal SATU DPBI telah diperbarui pada {{tanggal}} oleh {{nama_pemeriksa}}.\nCatatan: {{catatan_pemeriksa}}\n\nAkses kendali pengelola melalui: {{tautan}}',
+    ],
   ];
 
   const insStmt = db.prepare(
@@ -1270,7 +1393,10 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
   );
   const updHtmlStmt = db.prepare(
-    `UPDATE email_templates SET body_html = ? WHERE code = ? AND (body_html IS NULL OR TRIM(body_html) = '')`
+    `UPDATE email_templates
+     SET body_html = ?
+     WHERE code = ?
+       AND (body_html IS NULL OR TRIM(body_html) = '' OR body_html NOT LIKE '%logotp_bf31c116.png%' OR body_html NOT LIKE '%Didukung oleh%')`
   );
 
   for (const [id, code, name, cat, subj, bodyText] of templates) {
@@ -1279,3 +1405,51 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
     updHtmlStmt.run(html, code);
   }
 }
+
+function seedDefaultBanners(db: DatabaseSync, now: string) {
+  const countRow = db.prepare('SELECT COUNT(*) AS c FROM public_banners').get() as { c: number };
+  if (countRow.c > 0) return;
+
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO public_banners
+     (id, internal_title, alt_text, desktop_image_url, mobile_image_url, link_type, link_target, status, sort_order, starts_at, ends_at, created_by, updated_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  ins.run(
+    'bnr-default-utama',
+    'Banner Utama Angkatan Aktif & Program Unggulan Nasional',
+    'Gerakan Duta Pelajar Berbudaya Indonesia di 38 Provinsi — Jelajahi Program Unggulan Nasional',
+    '/assets/banners/banner-satu-dpbi-default.svg',
+    null,
+    'internal',
+    '/program',
+    'aktif',
+    1,
+    null,
+    null,
+    'Sekretariat Nasional',
+    'Sekretariat Nasional',
+    now,
+    now
+  );
+
+  ins.run(
+    'bnr-draft-rekrutmen',
+    'Draft Kampanye Pengenalan Wilayah 38 Provinsi',
+    'Eksplorasi Peta Persebaran Duta Pelajar Berbudaya Indonesia',
+    '/assets/banners/banner-satu-dpbi-default.svg',
+    null,
+    'internal',
+    '/wilayah',
+    'draft',
+    2,
+    null,
+    null,
+    'Sekretariat Nasional',
+    'Sekretariat Nasional',
+    now,
+    now
+  );
+}
+

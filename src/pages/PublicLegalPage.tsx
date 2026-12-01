@@ -27,7 +27,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
     'Sekretariat Nasional Duta Pelajar Berbudaya Indonesia (DPBI)\nEmail Resmi: sekretariat@dpbi.or.id';
 
   const content = (
-    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-6">
+    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-6 motion-page-enter">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
@@ -36,7 +36,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
             {section === 'privasi'
               ? 'Kebijakan Privasi & Perlindungan Data Pelajar'
-              : 'Hak Cipta, Kekayaan Intelektual & Ketentuan Penggunaan'}
+              : 'Ketentuan Penggunaan & Tata Kelola Resmi'}
           </h1>
         </div>
         <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
@@ -60,7 +60,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Hak Cipta &amp; Ketentuan
+            Ketentuan &amp; Tata Kelola
           </button>
         </div>
       </div>
@@ -136,10 +136,10 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
             <section className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
                 <Copyright className="w-4 h-4" />
-                <span>01. Pemberitahuan Hak Cipta &amp; Kekayaan Intelektual</span>
+                <span>01. Kepemilikan Identitas &amp; Tata Kelola Organisasi</span>
               </div>
               <p className="font-semibold text-slate-900 dark:text-white">
-                Hak Cipta © {currentYear} Duta Pelajar Berbudaya Indonesia (DPBI). Seluruh hak cipta dilindungi undang-undang.
+                © {currentYear} Duta Pelajar Berbudaya Indonesia (DPBI) — Tata Kelola Identitas &amp; Materi Organisasi.
               </p>
               <p>
                 Nama <strong>Duta Pelajar Berbudaya Indonesia (DPBI)</strong>, identitas platform <strong>SATU DPBI</strong>, semboyan <em>&ldquo;Satu Sistem, Satu Data, Satu Koordinasi&rdquo;</em> dan <em>&ldquo;Berbudaya, Bergerak, dan Berdampak Untuk Negeri&rdquo;</em>, logo resmi DPBI, tata letak dokumen surat/SK/sertifikat, serta materi pembekalan merupakan milik organisasi DPBI di bawah naungan yayasan.

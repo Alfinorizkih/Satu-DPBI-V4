@@ -320,7 +320,12 @@ export function registerAddendumRoutes(app: Express): void {
         provinceCode: effectiveProvCode,
         provinceName: effectiveProvName,
         positionTitle: pers?.position_title ? String(pers.position_title) : (ROLE_LABELS[user.role] ?? user.role),
-        memberNumber: pers?.member_number ? String(pers.member_number) : null,
+        memberNumber:
+          (user.role === 'duta' || user.role === 'alumni') &&
+          pers?.member_number &&
+          !String(pers.member_number).startsWith('STAF-')
+            ? String(pers.member_number)
+            : null,
         batchName: pers?.batch_name ? String(pers.batch_name) : null,
       },
       tasksToDo: tasksToDoRows.map((t) => ({

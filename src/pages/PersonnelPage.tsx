@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Archive, CheckSquare, Download, Edit3, Eye, Plus, Printer, RotateCcw, Trash2, Upload, UserCheck } from 'lucide-react';
+import { AlertTriangle, Archive, CheckCircle2, CheckSquare, Download, Edit3, Eye, Lock, Plus, Printer, RotateCcw, ShieldCheck, Trash2, Upload, UserCheck, XCircle } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from '../lib/api';
 import { parseCsvObjects } from '../lib/csvParser';
+import { csvSafeCell } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
@@ -16,8 +17,8 @@ import {
   Pagination,
   StatusIndicator,
 } from '../components/ui';
-import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
-import type { ImportBatchRecord, InvitationRecord, OrgPositionHistoryRecord, PersonnelRecord, RoleCode } from '../lib/types';
+import { formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
+import type { ImportBatchRecord, InvitationRecord, PersonnelRecord, RoleCode } from '../lib/types';
 
 interface DuplicateMatch {
   id: string;
@@ -70,9 +71,36 @@ interface PersonnelHistory {
   }[];
 }
 
+interface DataCorrectionRequest {
+  id: string;
+  personnelId: string;
+  personnelName: string;
+  requesterUserId: string;
+  requesterName: string;
+  fieldName: string;
+  currentValue: string;
+  requestedValue: string;
+  reason: string;
+  status: string;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
 type DetailTab = 'identitas' | 'pendidikan' | 'domisili' | 'penugasan' | 'dokumen' | 'riwayat';
 
 const PAGE_SIZE = 10;
+
+async function computeSha256Hex(text: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return `len-${text.length}`;
+}
 
 export function PersonnelPage({
   initialMode = 'list',
@@ -82,9 +110,11 @@ export function PersonnelPage({
   initialId?: string;
 }) {
   const { user, can, notify, navigate } = useAuth();
-  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'impor'>('direktori');
+  const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '');
+  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor'>('direktori');
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [requests, setRequests] = useState<AccountRequest[]>([]);
+  const [corrections, setCorrections] = useState<DataCorrectionRequest[]>([]);
   const [invitations, setInvitations] = useState<(InvitationRecord & { roleLabel?: string; provinceName?: string })[]>([]);
   const [importBatches, setImportBatches] = useState<(ImportBatchRecord & { file_name?: string; total_rows?: number; success_count?: number; skipped_count?: number; imported_by_name?: string; created_at?: string })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -105,6 +135,14 @@ export function PersonnelPage({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [correctionModal, setCorrectionModal] = useState<{
+    personnelId: string;
+    personnelName: string;
+    fieldName: 'full_name' | 'email' | 'province_code' | 'position_title' | 'school_name';
+    currentValue: string;
+    requestedValue: string;
+    reason: string;
+  } | null>(null);
 
   const [reqOpen, setReqOpen] = useState(false);
   const [verifyNote, setVerifyNote] = useState('');
@@ -167,6 +205,12 @@ export function PersonnelPage({
     skills: '',
     avatarFileId: '' as string | null,
     avatarFileName: '' as string | null,
+    roleCode: 'duta' as RoleCode,
+    positionTitle: 'Duta Pelajar Berbudaya',
+    bidang: (OFFICIAL_BIDANGS[3]?.id || 'Bidang Pendidikan & Kebudayaan') as string,
+    memberNumber: '',
+    accountAction: 'none' as 'none' | 'invite' | 'create_active',
+    initialPassword: '',
     docsChecklist: { pasFoto: false, kartuPelajar: false, suratSekolah: false, izinWali: false, suratKesediaan: false },
   };
 
@@ -203,6 +247,16 @@ export function PersonnelPage({
   const [csvPreview, setCsvPreview] = useState<
     { fullName: string; email: string; provinceCode: string; schoolName: string; batchId?: string; nisn?: string; phone?: string; regency?: string }[]
   >([]);
+  const [csvChecksum, setCsvChecksum] = useState<string | null>(null);
+  const [createInvitationsOnImport, setCreateInvitationsOnImport] = useState(true);
+  const [allowDuplicateFile, setAllowDuplicateFile] = useState(false);
+  const [importPreviewReport, setImportPreviewReport] = useState<{
+    totalRows: number;
+    validCount: number;
+    invalidCount: number;
+    invalidRows: Array<{ row: number; email: string; fullName: string; reason: string }>;
+    duplicateFileWarning: string | null;
+  } | null>(null);
   const [importResult, setImportResult] = useState<{ batchId?: string; inserted: number; skipped: { row?: number; email: string; reason: string }[] } | null>(null);
 
   // Invitation lifecycle state
@@ -220,16 +274,18 @@ export function PersonnelPage({
   const load = async () => {
     setLoading(true);
     try {
-      const [pRes, rRes, invRes, batchRes] = await Promise.all([
+      const [pRes, rRes, invRes, batchRes, corrRes] = await Promise.all([
         apiGet<{ personnel: PersonnelRecord[] }>(`/api/personnel${includeArchived ? '?includeArchived=1' : ''}`),
         apiGet<{ requests: AccountRequest[] }>('/api/account-requests'),
         apiGet<{ invitations: (InvitationRecord & { roleLabel?: string; provinceName?: string })[] }>('/api/invitations').catch(() => ({ invitations: [] })),
         apiGet<{ batches: ImportBatchRecord[] }>('/api/personnel/import-batches').catch(() => ({ batches: [] })),
+        apiGet<{ requests: DataCorrectionRequest[] }>('/api/data-correction-requests').catch(() => ({ requests: [] })),
       ]);
       setPersonnel(pRes.personnel);
       setRequests(rRes.requests);
       setInvitations(invRes.invitations || []);
       setImportBatches(batchRes.batches || []);
+      setCorrections(corrRes.requests || []);
     } finally {
       setLoading(false);
     }
@@ -365,6 +421,12 @@ export function PersonnelPage({
       skills: p.skills || '',
       avatarFileId: p.avatarFileId || null,
       avatarFileName: p.avatarFileId ? 'Foto Profil Terunggah' : null,
+      roleCode: (p.roleCode || 'duta') as RoleCode,
+      positionTitle: p.positionTitle || 'Duta Pelajar Berbudaya',
+      bidang: p.bidang || OFFICIAL_BIDANGS[3]?.id || 'Bidang Pendidikan & Kebudayaan',
+      memberNumber: p.memberNumber || '',
+      accountAction: 'none',
+      initialPassword: '',
       docsChecklist: { ...p.docsChecklist },
     });
     setManualLocation(!p.regencyCode && Boolean(p.regency));
@@ -427,6 +489,9 @@ export function PersonnelPage({
     if (!personForm.fullName.trim()) errs.push('Nama lengkap wajib diisi.');
     if (!personForm.email.trim()) errs.push('Alamat email wajib diisi.');
     if (!personForm.schoolName.trim()) errs.push('Nama sekolah wajib diisi.');
+    if (formMode === 'create' && personForm.accountAction === 'create_active' && personForm.initialPassword.length < 8) {
+      errs.push('Kata sandi awal minimal 8 karakter wajib diisi saat langsung membuat akun aktif.');
+    }
     if (errs.length > 0) {
       setFormErrors(errs);
       return;
@@ -435,10 +500,21 @@ export function PersonnelPage({
     setSaving(true);
     try {
       if (formMode === 'create') {
-        const res = await apiPost<{ referenceNumber: string }>('/api/personnel', personForm);
-        notify(`Personel ${res.referenceNumber} ditambahkan ke database induk.`, 'success');
+        const res = await apiPost<{ referenceNumber: string; inviteToken?: string }>('/api/personnel', personForm);
+        if (res.inviteToken) {
+          setIssuedToken(res.inviteToken);
+          notify(`Personel ${res.referenceNumber} ditambahkan dan undangan aktivasi dikirim.`, 'success');
+        } else {
+          notify(`Personel ${res.referenceNumber} ditambahkan ke database induk.`, 'success');
+        }
       } else if (formMode === 'edit' && editingId) {
-        await apiPatch(`/api/personnel/${editingId}`, personForm);
+        const payload = isNationalAdmin
+          ? personForm
+          : (() => {
+              const { fullName: _fn, email: _em, memberNumber: _mn, roleCode: _rc, accountAction: _aa, initialPassword: _ip, ...rest } = personForm;
+              return rest;
+            })();
+        await apiPatch(`/api/personnel/${editingId}`, payload);
         notify('Perubahan profil personel berhasil disimpan.', 'success');
       }
       setFormDirty(false);
@@ -450,6 +526,40 @@ export function PersonnelPage({
       notify(err instanceof Error ? err.message : 'Gagal menyimpan data personel.', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSubmitCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctionModal) return;
+    try {
+      await apiPost('/api/data-correction-requests', {
+        personnelId: correctionModal.personnelId,
+        fieldName: correctionModal.fieldName,
+        requestedValue: correctionModal.requestedValue,
+        reason: correctionModal.reason,
+      });
+      notify('Permintaan koreksi data inti berhasil diajukan ke Administrator Nasional.', 'success');
+      setCorrectionModal(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan koreksi data.', 'error');
+    }
+  };
+
+  const handleDecideCorrection = async (id: string, decision: 'disetujui' | 'ditolak') => {
+    try {
+      await apiPost(`/api/data-correction-requests/${id}/decide`, {
+        decision,
+        note: decision === 'disetujui' ? 'Disetujui dan disinkronkan ke data induk & akun login.' : 'Ditolak karena bukti/alasan belum sesuai.',
+      });
+      notify(
+        decision === 'disetujui' ? 'Koreksi data disetujui dan langsung diperbarui.' : 'Permintaan koreksi data ditolak.',
+        decision === 'disetujui' ? 'success' : 'info'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memproses koreksi data.', 'error');
     }
   };
 
@@ -580,12 +690,13 @@ export function PersonnelPage({
     }
   };
 
-  const parseCsvPreview = (rawInput?: string, customMap?: Record<string, number>) => {
+  const parseCsvPreview = async (rawInput?: string, customMap?: Record<string, number>) => {
     const raw = (rawInput ?? csvText).trim();
     const { headers, records } = parseCsvObjects(raw, { maxRows: 1000 });
     if (headers.length === 0) {
       setCsvHeaders([]);
       setCsvPreview([]);
+      setImportPreviewReport(null);
       return;
     }
     setCsvHeaders(headers);
@@ -626,20 +737,60 @@ export function PersonnelPage({
       }));
     setCsvPreview(parsed);
     setImportResult(null);
+    setAllowDuplicateFile(false);
+
+    if (parsed.length === 0) {
+      setImportPreviewReport(null);
+      return;
+    }
+    try {
+      const checksum = await computeSha256Hex(raw);
+      setCsvChecksum(checksum);
+      const previewRes = await apiPost<{
+        totalRows: number;
+        validCount: number;
+        invalidCount: number;
+        invalidRows: Array<{ row: number; email: string; fullName: string; reason: string }>;
+        duplicateFileWarning: string | null;
+      }>('/api/personnel/import/preview', { rows: parsed, fileChecksum: checksum });
+      setImportPreviewReport(previewRes);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memvalidasi pratinjau CSV.', 'error');
+    }
   };
 
   const handleCsvFileUpload = async (file: File) => {
     setCsvFileName(file.name);
     const text = await file.text();
     setCsvText(text);
-    parseCsvPreview(text);
+    await parseCsvPreview(text);
+  };
+
+  const downloadFailedCsv = () => {
+    const failedRows = importPreviewReport?.invalidRows || [];
+    if (failedRows.length === 0) return;
+    const header = 'Baris,Nama Lengkap,Email,Alasan Penolakan\n';
+    const body = failedRows
+      .map((r) => [csvSafeCell(r.row), csvSafeCell(r.fullName), csvSafeCell(r.email), csvSafeCell(r.reason)].join(','))
+      .join('\n');
+    const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `baris-gagal-${csvFileName || 'impor.csv'}`;
+    a.click();
   };
 
   const executeCsvImport = async () => {
     try {
       const res = await apiPost<{ batchId?: string; inserted: number; skipped: { row?: number; email: string; reason: string }[] }>(
         '/api/personnel/import',
-        { rows: csvPreview, fileName: csvFileName }
+        {
+          rows: csvPreview,
+          fileName: csvFileName,
+          fileChecksum: csvChecksum,
+          createInvitations: createInvitationsOnImport,
+          allowDuplicateFile,
+        }
       );
       setImportResult(res);
       notify(`Impor selesai: ${res.inserted} masuk, ${res.skipped.length} dilewati.`, 'success');
@@ -746,7 +897,7 @@ export function PersonnelPage({
       </div>
 
       {/* Segmented Tabs */}
-      {user?.role !== 'duta' && (
+      {user?.role !== 'duta' ? (
         <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
           <button type="button" onClick={() => setTab('direktori')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'direktori' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Daftar Personel ({personnel.length})
@@ -757,11 +908,23 @@ export function PersonnelPage({
           <button type="button" onClick={() => setTab('undangan')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'undangan' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Undangan Akun ({invitations.length})
           </button>
+          <button type="button" onClick={() => setTab('koreksi')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'koreksi' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
+            Koreksi Data ({corrections.length})
+          </button>
           {can('personalia', 'create') && (
             <button type="button" onClick={() => setTab('impor')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'impor' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
               Impor CSV &amp; Rollback
             </button>
           )}
+        </div>
+      ) : (
+        <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+          <button type="button" onClick={() => setTab('direktori')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'direktori' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
+            Profil Pribadi
+          </button>
+          <button type="button" onClick={() => setTab('koreksi')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'koreksi' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
+            Permintaan Koreksi Data ({corrections.length})
+          </button>
         </div>
       )}
 
@@ -803,7 +966,11 @@ export function PersonnelPage({
           )}
 
           {filtered.length === 0 ? (
-            <EmptyState title="Belum ada data personel" description="Sesuaikan filter pencarian atau tambahkan data personel baru." />
+            <EmptyState
+              variant="search"
+              title="Belum ada data personel"
+              description="Sesuaikan filter pencarian atau tambahkan data personel baru."
+            />
           ) : (
             <>
               {/* Desktop Table */}
@@ -822,7 +989,9 @@ export function PersonnelPage({
                   <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
                     {paged.map((p) => (
                       <tr key={p.id} className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${p.archivedAt ? 'opacity-75' : ''}`}>
-                        <td className="py-3 pr-4 font-mono tabular-nums">{p.memberNumber}</td>
+                        <td className="py-3 pr-4 font-mono tabular-nums">
+                          {p.memberNumber || '—'}
+                        </td>
                         <td className="py-3 pr-4">
                           <div className="flex items-center gap-2.5">
                             {p.avatarFileId ? (
@@ -917,7 +1086,9 @@ export function PersonnelPage({
                   <div key={p.id} className={`py-3.5 space-y-2 text-xs ${p.archivedAt ? 'opacity-75' : ''}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-mono text-[11px] text-[#0EA5E9] tabular-nums">{p.memberNumber}</p>
+                        {p.memberNumber && (
+                          <p className="font-mono text-[11px] text-[#0EA5E9] tabular-nums">{p.memberNumber}</p>
+                        )}
                         <p className="text-sm font-bold text-slate-900 dark:text-white">{p.fullName}</p>
                         <p className="text-[11px] text-slate-500">
                           {p.positionTitle} · {p.provinceName}
@@ -1161,12 +1332,95 @@ export function PersonnelPage({
         </GlassCard>
       )}
 
+      {tab === 'koreksi' && (
+        <GlassCard className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" /> Antrean Permintaan Koreksi Data Inti
+              </h2>
+              <p className="text-xs text-slate-500">
+                Nama lengkap, email resmi, provinsi asal, jabatan, dan sekolah dikunci terhadap perubahan langsung agar identitas anggota tetap tervalidasi.
+              </p>
+            </div>
+            {personnel.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = personnel.find((item) => item.id === user?.personnelId) || personnel[0];
+                  setCorrectionModal({
+                    personnelId: p.id,
+                    personnelName: p.fullName,
+                    fieldName: 'full_name',
+                    currentValue: p.fullName,
+                    requestedValue: '',
+                    reason: '',
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+              >
+                <Plus className="w-4 h-4" /> Ajukan Koreksi Data
+              </button>
+            )}
+          </div>
+
+          {corrections.length === 0 ? (
+            <EmptyState title="Belum ada permintaan koreksi data" description="Permintaan perubahan nama, email, sekolah, atau provinsi akan tercatat dan diproses di sini." />
+          ) : (
+            <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
+              {corrections.map((c) => (
+                <div key={c.id} className="py-3.5 flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      {c.personnelName} · <span className="font-mono text-[#0EA5E9]">{c.fieldName}</span>
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-300">
+                      Nilai lama: <span className="line-through text-slate-400">{c.currentValue || '—'}</span> → Usulan baru:{' '}
+                      <span className="font-semibold text-slate-900 dark:text-white">{c.requestedValue}</span>
+                    </p>
+                    <p className="text-slate-500">
+                      Alasan: {c.reason} · Pemohon: {c.requesterName} · {formatTanggalIndonesia(c.createdAt, true)}
+                    </p>
+                    {c.decisionNote && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                        Keputusan ({c.decidedBy}): {c.decisionNote}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <StatusIndicator status={c.status} />
+                    {isNationalAdmin && c.status === 'menunggu' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleDecideCorrection(c.id, 'disetujui')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Setujui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDecideCorrection(c.id, 'ditolak')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 font-semibold"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Tolak
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+      )}
+
       {tab === 'impor' && (
         <div className="space-y-5">
           <GlassCard className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Upload className="w-4 h-4 text-[#0EA5E9]" /> Wizard Impor Personel CSV (Templat → Pemetaan → Validasi → Transaksi)
+                <Upload className="w-4 h-4 text-[#0EA5E9]" /> Wizard Impor Personel CSV (Pratinjau Server → Validasi → Transaksi)
               </h2>
               <a
                 href={apiUrl('/api/personnel/import-template')}
@@ -1187,7 +1441,7 @@ export function PersonnelPage({
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) handleCsvFileUpload(f);
+                    if (f) void handleCsvFileUpload(f);
                   }}
                 />
               </label>
@@ -1218,7 +1472,7 @@ export function PersonnelPage({
                       onChange={(e) => {
                         const next = { ...csvColumnMap, [field]: Number(e.target.value) };
                         setCsvColumnMap(next);
-                        parseCsvPreview(csvText, next);
+                        void parseCsvPreview(csvText, next);
                       }}
                       className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
                     >
@@ -1233,18 +1487,81 @@ export function PersonnelPage({
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createInvitationsOnImport}
+                  onChange={(e) => setCreateInvitationsOnImport(e.target.checked)}
+                />
+                <span>Siapkan antrean undangan aktivasi otomatis untuk baris baru</span>
+              </label>
+            </div>
+
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => parseCsvPreview()} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
-                1. Preview &amp; Petakan Kolom
+              <button type="button" onClick={() => void parseCsvPreview()} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                1. Validasi &amp; Pratinjau File CSV
               </button>
               {csvPreview.length > 0 && (
-                <button type="button" onClick={executeCsvImport} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
-                  2. Konfirmasi &amp; Jalankan Impor ({csvPreview.length} Baris)
+                <button
+                  type="button"
+                  onClick={executeCsvImport}
+                  disabled={Boolean(importPreviewReport?.duplicateFileWarning && !allowDuplicateFile)}
+                  className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  2. Konfirmasi &amp; Jalankan Impor ({importPreviewReport ? `${importPreviewReport.validCount} Valid / ${csvPreview.length} Total` : `${csvPreview.length} Baris`})
                 </button>
               )}
             </div>
+
+            {importPreviewReport && (
+              <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs bg-slate-50/70 dark:bg-slate-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    Hasil Validasi Server: <span className="text-emerald-600">{importPreviewReport.validCount} valid</span> ·{' '}
+                    <span className="text-rose-600">{importPreviewReport.invalidCount} ditolak/dilewati</span> (dari {importPreviewReport.totalRows} baris)
+                  </p>
+                  {importPreviewReport.invalidRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={downloadFailedCsv}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-rose-200 text-rose-700 dark:text-rose-300 font-semibold"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Unduh Baris Gagal (.csv)
+                    </button>
+                  )}
+                </div>
+
+                {importPreviewReport.duplicateFileWarning && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 p-3 text-amber-900 dark:text-amber-200 space-y-2">
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" /> {importPreviewReport.duplicateFileWarning}
+                    </p>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allowDuplicateFile}
+                        onChange={(e) => setAllowDuplicateFile(e.target.checked)}
+                      />
+                      <span>Saya mengerti file ini sama dan tetap ingin melanjutkan impor ulang baris baru</span>
+                    </label>
+                  </div>
+                )}
+
+                {importPreviewReport.invalidRows.length > 0 && (
+                  <div className="space-y-1 max-h-40 overflow-y-auto border-t border-slate-200 dark:border-slate-800 pt-2">
+                    {importPreviewReport.invalidRows.map((inv, idx) => (
+                      <p key={idx} className="text-rose-700 dark:text-rose-300">
+                        Baris {inv.row} · {inv.fullName} ({inv.email}): {inv.reason}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {csvPreview.length > 0 && (
-              <div className="text-xs border rounded-xl p-3 border-slate-200 dark:border-slate-800 space-y-1">
+              <div className="text-xs border rounded-xl p-3 border-slate-200 dark:border-slate-800 space-y-1 max-h-48 overflow-y-auto">
                 {csvPreview.map((row, idx) => (
                   <p key={idx}>
                     {idx + 1}. {row.fullName} · {row.email} · Prov {row.provinceCode} · {row.schoolName} {row.nisn ? `· NISN ${row.nisn}` : ''}
@@ -1307,7 +1624,11 @@ export function PersonnelPage({
           navigate('/personalia');
         }}
         title={selected?.fullName || 'Detail Profil'}
-        subtitle={selected ? `${selected.memberNumber} · ${selected.referenceNumber} · Kelengkapan ${selected.completenessScore}%` : ''}
+        subtitle={
+          selected
+            ? `${selected.memberNumber ? `${selected.memberNumber} · ` : ''}${selected.referenceNumber} · Kelengkapan ${selected.completenessScore}%`
+            : ''
+        }
         maxWidth="max-w-3xl"
       >
         {selected && (
@@ -1345,7 +1666,7 @@ export function PersonnelPage({
                       subtitle: `${selected.positionTitle} · ${selected.batchName}`,
                       issuedDate: new Date().toISOString().slice(0, 10),
                       metadata: [
-                        { label: 'Nomor Anggota', value: selected.memberNumber },
+                        { label: 'Nomor Anggota', value: selected.memberNumber || '—' },
                         { label: 'Provinsi Domisili', value: selected.provinceName },
                         { label: 'Provinsi Penugasan', value: selected.assignmentProvinceName || selected.provinceName },
                         { label: 'Sekolah', value: selected.schoolName || '—' },
@@ -1459,7 +1780,7 @@ export function PersonnelPage({
             {detailTab === 'penugasan' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <p><span className="text-slate-500">Nomor Anggota:</span> <span className="font-mono tabular-nums">{selected.memberNumber}</span></p>
+                  <p><span className="text-slate-500">Nomor Anggota:</span> <span className="font-mono tabular-nums">{selected.memberNumber || '—'}</span></p>
                   <p><span className="text-slate-500">Angkatan:</span> {selected.batchName}</p>
                   <p><span className="text-slate-500">Jabatan:</span> {selected.positionTitle}</p>
                   <p><span className="text-slate-500">Bidang:</span> {selected.bidang || 'Umum'}</p>
@@ -1640,14 +1961,88 @@ export function PersonnelPage({
                 </div>
               )}
 
+              {formMode === 'edit' && !isNationalAdmin && (
+                <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
+                    <Lock className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" />
+                    <span>
+                      Identitas inti (Nama Lengkap, Email, Provinsi Asal, dan Role Sistem) dikunci untuk mencegah perubahan sepihak.
+                    </span>
+                  </div>
+                  {editingId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCorrectionModal({
+                          personnelId: editingId,
+                          personnelName: personForm.fullName,
+                          fieldName: 'full_name',
+                          currentValue: personForm.fullName,
+                          requestedValue: '',
+                          reason: '',
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold shrink-0"
+                    >
+                      Ajukan Koreksi Data
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Nama Lengkap *</label>
-                  <input required value={personForm.fullName} onChange={(e) => updateForm({ fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input
+                    required
+                    disabled={formMode === 'edit' && !isNationalAdmin}
+                    value={personForm.fullName}
+                    onChange={(e) => updateForm({ fullName: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Email Resmi *</label>
-                  <input type="email" required disabled={formMode === 'edit'} value={personForm.email} onChange={(e) => updateForm({ email: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60" />
+                  <input
+                    type="email"
+                    required
+                    disabled={formMode === 'edit' && !isNationalAdmin}
+                    value={personForm.email}
+                    onChange={(e) => updateForm({ email: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Role / Jabatan Organisasi</label>
+                  <select
+                    disabled={formMode === 'edit' && !isNationalAdmin}
+                    value={personForm.roleCode}
+                    onChange={(e) => {
+                      const rc = e.target.value as RoleCode;
+                      updateForm({ roleCode: rc, positionTitle: ROLE_LABELS[rc] || personForm.positionTitle });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                  >
+                    <option value="duta">Duta Pelajar Berbudaya</option>
+                    <option value="koordinator_wilayah">Koordinator Wilayah Provinsi</option>
+                    <option value="pengurus_nasional">Pengurus Nasional</option>
+                    <option value="sekretariat_nasional">Sekretariat Nasional</option>
+                    {isNationalAdmin && <option value="wakil_super_admin">Wakil Super Admin</option>}
+                    <option value="alumni">Alumni Duta Pelajar</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Bidang Tugas</label>
+                  <select
+                    value={personForm.bidang}
+                    onChange={(e) => updateForm({ bidang: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="Umum">Umum / Lintas Bidang</option>
+                    {OFFICIAL_BIDANGS.map((b) => (
+                      <option key={b.code} value={b.id}>{b.number}. {b.id}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Tempat Lahir</label>
@@ -1676,6 +2071,39 @@ export function PersonnelPage({
                   </select>
                 </div>
               </div>
+              {formMode === 'create' && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 space-y-2.5">
+                  <p className="font-bold text-slate-900 dark:text-white">Opsi Akun Login Portal</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Tindakan Akun</label>
+                      <select
+                        value={personForm.accountAction}
+                        onChange={(e) => updateForm({ accountAction: e.target.value as 'none' | 'invite' | 'create_active' })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="none">Data Induk Saja (Tanpa Akun Dulu)</option>
+                        <option value="invite">Data Induk + Kirim Undangan Aktivasi</option>
+                        {isNationalAdmin && <option value="create_active">Data Induk + Langsung Buat Akun Aktif</option>}
+                      </select>
+                    </div>
+                    {personForm.accountAction === 'create_active' && (
+                      <div>
+                        <label className="block font-semibold mb-1">Kata Sandi Awal (min. 8 karakter) *</label>
+                        <input
+                          type="password"
+                          minLength={8}
+                          required
+                          value={personForm.initialPassword}
+                          onChange={(e) => updateForm({ initialPassword: e.target.value })}
+                          placeholder="Minimal 8 karakter..."
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
               <FileDropzone
                 label="Foto Profil Duta (JPG / PNG / WebP)"
                 accept="image/png,image/jpeg,image/webp"
@@ -2156,7 +2584,9 @@ export function PersonnelPage({
             >
               <option value="">-- Buat undangan mandiri --</option>
               {personnel.filter((p) => !p.userId).map((p) => (
-                <option key={p.id} value={p.id}>{p.fullName} ({p.memberNumber})</option>
+                <option key={p.id} value={p.id}>
+                  {p.fullName}{p.memberNumber ? ` (${p.memberNumber})` : ` (${p.positionTitle})`}
+                </option>
               ))}
             </select>
           </div>
@@ -2192,6 +2622,78 @@ export function PersonnelPage({
             <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Terbitkan &amp; Kirim Undangan</button>
           </div>
         </form>
+      </Modal>
+
+      {/* Core Identity Data Correction Modal */}
+      <Modal
+        open={Boolean(correctionModal)}
+        onClose={() => setCorrectionModal(null)}
+        title="Ajukan Permintaan Koreksi Data Inti"
+        subtitle={correctionModal?.personnelName || ''}
+      >
+        {correctionModal && (
+          <form onSubmit={handleSubmitCorrection} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Kolom Data yang Dikoreksi *</label>
+              <select
+                value={correctionModal.fieldName}
+                onChange={(e) => {
+                  const fn = e.target.value as 'full_name' | 'email' | 'province_code' | 'position_title' | 'school_name';
+                  const target = personnel.find((p) => p.id === correctionModal.personnelId);
+                  const curMap: Record<string, string> = {
+                    full_name: target?.fullName || '',
+                    email: target?.email || '',
+                    province_code: target?.provinceCode || '',
+                    position_title: target?.positionTitle || '',
+                    school_name: target?.schoolName || '',
+                  };
+                  setCorrectionModal({ ...correctionModal, fieldName: fn, currentValue: curMap[fn] || '' });
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="full_name">Nama Lengkap (full_name)</option>
+                <option value="email">Alamat Email Resmi (email)</option>
+                <option value="school_name">Nama Sekolah (school_name)</option>
+                <option value="position_title">Jabatan (position_title)</option>
+                <option value="province_code">Kode Provinsi (province_code)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Nilai Tercatat Saat Ini</label>
+              <input
+                disabled
+                value={correctionModal.currentValue}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Nilai Baru yang Diusulkan *</label>
+              <input
+                required
+                value={correctionModal.requestedValue}
+                onChange={(e) => setCorrectionModal({ ...correctionModal, requestedValue: e.target.value })}
+                placeholder="Masukkan penulisan yang benar..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Alasan / Dasar Koreksi (min. 6 karakter) *</label>
+              <textarea
+                rows={3}
+                required
+                minLength={6}
+                value={correctionModal.reason}
+                onChange={(e) => setCorrectionModal({ ...correctionModal, reason: e.target.value })}
+                placeholder="Misal: Perbaikan ejaan ijazah / surat tugas resmi..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCorrectionModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Kirim Permintaan Koreksi</button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <A4PrintModal open={Boolean(printConfig)} config={printConfig} onClose={() => setPrintConfig(null)} />

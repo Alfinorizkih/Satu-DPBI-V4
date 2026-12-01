@@ -18,6 +18,8 @@ import { apiGet } from '../lib/api';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type { PersonalWorkspacePayload } from '../lib/types';
 import {
+  AnimatedCounter,
+  CharacterHeroCard,
   EmptyState,
   ErrorView,
   GlassCard,
@@ -71,10 +73,27 @@ export function BerandaPage() {
   const totalAttentionCount =
     data.revisionsRequired.length + data.pendingApprovals.length + data.tasksToDo.length;
 
+  const heroAssetSrc =
+    user?.role === 'koordinator_wilayah'
+      ? '/assets/aistudio/assets-koordinatorwilayah_afc5d36f.png'
+      : user?.role === 'alumni'
+      ? '/assets/aistudio/assets-dokumen_524c5c68.png'
+      : totalAttentionCount === 0
+      ? '/assets/aistudio/assets-centang_42351648.png'
+      : '/assets/aistudio/assets-sayhai_01bf1f0f.png';
+  const heroAssetAlt =
+    user?.role === 'koordinator_wilayah'
+      ? 'Ilustrasi Koordinator Wilayah DPBI'
+      : user?.role === 'alumni'
+      ? 'Ilustrasi Arsip dan Dokumen Alumni DPBI'
+      : totalAttentionCount === 0
+      ? 'Ilustrasi seluruh tugas terkendali'
+      : 'Ilustrasi sambutan ruang kerja SATU DPBI';
+
   return (
     <PageContainer>
       <PageHeader
-        title={`Selamat Datang, ${data.identity.fullName}`}
+        title="Beranda Saya"
         description={`${data.identity.roleLabel} · ${data.identity.positionTitle} · Wilayah ${data.identity.provinceName}${
           data.identity.batchName ? ` · ${data.identity.batchName}` : ''
         }${data.identity.memberNumber ? ` · No. Anggota ${data.identity.memberNumber}` : ''}`}
@@ -83,7 +102,7 @@ export function BerandaPage() {
             <button
               type="button"
               onClick={() => setTourOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
             >
               <Compass className="w-3.5 h-3.5 text-[#0EA5E9]" />
               <span>Tur Panduan Peran</span>
@@ -91,12 +110,48 @@ export function BerandaPage() {
             <button
               type="button"
               onClick={() => setHelpDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
             >
               <LifeBuoy className="w-3.5 h-3.5 text-slate-500" />
               <span>Panduan Halaman</span>
             </button>
           </div>
+        }
+      />
+
+      {/* Welcome Hero Banner with bottom-flush character composition */}
+      <CharacterHeroCard
+        variant="brand"
+        titleAs="h2"
+        eyebrow={`${formatTanggalIndonesia(new Date().toISOString())} · ${data.identity.roleLabel}`}
+        title={`Selamat Datang Kembali, ${data.identity.fullName}`}
+        subtitle={
+          totalAttentionCount === 0
+            ? 'Seluruh antrean revisi, persetujuan, dan tugas prioritas Anda saat ini terkendali dengan baik.'
+            : `Anda memiliki ${totalAttentionCount} item prioritas (${data.tasksToDo.length} tugas, ${data.revisionsRequired.length} revisi, ${data.pendingApprovals.length} persetujuan) yang perlu ditindaklanjuti.`
+        }
+        characterSrc={heroAssetSrc}
+        characterAlt={heroAssetAlt}
+        actions={
+          data.quickActions.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate(data.quickActions[0].path)}
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-white text-[#0369A1] hover:bg-sky-50 text-xs font-bold shadow-xs"
+              >
+                <span>{data.quickActions[0].label}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+              >
+                <span>Buka Ringkasan Eksekutif</span>
+              </button>
+            </>
+          ) : undefined
         }
       />
 
@@ -117,7 +172,7 @@ export function BerandaPage() {
           <button
             type="button"
             onClick={() => setTourOpen(true)}
-            className="px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            className="motion-cta px-4 py-2 min-h-[40px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
           >
             Mulai Tur Sekarang
           </button>
@@ -126,44 +181,44 @@ export function BerandaPage() {
 
       {/* Priority Summary Strip (Clean Single-Elevation Metrics) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <GlassCard className="p-4">
+        <GlassCard className="p-4 motion-card">
           <p className="text-xs text-slate-500 dark:text-slate-400">Tugas Aktif Anda</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            {data.tasksToDo.length}
+            <AnimatedCounter value={data.tasksToDo.length} />
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Perlu diselesaikan</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Perlu diselesaikan</p>
         </GlassCard>
 
-        <GlassCard className="p-4">
+        <GlassCard className="p-4 motion-card">
           <p className="text-xs text-slate-500 dark:text-slate-400">Revisi Diperlukan</p>
           <p
             className={`font-mono text-2xl font-bold tabular-nums mt-1 ${
               data.revisionsRequired.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'
             }`}
           >
-            {data.revisionsRequired.length}
+            <AnimatedCounter value={data.revisionsRequired.length} />
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Proposal / LKL dikembalikan</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Proposal / LKL dikembalikan</p>
         </GlassCard>
 
-        <GlassCard className="p-4">
+        <GlassCard className="p-4 motion-card">
           <p className="text-xs text-slate-500 dark:text-slate-400">Persetujuan Menunggu</p>
           <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums mt-1">
-            {data.pendingApprovals.length}
+            <AnimatedCounter value={data.pendingApprovals.length} />
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {data.pendingApprovals.some((a) => a.isOverdue)
               ? 'Ada berkas melewati SLA'
               : 'Antrean sesuai kewenangan'}
           </p>
         </GlassCard>
 
-        <GlassCard className="p-4">
+        <GlassCard className="p-4 motion-card">
           <p className="text-xs text-slate-500 dark:text-slate-400">Tenggat Terdekat</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            {data.nearestDeadlines.length}
+            <AnimatedCounter value={data.nearestDeadlines.length} />
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {totalAttentionCount === 0 ? 'Semua terkendali' : 'Terjadwal dalam antrean'}
           </p>
         </GlassCard>
@@ -186,7 +241,7 @@ export function BerandaPage() {
               key={act.path}
               type="button"
               onClick={() => navigate(act.path)}
-              className={`text-left p-3.5 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
+              className={`motion-card text-left p-3.5 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
                 act.primary
                   ? 'border-[#0EA5E9] bg-[#0EA5E9] text-white hover:bg-sky-600'
                   : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 hover:border-[#0EA5E9]'

@@ -1,0 +1,1449 @@
+# FINAL MASTER PROMPT — TOTAL REDESIGN, FEATURE COMPLETION, UX AUDIT, PERFORMANCE & PRODUCTION READINESS SATU DPBI
+
+**Project:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
+**Repository:** https://github.com/Alfinorizkih/Satu-DPBI-V4  
+**Production website:** https://satu.dutapelajarberbudaya.web.id  
+**Primary reference:** Duolingo, Rumah Pendidikan, UI UX Pro Max Skill  
+**Execution mode:** Comprehensive audit → Design system → Full redesign → Feature completion → Security review → Testing → Production readiness.
+
+---
+
+# 1. PERAN DAN TANGGUNG JAWAB
+
+Bertindaklah sebagai satu tim pengembangan produk profesional yang terdiri dari:
+
+- Senior Product Designer.
+- Senior UI/UX Designer.
+- Frontend Architect.
+- Backend Engineer.
+- Full-Stack Developer.
+- Database Engineer.
+- Security Engineer.
+- Motion Designer.
+- Performance Engineer.
+- Quality Assurance Engineer.
+
+Tugas utama bukan sekadar mempercantik beberapa halaman, tetapi melakukan **perombakan menyeluruh terhadap desain, pengalaman pengguna, fungsi, dan kualitas implementasi SATU DPBI**.
+
+Saya menginginkan hasil akhir yang benar-benar terasa seperti produk digital profesional, modern, bersih, mudah digunakan, responsif, dan cepat.
+
+Jangan hanya memberikan rekomendasi atau laporan desain. Setelah audit, lakukan implementasi nyata pada repository.
+
+**Jangan menganggap pekerjaan selesai hanya karena halaman berhasil ditampilkan. Semua tombol, form, proses, notifikasi, navigasi, autentikasi, dan fitur harus benar-benar berfungsi.**
+
+# 2. ATURAN UTAMA SEBELUM MULAI
+
+Sebelum mengubah kode:
+
+1. Periksa seluruh repository dan pahami struktur proyek.
+2. Baca `package.json`, dependensi, konfigurasi build, struktur frontend, backend, database, API, autentikasi, middleware, dan sistem permission.
+3. Periksa seluruh halaman publik dan halaman internal.
+4. Periksa seluruh komponen, gambar, ilustrasi, ikon, font, CSS, serta aset yang telah tersedia.
+5. Periksa semua fitur yang sudah ada, termasuk fitur yang tampak selesai tetapi sebenarnya belum berfungsi.
+6. Periksa relasi database dan migrasi yang sudah diterapkan.
+7. Periksa apakah terdapat komponen duplikat, style yang bertentangan, layout yang tidak konsisten, dan kode yang tidak lagi digunakan.
+8. Identifikasi masalah berdasarkan bukti dari implementasi aktual, bukan asumsi.
+
+Buat daftar audit yang mencakup:
+
+- Tampilan yang buruk atau tidak konsisten.
+- Teks terlalu kecil atau tidak terbaca.
+- Gambar dan ilustrasi salah ukuran atau posisi.
+- Elemen yang keluar dari batas card.
+- Komponen yang tidak responsif.
+- Tombol yang tidak berfungsi.
+- Form yang belum lengkap.
+- Fitur yang hanya tampak tersedia tetapi tidak memiliki proses backend.
+- API yang gagal atau tidak memiliki penanganan error.
+- Proses yang tidak menampilkan loading.
+- Data yang tidak tersimpan dengan benar.
+- Permission yang salah.
+- Potensi kebocoran data atau masalah keamanan.
+- Masalah performa.
+- Bug pada perangkat mobile.
+- Fitur yang sudah ada tetapi belum sesuai kebutuhan organisasi.
+
+Jangan menghapus fitur lama hanya karena desainnya ingin dirombak.
+
+**Prinsip wajib: pertahankan kemampuan sistem, sempurnakan implementasinya, dan tingkatkan pengalaman pengguna.**
+
+# 3. REFERENSI DESAIN DAN RISET
+
+Gunakan tiga referensi berikut sebagai bahan analisis, bukan untuk menyalin desain secara mentah.
+
+## A. Duolingo
+
+Website referensi:
+https://www.duolingo.com/
+
+Pelajari:
+
+- Karakter ilustrasi yang ekspresif.
+- Penggunaan ilustrasi berukuran besar.
+- Komposisi gambar dan card.
+- Bentuk elemen yang ramah dan modern.
+- Warna dan kontras yang terarah.
+- Micro-interaction.
+- Animasi masuk komponen.
+- Feedback ketika pengguna melakukan tindakan.
+- Konsistensi antarmuka.
+- Navigasi yang mudah dipahami.
+- Hierarki informasi yang jelas.
+
+Karakter SATU DPBI harus memiliki identitas visual sendiri. Jangan menyalin maskot, aset, karakter, atau identitas visual Duolingo.
+
+## B. Rumah Pendidikan
+
+Website referensi:
+https://rumah.pendidikan.go.id/
+
+Pelajari:
+
+- Konsep satu pintu akses layanan.
+- Penyederhanaan akses.
+- Pengelompokan layanan berdasarkan kebutuhan pengguna.
+- Hierarki navigasi.
+- Penempatan informasi.
+- Pengalaman pengguna pada portal dengan banyak layanan.
+- Kemudahan menemukan fitur.
+- Konsistensi komponen.
+- Responsivitas dan aksesibilitas.
+
+SATU DPBI memiliki banyak modul dan peran. Karena itu, konsep pengelompokan layanan harus diterapkan agar pengguna tidak merasa sedang menggunakan aplikasi yang rumit.
+
+## C. UI UX Pro Max Skill
+
+Repository:
+https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+
+Gunakan UI UX Pro Max sebagai panduan desain dan audit.
+
+Langkah wajib:
+
+1. Periksa petunjuk instalasi resmi repository.
+2. Gunakan metode instalasi yang sesuai dengan AI coding agent dan lingkungan pengembangan yang tersedia.
+3. Baca `SKILL.md` serta panduan pendukung yang relevan.
+4. Periksa apakah skill benar-benar dapat digunakan dalam lingkungan proyek.
+5. Jalankan pencarian atau analisis design system sesuai stack proyek.
+6. Gunakan hasil analisis untuk menentukan pola halaman, tipografi, komponen, efek, dan aturan UX.
+7. Simpan keputusan desain sebagai pedoman konsisten proyek jika mekanisme tersebut tersedia.
+8. Jangan mengklaim skill telah digunakan jika belum benar-benar dibaca atau dijalankan.
+
+Jangan memaksakan style tertentu hanya karena tersedia di katalog. Pilih desain yang paling sesuai dengan SATU DPBI.
+
+# 4. ARAH VISUAL BARU SATU DPBI
+
+Lakukan redesign total dengan prinsip:
+
+- Modern.
+- Premium.
+- Bersih.
+- Minimalis.
+- Ramah.
+- Profesional.
+- Mudah dipahami.
+- Tidak berlebihan.
+- Konsisten.
+- Responsif.
+- Cepat.
+
+**PENTING: pertahankan identitas warna dan warna utama SATU DPBI yang sudah digunakan. Rombak desainnya, bukan mengganti identitas warnanya.**
+
+Gunakan:
+
+- Komposisi layout yang lebih baik.
+- Glassmorphism secara selektif.
+- Card dengan proporsi yang tepat.
+- Border radius konsisten.
+- Shadow lembut.
+- Spacing yang terukur.
+- Tipografi yang jelas.
+- Ikon yang konsisten.
+- Ilustrasi yang memiliki fungsi visual.
+- Hierarki informasi yang tegas.
+
+Jangan membuat semua elemen menjadi card. Gunakan card hanya ketika memang membantu pengelompokan informasi.
+
+## Aturan tipografi
+
+Saya tidak menginginkan tulisan kecil-kecil, rapat, atau terlihat seperti teks teknis.
+
+Terapkan:
+
+- Body text idealnya 16 px.
+- Label dan teks pendukung minimal sekitar 14 px.
+- Judul memiliki ukuran dan hierarki yang jelas.
+- Informasi penting harus mudah dibaca.
+- Jarak antarteks cukup.
+- Line-height nyaman.
+- Tidak menggunakan font terlalu tipis.
+- Hindari paragraf panjang yang tidak diperlukan.
+
+Jangan mengecilkan tulisan hanya agar semua informasi masuk ke satu card.
+
+Jika informasi terlalu banyak, sederhanakan konten atau pecah menjadi bagian yang logis.
+
+## Aturan konten
+
+Hilangkan teks yang tidak berguna, berulang, terlalu teknis, dan tidak membantu pengguna.
+
+Hapus dari tampilan pengguna blok teks seperti:
+
+- "Hak Cipta dilindungi undang-undang..."
+- Penjelasan panjang tentang kepemilikan identitas dan materi organisasi.
+- "Informasi Legal & Atribusi Data".
+- Keterangan teknis sumber data yang tidak dibutuhkan pengguna.
+- Catatan administratif yang tidak relevan.
+- Teks dekoratif kecil yang hanya memenuhi ruang.
+- Deskripsi fitur yang sebenarnya sudah jelas dari judul dan tindakan.
+
+Jangan memindahkan teks tersebut ke bagian lain antarmuka hanya agar terlihat tetap ada. Hilangkan dari antarmuka pengguna sebagaimana diminta. Kewajiban lisensi atau dokumentasi teknis tetap ditangani di dokumentasi atau tempat yang memang diwajibkan, bukan ditampilkan sebagai teks dekoratif di halaman utama.
+
+# 5. AUDIT DAN REDESIGN SELURUH HALAMAN
+
+Jangan hanya memperbaiki login atau dashboard.
+
+Lakukan audit dan redesign terhadap seluruh halaman berikut.
+
+## A. Halaman publik
+
+Ubah website publik menjadi halaman yang sederhana dan berorientasi pada akses login.
+
+Prioritas:
+
+1. Pengguna memahami identitas SATU DPBI.
+2. Pengguna mengetahui secara singkat fungsi platform.
+3. Pengguna dapat menemukan akses login dengan mudah.
+4. Informasi bantuan tersedia tanpa membuat halaman menjadi penuh.
+5. Tidak ada bagian yang tidak diperlukan.
+
+Jangan membuat website publik menjadi landing page panjang yang dipenuhi paragraf, promosi, atau card yang tidak dibutuhkan.
+
+Pertahankan informasi publik yang memang berguna, misalnya:
+
+- Pengenalan singkat SATU DPBI.
+- Informasi layanan.
+- Panduan akses.
+- Bantuan.
+- Tombol masuk.
+
+Semua teks publik harus dapat dikelola oleh Super Admin melalui CMS atau pengelola konten yang tersedia.
+
+## B. Halaman login
+
+Ini adalah salah satu bagian yang paling penting untuk diperbaiki.
+
+Lakukan redesign total.
+
+### Desktop
+
+Gunakan layout dua sisi.
+
+**Sisi kiri: panel sambutan dan ilustrasi karakter.**
+
+- Memiliki area ilustrasi yang besar.
+- Karakter kartun menjadi elemen utama.
+- Karakter terlihat jelas dan proporsional.
+- Karakter harus berada di dalam batas card.
+- Card menjadi wadah utama ilustrasi.
+- Gunakan `overflow: hidden` jika diperlukan.
+- Atur `object-fit`, `object-position`, ukuran, dan posisi dengan benar.
+- Jangan membuat karakter tampak kecil.
+- Jangan meletakkan karakter sebagai gambar terpisah yang melayang di luar card.
+- Jangan mengecilkan karakter hanya agar seluruh gambar masuk.
+- Gunakan komposisi yang seimbang antara karakter dan teks sambutan.
+
+**Sisi kanan: form login.**
+
+Saya ingin bagian kanan sangat sederhana dan luas.
+
+JANGAN menambahkan logo besar, ilustrasi tambahan, banner, ornamen, atau informasi organisasi yang tidak diperlukan di bagian kanan.
+
+Fokus hanya pada:
+
+- Judul masuk.
+- Input email atau identitas akun sesuai sistem.
+- Input kata sandi.
+- Tombol tampilkan/sembunyikan kata sandi.
+- Verifikasi OTP.
+- Tombol masuk.
+- Lupa kata sandi.
+- Pesan kesalahan atau status yang relevan.
+
+Jangan memenuhi area form dengan teks sambutan tambahan.
+
+### Mobile
+
+Urutan tampilan:
+
+1. Panel sambutan menjadi header kecil.
+2. Karakter tetap terlihat dengan proporsi yang tepat.
+3. Form login langsung berada di bawahnya.
+
+Atur tinggi panel agar tidak mengambil terlalu banyak ruang.
+
+Prioritaskan agar pengguna dapat login tanpa harus melakukan scroll panjang. Namun, jangan memotong tombol, input, atau informasi penting pada layar pendek maupun saat keyboard mobile terbuka.
+
+Perhatikan safe area, viewport dinamis, dan perilaku keyboard.
+
+# 6. ILUSTRASI KARAKTER DAN ASET GAMBAR
+
+Lakukan pemeriksaan terhadap seluruh gambar yang tersedia di repository dan aset referensi yang benar-benar tersedia.
+
+Jangan langsung mengganti atau mengubah semua gambar tanpa memeriksa kegunaannya.
+
+Kelompokkan aset menjadi:
+
+1. Karakter utama.
+2. Ilustrasi pendukung.
+3. Elemen dekoratif.
+4. Foto dokumentasi.
+5. Ikon.
+6. Banner.
+7. Gambar konten.
+
+Untuk karakter utama:
+
+- Perbesar secara signifikan dibandingkan ukuran yang sekarang apabila memang terlalu kecil.
+- Jadikan karakter sebagai focal point.
+- Pertahankan proporsi asli.
+- Jangan memotong bagian penting karakter.
+- Jangan mengubah rasio gambar secara paksa.
+- Jangan membuat karakter terlihat seperti thumbnail kecil.
+- Integrasikan karakter ke dalam card.
+- Pastikan komposisinya bagus pada desktop dan mobile.
+
+Untuk elemen dekoratif:
+
+- Periksa posisi dan ukuran setiap elemen secara individual.
+- Jangan otomatis mengecilkan seluruh gambar ketika ukuran card berubah.
+- Jangan membuat semua aset turun atau bergeser ke bawah hanya karena karakter diperbesar.
+- Pertahankan elemen dekoratif yang memang diperlukan.
+- Atur layering dan positioning secara mandiri.
+- Hapus elemen yang tidak memberikan nilai visual.
+
+**Lakukan pemeriksaan visual terhadap gambar satu per satu. Jangan mengambil keputusan hanya dari nama file.**
+
+# 7. HEADER BANNER MULTIPLE SLIDER
+
+Buat sistem header banner yang mendukung lebih dari satu banner.
+
+Banner harus dapat ditampilkan sebagai carousel atau slider yang berpindah satu per satu.
+
+## Tampilan
+
+- Gunakan rasio gambar 1920 × 480 px (4:1).
+- Banner berada pada posisi yang jelas.
+- Perpindahan antarbanner halus.
+- Tampilkan satu banner utama pada satu waktu.
+- Gunakan animasi transisi yang profesional.
+- Sediakan indikator posisi slide.
+- Sediakan tombol navigasi sebelumnya dan berikutnya.
+- Autoplay dapat diaktifkan atau dinonaktifkan.
+- Pengguna dapat menghentikan atau menjeda autoplay.
+- Jeda perpindahan cukup nyaman dibaca.
+- Jangan membuat perpindahan terlalu cepat.
+- Jangan membuat konten bergeser atau menyebabkan layout shift.
+
+Gunakan gambar mobile khusus jika memang diperlukan. Jika tidak tersedia, gunakan crop responsif yang tetap mempertahankan fokus gambar.
+
+## Pengelolaan banner Super Admin
+
+Buat pengelola banner yang memungkinkan Super Admin:
+
+- Menambahkan banyak banner.
+- Mengunggah gambar.
+- Mengganti gambar.
+- Menghapus banner.
+- Mengaktifkan dan menonaktifkan banner.
+- Mengatur urutan banner.
+- Mengatur judul dan deskripsi singkat jika diperlukan.
+- Mengatur alt text.
+- Mengatur URL tujuan ketika banner diklik.
+- Mengatur jadwal tayang.
+- Melihat preview sebelum publikasi.
+- Mengatur gambar desktop dan mobile jika didukung.
+- Melihat status banner.
+
+Status yang dapat digunakan:
+
+- Draft.
+- Aktif.
+- Terjadwal.
+- Kedaluwarsa.
+- Nonaktif.
+
+Validasi file, ukuran, format, URL, dan keamanan upload harus diterapkan.
+
+Jika banner tidak tersedia, jangan menampilkan gambar rusak atau ruang kosong yang mengganggu.
+
+# 8. ANIMASI DAN MICRO-INTERACTION
+
+Gunakan Motion untuk animasi apabila proyek menggunakan React dan library tersebut kompatibel dengan stack yang ditemukan.
+
+Periksa dependensi terlebih dahulu. Jika belum tersedia, tentukan apakah penambahannya memang diperlukan. Jangan memasang library duplikat atau menggunakan CDN secara sembarangan.
+
+Gunakan Motion untuk:
+
+- Animasi masuk card.
+- Animasi masuk elemen.
+- Transisi halaman.
+- Hover card.
+- Hover tombol.
+- Interaksi menu.
+- Transisi modal.
+- Perubahan tab.
+- Banner slider.
+- Feedback ketika pengguna melakukan tindakan.
+- Animasi loading yang relevan.
+- Perubahan status proses.
+
+Gunakan prinsip berikut:
+
+- Animasi lembut.
+- Durasi konsisten.
+- Tidak berlebihan.
+- Tidak menghambat input.
+- Tidak membuat halaman terasa lambat.
+- Tidak menyebabkan layout bergeser.
+- Tidak mengulang animasi yang mengganggu.
+
+Gunakan animasi berbasis opacity dan transform jika memungkinkan.
+
+Hormati `prefers-reduced-motion`. Pengguna yang memilih pengurangan animasi harus tetap mendapatkan pengalaman yang lengkap.
+
+Jangan menganimasikan seluruh elemen secara bersamaan.
+
+Setiap animasi harus mempunyai tujuan: membantu orientasi, menunjukkan perubahan, memberikan feedback, atau meningkatkan kenyamanan.
+
+# 9. NAVBAR DAN NAVIGASI
+
+## A. Website publik
+
+Gunakan floating pill navbar dengan:
+
+- Bentuk kapsul modern.
+- Backdrop blur.
+- Transparansi yang terkontrol.
+- Shadow halus.
+- Jarak antarelemen yang nyaman.
+- Hover dan active state.
+- Posisi yang konsisten.
+- Tidak menutupi konten.
+
+Jangan membuat navbar terlalu besar atau memenuhi layar.
+
+### Mobile publik
+
+Gunakan bottom tab bar dengan:
+
+- Ikon.
+- Label.
+- Active state.
+- Safe area.
+- Ukuran sentuh yang nyaman.
+- Navigasi yang jelas.
+
+Batasi item pada navigasi utama. Jangan memasukkan semua tautan ke bottom bar.
+
+## B. Aplikasi internal
+
+Desktop:
+
+- Pertahankan atau sempurnakan sidebar dan navigasi sesuai struktur proyek.
+- Buat menu berdasarkan role.
+- Kelompokkan fitur dengan jelas.
+- Hindari menu yang terlalu panjang dan membingungkan.
+
+Mobile:
+
+- Gunakan bottom navigation untuk fitur utama berdasarkan role.
+- Tampilkan ikon dan label.
+- Maksimal sekitar 4–5 menu utama.
+- Fitur lainnya diletakkan pada menu Lainnya.
+- Pastikan navigasi tidak menutupi konten.
+- Perhatikan safe area dan keyboard.
+
+Navigasi harus konsisten, mudah dipahami, dan tidak berubah-ubah antarhalaman tanpa alasan.
+
+# 10. DASHBOARD BERDASARKAN ROLE
+
+Redesign seluruh dashboard sesuai kebutuhan setiap role.
+
+Role yang harus dipertahankan:
+
+- Super Admin.
+- Pengurus Nasional.
+- Korwil.
+- Duta.
+- Alumni.
+
+Setiap role harus memiliki dashboard yang relevan.
+
+Jangan menampilkan semua modul kepada semua pengguna.
+
+Dashboard harus menampilkan:
+
+- Ringkasan yang relevan.
+- Aktivitas terbaru.
+- Tugas yang perlu diselesaikan.
+- Notifikasi.
+- Proses persetujuan.
+- Informasi yang relevan berdasarkan hak akses.
+- Akses cepat ke fitur utama.
+
+Jangan memenuhi dashboard dengan terlalu banyak statistik yang tidak berguna.
+
+Gunakan hierarki:
+
+1. Apa yang perlu dilakukan pengguna?
+2. Apa yang sedang diproses?
+3. Apa yang baru terjadi?
+4. Informasi apa yang perlu diperhatikan?
+
+Super Admin memiliki akses ke ringkasan sistem dan pengelolaan organisasi. Duta harus melihat aktivitas, laporan, program, dan kebutuhan yang relevan dengan perannya.
+
+# 11. FITUR AKUN, PERSONEL, DAN DATA DUTA
+
+Ingat kembali kebutuhan inti sistem SATU DPBI.
+
+**Data personel dan data Duta harus terintegrasi dengan proses akun.**
+
+Ketika Super Admin atau pihak berwenang menambahkan personel atau Duta, sistem harus dapat membuat akun sesuai role dan alur persetujuan yang berlaku.
+
+Jangan membuat pengguna harus memasukkan data yang sama berkali-kali melalui modul yang berbeda.
+
+Fitur yang harus tersedia:
+
+- Tambah akun.
+- Tambah personel.
+- Tambah Duta.
+- Edit data.
+- Lihat detail.
+- Nonaktifkan akun.
+- Aktifkan kembali.
+- Arsipkan.
+- Pulihkan data.
+- Hapus sesuai kebijakan dan permission.
+- Import CSV.
+- Import massal.
+- Validasi duplikasi.
+- Preview data sebelum import.
+- Laporan hasil import.
+- Pengelolaan lampiran.
+- Pengiriman undangan akun.
+- Aktivasi akun.
+- Pengiriman ulang undangan yang kedaluwarsa.
+
+Nomor anggota harus dibuat otomatis dengan skema berbeda untuk Duta dan kategori Pengurus atau personel lainnya.
+
+Nomor harus unik dan tidak boleh berubah secara tidak sengaja ketika data diedit.
+
+## Profil pengguna
+
+Pengguna dapat:
+
+- Melengkapi profil sendiri.
+- Mengunggah foto profil.
+- Memperbarui informasi yang memang boleh diedit.
+- Melihat kelengkapan profil.
+- Mengunggah dokumen yang diminta.
+
+Data identitas penting seperti nama resmi, email utama, nomor anggota, dan role harus dikontrol oleh pihak berwenang sesuai kebijakan sistem.
+
+Perubahan data penting harus memiliki audit trail.
+
+## Lampiran
+
+Dukung:
+
+- PDF.
+- JPG.
+- JPEG.
+- PNG.
+- WebP.
+- Tautan Google Drive yang tervalidasi.
+
+Pengguna harus dapat melihat status lampiran, mengganti file jika diizinkan, dan mengetahui dokumen yang masih kurang.
+
+# 12. ALUR PERMOHONAN AKUN DAN UNDANGAN
+
+Pisahkan alur permohonan akun Duta dari pembuatan akun Pengurus.
+
+Alur Duta:
+
+1. Pengajuan.
+2. Pemeriksaan data.
+3. Penilaian kelayakan.
+4. Persetujuan atau permintaan revisi.
+5. Pembuatan akun jika disetujui.
+6. Pengiriman undangan.
+7. Aktivasi oleh pemilik akun.
+8. Verifikasi.
+9. Akun aktif.
+
+Alur Korwil dan Pengurus mengikuti kewenangan dan proses organisasi yang berlaku.
+
+Jika data belum sesuai, tampilkan alasan revisi dengan jelas.
+
+Jangan menyatakan akun aktif sebelum proses aktivasi dan verifikasi selesai.
+
+Undangan yang kedaluwarsa harus dapat dikirim ulang melalui proses yang aman.
+
+# 13. OTP DAN LOGIN DUA TAHAP
+
+**Aktifkan OTP sebagai bagian dari proses login. Jangan hanya membuat tampilan OTP tanpa backend yang benar-benar memverifikasi kode.**
+
+Alur login:
+
+1. Pengguna memasukkan email atau identitas akun.
+2. Pengguna memasukkan kata sandi.
+3. Backend memvalidasi kredensial.
+4. Jika kredensial benar, sistem membuat proses login sementara.
+5. Sistem mengirim OTP ke email terdaftar.
+6. Pengguna memasukkan OTP.
+7. Backend memverifikasi OTP.
+8. Jika OTP benar dan belum kedaluwarsa, sistem menyelesaikan login.
+9. Jika gagal, tampilkan pesan yang sesuai dan aman.
+
+Gunakan OTP enam digit jika memungkinkan untuk meningkatkan ruang kombinasi.
+
+Ketentuan keamanan:
+
+- OTP hanya berlaku dalam waktu terbatas, misalnya 5 menit.
+- OTP hanya dapat digunakan sekali.
+- OTP disimpan dalam bentuk hash, bukan teks biasa.
+- Terapkan batas percobaan.
+- Terapkan cooldown pengiriman ulang.
+- Terapkan rate limit berdasarkan akun dan sumber permintaan.
+- Batasi permintaan OTP berulang.
+- Jangan membocorkan apakah sebuah email terdaftar melalui pesan error.
+- OTP lama harus tidak berlaku setelah kode baru dibuat.
+- Jangan membuat sesi login penuh sebelum OTP tervalidasi.
+- Gunakan mekanisme sesi yang aman.
+- Catat aktivitas autentikasi yang relevan.
+- Jangan pernah mencatat kode OTP ke log biasa.
+- Jangan mengirim OTP ke alamat email yang diinput sembarangan; gunakan email yang terverifikasi pada akun.
+
+Tambahkan:
+
+- Countdown masa berlaku.
+- Tombol kirim ulang yang memiliki cooldown.
+- Input OTP yang mudah digunakan.
+- Dukungan paste kode.
+- Auto-focus yang tidak mengganggu.
+- Pesan error yang jelas.
+- Loading ketika kode dikirim atau diverifikasi.
+- Tombol kembali ke form login jika diperlukan.
+
+Jika layanan email gagal, jangan menyatakan OTP berhasil dikirim. Berikan status yang jujur dan opsi mencoba kembali.
+
+Pastikan fitur lupa kata sandi tetap bekerja dan terintegrasi dengan keamanan autentikasi.
+
+# 14. EMAIL CENTER DAN PENGIRIMAN MASSAL
+
+Lakukan penyempurnaan besar pada modul Email.
+
+Saya ingin sistem mampu mengelola dan memproses pengiriman hingga 100 pesan atau penerima dalam satu batch, selama kapasitas server dan batas layanan email memungkinkan.
+
+Jangan membuat implementasi yang hanya mengirim satu email meskipun pengguna memilih banyak penerima.
+
+## Fitur email
+
+- Email individual.
+- Email ke banyak penerima.
+- Import penerima melalui CSV.
+- Template email.
+- Template profesional SATU DPBI.
+- Editor isi email.
+- Preview email.
+- Lampiran.
+- Pemilihan penerima.
+- Segmentasi berdasarkan role atau wilayah sesuai permission.
+- Riwayat pengiriman.
+- Detail status setiap penerima.
+- Pengiriman ulang email gagal.
+- Pengelolaan kampanye.
+- Log aktivitas.
+
+Email harus memiliki identitas visual SATU DPBI yang rapi, logo yang benar, tipografi yang terbaca, dan layout yang responsif.
+
+## Pengiriman batch hingga 100 penerima
+
+Gunakan sistem antrean atau mekanisme background job yang sesuai dengan arsitektur proyek.
+
+Jangan menjalankan semua pengiriman tanpa kontrol konkurensi.
+
+Perhatikan:
+
+- Batas SMTP.
+- Batas provider.
+- Kapasitas server.
+- Timeout.
+- Retry.
+- Pencegahan pengiriman ganda.
+- Validasi alamat.
+- Pembatasan lampiran.
+- Penanganan error per penerima.
+
+Satu penerima gagal tidak boleh otomatis menggagalkan seluruh batch jika pengiriman lainnya berhasil.
+
+## Status pengiriman yang wajib dibedakan
+
+- Menunggu antrean.
+- Sedang diproses.
+- Diterima oleh server email.
+- Gagal.
+- Tidak dapat dipastikan.
+- Dibatalkan.
+
+Jangan menyebut email benar-benar masuk ke inbox hanya karena SMTP menerima permintaan pengiriman.
+
+Bedakan status diterima oleh server email dengan status terkirim ke inbox. Jika provider tidak menyediakan konfirmasi delivery, tampilkan status yang sesuai dan jangan membuat klaim yang tidak dapat dibuktikan.
+
+## Progress pengiriman
+
+Tampilkan proses secara real-time atau melalui polling yang efisien:
+
+- Total penerima.
+- Sudah diproses.
+- Berhasil diterima server email.
+- Gagal.
+- Masih dalam antrean.
+- Persentase proses.
+- Waktu proses jika tersedia.
+
+Contoh tampilan:
+
+`Mengirim 100 email`
+
+`Berhasil diproses: 65/100`
+
+`Gagal: 3`
+
+`Dalam antrean: 32`
+
+`Progres: 65%`
+
+Sediakan detail penerima dan alasan kegagalan yang aman untuk ditampilkan kepada admin.
+
+Tambahkan tindakan:
+
+- Lihat detail.
+- Coba ulang yang gagal.
+- Batalkan antrean yang belum diproses.
+- Refresh status.
+- Unduh laporan hasil.
+
+Jangan mengirim ulang email yang sudah berhasil hanya karena admin menekan tombol retry.
+
+Gunakan identitas batch dan mekanisme idempotensi agar proses tidak menghasilkan pengiriman duplikat.
+
+## Penanganan error
+
+Jika 100 penerima dipilih tetapi hanya 70 yang berhasil diterima server email, tampilkan hasil 70 berhasil diterima dan 30 gagal atau belum terkonfirmasi sesuai keadaan sebenarnya.
+
+Jangan pernah menampilkan pesan "100 email berhasil terkirim" jika hasil sebenarnya tidak demikian.
+
+Jika proses berjalan lama, tampilkan statusnya. Jangan membuat pengguna mengira sistem macet.
+
+# 15. NOTIFIKASI DAN PENGUMUMAN
+
+Sempurnakan sistem notifikasi.
+
+Pengumuman harus dapat menghasilkan:
+
+- Notifikasi di aplikasi.
+- Email pemberitahuan.
+- Riwayat pengumuman.
+- Segmentasi penerima berdasarkan role atau wilayah.
+- Status dibaca atau belum dibaca.
+- Detail pengumuman.
+- Pengaturan prioritas.
+
+Email notifikasi dapat menggunakan pesan singkat seperti:
+
+"Anda memiliki notifikasi baru. Silakan buka SATU DPBI untuk melihat informasinya."
+
+Pastikan email dan notifikasi aplikasi tidak menghasilkan duplikasi yang tidak perlu.
+
+# 16. WORKFLOW PERSETUJUAN ORGANISASI
+
+Pertahankan dan sempurnakan alur persetujuan.
+
+Struktur kewenangan harus mengikuti struktur organisasi yang berlaku, mulai dari Pembina, Pengurus Nasional, Korwil, hingga Duta.
+
+Contoh alur:
+
+Duta → Korwil → Sekretariat/Pengurus Nasional → Super Admin atau pejabat berwenang.
+
+Alur dapat berbeda sesuai jenis dokumen dan konfigurasi.
+
+Fitur:
+
+- Pengajuan laporan.
+- Pengajuan proposal.
+- Persetujuan.
+- Penolakan.
+- Permintaan revisi.
+- Delegasi.
+- Riwayat proses.
+- Catatan persetujuan.
+- Lampiran.
+- Tenggat waktu.
+- Notifikasi perubahan status.
+
+Setiap proses harus memiliki timeline agar pengguna memahami posisi pengajuan.
+
+Jangan hanya mengubah status tanpa mencatat siapa yang melakukan perubahan dan kapan.
+
+# 17. PENGINGAT SELURUH MODUL SATU DPBI
+
+Audit dan sempurnakan seluruh fitur yang telah direncanakan dan dikembangkan.
+
+Jangan hanya fokus pada desain halaman login.
+
+## Modul organisasi dan personel
+
+- Manajemen akun.
+- Manajemen personel.
+- Data Duta.
+- Data Pengurus.
+- Data Korwil.
+- Data Alumni.
+- Struktur organisasi.
+- Periode kepengurusan.
+- Regenerasi.
+- Aktivasi dan verifikasi akun.
+- Import dan export.
+
+## Modul program
+
+- Behind The Culture.
+- Sedapnya Warisanku.
+- Budaya Masuk Sekolah.
+- Program DPBI lainnya.
+- Kalender kegiatan.
+- Monitoring kegiatan.
+- Dokumentasi kegiatan.
+- LKL.
+- Duta Performance.
+- Sertifikat.
+- QR verifikasi sertifikat.
+
+## Modul administrasi
+
+- Surat masuk.
+- Surat keluar.
+- Dokumen organisasi.
+- Template surat.
+- Disposisi.
+- Tugas.
+- Rapat.
+- Inventaris.
+- Anggaran.
+- Arsip.
+- Audit.
+
+## Modul operasional
+
+- Approval Builder.
+- Form Builder.
+- Template Builder.
+- Email Center.
+- Notification Center.
+- Import/Export.
+- Helpdesk.
+- Knowledge Base.
+- Help Center.
+- Pengumuman.
+- Kalender.
+- Pencarian global.
+- QR link.
+- PWA jika kompatibel dan bermanfaat.
+
+## Modul Super Admin
+
+- Manajemen pengguna.
+- Role dan permission.
+- Pengaturan organisasi.
+- Pengelola konten publik.
+- Pengelola banner.
+- Pengaturan email.
+- Template email.
+- Pengaturan autentikasi.
+- Maintenance mode.
+- System Health Center.
+- Audit log.
+- Backup.
+- Storage monitoring.
+- Database monitoring.
+- API monitoring.
+- Riwayat error.
+
+Semua modul harus memiliki status implementasi yang jelas.
+
+Jika ada modul yang sudah tersedia, pertahankan dan sempurnakan. Jika ada modul yang belum selesai, implementasikan sesuai arsitektur yang ada.
+
+Jangan membuat menu baru yang hanya berisi halaman kosong.
+
+# 18. MAINTENANCE MODE
+
+Sediakan pengaturan maintenance mode yang dapat dikendalikan Super Admin.
+
+Ketika diaktifkan:
+
+- Pengguna selain Super Admin melihat halaman maintenance yang profesional.
+- Akses aplikasi internal dibatasi sesuai konfigurasi.
+- Super Admin tetap dapat mengakses panel pengelolaan yang diperlukan.
+- API dan endpoint sensitif tetap terlindungi.
+- Pengaturan maintenance dapat dinonaktifkan kembali.
+- Status maintenance dicatat dalam audit log.
+
+Jangan mengandalkan penyembunyian halaman frontend saja. Pembatasan harus diterapkan pada backend.
+
+# 19. SISTEM FEEDBACK, LOADING, DAN STATUS PROSES
+
+Semua tindakan penting harus memberikan feedback yang jelas.
+
+Contoh:
+
+- Login berhasil atau gagal.
+- OTP terkirim atau gagal dikirim.
+- Data tersimpan.
+- Data gagal disimpan.
+- Import selesai.
+- Import memiliki data gagal.
+- File berhasil diunggah.
+- File gagal diunggah.
+- Email sedang diproses.
+- Email selesai diproses.
+- Pengajuan berhasil dikirim.
+- Pengajuan perlu revisi.
+- Pengaturan berhasil diubah.
+
+Gunakan:
+
+- Toast notification.
+- Inline validation.
+- Loading state.
+- Skeleton loading jika sesuai.
+- Progress indicator.
+- Empty state.
+- Error state.
+- Confirmation dialog untuk tindakan penting.
+
+Jangan hanya mengubah tampilan tombol menjadi loading tanpa menampilkan proses yang sebenarnya.
+
+Untuk proses panjang, tampilkan progres dan status yang dapat diperbarui.
+
+Semua pesan harus menggunakan bahasa Indonesia yang jelas dan tidak teknis.
+
+Jangan menampilkan error stack, SQL error, atau informasi internal kepada pengguna biasa.
+
+# 20. FORM DAN PENGALAMAN PENGGUNA
+
+Sempurnakan seluruh form.
+
+Gunakan:
+
+- Label yang jelas.
+- Placeholder yang membantu.
+- Validasi langsung.
+- Pesan error di dekat input.
+- Indikator wajib diisi.
+- Autosave jika sesuai.
+- Draft.
+- Preview.
+- Konfirmasi sebelum mengirim.
+- Pencegahan submit ganda.
+- Penyimpanan data saat terjadi kesalahan yang masih dapat dipulihkan.
+
+Jangan menghapus input pengguna ketika validasi gagal.
+
+Jika form panjang, gunakan section atau stepper yang masuk akal.
+
+Jangan membuat pengguna mengisi data yang sama berulang kali.
+
+# 21. PENCARIAN DAN KEMUDAHAN AKSES
+
+Sempurnakan pencarian global.
+
+Pengguna harus dapat mencari data yang memang boleh mereka akses.
+
+Tambahkan command palette jika cocok dengan arsitektur.
+
+Perhatikan:
+
+- Pencarian cepat.
+- Filter.
+- Hasil yang relevan.
+- Empty state.
+- Loading.
+- Permission.
+- Keyboard navigation.
+
+Jangan sampai pencarian menjadi jalur untuk mengakses data pengguna lain yang tidak memiliki izin.
+
+# 22. KEAMANAN DAN PERMISSION
+
+Keamanan tidak boleh dikorbankan demi desain.
+
+Audit:
+
+- RBAC.
+- IDOR.
+- Session management.
+- CSRF jika relevan.
+- XSS.
+- SQL injection.
+- Validasi backend.
+- File upload.
+- Akses dokumen.
+- Rate limiting.
+- Autentikasi.
+- OTP.
+- Reset password.
+- Permission API.
+- Audit log.
+
+Pastikan setiap endpoint melakukan pemeriksaan hak akses.
+
+Jangan mengandalkan tombol yang disembunyikan di frontend sebagai perlindungan keamanan.
+
+Pengguna hanya boleh melihat data sesuai kewenangan.
+
+Jangan pernah menampilkan informasi pribadi, dokumen, atau data sensitif melalui endpoint publik tanpa otorisasi.
+
+# 23. PERFORMA — WAJIB FAST RESPONSE
+
+Saya tidak hanya ingin web yang keren. Saya ingin website yang benar-benar cepat digunakan.
+
+Prioritaskan:
+
+- First load yang ringan.
+- Navigasi cepat.
+- Respons tombol cepat.
+- API efisien.
+- Query database optimal.
+- Bundle JavaScript terkontrol.
+- Lazy loading gambar.
+- Kompresi gambar.
+- Caching yang tepat.
+- Pengurangan render ulang yang tidak diperlukan.
+- Optimasi komponen.
+- Pengurangan dependensi yang tidak perlu.
+- Optimasi animasi.
+- Pengurangan layout shift.
+- Pengelolaan antrean proses berat.
+
+Jangan membuat animasi atau efek visual yang menghambat interaksi.
+
+Target performa yang harus diukur:
+
+- LCP ≤ 2,5 detik.
+- INP ≤ 200 ms.
+- CLS ≤ 0,1.
+
+Angka tersebut adalah target pengujian, bukan klaim otomatis.
+
+Uji menggunakan kondisi yang realistis. Catat hasil sebelum dan sesudah optimasi jika memungkinkan.
+
+Jangan mengorbankan keamanan atau konsistensi data demi mengejar kecepatan.
+
+# 24. RESPONSIVITAS DAN AKSESIBILITAS
+
+Uji seluruh halaman pada:
+
+- 360 px.
+- 375 px.
+- 390 px.
+- 430 px.
+- 768 px.
+- 1024 px.
+- 1280 px.
+- 1440 px.
+- Desktop lebar.
+
+Periksa:
+
+- Tidak ada horizontal overflow.
+- Tidak ada teks terpotong.
+- Tidak ada tombol tertutup.
+- Tidak ada card keluar dari container.
+- Tidak ada gambar yang berubah proporsi.
+- Tidak ada menu yang menutupi konten.
+- Tidak ada form yang rusak ketika keyboard muncul.
+- Tidak ada elemen yang sulit disentuh.
+- Tidak ada modal yang tidak dapat ditutup.
+- Tidak ada layout yang berubah secara tidak terduga.
+
+Perhatikan:
+
+- Kontras teks.
+- Focus state.
+- Keyboard navigation.
+- Label input.
+- Alt text.
+- Screen reader.
+- Reduced motion.
+- Zoom dan text scaling.
+
+# 25. CMS DAN KONTEN YANG DAPAT DIKELOLA
+
+Super Admin harus dapat mengelola konten publik tanpa perlu mengubah kode.
+
+Konten yang dapat dikelola:
+
+- Judul halaman.
+- Deskripsi singkat.
+- Teks sambutan.
+- Informasi publik.
+- Tautan bantuan.
+- Banner.
+- CTA.
+- Informasi layanan.
+- Konten pengenalan SATU DPBI.
+
+Setiap perubahan harus memiliki validasi dan preview.
+
+Jangan membuat CMS yang hanya menyimpan data tetapi tidak benar-benar terhubung dengan halaman publik.
+
+# 26. STANDAR KODE DAN ARSITEKTUR
+
+Ikuti stack yang benar-benar digunakan repository.
+
+Jangan mengganti teknologi inti tanpa alasan kuat.
+
+Jangan:
+
+- Menghapus dependensi penting secara sembarangan.
+- Mengubah struktur database tanpa migrasi yang aman.
+- Mengganti sistem autentikasi tanpa analisis dampak.
+- Menghilangkan fitur yang sudah berjalan.
+- Membuat data dummy.
+- Membuat tombol palsu.
+- Menggunakan placeholder untuk menggantikan fungsi nyata.
+- Menambahkan CDN untuk Tailwind atau library lain jika proyek sudah memiliki sistem build.
+- Menggandakan komponen.
+- Menambahkan library yang sebenarnya tidak dibutuhkan.
+
+Buat komponen reusable dan design token yang konsisten.
+
+Gunakan struktur yang mudah dirawat.
+
+Semua perubahan database harus memiliki migrasi yang aman dan dapat diuji.
+
+Jangan menghapus data produksi.
+
+# 27. PENGUJIAN MENYELURUH
+
+Setelah implementasi, lakukan pengujian nyata.
+
+## UI testing
+
+- Semua halaman.
+- Semua role.
+- Semua navigasi.
+- Semua ukuran layar.
+- Semua komponen utama.
+- Banner slider.
+- Ilustrasi.
+- Login.
+- OTP.
+- Bottom navigation.
+- Floating navbar.
+- Animasi.
+- Modal.
+- Form.
+
+## Functional testing
+
+- Login.
+- OTP.
+- Reset password.
+- Aktivasi akun.
+- Pengelolaan akun.
+- Pengelolaan personel.
+- Import CSV.
+- Upload lampiran.
+- Pengajuan.
+- Approval.
+- Notifikasi.
+- Email individual.
+- Email massal.
+- Retry email.
+- Pengelolaan banner.
+- CMS.
+- Maintenance mode.
+- Backup.
+- Permission.
+
+## Security testing
+
+- Akses tanpa login.
+- Akses lintas role.
+- Akses data tanpa permission.
+- Manipulasi parameter.
+- Pengiriman form berulang.
+- OTP kedaluwarsa.
+- OTP salah.
+- Rate limit.
+- Akses file.
+- Upload file tidak valid.
+- Session expiration.
+
+## Performance testing
+
+- First load.
+- Navigasi.
+- API.
+- Query database.
+- Loading gambar.
+- Proses email.
+- Perubahan halaman.
+- Animasi.
+- Perangkat mobile.
+
+Jalankan seluruh test, lint, build, dan pemeriksaan yang tersedia.
+
+Jangan menonaktifkan test hanya agar hasil terlihat berhasil.
+
+Jika menemukan kegagalan, perbaiki dan jalankan ulang.
+
+# 28. VISUAL QUALITY CONTROL
+
+Jangan hanya menilai desain berdasarkan kode.
+
+Buka hasil implementasi di browser dan periksa secara visual.
+
+Bandingkan:
+
+- Sebelum dan sesudah.
+- Desktop dan mobile.
+- Login.
+- Dashboard setiap role.
+- Halaman publik.
+- Halaman form.
+- Halaman data.
+- Halaman pengaturan.
+- Halaman email.
+- Banner.
+- Komponen navigasi.
+
+Periksa khusus:
+
+- Ukuran karakter kartun.
+- Posisi karakter dalam card.
+- Proporsi gambar.
+- Jarak antarelemen.
+- Ukuran font.
+- Kontras.
+- Spacing.
+- Konsistensi card.
+- Kualitas hover.
+- Transisi.
+- Posisi navbar.
+- Tampilan bottom navigation.
+
+Jika hasil belum terlihat profesional, lakukan perbaikan lagi.
+
+Jangan berhenti pada hasil yang hanya terlihat bagus di satu halaman.
+
+# 29. TAHAPAN PENGERJAAN
+
+Kerjakan secara sistematis.
+
+**Tahap 1 — Audit**
+
+- Pelajari repository.
+- Inventarisasi halaman.
+- Inventarisasi fitur.
+- Audit aset.
+- Audit keamanan.
+- Audit performa.
+- Dokumentasikan masalah.
+
+**Tahap 2 — Design system**
+
+- Analisis UI UX Pro Max.
+- Analisis referensi.
+- Tentukan design token.
+- Tentukan tipografi.
+- Tentukan spacing.
+- Tentukan komponen.
+- Tentukan aturan animasi.
+- Tentukan aturan responsif.
+
+**Tahap 3 — Redesign utama**
+
+- Halaman publik.
+- Login.
+- OTP.
+- Dashboard.
+- Navigasi.
+- Banner slider.
+- Komponen global.
+
+**Tahap 4 — Redesign seluruh modul**
+
+- Akun.
+- Personel.
+- Duta.
+- Program.
+- Approval.
+- Email.
+- Notifikasi.
+- Administrasi.
+- Pengaturan.
+- Super Admin.
+
+**Tahap 5 — Penyempurnaan backend**
+
+- OTP.
+- Email massal.
+- Queue.
+- Status proses.
+- Validasi.
+- Permission.
+- Audit log.
+- CMS.
+- Banner management.
+
+**Tahap 6 — Optimasi**
+
+- Performa.
+- Responsivitas.
+- Aksesibilitas.
+- Animasi.
+- Loading.
+- Error handling.
+
+**Tahap 7 — QA**
+
+- Test.
+- Lint.
+- Build.
+- Security review.
+- Visual review.
+- Regression test.
+
+**Tahap 8 — Production readiness**
+
+- Backup.
+- Validasi migrasi.
+- Pemeriksaan environment.
+- Pemeriksaan health endpoint.
+- Pemeriksaan data.
+- Pemeriksaan konfigurasi email.
+- Pemeriksaan aset.
+- Pemeriksaan route.
+- Pemeriksaan log.
+
+Jangan langsung melakukan perubahan berisiko pada website produksi. Gunakan staging atau lingkungan pengujian terlebih dahulu. Pertahankan backup dan siapkan prosedur rollback.
+
+# 30. KRITERIA HASIL AKHIR
+
+Pekerjaan hanya boleh dinyatakan selesai jika:
+
+1. Seluruh halaman utama sudah melalui redesign.
+2. Seluruh role sudah diperiksa.
+3. Desain konsisten.
+4. Teks mudah dibaca.
+5. Tidak ada teks kecil yang tidak berguna.
+6. Ilustrasi karakter sudah proporsional dan besar.
+7. Karakter berada di dalam card dengan benar.
+8. Elemen gambar tidak salah posisi atau mengecil secara otomatis.
+9. Login kanan fokus pada form.
+10. OTP benar-benar berfungsi.
+11. Banner mendukung banyak slide.
+12. Banner dapat dikelola Super Admin.
+13. Animasi halaman dan elemen berjalan dengan baik.
+14. Navigasi publik menggunakan floating pill.
+15. Navigasi mobile menggunakan bottom tab bar.
+16. Dashboard seluruh role sesuai kebutuhan.
+17. Seluruh fitur lama tetap terjaga.
+18. Fitur yang belum selesai telah diperbaiki atau diimplementasikan sesuai prioritas.
+19. Email mendukung batch hingga 100 penerima sesuai batas layanan.
+20. Status email akurat dan tidak menyesatkan.
+21. Proses panjang menampilkan progress.
+22. Error ditampilkan dengan jelas.
+23. Keamanan dan permission tetap terjaga.
+24. Tidak ada tombol palsu.
+25. Tidak ada halaman kosong yang disamarkan sebagai fitur.
+26. Tidak ada data produksi yang hilang.
+27. Build berhasil.
+28. Test yang relevan berhasil.
+29. Tidak ada bug kritis yang diketahui dan belum ditangani.
+30. Website tetap cepat dan responsif.
+
+# 31. LAPORAN AKHIR WAJIB
+
+Setelah selesai, berikan laporan yang benar-benar berdasarkan pekerjaan yang telah dilakukan.
+
+Gunakan struktur:
+
+## A. Ringkasan perubahan
+Apa saja yang dirombak dan disempurnakan.
+
+## B. Desain
+Halaman yang telah diperbarui, perubahan komponen, ilustrasi, banner, navigasi, dan animasi.
+
+## C. Fitur
+Fitur yang berhasil disempurnakan dan fitur yang ditambahkan.
+
+## D. OTP
+Jelaskan alur, pengiriman, masa berlaku, rate limit, dan hasil pengujian.
+
+## E. Email
+Jelaskan pengiriman massal, batas batch, antrean, status per penerima, retry, dan hasil pengujian.
+
+## F. Performa
+Cantumkan hasil pengukuran aktual, bukan perkiraan.
+
+## G. Keamanan
+Jelaskan pemeriksaan permission, autentikasi, dan temuan penting.
+
+## H. Pengujian
+Cantumkan hasil lint, test, build, dan visual QA.
+
+## I. Database
+Jelaskan migrasi yang dilakukan dan konfirmasi bahwa data lama tetap aman.
+
+## J. Temuan tersisa
+Cantumkan bug atau keterbatasan yang belum dapat diselesaikan beserta alasannya. Jangan menyembunyikan masalah.
+
+## K. Production readiness
+Nyatakan apakah sistem sudah layak dipersiapkan untuk produksi berdasarkan hasil pengujian.
+
+---
+
+# INSTRUKSI PENUTUP — PRIORITAS TERTINGGI
+
+Saya tidak menginginkan sekadar perubahan warna, card, atau penambahan animasi.
+
+Saya menginginkan **SATU DPBI versi yang benar-benar disempurnakan secara menyeluruh**.
+
+Tampilan harus modern dan menarik, tetapi tidak boleh mengorbankan kemudahan penggunaan.
+
+Fitur harus lengkap dan benar-benar berjalan, tetapi tidak boleh membuat pengguna bingung.
+
+Animasi harus terasa halus, tetapi tidak boleh memperlambat aplikasi.
+
+Email harus mampu menangani pengiriman massal, tetapi tidak boleh memberikan status keberhasilan palsu.
+
+OTP harus benar-benar melakukan verifikasi, bukan hanya menjadi tampilan tambahan.
+
+Banner harus dapat dikelola dan menampilkan banyak slide dengan baik.
+
+Karakter ilustrasi harus terlihat besar, jelas, dan terintegrasi dengan card, bukan kecil atau berada di luar komposisi.
+
+Semua halaman harus memiliki standar visual yang sama, tetapi tetap disesuaikan dengan kebutuhan masing-masing role.
+
+Jangan menghilangkan fitur lama. Jangan membuat data palsu. Jangan membuat tombol yang tidak memiliki fungsi. Jangan menyatakan fitur selesai sebelum diuji.
+
+**Lakukan analisis secara mendalam, implementasikan perubahan secara menyeluruh, periksa hasilnya secara visual, uji seluruh alur, perbaiki bug yang ditemukan, dan pastikan aplikasi tetap cepat, aman, serta stabil.**
+
+Target akhir: SATU DPBI menjadi platform administrasi organisasi yang modern, profesional, mudah digunakan, konsisten, dan siap dikembangkan dalam jangka panjang.
+
+**Jangan berhenti ketika desain terlihat bagus. Berhenti hanya ketika desain, fungsi, keamanan, performa, dan hasil pengujian sudah memenuhi kriteria di atas.**

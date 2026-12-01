@@ -37,6 +37,7 @@ async function requestApi(
   json: Record<string, unknown> | null;
   text: string;
   setCookie: string | null;
+  cookies: string[];
 }> {
   const headers: Record<string, string> = {
     ...(options.headers || {}),
@@ -61,9 +62,15 @@ async function requestApi(
   } catch {
     json = null;
   }
-  const setCookieHeader = res.headers.get('set-cookie');
-  const cookiePair = setCookieHeader ? setCookieHeader.split(';')[0] : null;
-  return { status: res.status, json, text, setCookie: cookiePair };
+  const rawSetCookies =
+    typeof (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function'
+      ? (res.headers as unknown as { getSetCookie: () => string[] }).getSetCookie()
+      : res.headers.get('set-cookie')
+      ? [res.headers.get('set-cookie')!]
+      : [];
+  const cookies = rawSetCookies.map((c) => c.split(';')[0]).filter(Boolean);
+  const cookiePair = cookies[0] || null;
+  return { status: res.status, json, text, setCookie: cookiePair, cookies };
 }
 
 async function loginAs(email: string, password = 'Simulasi2026!'): Promise<string> {
@@ -72,6 +79,18 @@ async function loginAs(email: string, password = 'Simulasi2026!'): Promise<strin
     body: { email, password },
   });
   assert.equal(res.status, 200, `Login failed for ${email}: ${res.text}`);
+  if (res.json?.requiresOtp) {
+    const challengeId = String(res.json.challengeId || '');
+    const otpCode = String(res.json.sandboxOtpPreview || '');
+    assert.ok(challengeId && otpCode.length === 6, `Expected OTP challenge + sandbox preview for ${email}: ${res.text}`);
+    const verifyRes = await requestApi('/api/auth/verify-otp', {
+      method: 'POST',
+      body: { challengeId, otpCode },
+    });
+    assert.equal(verifyRes.status, 200, `OTP verify failed for ${email}: ${verifyRes.text}`);
+    assert.ok(verifyRes.setCookie, `Expected session cookie after OTP verify for ${email}`);
+    return verifyRes.setCookie!;
+  }
   assert.ok(res.setCookie, `Expected session cookie for ${email}`);
   return res.setCookie!;
 }
@@ -1132,22 +1151,32 @@ test('v4.1.0 Flagship Programs, Persuratan & Disposisi Digital, Handover Session
   });
   assert.equal(restoreRes.status, 200);
 
-  // 5. Maintenance Mode blocks writes with 503 while leaving GET and /api/system/maintenance working, then toggles back OFF
+  // 5. Maintenance Mode blocks public & non-Super-Admin requests with HTTP 404 while leaving Super Admin working
   try {
     const maintOn = await requestApi('/api/system/maintenance', {
       method: 'POST',
       cookie: superCookie,
-      body: { enabled: true, message: 'Pemeliharaan uji keamanan v4.1.0' },
+      body: { enabled: true, confirmed: true, message: 'Pemeliharaan uji keamanan v4.1.0' },
     });
     assert.equal(maintOn.status, 200);
     assert.equal(maintOn.json?.maintenanceMode, true);
 
+    const blockedPublic = await requestApi('/api/public/overview');
+    assert.equal(blockedPublic.status, 404);
+
     const blockedWrite = await requestApi('/api/tasks', {
       method: 'POST',
-      cookie: superCookie,
+      cookie: dutaJabarCookie,
       body: { title: 'Tidak boleh lolos saat maintenance', deadline: '2026-12-30' },
     });
-    assert.equal(blockedWrite.status, 503);
+    assert.equal(blockedWrite.status, 404);
+
+    const superAllowedWrite = await requestApi('/api/tasks', {
+      method: 'POST',
+      cookie: superCookie,
+      body: { title: 'Super Admin tetap dapat beroperasi saat maintenance', deadline: '2026-12-30' },
+    });
+    assert.equal(superAllowedWrite.status, 201);
 
     const allowedRead = await requestApi('/api/programs', { cookie: superCookie });
     assert.equal(allowedRead.status, 200);
@@ -1470,4 +1499,790 @@ test('v4.2.0 Zero-Confusion Addendum: Role-scoped Beranda, Process Tracker, Supp
   assert.equal(staleUpdate.status, 409);
   assert.equal(staleUpdate.json?.conflict, true);
 });
+
+test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking, and Watermarked Bulk PDF Generation', async () => {
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+  const dutaJabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  // 1. Structured Maintenance Mode fields & Super Admin bypass vs non-Super-Admin HTTP 404 lockdown
+  try {
+    const maintOn = await requestApi('/api/system/maintenance', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        enabled: true,
+        confirmed: true,
+        title: 'Peningkatan Keamanan & Sinkronisasi Sistem',
+        message: 'Sistem sedang dalam pemeliharaan terjadwal oleh pengelola.',
+        eta: '30 November 2026, 02:00 WIB',
+        contact: 'sekretariat@dpbi.or.id',
+        blockPublic: true,
+      },
+    });
+    assert.equal(maintOn.status, 200);
+    assert.equal(maintOn.json?.maintenanceMode, true);
+    assert.equal(maintOn.json?.maintenanceTitle, 'Peningkatan Keamanan & Sinkronisasi Sistem');
+    assert.equal(maintOn.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
+    assert.equal(maintOn.json?.maintenanceContact, 'sekretariat@dpbi.or.id');
+    assert.equal(maintOn.json?.maintenanceBlockPublic, true);
+
+    const sysOverview = await requestApi('/api/system/overview', { cookie: superCookie });
+    assert.equal(sysOverview.status, 200);
+    assert.equal(sysOverview.json?.maintenanceMode, true);
+    assert.equal(sysOverview.json?.maintenanceBlockPublic, true);
+    assert.equal(sysOverview.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
+
+    const blockedDuta = await requestApi('/api/lkl', {
+      method: 'POST',
+      cookie: dutaJabarCookie,
+      body: {
+        title: 'Tidak Boleh Masuk Saat Maintenance',
+        activityDate: '2026-11-29',
+        provinceCode: '32',
+      },
+    });
+    assert.equal(blockedDuta.status, 404);
+    assert.equal(blockedDuta.json?.code, 404);
+    assert.equal(blockedDuta.json?.maintenanceMode, undefined);
+    assert.equal(blockedDuta.json?.maintenanceEta, undefined);
+
+    const allowedSuper = await requestApi('/api/tasks', {
+      method: 'POST',
+      cookie: superCookie,
+      body: { title: 'Tugas Darurat Super Admin', deadline: '2026-12-30' },
+    });
+    assert.equal(allowedSuper.status, 201);
+  } finally {
+    await requestApi('/api/system/maintenance', {
+      method: 'POST',
+      cookie: superCookie,
+      body: { enabled: false, blockPublic: false },
+    });
+  }
+
+  // 2. Role-specific memberNumber masking in Personnel and Beranda
+  const persListRes = await requestApi('/api/personnel', { cookie: superCookie });
+  assert.equal(persListRes.status, 200);
+  const personnelRows = (persListRes.json?.personnel as Array<{ id: string; email: string; roleCode: string; memberNumber: string }>) || [];
+  const superPers = personnelRows.find((p) => p.roleCode === 'super_admin' || p.roleCode === 'koordinator_wilayah');
+  const dutaPers = personnelRows.find((p) => p.roleCode === 'duta');
+  assert.ok(superPers, 'Expected non-Duta personnel record');
+  assert.equal(superPers.memberNumber, '', 'Non-Duta personnel must have masked/empty memberNumber');
+  assert.ok(dutaPers, 'Expected Duta personnel record');
+  assert.ok(dutaPers.memberNumber.startsWith('DPBI-'), 'Duta personnel must have DPBI- memberNumber');
+
+  const berandaSuper = await requestApi('/api/beranda', { cookie: superCookie });
+  assert.equal(berandaSuper.status, 200);
+  assert.equal((berandaSuper.json?.identity as { memberNumber: string | null })?.memberNumber, null);
+
+  const berandaDuta = await requestApi('/api/beranda', { cookie: dutaJabarCookie });
+  assert.equal(berandaDuta.status, 200);
+  assert.ok(
+    String((berandaDuta.json?.identity as { memberNumber: string | null })?.memberNumber || '').startsWith('DPBI-')
+  );
+
+  // 3. Bulk generate PDF ZIP (includes pattern watermark when asset is present)
+  const bulkRes = await fetch(`${baseUrl}/api/documents/bulk-generate`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      cookie: superCookie,
+    },
+    body: JSON.stringify({
+      personnelIds: [dutaPers.id],
+      templateTitle: 'Sertifikat Pengabdian Resmi',
+      templateBody: 'Diberikan kepada {{nama}} ({{provinsi}}) - {{nomor_surat}}',
+      category: 'Sertifikat',
+    }),
+  });
+  assert.equal(bulkRes.status, 200);
+  assert.ok((bulkRes.headers.get('content-type') || '').includes('application/zip'));
+  const buf = Buffer.from(await bulkRes.arrayBuffer());
+  assert.ok(buf.length > 500, 'Expected non-empty ZIP archive containing generated watermarked PDF');
+  assert.equal(buf[0], 0x50); // 'P'
+  assert.equal(buf[1], 0x4b); // 'K'
+});
+
+test('v4.4.0 Promotional Header Banner CRUD, RBAC, Image Magic-Byte Upload, XSS Link Validation, & Public Schedule Filtering', async () => {
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+  const dutaCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  // 1. Duta cannot access admin banner endpoints
+  const dutaList = await requestApi('/api/banners', { cookie: dutaCookie });
+  assert.equal(dutaList.status, 403);
+
+  // 2. Super Admin cannot create banner with javascript: XSS destination URL
+  const xssAttempt = await requestApi('/api/banners', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      internalTitle: 'Banner XSS Uji',
+      altText: 'Alt text uji',
+      desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
+      linkType: 'external',
+      linkTarget: 'javascript:alert(1)',
+      status: 'aktif',
+    },
+  });
+  assert.equal(xssAttempt.status, 422);
+
+  // 3. Upload rejects spoofed text payload disguised as .png
+  const spoofFd = new FormData();
+  spoofFd.append('file', new Blob(['not-a-real-png-binary'], { type: 'image/png' }), 'fake.png');
+  const spoofRes = await fetch(`${baseUrl}/api/banners/upload-image`, {
+    method: 'POST',
+    headers: { cookie: superCookie },
+    body: spoofFd,
+  });
+  assert.equal(spoofRes.status, 422);
+
+  // 4. Upload accepts genuine PNG magic bytes and serves it cleanly with nosniff header
+  const minimalPng = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+  ]);
+  const validFd = new FormData();
+  validFd.append('file', new Blob([minimalPng], { type: 'image/png' }), 'promo-header.png');
+  const uploadRes = await fetch(`${baseUrl}/api/banners/upload-image`, {
+    method: 'POST',
+    headers: { cookie: superCookie },
+    body: validFd,
+  });
+  assert.equal(uploadRes.status, 201);
+  const uploadJson = (await uploadRes.json()) as { url: string };
+  assert.ok(uploadJson.url.startsWith('/api/public/banners/assets/'));
+
+  const assetFetch = await fetch(`${baseUrl}${uploadJson.url}`);
+  assert.equal(assetFetch.status, 200);
+  assert.equal(assetFetch.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(assetFetch.headers.get('content-type'), 'image/png');
+
+  // 5. Create active banner & future scheduled banner, confirm only active appears publicly
+  const activeCreate = await requestApi('/api/banners', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      internalTitle: 'Festival Kebudayaan Pelajar Nasional',
+      altText: 'Banner Festival Kebudayaan Pelajar Nasional',
+      desktopImageUrl: uploadJson.url,
+      linkType: 'program',
+      linkTarget: 'behind-the-culture',
+      status: 'aktif',
+      sortOrder: 0,
+    },
+  });
+  assert.equal(activeCreate.status, 201);
+  const createdBannerId = String((activeCreate.json?.banner as { id: string })?.id);
+
+  const futureCreate = await requestApi('/api/banners', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      internalTitle: 'Banner Masa Depan Terjadwal',
+      altText: 'Banner Masa Depan',
+      desktopImageUrl: uploadJson.url,
+      linkType: 'none',
+      status: 'aktif',
+      startsAt: '2099-01-01T00:00:00.000Z',
+      sortOrder: 1,
+    },
+  });
+  assert.equal(futureCreate.status, 201);
+  const futureBannerId = String((futureCreate.json?.banner as { id: string })?.id);
+  assert.equal((futureCreate.json?.banner as { effectiveStatus: string })?.effectiveStatus, 'terjadwal');
+
+  const pubOverview = await requestApi('/api/public/overview');
+  assert.equal(pubOverview.status, 200);
+  const pubBanners = (pubOverview.json?.publicBanners as Array<{ id: string; linkTarget: string }>) || [];
+  assert.ok(pubBanners.some((b) => b.id === createdBannerId && b.linkTarget === '/program/behind-the-culture'));
+  assert.equal(
+    pubBanners.some((b) => b.id === futureBannerId),
+    false,
+    'Future scheduled banner must NOT be exposed publicly before startsAt'
+  );
+
+  // 6. Deactivate and delete cleanly
+  const deactivateRes = await requestApi(`/api/banners/${createdBannerId}`, {
+    method: 'PATCH',
+    cookie: superCookie,
+    body: { status: 'nonaktif' },
+  });
+  assert.equal(deactivateRes.status, 200);
+
+  const pubAfterDeactivate = await requestApi('/api/public/banners');
+  assert.equal(
+    ((pubAfterDeactivate.json?.banners as Array<{ id: string }>) || []).some((b) => b.id === createdBannerId),
+    false
+  );
+
+  const delRes = await requestApi(`/api/banners/${createdBannerId}`, {
+    method: 'DELETE',
+    cookie: superCookie,
+  });
+  assert.equal(delRes.status, 200);
+  await requestApi(`/api/banners/${futureBannerId}`, { method: 'DELETE', cookie: superCookie });
+});
+
+test('v4.5.0 Final Audit: 2-Step OTP Lifecycle (Attempts, Resend Cooldown, Single-Use, Expiry, Toggle), Core Identity Lock & Correction, CSV Preview Checksum, Batch 100 Progress, GDrive SSRF & Targeted Announcements', async () => {
+  const db = getDb();
+
+  // 1. 2-Step OTP Lifecycle: wrong code lock -> resend cooldown -> invalidate old -> verify -> replay rejected -> expired rejected -> toggle off/on
+  const otpLogin1 = await requestApi('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'korwil.bali@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
+  });
+  assert.equal(otpLogin1.status, 200);
+  assert.equal(otpLogin1.json?.requiresOtp, true);
+  assert.equal(otpLogin1.setCookie, null, 'Session cookie must NOT be issued before OTP verification');
+  const ch1 = String(otpLogin1.json?.challengeId);
+  const code1 = String(otpLogin1.json?.sandboxOtpPreview);
+  assert.equal(code1.length, 6);
+
+  // Wrong code 5 times -> 401 on 1..4 then 429 lockout on 5th
+  const wrongCode = code1 === '000000' ? '111111' : '000000';
+  for (let i = 1; i <= 4; i += 1) {
+    const badAttempt = await requestApi('/api/auth/verify-otp', {
+      method: 'POST',
+      body: { challengeId: ch1, otpCode: wrongCode },
+    });
+    assert.equal(badAttempt.status, 401);
+    assert.equal(badAttempt.json?.remainingAttempts, 5 - i);
+  }
+  const fifthLock = await requestApi('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: ch1, otpCode: wrongCode },
+  });
+  assert.equal(fifthLock.status, 429);
+
+  // New OTP request & Resend Cooldown (429 within 45s) + Resend after cooldown elapsed invalidates old challenge
+  const otpLogin2 = await requestApi('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'korwil.bali@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
+  });
+  assert.equal(otpLogin2.status, 200);
+  const ch2 = String(otpLogin2.json?.challengeId);
+  const code2 = String(otpLogin2.json?.sandboxOtpPreview);
+
+  const cooldownFail = await requestApi('/api/auth/resend-otp', {
+    method: 'POST',
+    body: { challengeId: ch2 },
+  });
+  assert.equal(cooldownFail.status, 429);
+
+  // Simulate cooldown passed in DB
+  db.prepare("UPDATE otp_challenges SET resend_available_at = ? WHERE id = ?").run(
+    new Date(Date.now() - 5000).toISOString(),
+    ch2
+  );
+  const resendOk = await requestApi('/api/auth/resend-otp', {
+    method: 'POST',
+    body: { challengeId: ch2 },
+  });
+  assert.equal(resendOk.status, 200);
+  const ch3 = String(resendOk.json?.challengeId);
+  const code3 = String(resendOk.json?.sandboxOtpPreview);
+  assert.notEqual(ch3, ch2);
+
+  // Old invalidated challenge cannot be verified anymore
+  const oldUse = await requestApi('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: ch2, otpCode: code2 },
+  });
+  assert.equal(oldUse.status, 400);
+
+  // Expired challenge returns 410
+  const expiredId = 'otp-expired-test';
+  db.prepare(
+    `INSERT INTO otp_challenges (id, user_id, email, code_hash, attempts, max_attempts, ip_address, expires_at, resend_available_at, delivery_mode, delivery_status, created_at)
+     VALUES (?, 'usr-korwil-bali', 'korwil.bali@simulasi.dpbi.or.id', 'deadbeef', 0, 5, '127.0.0.1', ?, ?, 'sandbox_outbox', 'terkirim', ?)`
+  ).run(expiredId, new Date(Date.now() - 60_000).toISOString(), new Date().toISOString(), new Date().toISOString());
+  const expVerify = await requestApi('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: expiredId, otpCode: '123456' },
+  });
+  assert.equal(expVerify.status, 410);
+
+  // Verify valid challenge ch3 succeeds and replay fails
+  const verifyOk = await requestApi('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: ch3, otpCode: code3 },
+  });
+  assert.equal(verifyOk.status, 200);
+  assert.ok(verifyOk.setCookie);
+
+  const replayFail = await requestApi('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: ch3, otpCode: code3 },
+  });
+  assert.ok([400, 409].includes(replayFail.status));
+
+  // Super Admin can toggle otp_required to false and login directly, then restore to true
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+  try {
+    const toggleOff = await requestApi('/api/system/settings', {
+      method: 'PATCH',
+      cookie: superCookie,
+      body: { settings: { otp_required: 'false' } },
+    });
+    assert.equal(toggleOff.status, 200);
+    const directLogin = await requestApi('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'korwil.bali@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
+    });
+    assert.equal(directLogin.status, 200);
+    assert.equal(directLogin.json?.requiresOtp, false);
+    assert.ok(directLogin.setCookie);
+  } finally {
+    await requestApi('/api/system/settings', {
+      method: 'PATCH',
+      cookie: superCookie,
+      body: { settings: { otp_required: 'true' } },
+    });
+  }
+
+  // 2. Personnel Core Identity Lock & Data Correction atomic update
+  const korwilCookie = await loginAs('korwil.jabar@simulasi.dpbi.or.id');
+  const dutaJabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  const dutaPersRow = db.prepare("SELECT id, full_name FROM personnel WHERE user_id = 'usr-duta-jabar'").get() as {
+    id: string;
+    full_name: string;
+  };
+  const lockAttempt = await requestApi(`/api/personnel/${dutaPersRow.id}`, {
+    method: 'PATCH',
+    cookie: dutaJabarCookie,
+    body: { fullName: 'Nama Diubah Paksa' },
+  });
+  assert.equal(lockAttempt.status, 403);
+
+  const corrCreate = await requestApi('/api/data-correction-requests', {
+    method: 'POST',
+    cookie: dutaJabarCookie,
+    body: {
+      personnelId: dutaPersRow.id,
+      fieldName: 'full_name',
+      requestedValue: 'Raka Pratama Tervalidasi',
+      reason: 'Penyesuaian nama sesuai akta dan kartu pelajar resmi.',
+    },
+  });
+  assert.equal(corrCreate.status, 201);
+  const corrId = String(corrCreate.json?.id);
+
+  // Korwil cannot approve data correction (only National Admin / Sekretariat)
+  const korwilDecide = await requestApi(`/api/data-correction-requests/${corrId}/decide`, {
+    method: 'POST',
+    cookie: korwilCookie,
+    body: { decision: 'disetujui' },
+  });
+  assert.equal(korwilDecide.status, 403);
+
+  const superApproveCorr = await requestApi(`/api/data-correction-requests/${corrId}/decide`, {
+    method: 'POST',
+    cookie: superCookie,
+    body: { decision: 'disetujui', note: 'Sesuai dokumen resmi' },
+  });
+  assert.equal(superApproveCorr.status, 200);
+
+  const updatedUserAndPers = db
+    .prepare("SELECT u.full_name AS u_name, p.full_name AS p_name FROM personnel p JOIN users u ON u.id = p.user_id WHERE p.id = ?")
+    .get(dutaPersRow.id) as { u_name: string; p_name: string };
+  assert.equal(updatedUserAndPers.p_name, 'Raka Pratama Tervalidasi');
+  assert.equal(updatedUserAndPers.u_name, 'Raka Pratama Tervalidasi');
+
+  // Restore original seeded full_name cleanly
+  await requestApi(`/api/personnel/${dutaPersRow.id}`, {
+    method: 'PATCH',
+    cookie: superCookie,
+    body: { fullName: dutaPersRow.full_name },
+  });
+
+  // 3. Personnel Create with accountAction='create_active' + invite & unique member code check
+  const createWithAcct = await requestApi('/api/personnel', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      fullName: 'Sekar Wulandari',
+      email: 'sekar.aktif@dpbi.or.id',
+      provinceCode: '34',
+      schoolName: 'SMAN 3 Yogyakarta',
+      roleCode: 'duta',
+      bidang: 'Bidang Pendidikan & Kebudayaan',
+      accountAction: 'create_active',
+      initialPassword: 'PasswordSekar2026!',
+    },
+  });
+  assert.equal(createWithAcct.status, 201);
+  assert.ok(String(createWithAcct.json?.memberNumber || '').startsWith('DPBI-'));
+  assert.ok(createWithAcct.json?.userId);
+
+  // 4. Two-stage CSV Preview + Checksum Duplicate Guard
+  const checksum = 'sha256-unique-preview-v450';
+  const prevRes = await requestApi('/api/personnel/import/preview', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      fileChecksum: checksum,
+      rows: [
+        { fullName: 'Larasati Dewi', email: 'larasati.v45@dpbi.or.id', provinceCode: '32', schoolName: 'SMAN 1 Cirebon' },
+        { fullName: 'Jahat Admin', email: 'bad.role@dpbi.or.id', provinceCode: '31', roleCode: 'super_admin' },
+      ],
+    },
+  });
+  assert.equal(prevRes.status, 200);
+  assert.equal(prevRes.json?.validCount, 1);
+  assert.equal(prevRes.json?.invalidCount, 1);
+  assert.equal(prevRes.json?.duplicateFileWarning, null);
+
+  const execRes = await requestApi('/api/personnel/import', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      fileName: 'uji-checksum-v450.csv',
+      fileChecksum: checksum,
+      createInvitations: true,
+      rows: [{ fullName: 'Larasati Dewi', email: 'larasati.v45@dpbi.or.id', provinceCode: '32', schoolName: 'SMAN 1 Cirebon' }],
+    },
+  });
+  assert.equal(execRes.status, 200);
+  assert.equal(execRes.json?.inserted, 1);
+
+  const dupImport409 = await requestApi('/api/personnel/import', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      fileName: 'uji-checksum-v450.csv',
+      fileChecksum: checksum,
+      rows: [{ fullName: 'Larasati Kedua', email: 'larasati.kedua@dpbi.or.id', provinceCode: '32' }],
+    },
+  });
+  assert.equal(dupImport409.status, 409);
+
+  // 5. Email Batch 100 ceiling & Progress polling endpoint
+  const recipients105 = Array.from({ length: 105 }, (_, i) => `massal.${i + 1}@dpbi.or.id`);
+  const preview105 = await requestApi('/api/email/audience-preview', {
+    method: 'POST',
+    cookie: superCookie,
+    body: { filter: { mode: 'bulk', manualEmails: recipients105 } },
+  });
+  assert.equal(preview105.status, 200);
+  assert.equal(preview105.json?.totalMatched, 105);
+  assert.equal(preview105.json?.selectedCount, 100);
+  assert.equal(preview105.json?.truncatedByLimit, true);
+  assert.ok(Number(preview105.json?.batchLimit) <= 100);
+
+  const bulk105 = await requestApi('/api/email/send', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      actionMode: 'send_now',
+      useQueue: true,
+      title: 'Kampanye Massal Batch 100 v4.5.0',
+      subject: 'Informasi {{nama}}',
+      bodyText: 'Halo {{nama}}, berikut uji batch maksimal 100.',
+      audienceFilter: { mode: 'bulk', manualEmails: recipients105 },
+    },
+  });
+  assert.equal(bulk105.status, 201);
+  assert.equal(bulk105.json?.totalRecipients, 100);
+  assert.ok(Number(bulk105.json?.queuedCount) >= 0);
+  const camp105Id = String(bulk105.json?.campaignId);
+
+  const progRes = await requestApi(`/api/email/campaigns/${camp105Id}/progress`, { cookie: superCookie });
+  assert.equal(progRes.status, 200);
+  assert.equal(progRes.json?.totalRecipients, 100);
+  assert.ok(typeof progRes.json?.progressPercent === 'number');
+
+  // 6. Document Google Drive SSRF / Non-Drive URL block vs Valid URL + Verify + History + Soft Delete
+  const badDrive = await requestApi('/api/documents', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Dokumen SSRF Uji',
+      category: 'SOP',
+      sourceType: 'gdrive_link',
+      externalUrl: 'https://169.254.169.254/latest/meta-data',
+    },
+  });
+  assert.equal(badDrive.status, 422);
+
+  const badHost = await requestApi('/api/documents', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Dokumen Host Lain',
+      category: 'SOP',
+      sourceType: 'gdrive_link',
+      externalUrl: 'https://evil-site.example/doc.pdf',
+    },
+  });
+  assert.equal(badHost.status, 422);
+
+  const goodDrive = await requestApi('/api/documents', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Buku Saku Budaya (Tautan Resmi Drive)',
+      category: 'Panduan',
+      sourceType: 'gdrive_link',
+      externalUrl: 'https://drive.google.com/file/d/1AbCDefGhIjkLmNoPqRsTuVwXyZ/view',
+    },
+  });
+  assert.equal(goodDrive.status, 201);
+  const gDocId = String(goodDrive.json?.id);
+
+  const verDoc = await requestApi(`/api/documents/${gDocId}/verify`, {
+    method: 'POST',
+    cookie: superCookie,
+    body: { verificationStatus: 'terverifikasi', note: 'Tautan aktif dan dapat dibaca.' },
+  });
+  assert.equal(verDoc.status, 200);
+
+  const histDoc = await requestApi(`/api/documents/${gDocId}/history`, { cookie: superCookie });
+  assert.equal(histDoc.status, 200);
+  const histEntries = histDoc.json?.history as { action: string }[];
+  assert.ok(histEntries.some((h) => h.action === 'DITERBITKAN'));
+  assert.ok(histEntries.some((h) => h.action === 'VERIFIKASI_DOKUMEN'));
+
+  // 7. Targeted Announcement with roleTargets fan-out
+  const targetedAnn = await requestApi('/api/announcements', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Rapat Koordinasi Khusus Korwil Jawa Barat',
+      body: 'Mohon seluruh Koordinator Wilayah menyiapkan laporan triwulan.',
+      scope: 'provinsi',
+      provinceCode: '32',
+      priority: 'penting',
+      roleTargets: ['koordinator_wilayah'],
+    },
+  });
+  assert.equal(targetedAnn.status, 201);
+  assert.ok(Number(targetedAnn.json?.notifiedCount || 0) >= 1);
+});
+
+test('v4.6.0 Branded Dual-Logo Email, Full Forgot/Reset Password Flow, Strict 404 Maintenance & Admin Access Trusted Device', async () => {
+  const db = getDb();
+  const dutaOldCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  // 1. Forgot Password + 45s Cooldown + Single Active Token Invalidation + Dual-Logo Branded Email HTML
+  const forgot1 = await requestApi('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'duta.jabar@simulasi.dpbi.or.id' },
+  });
+  assert.equal(forgot1.status, 200);
+  const token1 = String(forgot1.json?.demoResetToken || '');
+  assert.ok(token1.length >= 24, 'Expected demo reset token 1');
+
+  // Check generated HTML email template & campaign contain dual logos (DPBI + SATU DPBI) and "Didukung oleh" footer
+  const tplRow = db
+    .prepare("SELECT body_html FROM email_templates WHERE code = 'reset_password'")
+    .get() as { body_html: string } | undefined;
+  assert.ok(tplRow?.body_html, 'Expected reset_password template body_html');
+  assert.ok(tplRow.body_html.includes('logotp_bf31c116.png'), 'Expected DPBI logo in branded template HTML');
+  assert.ok(tplRow.body_html.includes('icon-utama_7bb14cc7.png'), 'Expected SATU DPBI logo in branded template HTML');
+  assert.ok(tplRow.body_html.includes('Didukung oleh'), 'Expected Didukung oleh footer in branded template HTML');
+
+  const campRow = db
+    .prepare('SELECT body_html FROM email_campaigns ORDER BY created_at DESC LIMIT 1')
+    .get() as { body_html: string | null } | undefined;
+  assert.ok(campRow?.body_html, 'Expected transactional campaign body_html');
+  assert.ok(campRow.body_html.includes('logotp_bf31c116.png'), 'Expected DPBI logo in campaign HTML');
+  assert.ok(campRow.body_html.includes('icon-utama_7bb14cc7.png'), 'Expected SATU DPBI logo in campaign HTML');
+  assert.ok(campRow.body_html.includes('Didukung oleh'), 'Expected Didukung oleh footer in campaign HTML');
+
+  // Immediate re-request hits 45s cooldown (429)
+  const forgotCooldown = await requestApi('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'duta.jabar@simulasi.dpbi.or.id' },
+  });
+  assert.equal(forgotCooldown.status, 429);
+
+  // Backdate password_resets.created_at by 60s and issue second reset token -> invalidates token1
+  const backdated = new Date(Date.now() - 60_000).toISOString();
+  db.prepare('UPDATE password_resets SET created_at = ?').run(backdated);
+
+  const forgot2 = await requestApi('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'duta.jabar@simulasi.dpbi.or.id' },
+  });
+  assert.equal(forgot2.status, 200);
+  const token2 = String(forgot2.json?.demoResetToken || '');
+  assert.ok(token2.length >= 24 && token2 !== token1);
+
+  const valOld = await requestApi(`/api/auth/reset-password/validate?token=${encodeURIComponent(token1)}`);
+  assert.equal(valOld.status, 410);
+  assert.equal(valOld.json?.reason, 'used');
+
+  const valNew = await requestApi(`/api/auth/reset-password/validate?token=${encodeURIComponent(token2)}`);
+  assert.equal(valNew.status, 200);
+  assert.equal(valNew.json?.valid, true);
+
+  // Mismatched confirmPassword rejected (422)
+  const mismatchReset = await requestApi('/api/auth/reset-password', {
+    method: 'POST',
+    body: {
+      token: token2,
+      newPassword: 'PasswordBaru2026!',
+      confirmPassword: 'PasswordBerbeda2026!',
+    },
+  });
+  assert.equal(mismatchReset.status, 422);
+
+  // Complete reset with matching passwords -> revokes previous sessions
+  const okReset = await requestApi('/api/auth/reset-password', {
+    method: 'POST',
+    body: {
+      token: token2,
+      newPassword: 'PasswordBaru2026!',
+      confirmPassword: 'PasswordBaru2026!',
+    },
+  });
+  assert.equal(okReset.status, 200);
+
+  const oldSessionCheck = await requestApi('/api/auth/me', { cookie: dutaOldCookie });
+  assert.ok([401, 419].includes(oldSessionCheck.status), `Expected 401 or 419, got ${oldSessionCheck.status}`);
+
+  const replayReset = await requestApi('/api/auth/reset-password', {
+    method: 'POST',
+    body: {
+      token: token2,
+      newPassword: 'PasswordReplay2026!',
+      confirmPassword: 'PasswordReplay2026!',
+    },
+  });
+  assert.equal(replayReset.status, 400);
+
+  const dutaNewCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id', 'PasswordBaru2026!');
+  assert.ok(dutaNewCookie);
+
+  // Restore demo password cleanly
+  const restorePw = await requestApi('/api/auth/change-password', {
+    method: 'POST',
+    cookie: dutaNewCookie,
+    body: { currentPassword: 'PasswordBaru2026!', newPassword: 'Simulasi2026!' },
+  });
+  assert.equal(restorePw.status, 200);
+
+  // 2. Maintenance Confirmation Guard, Strict 404 Lockdown, /admin-access Role Guard, and Super Admin Trusted Device
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+
+  const missingConfirm = await requestApi('/api/system/maintenance', {
+    method: 'POST',
+    cookie: superCookie,
+    body: { enabled: true, title: 'Harus Gagal Tanpa Konfirmasi' },
+  });
+  assert.equal(missingConfirm.status, 422);
+
+  try {
+    const enableMaint = await requestApi('/api/system/maintenance', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        enabled: true,
+        confirmed: true,
+        title: 'Pemeliharaan Lockdown 404 QA',
+        message: 'Lockdown aktif untuk audit keamanan.',
+      },
+    });
+    assert.equal(enableMaint.status, 200);
+    assert.equal(enableMaint.json?.maintenanceMode, true);
+    assert.ok(enableMaint.json?.maintenanceStartedAt);
+    assert.ok(enableMaint.json?.maintenanceStartedBy);
+
+    // Public endpoints return 404 during maintenance
+    const pubOverview = await requestApi('/api/public/overview');
+    assert.equal(pubOverview.status, 404);
+
+    // Non-Super Admin login blocked with 404 during maintenance
+    const nonSuperLogin = await requestApi('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'duta.jabar@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
+    });
+    assert.equal(nonSuperLogin.status, 404);
+
+    // Non-Super Admin on /admin-access portal rejected with 403
+    const nonSuperAdminAccess = await requestApi('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'korwil.jabar@simulasi.dpbi.or.id', password: 'Simulasi2026!', adminAccessOnly: true },
+    });
+    assert.equal(nonSuperAdminAccess.status, 403);
+
+    // Super Admin login via /admin-access supports Trusted Device registration
+    const saLogin1 = await requestApi('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'superadmin@simulasi.dpbi.or.id', password: 'Simulasi2026!', adminAccessOnly: true },
+    });
+    assert.equal(saLogin1.status, 200);
+    assert.equal(saLogin1.json?.requiresOtp, true);
+    assert.equal(saLogin1.json?.allowTrustDevice, true);
+
+    const saVerify = await requestApi('/api/auth/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: String(saLogin1.json?.challengeId || ''),
+        otpCode: String(saLogin1.json?.sandboxOtpPreview || ''),
+        adminAccessOnly: true,
+        trustThisDevice: true,
+        deviceLabel: 'Perangkat QA Test',
+      },
+    });
+    assert.equal(saVerify.status, 200);
+    assert.equal(saVerify.json?.trustedDeviceRegistered, true);
+    const tdCookie = saVerify.cookies.find((c) => c.startsWith('satu_dpbi_demo_td='));
+    const saSession1 = saVerify.cookies.find((c) => c.startsWith('satu_dpbi_demo_session='));
+    assert.ok(tdCookie, 'Expected trusted device cookie on Super Admin OTP verification');
+    assert.ok(saSession1, 'Expected session cookie on Super Admin OTP verification');
+
+    // Re-login with Trusted Device cookie bypasses OTP immediately
+    const saTrustedLogin = await requestApi('/api/auth/login', {
+      method: 'POST',
+      cookie: tdCookie,
+      body: { email: 'superadmin@simulasi.dpbi.or.id', password: 'Simulasi2026!', adminAccessOnly: true },
+    });
+    assert.equal(saTrustedLogin.status, 200);
+    assert.equal(saTrustedLogin.json?.requiresOtp, false);
+    assert.equal(saTrustedLogin.json?.trustedDeviceUsed, true);
+    const saSession2 = saTrustedLogin.cookies.find((c) => c.startsWith('satu_dpbi_demo_session='));
+    assert.ok(saSession2);
+
+    // Inspect and revoke trusted device
+    const tdListRes = await requestApi('/api/auth/trusted-devices', {
+      cookie: `${saSession2}; ${tdCookie}`,
+    });
+    assert.equal(tdListRes.status, 200);
+    const devices = (tdListRes.json?.devices as Array<{ id: string; deviceLabel: string; isCurrent: boolean }>) || [];
+    const currentTd = devices.find((d) => d.deviceLabel === 'Perangkat QA Test' && d.isCurrent);
+    assert.ok(currentTd, 'Expected active Perangkat QA Test marked isCurrent');
+
+    const revokeTd = await requestApi(`/api/auth/trusted-devices/${currentTd.id}`, {
+      method: 'DELETE',
+      cookie: `${saSession2}; ${tdCookie}`,
+    });
+    assert.equal(revokeTd.status, 200);
+    assert.equal(revokeTd.json?.revokedCurrent, true);
+
+    // Next Super Admin login with revoked cookie requires OTP again
+    const saLoginAfterRevoke = await requestApi('/api/auth/login', {
+      method: 'POST',
+      cookie: tdCookie,
+      body: { email: 'superadmin@simulasi.dpbi.or.id', password: 'Simulasi2026!', adminAccessOnly: true },
+    });
+    assert.equal(saLoginAfterRevoke.status, 200);
+    assert.equal(saLoginAfterRevoke.json?.requiresOtp, true);
+  } finally {
+    const disableMaint = await requestApi('/api/system/maintenance', {
+      method: 'POST',
+      cookie: superCookie,
+      body: { enabled: false },
+    });
+    assert.equal(disableMaint.status, 200);
+    assert.equal(disableMaint.json?.maintenanceMode, false);
+  }
+
+  const pubRestored = await requestApi('/api/public/overview');
+  assert.equal(pubRestored.status, 200);
+});
+
 

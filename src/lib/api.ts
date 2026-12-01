@@ -201,3 +201,19 @@ export async function apiUploadFile(
   );
   return handleResponse(res);
 }
+
+export async function apiUploadBannerImage(
+  file: File
+): Promise<{ url: string; mimeType: string; sizeBytes: number }> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await performFetch(
+    '/api/banners/upload-image',
+    {
+      method: 'POST',
+      body: fd,
+    },
+    35000
+  );
+  return handleResponse(res);
+}

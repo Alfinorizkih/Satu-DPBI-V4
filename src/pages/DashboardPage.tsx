@@ -26,7 +26,7 @@ import {
 } from 'recharts';
 import { apiGet } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
+import { CharacterHeroCard, GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui';
 import { IndonesiaMap } from '../components/IndonesiaMap';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type { ModuleCode, ProvinceRecord, TaskRecord } from '../lib/types';
@@ -183,66 +183,86 @@ export function DashboardPage() {
     },
   ];
 
+  const dashCharSrc =
+    user.role === 'koordinator_wilayah'
+      ? '/assets/aistudio/assets-koordinatorwilayah_afc5d36f.png'
+      : user.role === 'alumni'
+      ? '/assets/aistudio/assets-dokumen_524c5c68.png'
+      : isCommandCenter
+      ? '/assets/aistudio/assets-bersama_e0ffac58.png'
+      : '/assets/aistudio/assets-sayhai_01bf1f0f.png';
+
+  const dashCharAlt =
+    user.role === 'koordinator_wilayah'
+      ? 'Ilustrasi Koordinator Wilayah DPBI'
+      : user.role === 'alumni'
+      ? 'Ilustrasi Arsip Alumni DPBI'
+      : isCommandCenter
+      ? 'Ilustrasi Komando Kolaborasi Nasional DPBI'
+      : 'Ilustrasi Sambutan Dashboard SATU DPBI';
+
   return (
     <div className="space-y-6">
-      {/* Page Title & Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {isCommandCenter ? 'National Command Center' : `Dashboard ${user.roleLabel}`}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Selamat bertugas, {user.fullName}{user.provinceName ? ` · Wilayah ${user.provinceName}` : ''}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 no-print">
-          {can('persetujuan', 'view') && (
+      {/* Executive Role Header with bottom-anchored character */}
+      <CharacterHeroCard
+        variant="subtle"
+        titleAs="h1"
+        eyebrow={`${formatTanggalIndonesia(new Date().toISOString())} · ${user.roleLabel}`}
+        title={isCommandCenter ? 'National Command Center' : `Dashboard ${user.roleLabel}`}
+        subtitle={`Selamat bertugas, ${user.fullName}${user.provinceName ? ` · Wilayah ${user.provinceName}` : ''}${
+          user.bidang && user.bidang !== 'Umum' ? ` · ${user.bidang}` : ''
+        }`}
+        characterSrc={dashCharSrc}
+        characterAlt={dashCharAlt}
+        actions={
+          <div className="flex flex-wrap items-center gap-2 no-print">
+            {can('persetujuan', 'view') && (
+              <button
+                type="button"
+                onClick={() => navigate('/persetujuan')}
+                className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+              >
+                <Inbox className="w-3.5 h-3.5" /> Pusat Persetujuan
+              </button>
+            )}
+            {can('proposal', 'create') && (
+              <button
+                type="button"
+                onClick={() => navigate('/proposal')}
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                Ajukan Proposal
+              </button>
+            )}
+            {can('lkl', 'create') && (
+              <button
+                type="button"
+                onClick={() => navigate('/laporan-kegiatan')}
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+              >
+                Kirim LKL
+              </button>
+            )}
+            {can('tugas', 'create') && (
+              <button
+                type="button"
+                onClick={() => navigate('/tugas')}
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+              >
+                Buat Tugas
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => navigate('/persetujuan')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:border-[#0EA5E9] transition-colors whitespace-nowrap"
+              onClick={() => window.print()}
+              aria-label="Cetak ringkasan dashboard"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]"
             >
-              <Inbox className="w-3.5 h-3.5" /> Pusat Persetujuan
+              <Printer className="w-3.5 h-3.5" /> Cetak
             </button>
-          )}
-          {can('proposal', 'create') && (
-            <button
-              type="button"
-              onClick={() => navigate('/proposal')}
-              className="px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-            >
-              Ajukan Proposal
-            </button>
-          )}
-          {can('lkl', 'create') && (
-            <button
-              type="button"
-              onClick={() => navigate('/laporan-kegiatan')}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] transition-colors whitespace-nowrap"
-            >
-              Kirim LKL
-            </button>
-          )}
-          {can('tugas', 'create') && (
-            <button
-              type="button"
-              onClick={() => navigate('/tugas')}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] transition-colors whitespace-nowrap"
-            >
-              Buat Tugas
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => window.print()}
-            aria-label="Cetak ringkasan dashboard"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]"
-          >
-            <Printer className="w-3.5 h-3.5" /> Cetak
-          </button>
-        </div>
-      </div>
+          </div>
+        }
+      />
 
       {/* First-Time Onboarding Walkthrough (Dismissible) */}
       {!onboardingDone && (
@@ -328,7 +348,7 @@ export function DashboardPage() {
             key={kpi.label}
             type="button"
             onClick={() => navigate(kpi.path)}
-            className="text-left glass-surface rounded-2xl p-5 hover:border-[#0EA5E9] transition-all group"
+            className="motion-card text-left glass-surface rounded-2xl p-5 hover:border-[#0EA5E9] group"
           >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{kpi.label}</p>

@@ -82,7 +82,13 @@ interface AuthContextValue {
   pendingRedirectPath: string | null;
   appVersion: string;
   maintenanceMode: boolean;
+  maintenanceTitle: string;
   maintenanceMessage: string;
+  maintenanceEta: string;
+  maintenanceContact: string;
+  maintenanceBlockPublic: boolean;
+  maintenanceStartedAt: string | null;
+  maintenanceStartedBy: string | null;
   preferences: UserPreferences;
   helpDrawerOpen: boolean;
   setHelpDrawerOpen: (val: boolean) => void;
@@ -132,7 +138,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
   const [appVersion, setAppVersion] = useState('4.1.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
+  const [maintenanceEta, setMaintenanceEta] = useState('');
+  const [maintenanceContact, setMaintenanceContact] = useState('sekretariat@dpbi.or.id');
+  const [maintenanceBlockPublic, setMaintenanceBlockPublic] = useState(false);
+  const [maintenanceStartedAt, setMaintenanceStartedAt] = useState<string | null>(null);
+  const [maintenanceStartedBy, setMaintenanceStartedBy] = useState<string | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
@@ -289,8 +301,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setPreferences(DEFAULT_PREFERENCES);
       try {
-        const pub = await apiGet<{ isDemoMode: boolean }>('/api/public/overview', true);
-        setIsDemoMode(pub.isDemoMode);
+        const ver = await apiGet<{ isDemoMode?: boolean }>('/api/system/version', true);
+        if (typeof ver.isDemoMode === 'boolean') {
+          setIsDemoMode(ver.isDemoMode);
+        }
       } catch {
         // ignore
       }
@@ -304,11 +318,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const meta = await apiGet<{
         version: string;
         maintenanceMode: boolean;
+        maintenanceTitle?: string;
         maintenanceMessage: string;
+        maintenanceEta?: string;
+        maintenanceContact?: string;
+        maintenanceBlockPublic?: boolean;
+        maintenanceStartedAt?: string | null;
+        maintenanceStartedBy?: string | null;
       }>('/api/system/version', true);
       if (meta.version) setAppVersion(meta.version);
       setMaintenanceMode(Boolean(meta.maintenanceMode));
+      setMaintenanceTitle(meta.maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal');
       setMaintenanceMessage(meta.maintenanceMessage || '');
+      setMaintenanceEta(meta.maintenanceEta || '');
+      setMaintenanceContact(meta.maintenanceContact || 'sekretariat@dpbi.or.id');
+      setMaintenanceBlockPublic(Boolean(meta.maintenanceBlockPublic));
+      setMaintenanceStartedAt(meta.maintenanceStartedAt || null);
+      setMaintenanceStartedBy(meta.maintenanceStartedBy || null);
     } catch {
       // ignore if offline
     }
@@ -503,7 +529,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         pendingRedirectPath,
         appVersion,
         maintenanceMode,
+        maintenanceTitle,
         maintenanceMessage,
+        maintenanceEta,
+        maintenanceContact,
+        maintenanceBlockPublic,
+        maintenanceStartedAt,
+        maintenanceStartedBy,
         preferences,
         helpDrawerOpen,
         setHelpDrawerOpen,

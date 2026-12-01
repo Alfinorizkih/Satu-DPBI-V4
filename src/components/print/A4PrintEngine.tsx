@@ -173,6 +173,7 @@ export function A4PrintModal({
           effectiveOrientation === 'landscape' ? 'landscape' : ''
         } rounded-xl border border-slate-200 shadow-2xl p-8 sm:p-10 text-slate-900 text-[12px] leading-relaxed`}
       >
+        <div aria-hidden="true" className="a4-watermark-layer" />
         {/* Institutional Letterhead (Kop Surat) */}
         <header className="flex items-center justify-between gap-4 pb-4 border-b-2 border-slate-900">
           <div className="flex items-center gap-3.5">

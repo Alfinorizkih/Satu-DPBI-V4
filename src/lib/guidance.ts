@@ -320,7 +320,7 @@ export const PAGE_HELP_GUIDES: PageHelpGuide[] = [
   {
     pathPrefix: '/status-sistem',
     title: 'Panduan Pusat Kesehatan & Pemeliharaan Sistem',
-    purpose: 'Pemantauan kondisi database SQLite WAL, kapasitas penyimpanan, antrean email, riwayat backup SHA-256, latensi API, dan kendali mode pemeliharaan.',
+    purpose: 'Pemantauan kondisi basis data inti portal, kapasitas penyimpanan, antrean email, riwayat backup terverifikasi, latensi API, dan kendali mode pemeliharaan.',
     steps: [
       'Pantau indikator latensi DB dan persentase pemakaian storage secara berkala.',
       'Jalankan validasi SHA-256 pada arsip backup terbaru untuk memastikan cadangan siap dipulihkan.',

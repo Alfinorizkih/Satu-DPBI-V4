@@ -178,6 +178,23 @@ const STATUS_STYLE_MAP: Record<
   belum_dimulai: { text: 'text-slate-600 dark:text-slate-400', icon: Clock, label: 'Belum Dimulai' },
   nonaktif: { text: 'text-slate-500 dark:text-slate-400', icon: Info, label: 'Nonaktif' },
   alumni_terbatas: { text: 'text-sky-700 dark:text-sky-400', icon: Info, label: 'Alumni (Akses Terbatas)' },
+
+  // Email delivery, queue & batch honest statuses
+  dalam_antrean: { text: 'text-amber-700 dark:text-amber-400', icon: Clock, label: 'Dalam Antrean' },
+  sedang_diproses: { text: 'text-sky-700 dark:text-sky-400', icon: Info, label: 'Sedang Diproses' },
+  sedang_dikirim: { text: 'text-sky-700 dark:text-sky-400', icon: Info, label: 'Sedang Dikirim' },
+  diterima_server_email: { text: 'text-emerald-700 dark:text-emerald-400', icon: CheckCircle2, label: 'Diterima Server Email' },
+  terantre_outbox: { text: 'text-amber-700 dark:text-amber-400', icon: Clock, label: 'Tercatat di Outbox Internal' },
+  terkirim: { text: 'text-emerald-700 dark:text-emerald-400', icon: CheckCircle2, label: 'Terkirim' },
+  tidak_dapat_dipastikan: { text: 'text-amber-700 dark:text-amber-400', icon: AlertCircle, label: 'Tidak Dapat Dipastikan' },
+  dibatalkan: { text: 'text-slate-500 dark:text-slate-400', icon: XCircle, label: 'Dibatalkan' },
+  selesai_sebagian: { text: 'text-amber-700 dark:text-amber-400', icon: AlertCircle, label: 'Selesai Sebagian' },
+  dibatalkan_rollback: { text: 'text-slate-500 dark:text-slate-400', icon: Info, label: 'Dibatalkan (Rollback)' },
+  terjadwal: { text: 'text-sky-700 dark:text-sky-400', icon: Clock, label: 'Terjadwal' },
+  kedaluwarsa: { text: 'text-slate-500 dark:text-slate-400', icon: Clock, label: 'Kedaluwarsa' },
+  undangan_terkirim: { text: 'text-sky-700 dark:text-sky-400', icon: Info, label: 'Undangan Terkirim' },
+  aktivasi_dibuka: { text: 'text-amber-700 dark:text-amber-400', icon: Clock, label: 'Tautan Dibuka' },
+  siap_diundang: { text: 'text-slate-600 dark:text-slate-300', icon: Clock, label: 'Siap Diundang' },
 };
 
 export function StatusIndicator({ status, customLabel }: { status: string; customLabel?: string }) {
@@ -214,11 +231,11 @@ export function DataTable<T>({
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs sm:text-sm">
+      <table className="w-full text-left text-xs sm:text-sm tabular-nums">
         <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
           <tr>
             {columns.map((c) => (
-              <th key={c.key} className={`py-2.5 px-3 font-semibold ${c.align === 'right' ? 'text-right' : ''}`}>
+              <th key={c.key} className={`py-3 px-3.5 font-semibold ${c.align === 'right' ? 'text-right' : ''}`}>
                 {c.header}
               </th>
             ))}
@@ -229,10 +246,10 @@ export function DataTable<T>({
             <tr
               key={keyExtractor(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={onRowClick ? 'cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors' : ''}
+              className={onRowClick ? 'cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/40 transition-colors' : ''}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`py-3 px-3 ${c.align === 'right' ? 'text-right' : ''}`}>
+                <td key={c.key} className={`py-3.5 px-3.5 min-h-[44px] ${c.align === 'right' ? 'text-right' : ''}`}>
                   {c.render(row)}
                 </td>
               ))}

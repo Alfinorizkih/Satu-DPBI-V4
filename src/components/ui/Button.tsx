@@ -38,7 +38,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-colors whitespace-nowrap ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`motion-cta cursor-pointer disabled:cursor-not-allowed inline-flex items-center justify-center font-semibold whitespace-nowrap ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {loading ? 'Memproses...' : children}
@@ -70,7 +70,7 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl transition-colors ${styles} ${className}`}
+      className={`motion-cta cursor-pointer min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl ${styles} ${className}`}
       {...rest}
     >
       {children}

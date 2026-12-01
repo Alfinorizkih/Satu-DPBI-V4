@@ -609,7 +609,7 @@ export function ProgramsPage({
             const pctProv = Math.min(100, Math.round((provincesReached / Math.max(1, prog.targetProvinces)) * 100));
 
             return (
-              <GlassCard key={prog.id} className="p-6 flex flex-col justify-between gap-4">
+              <GlassCard key={prog.id} className="p-6 flex flex-col justify-between gap-4 motion-card">
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0EA5E9]">
@@ -801,7 +801,7 @@ export function ProgramsPage({
     return (
       <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
         <PublicNavbar />
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">{content}</main>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 motion-page-enter">{content}</main>
         <PublicFooter />
       </div>
     );

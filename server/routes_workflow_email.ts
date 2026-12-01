@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import type { Express } from 'express';
-import { getDb, IS_DEMO_MODE, nextReferenceNumber } from './db';
+import { assignPersonnelMemberCode, getDb, IS_DEMO_MODE, nextReferenceNumber } from './db';
 import {
   AuthenticatedRequest,
   canAccessStoredFile,
@@ -720,7 +720,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
           if (!personnelId) {
             personnelId = crypto.randomUUID();
             const persRef = nextReferenceNumber(db, 'PERS');
-            const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+            const memberNo = assignPersonnelMemberCode(db, 'duta', persRef);
             db.prepare(
               `INSERT INTO personnel (id, member_number, reference_number, full_name, email, phone, province_code, school_name, npsn, batch_id, position_title, bidang, role_code, guardian_name, docs_checklist_json, personnel_status, verification_status, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta', ?, ?, 'aktif', 'terverifikasi', ?, ?)`
@@ -900,6 +900,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
           sentCount: Number(c.sent_count || 0),
           failedCount: Number(c.failed_count || 0),
           queuedCount: Number(c.queued_count || 0),
+          processingDurationMs: c.processing_duration_ms !== null && c.processing_duration_ms !== undefined ? Number(c.processing_duration_ms) : null,
           paused: Boolean(c.paused),
           scheduledAt: c.scheduled_at ? String(c.scheduled_at) : null,
           sentAt: c.sent_at ? String(c.sent_at) : null,
@@ -922,6 +923,49 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
         sentAt: l.sent_at ? String(l.sent_at) : null,
         createdAt: String(l.created_at),
       })),
+    });
+  });
+
+  app.get('/api/email/campaigns/:id/progress', requireAuth, requirePermission('email', 'view'), (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const cmp = db.prepare('SELECT * FROM email_campaigns WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!cmp) {
+      res.status(404).json({ error: 'Kampanye tidak ditemukan.', code: 404 });
+      return;
+    }
+    const queueCounts = db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN queue_status = 'dalam_antrean' THEN 1 ELSE 0 END) AS queued_c,
+           SUM(CASE WHEN queue_status = 'sedang_diproses' THEN 1 ELSE 0 END) AS processing_c,
+           SUM(CASE WHEN queue_status = 'dibatalkan' THEN 1 ELSE 0 END) AS cancelled_c
+         FROM email_queue WHERE campaign_id = ?`
+      )
+      .get(id) as { queued_c: number | null; processing_c: number | null; cancelled_c: number | null };
+
+    const total = Number(cmp.total_recipients || 0);
+    const sent = Number(cmp.sent_count || 0);
+    const failed = Number(cmp.failed_count || 0);
+    const queued = Number(queueCounts?.queued_c ?? cmp.queued_count ?? 0);
+    const processing = Number(queueCounts?.processing_c ?? 0);
+    const cancelled = Number(queueCounts?.cancelled_c ?? 0);
+    const done = sent + failed + cancelled;
+    const progressPercent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+
+    res.json({
+      campaignId: id,
+      status: String(cmp.status),
+      deliveryMode: String(cmp.delivery_mode),
+      paused: Boolean(cmp.paused),
+      totalRecipients: total,
+      sentCount: sent,
+      failedCount: failed,
+      queuedCount: queued,
+      processingCount: processing,
+      cancelledCount: cancelled,
+      progressPercent,
+      processingDurationMs: cmp.processing_duration_ms !== null && cmp.processing_duration_ms !== undefined ? Number(cmp.processing_duration_ms) : null,
     });
   });
 
@@ -1226,7 +1270,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
               ],
               totalMatched: 1,
               truncatedByLimit: false,
-              batchLimit: 250,
+              batchLimit: 100,
             }
           : resolveEmailAudience(db, {
               mode: filter.mode === 'bulk' ? 'bulk' : 'single',
@@ -1373,9 +1417,9 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
         return;
       }
       db.prepare("UPDATE email_campaigns SET paused = 0, status = 'sedang_dikirim' WHERE id = ?").run(id);
-      const chunk = await processQueuedCampaignChunk(db, id, 10);
+      const chunk = await processQueuedCampaignChunk(db, id, 15);
       if (chunk.remaining > 0 && chunk.status === 'sedang_dikirim') {
-        scheduleCampaignQueueTick(db, id, 250);
+        scheduleCampaignQueueTick(db, id, 150);
       }
       writeAuditLog(db, user, 'EMAIL_CAMPAIGN_RESUME', 'email_campaign', id, 'berhasil', `Diproses: ${chunk.processed}, Sisa: ${chunk.remaining}`);
       res.json({ ok: true, ...chunk });
@@ -1389,7 +1433,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res) => {
       const db = getDb();
       const id = String(req.params.id);
-      const chunk = await processQueuedCampaignChunk(db, id, 10);
+      const chunk = await processQueuedCampaignChunk(db, id, 15);
       res.json({ ok: true, ...chunk });
     }
   );

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Response } from 'express';
 import multer from 'multer';
-import { getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR } from './db';
+import { assignPersonnelMemberCode, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR } from './db';
 import {
   type AuthenticatedRequest,
   canAccessStoredFile,
@@ -11,8 +11,12 @@ import {
   checkLoginThrottle,
   clearLoginFailures,
   clearSessionCookie,
+  clearTrustedDeviceCookie,
   createNotificationIdempotent,
   createSession,
+  createTrustedDevice,
+  getMaintenanceSnapshot,
+  getTrustedDeviceTokenFromReq,
   hashPassword,
   hasScopedUserPermission,
   idempotencyGuard,
@@ -24,8 +28,10 @@ import {
   resolveOptionalAuth,
   rotateSession,
   setSessionCookie,
+  setTrustedDeviceCookie,
   sha256,
   verifyPassword,
+  verifyTrustedDevice,
   writeActivityTimeline,
   writeAuditLog,
 } from './security';
@@ -38,7 +44,7 @@ import {
   recordApprovalHistory,
 } from './workflow';
 import { csvSafeCell } from '../src/lib/rbac';
-import { sendTransactionalEmail } from './email';
+import { getEmailRuntimeStatus, sendTransactionalEmail } from './email';
 import {
   calculateAlumniWindow,
   calculateProfileCompleteness,
@@ -51,7 +57,33 @@ import {
   verifyCoordinateInProvince,
 } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
+import {
+  filterActivePublicBanners,
+  type BannerLinkType,
+  type BannerStatus,
+  type PublicBannerRecord,
+} from '../src/lib/banners';
 import type { RoleCode } from '../src/lib/types';
+
+function mapPublicBannerRow(r: Record<string, unknown>): PublicBannerRecord {
+  return {
+    id: String(r.id),
+    internalTitle: String(r.internal_title || ''),
+    altText: String(r.alt_text || ''),
+    desktopImageUrl: String(r.desktop_image_url || ''),
+    mobileImageUrl: r.mobile_image_url ? String(r.mobile_image_url) : null,
+    linkType: (r.link_type ? String(r.link_type) : 'none') as BannerLinkType,
+    linkTarget: r.link_target ? String(r.link_target) : null,
+    status: (r.status ? String(r.status) : 'draft') as BannerStatus,
+    sortOrder: Number(r.sort_order ?? 10),
+    startsAt: r.starts_at ? String(r.starts_at) : null,
+    endsAt: r.ends_at ? String(r.ends_at) : null,
+    createdBy: r.created_by ? String(r.created_by) : null,
+    updatedBy: r.updated_by ? String(r.updated_by) : null,
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+  };
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -85,9 +117,16 @@ function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedReq
     docsChecklist,
   });
 
+  const rawRole = String(row.role_code || 'duta');
+  const rawMemberNo = String(row.member_number || '');
+  const visibleMemberNumber =
+    (rawRole === 'duta' || rawRole === 'alumni') && !rawMemberNo.startsWith('STAF-')
+      ? rawMemberNo
+      : '';
+
   return {
     id: String(row.id),
-    memberNumber: String(row.member_number),
+    memberNumber: visibleMemberNumber,
     referenceNumber: String(row.reference_number),
     userId: row.user_id ? String(row.user_id) : null,
     fullName: String(row.full_name),
@@ -251,6 +290,11 @@ export function registerCoreRoutes(app: Express): void {
         }))
       : [];
 
+    const bannerRows = db
+      .prepare('SELECT * FROM public_banners ORDER BY sort_order ASC, updated_at DESC')
+      .all() as Record<string, unknown>[];
+    const publicBanners = filterActivePublicBanners(bannerRows.map(mapPublicBannerRow));
+
     res.json({
       isDemoMode: IS_DEMO_MODE,
       bootstrapRequired: !IS_DEMO_MODE && userCount === 0,
@@ -258,6 +302,7 @@ export function registerCoreRoutes(app: Express): void {
       showDutaCount,
       publicStats,
       cms,
+      publicBanners,
       publicAnnouncements: publicAnnouncements.map((a) => ({
         id: a.id,
         title: a.title,
@@ -269,6 +314,34 @@ export function registerCoreRoutes(app: Express): void {
       provinces: publicProvinces,
       demoAccounts,
     });
+  });
+
+  app.get('/api/public/banners', (_req, res: Response) => {
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT * FROM public_banners ORDER BY sort_order ASC, updated_at DESC')
+      .all() as Record<string, unknown>[];
+    res.json({ banners: filterActivePublicBanners(rows.map(mapPublicBannerRow)) });
+  });
+
+  app.get('/api/public/banners/assets/:filename', (req, res: Response) => {
+    const filename = String(req.params.filename || '').trim();
+    if (!/^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i.test(filename)) {
+      res.status(400).json({ error: 'Nama berkas banner tidak valid.' });
+      return;
+    }
+    const fullPath = path.resolve(PUBLIC_BANNERS_DIR, filename);
+    if (!fullPath.startsWith(PUBLIC_BANNERS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+      res.status(404).json({ error: 'Berkas gambar banner tidak ditemukan.' });
+      return;
+    }
+    const ext = path.extname(filename).toLowerCase();
+    const mime =
+      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(fullPath);
   });
 
   app.get('/api/public/provinces/:code', (req, res: Response) => {
@@ -343,8 +416,9 @@ export function registerCoreRoutes(app: Express): void {
       res.status(404).json({ error: 'Aset media publik tidak ditemukan.' });
       return;
     }
-    const fullPath = path.join(PRIVATE_STORAGE_DIR, path.basename(row.stored_name));
-    if (!fullPath.startsWith(PRIVATE_STORAGE_DIR) || !fs.existsSync(fullPath)) {
+    const resolvedBase = path.resolve(PRIVATE_STORAGE_DIR);
+    const fullPath = path.resolve(resolvedBase, path.basename(row.stored_name));
+    if (!fullPath.startsWith(resolvedBase + path.sep) || !fs.existsSync(fullPath)) {
       res.status(404).json({ error: 'Berkas aset tidak ditemukan.' });
       return;
     }
@@ -402,10 +476,11 @@ export function registerCoreRoutes(app: Express): void {
          VALUES ('batch-init', 1, 'Angkatan I — Periode Awal', ?, ?, ?, ?, ?, 4, 'aktif', ?)`
       ).run(now.slice(0, 10), now.slice(0, 10), now.slice(0, 10), now.slice(0, 10), '2027-03-15', now);
 
+      const staffCode = assignPersonnelMemberCode(db, 'super_admin', refNo);
       db.prepare(
         `INSERT INTO personnel (id, member_number, reference_number, user_id, full_name, email, province_code, batch_id, position_title, bidang, role_code, personnel_status, verification_status, docs_checklist_json, created_at, updated_at)
-         VALUES (?, 'DPBI-2026-0001', ?, ?, ?, ?, '31', 'batch-init', 'Super Admin Sistem', 'Tata Kelola Nasional', 'super_admin', 'aktif', 'terverifikasi', '{}', ?, ?)`
-      ).run(persId, refNo, userId, String(fullName).trim(), String(email).trim().toLowerCase(), now, now);
+         VALUES (?, ?, ?, ?, ?, ?, '31', 'batch-init', 'Super Admin Sistem', 'Tata Kelola Nasional', 'super_admin', 'aktif', 'terverifikasi', '{}', ?, ?)`
+      ).run(persId, staffCode, refNo, userId, String(fullName).trim(), String(email).trim().toLowerCase(), now, now);
 
       db.prepare(
         `INSERT INTO users (id, email, password_hash, full_name, role, bidang, province_code, batch_id, personnel_id, account_status, is_demo, created_at)
@@ -425,9 +500,17 @@ export function registerCoreRoutes(app: Express): void {
     res.status(201).json({ ok: true, message: 'Super Admin berhasil diinisialisasi. Endpoint bootstrap kini dikunci.' });
   });
 
-  app.post('/api/auth/login', (req, res: Response) => {
+  const generateOtpCode = () => String(crypto.randomInt(100000, 1000000));
+  const maskEmailAddr = (rawEmail: string) => {
+    const [local, domain] = rawEmail.split('@');
+    if (!local || !domain) return '***';
+    return `${local.slice(0, 2)}***@${domain}`;
+  };
+
+  app.post('/api/auth/login', async (req, res: Response) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
+    const adminAccessOnly = Boolean(req.body?.adminAccessOnly);
     if (!email || !password) {
       res.status(422).json({ error: 'Email dan kata sandi wajib diisi.' });
       return;
@@ -461,11 +544,11 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
 
-    if (userRow.account_status === 'menunggu_persetujuan') {
+    if (['menunggu_persetujuan', 'menunggu_aktivasi', 'menunggu_verifikasi', 'belum_diundang'].includes(String(userRow.account_status))) {
       res.status(403).json({
-        error: 'Akun Anda sedang menunggu persetujuan Sekretariat Nasional.',
+        error: 'Akun Anda belum diaktivasi atau masih menunggu persetujuan Sekretariat Nasional.',
         code: 403,
-        accountStatus: 'menunggu_persetujuan',
+        accountStatus: String(userRow.account_status),
       });
       return;
     }
@@ -486,10 +569,274 @@ export function registerCoreRoutes(app: Express): void {
       }
     }
 
+    if (adminAccessOnly && String(userRow.role) !== 'super_admin') {
+      writeAuditLog(
+        db,
+        { id: String(userRow.id), fullName: String(userRow.full_name), role: String(userRow.role) },
+        'ADMIN_ACCESS_DENIED',
+        'auth',
+        String(userRow.id),
+        'ditolak',
+        `Percobaan masuk melalui portal /admin-access oleh role ${String(userRow.role)}`
+      );
+      res.status(403).json({
+        error: 'Akses ditolak. Portal akses khusus ini hanya diperuntukkan bagi Super Admin.',
+        code: 403,
+      });
+      return;
+    }
+
+    const maint = getMaintenanceSnapshot(db);
+    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
+      res.status(404).json({
+        error: 'Halaman atau layanan tidak tersedia.',
+        code: 404,
+      });
+      return;
+    }
+
     clearLoginFailures(throttleKey);
     const userId = String(userRow.id);
-    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+    const isSuperAdmin = String(userRow.role) === 'super_admin';
+    const otpSettingRow = db.prepare("SELECT value FROM system_settings WHERE key = 'otp_required'").get() as { value: string } | undefined;
+    const otpRequired = otpSettingRow ? otpSettingRow.value !== 'false' : true;
 
+    if (!otpRequired) {
+      db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+      const { rawToken } = createSession(
+        db,
+        userId,
+        String(req.headers['user-agent'] || 'Web Browser').slice(0, 80),
+        req.ip || '127.0.0.1'
+      );
+      setSessionCookie(res, rawToken);
+      writeAuditLog(
+        db,
+        { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
+        'LOGIN',
+        'session',
+        userId,
+        'berhasil',
+        IS_DEMO_MODE ? 'Login simulasi (OTP dinonaktifkan)' : 'Login portal internal (OTP dinonaktifkan)'
+      );
+      res.json({ ok: true, requiresOtp: false, authenticated: true });
+      return;
+    }
+
+    const trustedToken = getTrustedDeviceTokenFromReq(req);
+    const trustedDevice = isSuperAdmin ? verifyTrustedDevice(db, userId, trustedToken) : null;
+    if (trustedDevice) {
+      db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+      const { rawToken } = createSession(
+        db,
+        userId,
+        String(req.headers['user-agent'] || 'Web Browser').slice(0, 80),
+        req.ip || '127.0.0.1'
+      );
+      setSessionCookie(res, rawToken);
+      writeAuditLog(
+        db,
+        { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
+        'LOGIN_TRUSTED_DEVICE',
+        'trusted_device',
+        trustedDevice.id,
+        'berhasil',
+        `Masuk tanpa OTP melalui perangkat tepercaya: ${trustedDevice.deviceLabel}`
+      );
+      res.json({
+        ok: true,
+        requiresOtp: false,
+        authenticated: true,
+        trustedDeviceUsed: true,
+        trustedDeviceLabel: trustedDevice.deviceLabel,
+      });
+      return;
+    }
+
+    // Issue real single-use hashed 6-digit OTP challenge
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const resendAvailableAt = new Date(Date.now() + 45_000).toISOString();
+    const otpCode = generateOtpCode();
+    const challengeId = crypto.randomUUID();
+    const runtime = getEmailRuntimeStatus();
+
+    db.prepare(
+      'UPDATE otp_challenges SET invalidated_at = ? WHERE user_id = ? AND verified_at IS NULL AND invalidated_at IS NULL'
+    ).run(nowIso, userId);
+
+    const provName = userRow.province_code ? PROVINCE_BY_CODE.get(String(userRow.province_code))?.name ?? 'Nasional' : 'Nasional';
+    const expLabel = new Intl.DateTimeFormat('id-ID', {
+      timeStyle: 'short',
+      dateStyle: 'medium',
+      timeZone: 'Asia/Jakarta',
+    }).format(new Date(expiresAt));
+
+    const mailRes = await sendTransactionalEmail(db, {
+      templateCode: 'kode_otp_login',
+      toEmail: email,
+      toName: String(userRow.full_name),
+      userId,
+      role: ROLE_LABELS[String(userRow.role) as RoleCode] ?? String(userRow.role),
+      provinsi: provName,
+      tenggat: expLabel,
+      kodeOtp: otpCode,
+      fallbackSubject: `[SATU DPBI] Kode Verifikasi Masuk Portal`,
+      fallbackBody: `Yth. ${String(userRow.full_name)},\n\nKode OTP: ${otpCode}\nKode berlaku hingga ${expLabel} (5 menit) dan hanya dapat digunakan satu kali.`,
+      actorId: userId,
+      actorName: String(userRow.full_name),
+    });
+
+    db.prepare(
+      `INSERT INTO otp_challenges (id, user_id, email, code_hash, attempts, max_attempts, ip_address, expires_at, resend_available_at, delivery_mode, delivery_status, created_at)
+       VALUES (?, ?, ?, ?, 0, 5, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      challengeId,
+      userId,
+      email,
+      sha256(otpCode),
+      req.ip || '127.0.0.1',
+      expiresAt,
+      resendAvailableAt,
+      mailRes.mode,
+      mailRes.status,
+      nowIso
+    );
+
+    writeAuditLog(
+      db,
+      { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
+      'LOGIN_OTP_REQUESTED',
+      'otp_challenge',
+      challengeId,
+      'berhasil',
+      `Mode pengiriman OTP: ${mailRes.mode === 'smtp_live' ? 'SMTP Resmi' : 'Antrean Internal Portal'}`
+    );
+
+    res.json({
+      ok: true,
+      requiresOtp: true,
+      challengeId,
+      maskedEmail: maskEmailAddr(email),
+      expiresAt,
+      resendCooldownSec: 45,
+      allowTrustDevice: isSuperAdmin,
+      deliveryStatus: mailRes.status,
+      deliveryMode: mailRes.mode,
+      ...(IS_DEMO_MODE && !runtime.smtpConfigured ? { sandboxOtpPreview: otpCode } : {}),
+    });
+  });
+
+  app.post('/api/auth/verify-otp', (req, res: Response) => {
+    const challengeId = String(req.body?.challengeId ?? '').trim();
+    const cleanOtp = String(req.body?.otpCode ?? '').replace(/\D+/g, '');
+    if (!challengeId || cleanOtp.length !== 6) {
+      res.status(422).json({ error: 'Masukkan 6 digit kode OTP yang valid.' });
+      return;
+    }
+
+    const throttle = checkGenericThrottle(`otp-verify:${req.ip || 'local'}:${challengeId}`, 10, 10 * 60_000);
+    if (!throttle.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan OTP. Tunggu ${throttle.retryAfterSec} detik.`,
+        code: 429,
+      });
+      return;
+    }
+
+    const db = getDb();
+    const ch = db
+      .prepare('SELECT * FROM otp_challenges WHERE id = ?')
+      .get(challengeId) as Record<string, unknown> | undefined;
+    if (!ch || ch.verified_at || ch.invalidated_at) {
+      res.status(400).json({ error: 'Sesi verifikasi OTP tidak valid atau sudah digunakan. Silakan masuk ulang.' });
+      return;
+    }
+    if (Date.parse(String(ch.expires_at)) < Date.now()) {
+      db.prepare('UPDATE otp_challenges SET invalidated_at = ? WHERE id = ?').run(new Date().toISOString(), challengeId);
+      res.status(410).json({ error: 'Kode OTP sudah kedaluwarsa. Klik Kirim Ulang Kode atau ulangi login.' });
+      return;
+    }
+
+    const attempts = Number(ch.attempts || 0);
+    const maxAttempts = Number(ch.max_attempts || 5);
+    if (attempts >= maxAttempts) {
+      db.prepare('UPDATE otp_challenges SET invalidated_at = ? WHERE id = ?').run(new Date().toISOString(), challengeId);
+      res.status(429).json({ error: 'Batas salah kode OTP tercapai. Silakan masuk kembali untuk meminta kode baru.', code: 429 });
+      return;
+    }
+
+    const expectedBuf = Buffer.from(String(ch.code_hash), 'utf8');
+    const actualBuf = Buffer.from(sha256(cleanOtp), 'utf8');
+    const match = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!match) {
+      const nextAttempts = attempts + 1;
+      const lockedNow = nextAttempts >= maxAttempts;
+      db.prepare('UPDATE otp_challenges SET attempts = ?, invalidated_at = COALESCE(invalidated_at, ?) WHERE id = ?').run(
+        nextAttempts,
+        lockedNow ? new Date().toISOString() : null,
+        challengeId
+      );
+      const remaining = Math.max(0, maxAttempts - nextAttempts);
+      writeAuditLog(
+        db,
+        { id: String(ch.user_id), fullName: String(ch.email), role: 'user' },
+        'LOGIN_OTP_FAILED',
+        'otp_challenge',
+        challengeId,
+        'ditolak',
+        `Percobaan salah ke-${nextAttempts}`
+      );
+      res.status(lockedNow ? 429 : 401).json({
+        error: lockedNow
+          ? 'Terlalu banyak percobaan OTP salah. Silakan ulangi proses login.'
+          : `Kode OTP tidak sesuai. Sisa percobaan: ${remaining} kali.`,
+        remainingAttempts: remaining,
+        code: lockedNow ? 429 : 401,
+      });
+      return;
+    }
+
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(String(ch.user_id)) as Record<string, unknown> | undefined;
+    if (!userRow || String(userRow.account_status) !== 'aktif') {
+      res.status(403).json({ error: 'Akun Anda tidak aktif atau menunggu verifikasi.' });
+      return;
+    }
+    const adminAccessOnly = Boolean(req.body?.adminAccessOnly);
+    if (adminAccessOnly && String(userRow.role) !== 'super_admin') {
+      writeAuditLog(
+        db,
+        { id: String(userRow.id), fullName: String(userRow.full_name), role: String(userRow.role) },
+        'ADMIN_ACCESS_DENIED',
+        'otp_challenge',
+        challengeId,
+        'ditolak',
+        `Percobaan verifikasi OTP pada /admin-access oleh role ${String(userRow.role)}`
+      );
+      res.status(403).json({
+        error: 'Akses ditolak. Portal akses khusus ini hanya diperuntukkan bagi Super Admin.',
+        code: 403,
+      });
+      return;
+    }
+    const maint = getMaintenanceSnapshot(db);
+    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
+      res.status(404).json({ error: 'Halaman atau layanan tidak tersedia.', code: 404 });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const consumeRes = db
+      .prepare('UPDATE otp_challenges SET verified_at = ? WHERE id = ? AND verified_at IS NULL AND invalidated_at IS NULL')
+      .run(nowIso, challengeId);
+    if (Number(consumeRes.changes ?? 0) === 0) {
+      res.status(409).json({ error: 'Kode OTP ini sudah pernah digunakan sebelumnya.' });
+      return;
+    }
+
+    const userId = String(userRow.id);
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso, userId);
     const { rawToken } = createSession(
       db,
       userId,
@@ -497,6 +844,32 @@ export function registerCoreRoutes(app: Express): void {
       req.ip || '127.0.0.1'
     );
     setSessionCookie(res, rawToken);
+
+    const trustThisDevice = Boolean(req.body?.trustThisDevice);
+    let trustedDeviceRegistered = false;
+    if (trustThisDevice && String(userRow.role) === 'super_admin') {
+      const customLabel = String(req.body?.deviceLabel || req.headers['user-agent'] || 'Browser Super Admin').trim();
+      const td = createTrustedDevice(
+        db,
+        userId,
+        customLabel.slice(0, 80) || 'Browser Super Admin',
+        req.ip || '127.0.0.1',
+        String(req.headers['user-agent'] || 'Unknown').slice(0, 180),
+        30
+      );
+      setTrustedDeviceCookie(res, td.rawToken);
+      trustedDeviceRegistered = true;
+      writeAuditLog(
+        db,
+        { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
+        'TRUSTED_DEVICE_REGISTERED',
+        'trusted_device',
+        td.id,
+        'berhasil',
+        `Perangkat tepercaya disimpan hingga ${td.expiresAt}`
+      );
+    }
+
     writeAuditLog(
       db,
       { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
@@ -504,10 +877,122 @@ export function registerCoreRoutes(app: Express): void {
       'session',
       userId,
       'berhasil',
-      IS_DEMO_MODE ? 'Login lingkungan simulasi' : 'Login portal internal'
+      IS_DEMO_MODE ? 'Login 2-langkah OTP (Simulasi)' : 'Login 2-langkah OTP (Produksi)'
+    );
+    res.json({ ok: true, authenticated: true, trustedDeviceRegistered });
+  });
+
+  app.post('/api/auth/resend-otp', async (req, res: Response) => {
+    const challengeId = String(req.body?.challengeId ?? '').trim();
+    if (!challengeId) {
+      res.status(422).json({ error: 'Referensi verifikasi OTP wajib disertakan.' });
+      return;
+    }
+
+    const throttle = checkGenericThrottle(`otp-resend:${req.ip || 'local'}:${challengeId}`, 5, 10 * 60_000);
+    if (!throttle.allowed) {
+      res.status(429).json({
+        error: `Terlalu sering meminta kirim ulang OTP. Coba lagi dalam ${throttle.retryAfterSec} detik.`,
+        code: 429,
+      });
+      return;
+    }
+
+    const db = getDb();
+    const ch = db
+      .prepare('SELECT * FROM otp_challenges WHERE id = ?')
+      .get(challengeId) as Record<string, unknown> | undefined;
+    if (!ch || ch.verified_at || ch.invalidated_at) {
+      res.status(400).json({ error: 'Sesi OTP sebelumnya sudah tidak berlaku. Silakan masuk ulang.' });
+      return;
+    }
+    const cooldownMs = Date.parse(String(ch.resend_available_at)) - Date.now();
+    if (Number.isFinite(cooldownMs) && cooldownMs > 0) {
+      res.status(429).json({
+        error: `Harap tunggu ${Math.ceil(cooldownMs / 1000)} detik sebelum meminta kode OTP baru.`,
+        retryAfterSec: Math.ceil(cooldownMs / 1000),
+        code: 429,
+      });
+      return;
+    }
+
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(String(ch.user_id)) as Record<string, unknown> | undefined;
+    if (!userRow || String(userRow.account_status) !== 'aktif') {
+      res.status(403).json({ error: 'Akun tidak aktif.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const resendAvailableAt = new Date(Date.now() + 45_000).toISOString();
+    const newChallengeId = crypto.randomUUID();
+    const otpCode = generateOtpCode();
+    const runtime = getEmailRuntimeStatus();
+    const email = String(userRow.email).trim().toLowerCase();
+
+    db.prepare(
+      'UPDATE otp_challenges SET invalidated_at = ? WHERE user_id = ? AND verified_at IS NULL AND invalidated_at IS NULL'
+    ).run(nowIso, String(userRow.id));
+
+    const provName = userRow.province_code ? PROVINCE_BY_CODE.get(String(userRow.province_code))?.name ?? 'Nasional' : 'Nasional';
+    const expLabel = new Intl.DateTimeFormat('id-ID', {
+      timeStyle: 'short',
+      dateStyle: 'medium',
+      timeZone: 'Asia/Jakarta',
+    }).format(new Date(expiresAt));
+
+    const mailRes = await sendTransactionalEmail(db, {
+      templateCode: 'kode_otp_login',
+      toEmail: email,
+      toName: String(userRow.full_name),
+      userId: String(userRow.id),
+      role: ROLE_LABELS[String(userRow.role) as RoleCode] ?? String(userRow.role),
+      provinsi: provName,
+      tenggat: expLabel,
+      kodeOtp: otpCode,
+      fallbackSubject: `[SATU DPBI] Kode Verifikasi Baru Masuk Portal`,
+      fallbackBody: `Yth. ${String(userRow.full_name)},\n\nKode OTP: ${otpCode}\nKode baru berlaku hingga ${expLabel} (5 menit).`,
+      actorId: String(userRow.id),
+      actorName: String(userRow.full_name),
+    });
+
+    db.prepare(
+      `INSERT INTO otp_challenges (id, user_id, email, code_hash, attempts, max_attempts, ip_address, expires_at, resend_available_at, delivery_mode, delivery_status, created_at)
+       VALUES (?, ?, ?, ?, 0, 5, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      newChallengeId,
+      String(userRow.id),
+      email,
+      sha256(otpCode),
+      req.ip || '127.0.0.1',
+      expiresAt,
+      resendAvailableAt,
+      mailRes.mode,
+      mailRes.status,
+      nowIso
     );
 
-    res.json({ ok: true });
+    writeAuditLog(
+      db,
+      { id: String(userRow.id), fullName: String(userRow.full_name), role: String(userRow.role) },
+      'LOGIN_OTP_RESENT',
+      'otp_challenge',
+      newChallengeId,
+      'berhasil',
+      `Menggantikan ${challengeId}`
+    );
+
+    res.json({
+      ok: true,
+      requiresOtp: true,
+      challengeId: newChallengeId,
+      maskedEmail: maskEmailAddr(email),
+      expiresAt,
+      resendCooldownSec: 45,
+      deliveryStatus: mailRes.status,
+      deliveryMode: mailRes.mode,
+      ...(IS_DEMO_MODE && !runtime.smtpConfigured ? { sandboxOtpPreview: otpCode } : {}),
+    });
   });
 
   app.post('/api/auth/demo-switch', (req, res: Response) => {
@@ -522,6 +1007,11 @@ export function registerCoreRoutes(app: Express): void {
       .get(email) as Record<string, unknown> | undefined;
     if (!userRow) {
       res.status(404).json({ error: 'Akun simulasi tidak ditemukan.' });
+      return;
+    }
+    const maint = getMaintenanceSnapshot(db);
+    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
+      res.status(404).json({ error: 'Halaman atau layanan tidak tersedia.', code: 404 });
       return;
     }
     const userId = String(userRow.id);
@@ -623,6 +1113,78 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ ok: true });
   });
 
+  app.get('/api/auth/trusted-devices', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.authUser!.role !== 'super_admin') {
+      res.status(403).json({ error: 'Fitur Perangkat Tepercaya hanya tersedia untuk Super Admin.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const curRaw = getTrustedDeviceTokenFromReq(req);
+    const curHash = curRaw ? sha256(curRaw) : null;
+    const rows = db
+      .prepare(
+        `SELECT id, token_hash, device_label, ip_address, expires_at, revoked_at, last_used_at, created_at
+         FROM trusted_devices
+         WHERE user_id = ?
+         ORDER BY COALESCE(revoked_at, '9999') DESC, last_used_at DESC
+         LIMIT 25`
+      )
+      .all(req.authUser!.id) as Record<string, unknown>[];
+    res.json({
+      devices: rows.map((r) => ({
+        id: String(r.id),
+        deviceLabel: String(r.device_label),
+        ipAddress: String(r.ip_address),
+        expiresAt: String(r.expires_at),
+        revokedAt: r.revoked_at ? String(r.revoked_at) : null,
+        lastUsedAt: String(r.last_used_at),
+        createdAt: String(r.created_at),
+        isCurrent: Boolean(curHash && String(r.token_hash) === curHash && !r.revoked_at),
+      })),
+    });
+  });
+
+  app.delete('/api/auth/trusted-devices/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.authUser!.role !== 'super_admin') {
+      res.status(403).json({ error: 'Fitur Perangkat Tepercaya hanya tersedia untuk Super Admin.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const targetId = String(req.params.id);
+    const row = db
+      .prepare('SELECT id, token_hash FROM trusted_devices WHERE id = ? AND user_id = ?')
+      .get(targetId, req.authUser!.id) as { id: string; token_hash: string } | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Perangkat tepercaya tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE trusted_devices SET revoked_at = ? WHERE id = ?').run(now, targetId);
+    const curRaw = getTrustedDeviceTokenFromReq(req);
+    const isCurrent = Boolean(curRaw && sha256(curRaw) === row.token_hash);
+    if (isCurrent) {
+      clearTrustedDeviceCookie(res);
+    }
+    writeAuditLog(db, req.authUser!, 'TRUSTED_DEVICE_REVOKED', 'trusted_device', targetId);
+    res.json({ ok: true, revokedCurrent: isCurrent });
+  });
+
+  app.post('/api/auth/trusted-devices/revoke-all', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.authUser!.role !== 'super_admin') {
+      res.status(403).json({ error: 'Fitur Perangkat Tepercaya hanya tersedia untuk Super Admin.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare('UPDATE trusted_devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(
+      now,
+      req.authUser!.id
+    );
+    clearTrustedDeviceCookie(res);
+    writeAuditLog(db, req.authUser!, 'TRUSTED_DEVICE_REVOKE_ALL', 'user', req.authUser!.id);
+    res.json({ ok: true });
+  });
+
   app.post('/api/auth/change-password', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const { currentPassword, newPassword } = req.body ?? {};
     if (!currentPassword || !newPassword || String(newPassword).length < 8) {
@@ -654,14 +1216,24 @@ export function registerCoreRoutes(app: Express): void {
     const { fullName, notificationPrefs } = req.body ?? {};
     const db = getDb();
     const user = req.authUser!;
-    if (fullName && String(fullName).trim().length >= 3) {
-      db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(String(fullName).trim(), user.id);
-      if (user.personnelId) {
-        db.prepare('UPDATE personnel SET full_name = ?, updated_at = ? WHERE id = ?').run(
-          String(fullName).trim(),
-          new Date().toISOString(),
-          user.personnelId
-        );
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    if (fullName !== undefined && String(fullName).trim() !== user.fullName) {
+      if (!isNationalAdmin) {
+        res.status(403).json({
+          error: 'Nama lengkap inti terkunci. Gunakan fitur Ajukan Koreksi Data agar diperiksa Administrator.',
+          code: 403,
+        });
+        return;
+      }
+      if (String(fullName).trim().length >= 3) {
+        db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(String(fullName).trim(), user.id);
+        if (user.personnelId) {
+          db.prepare('UPDATE personnel SET full_name = ?, updated_at = ? WHERE id = ?').run(
+            String(fullName).trim(),
+            new Date().toISOString(),
+            user.personnelId
+          );
+        }
       }
     }
     if (notificationPrefs && typeof notificationPrefs === 'object') {
@@ -687,21 +1259,46 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ logs });
   });
 
-  app.post('/api/auth/request-reset', async (req, res: Response) => {
+  const handleForgotPasswordRequest = async (req: AuthenticatedRequest, res: Response) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
-    const throttle = checkGenericThrottle(`reset-req:${req.ip || 'local'}:${email}`, 5, 15 * 60_000);
+    const throttle = checkGenericThrottle(`reset-req:${req.ip || 'local'}:${email}`, 8, 15 * 60_000);
     if (!throttle.allowed) {
-      res.status(429).json({ error: `Terlalu banyak permintaan reset. Coba lagi dalam ${throttle.retryAfterSec} detik.`, code: 429 });
+      res.status(429).json({
+        error: `Terlalu banyak permintaan reset kata sandi. Coba lagi dalam ${throttle.retryAfterSec} detik.`,
+        retryAfterSec: throttle.retryAfterSec,
+        code: 429,
+      });
       return;
     }
-    if (!email) {
-      res.status(422).json({ error: 'Masukkan email akun yang terdaftar.' });
+    if (!email || !email.includes('@')) {
+      res.status(422).json({ error: 'Masukkan alamat email akun yang valid.' });
       return;
     }
     const db = getDb();
-    const user = db.prepare('SELECT id, full_name, role, province_code FROM users WHERE email = ?').get(email) as
-      | { id: string; full_name: string; role: string; province_code: string | null }
+    const user = db
+      .prepare('SELECT id, full_name, role, province_code, account_status FROM users WHERE email = ?')
+      .get(email) as
+      | { id: string; full_name: string; role: string; province_code: string | null; account_status: string }
       | undefined;
+
+    if (user && String(user.account_status) === 'aktif') {
+      const latestReset = db
+        .prepare('SELECT created_at FROM password_resets WHERE user_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(user.id) as { created_at: string } | undefined;
+      if (latestReset) {
+        const elapsedMs = Date.now() - Date.parse(latestReset.created_at);
+        if (Number.isFinite(elapsedMs) && elapsedMs < 45_000) {
+          const waitSec = Math.max(1, Math.ceil((45_000 - elapsedMs) / 1000));
+          res.status(429).json({
+            error: `Harap tunggu ${waitSec} detik sebelum mengirim ulang permintaan reset kata sandi.`,
+            retryAfterSec: waitSec,
+            code: 429,
+          });
+          return;
+        }
+      }
+    }
+
     writeAuditLog(
       db,
       user ? { id: user.id, fullName: user.full_name, role: user.role } : { id: 'anonymous', fullName: email, role: 'anonymous' },
@@ -711,16 +1308,28 @@ export function registerCoreRoutes(app: Express): void {
       'berhasil',
       `IP: ${req.ip || '127.0.0.1'}`
     );
-    if (user) {
+
+    if (user && String(user.account_status) === 'aktif') {
+      const nowIso = new Date().toISOString();
+      // Single active token policy: invalidate all prior unconsumed reset tokens for this user
+      db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(nowIso, user.id);
+
       const rawToken = crypto.randomBytes(24).toString('hex');
       const tokenHash = sha256(rawToken);
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       db.prepare(
         'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
-      ).run(crypto.randomUUID(), user.id, tokenHash, expiresAt, new Date().toISOString());
+      ).run(crypto.randomUUID(), user.id, tokenHash, expiresAt, nowIso);
 
       const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const resetLink = `${appUrl}/reset-password?token=${rawToken}`;
       const provName = user.province_code ? PROVINCE_BY_CODE.get(user.province_code)?.name ?? 'Nasional' : 'Nasional';
+      const expLabel = new Intl.DateTimeFormat('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Jakarta',
+      }).format(new Date(expiresAt));
+
       await sendTransactionalEmail(db, {
         templateCode: 'reset_password',
         toEmail: email,
@@ -728,51 +1337,139 @@ export function registerCoreRoutes(app: Express): void {
         userId: user.id,
         role: ROLE_LABELS[user.role as RoleCode] ?? user.role,
         provinsi: provName,
-        tenggat: new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(expiresAt)),
-        tautan: `${appUrl}/reset-sandi?token=${rawToken}`,
+        tenggat: `${expLabel} (berlaku 30 menit)`,
+        tautan: resetLink,
         fallbackSubject: `[SATU DPBI] Permintaan Reset Kata Sandi — ${user.full_name}`,
-        fallbackBody: `Yth. ${user.full_name},\n\nGunakan tautan berikut untuk mengatur ulang kata sandi Anda (berlaku 60 menit): ${appUrl}/reset-sandi?token=${rawToken}`,
+        fallbackBody: `Yth. ${user.full_name},\n\nGunakan tautan berikut untuk mengatur ulang kata sandi Anda (berlaku 30 menit hingga ${expLabel}): ${resetLink}`,
         actorId: user.id,
         actorName: user.full_name,
       });
 
-      // Return token ONLY in isolated demo mode for testing; in production send via SMTP
       res.json({
         ok: true,
-        message: 'Jika email terdaftar, instruksi reset password telah diproses.',
+        message: 'Jika email terdaftar dan aktif, instruksi serta tautan reset kata sandi telah diproses (berlaku 30 menit).',
+        expiresInMinutes: 30,
+        resendCooldownSec: 45,
         ...(IS_DEMO_MODE ? { demoResetToken: rawToken } : {}),
       });
       return;
     }
-    res.json({ ok: true, message: 'Jika email terdaftar, instruksi reset password telah diproses.' });
+    res.json({
+      ok: true,
+      message: 'Jika email terdaftar dan aktif, instruksi serta tautan reset kata sandi telah diproses (berlaku 30 menit).',
+      expiresInMinutes: 30,
+      resendCooldownSec: 45,
+    });
+  };
+
+  app.post('/api/auth/request-reset', handleForgotPasswordRequest);
+  app.post('/api/auth/forgot-password', handleForgotPasswordRequest);
+
+  app.get('/api/auth/reset-password/validate', (req, res: Response) => {
+    const token = String(req.query.token ?? '').trim();
+    if (!token) {
+      res.status(400).json({ valid: false, reason: 'invalid', error: 'Token reset kata sandi wajib disertakan.' });
+      return;
+    }
+    const db = getDb();
+    const row = db
+      .prepare('SELECT id, expires_at, used_at FROM password_resets WHERE token_hash = ?')
+      .get(sha256(token)) as { id: string; expires_at: string; used_at: string | null } | undefined;
+    if (!row) {
+      res.status(400).json({ valid: false, reason: 'invalid', error: 'Token reset kata sandi tidak valid atau tidak ditemukan.' });
+      return;
+    }
+    if (row.used_at) {
+      res.status(410).json({ valid: false, reason: 'used', error: 'Token reset kata sandi ini sudah digunakan atau telah digantikan oleh permintaan baru.' });
+      return;
+    }
+    if (Date.parse(String(row.expires_at)) < Date.now()) {
+      res.status(410).json({ valid: false, reason: 'expired', error: 'Token reset kata sandi sudah kedaluwarsa (melebihi 30 menit). Silakan minta ulang tautan reset.' });
+      return;
+    }
+    res.json({ valid: true, expiresAt: String(row.expires_at) });
   });
 
-  app.post('/api/auth/complete-reset', (req, res: Response) => {
+  const handleCompletePasswordReset = async (req: AuthenticatedRequest, res: Response) => {
     const throttle = checkGenericThrottle(`reset-complete:${req.ip || 'local'}`, 8, 15 * 60_000);
     if (!throttle.allowed) {
       res.status(429).json({ error: `Terlalu banyak percobaan reset. Tunggu ${throttle.retryAfterSec} detik.`, code: 429 });
       return;
     }
-    const { token, newPassword } = req.body ?? {};
-    if (!token || !newPassword || String(newPassword).length < 8) {
-      res.status(422).json({ error: 'Token valid dan password baru minimal 8 karakter diperlukan.' });
+    const token = String(req.body?.token ?? '').trim();
+    const newPassword = String(req.body?.newPassword ?? '');
+    const confirmPassword = req.body?.confirmPassword;
+    if (!token) {
+      res.status(422).json({ error: 'Token reset kata sandi tidak boleh kosong.' });
+      return;
+    }
+    if (!newPassword || newPassword.trim().length < 8) {
+      res.status(422).json({ error: 'Kata sandi baru minimal 8 karakter dan tidak boleh hanya berisi spasi.' });
+      return;
+    }
+    if (confirmPassword !== undefined && String(confirmPassword) !== newPassword) {
+      res.status(422).json({ error: 'Konfirmasi kata sandi tidak cocok dengan kata sandi baru.' });
       return;
     }
     const db = getDb();
     const row = db
       .prepare('SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL')
-      .get(sha256(String(token))) as Record<string, unknown> | undefined;
+      .get(sha256(token)) as Record<string, unknown> | undefined;
     if (!row || Date.parse(String(row.expires_at)) < Date.now()) {
-      res.status(400).json({ error: 'Token reset password tidak valid atau sudah kedaluwarsa.' });
+      res.status(400).json({ error: 'Token reset kata sandi tidak valid, sudah digunakan, atau telah kedaluwarsa.' });
       return;
     }
+    const userId = String(row.user_id);
     const now = new Date().toISOString();
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(newPassword)), String(row.user_id));
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId);
     db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, String(row.id));
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(String(row.user_id));
-    writeAuditLog(db, { id: String(row.user_id), fullName: String(row.user_id), role: 'user' }, 'PASSWORD_RESET_COMPLETE', 'user', String(row.user_id));
-    res.json({ ok: true, message: 'Kata sandi berhasil diperbarui.' });
-  });
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    db.prepare('UPDATE trusted_devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(now, userId);
+
+    const userRow = db
+      .prepare('SELECT id, email, full_name, role, province_code FROM users WHERE id = ?')
+      .get(userId) as { id: string; email: string; full_name: string; role: string; province_code: string | null } | undefined;
+
+    writeAuditLog(
+      db,
+      {
+        id: userId,
+        fullName: userRow?.full_name || userId,
+        role: userRow?.role || 'user',
+      },
+      'PASSWORD_RESET_COMPLETE',
+      'user',
+      userId,
+      'berhasil',
+      'Kata sandi direset & seluruh sesi/perangkat tepercaya lama dicabut'
+    );
+
+    if (userRow) {
+      try {
+        const provName = userRow.province_code ? PROVINCE_BY_CODE.get(userRow.province_code)?.name ?? 'Nasional' : 'Nasional';
+        await sendTransactionalEmail(db, {
+          templateCode: 'peringatan_keamanan_login',
+          toEmail: userRow.email,
+          toName: userRow.full_name,
+          userId,
+          role: ROLE_LABELS[userRow.role as RoleCode] ?? userRow.role,
+          provinsi: provName,
+          tenggat: new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date()),
+          fallbackSubject: `[SATU DPBI] Kata Sandi Berhasil Diatur Ulang`,
+          fallbackBody: `Yth. ${userRow.full_name},\n\nKata sandi akun SATU DPBI Anda baru saja diperbarui dan semua sesi aktif lama telah dicabut demi keamanan.`,
+          actorId: userId,
+          actorName: userRow.full_name,
+        });
+      } catch {
+        // Non-blocking confirmation email
+      }
+    }
+
+    res.json({ ok: true, message: 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.' });
+  };
+
+  app.post('/api/auth/complete-reset', handleCompletePasswordReset);
+  app.post('/api/auth/reset-password', handleCompletePasswordReset);
 
   app.get('/api/invitations/verify-token/:token', (req, res: Response) => {
     const token = String(req.params.token || '').trim();
@@ -863,7 +1560,7 @@ export function registerCoreRoutes(app: Express): void {
         } else {
           finalPersId = crypto.randomUUID();
           const refNo = nextReferenceNumber(db, 'PERS');
-          const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+          const memberNo = assignPersonnelMemberCode(db, String(inv.role || 'duta'), refNo);
           db.prepare(
             `INSERT INTO personnel (id, member_number, reference_number, user_id, full_name, email, province_code, batch_id, position_title, bidang, role_code, personnel_status, verification_status, docs_checklist_json, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Kebudayaan', ?, 'aktif', 'belum_lengkap', '{}', ?, ?)`
@@ -992,9 +1689,10 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const row = acl.file;
+    const resolvedBase = path.resolve(PRIVATE_STORAGE_DIR);
     const safeStored = path.basename(String(row.stored_name));
-    const fullPath = path.join(PRIVATE_STORAGE_DIR, safeStored);
-    if (!fullPath.startsWith(PRIVATE_STORAGE_DIR) || !fs.existsSync(fullPath)) {
+    const fullPath = path.resolve(resolvedBase, safeStored);
+    if (!fullPath.startsWith(resolvedBase + path.sep) || !fs.existsSync(fullPath)) {
       res.status(404).json({ error: 'Berkas fisik tidak ditemukan di penyimpanan privat.' });
       return;
     }
@@ -1977,7 +2675,7 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ duplicates: matches });
   });
 
-  app.post('/api/personnel', requireAuth, requirePermission('personalia', 'create'), (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/personnel', requireAuth, requirePermission('personalia', 'create'), async (req: AuthenticatedRequest, res: Response) => {
     const b = req.body ?? {};
     if (!b.fullName || !b.email || !b.provinceCode) {
       res.status(422).json({ error: 'Nama lengkap, email, dan provinsi wajib diisi.' });
@@ -1989,33 +2687,142 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const db = getDb();
+    const cleanEmail = String(b.email).trim().toLowerCase();
     const id = crypto.randomUUID();
     const refNo = nextReferenceNumber(db, 'PERS');
-    const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+    const roleCodeVal = String(b.roleCode || 'duta');
+    const memberNo = assignPersonnelMemberCode(db, roleCodeVal, refNo);
     const now = new Date().toISOString();
+    const accountAction = ['none', 'invite', 'create_active'].includes(String(b.accountAction))
+      ? String(b.accountAction)
+      : 'none';
 
-    db.prepare(
-      `INSERT INTO personnel (
-        id, member_number, reference_number, full_name, nickname, birth_place, birth_date, gender,
-        email, phone, province_code, assignment_province_code, regency_code, regency, district, village, postal_code, full_address,
-        school_name, education_level, grade_class, major, npsn, nisn,
-        batch_id, position_title, bidang, role_code, personnel_status, verification_status,
-        guardian_name, guardian_relation, guardian_phone, docs_checklist_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'menunggu_verifikasi', ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id, memberNo, refNo, String(b.fullName), String(b.nickname || ''), String(b.birthPlace || ''), String(b.birthDate || ''), String(b.gender || ''),
-      String(b.email).toLowerCase(), String(b.phone || ''), String(b.provinceCode), String(b.assignmentProvinceCode || b.provinceCode),
-      b.regencyCode ? String(b.regencyCode) : null, String(b.regency || ''), String(b.district || ''), String(b.village || ''), String(b.postalCode || ''), String(b.fullAddress || ''),
-      String(b.schoolName || ''), String(b.educationLevel || 'SMA/SMK/MA'), String(b.gradeClass || ''), String(b.major || ''), String(b.npsn || ''), String(b.nisn || ''),
-      String(b.batchId || 'batch-3'), String(b.positionTitle || 'Duta Pelajar Berbudaya'), String(b.bidang || 'Bidang Pendidikan & Kebudayaan'), String(b.roleCode || 'duta'),
-      String(b.guardianName || ''), String(b.guardianRelation || ''), String(b.guardianPhone || ''),
-      JSON.stringify(b.docsChecklist || { pasFoto: false, kartuPelajar: false, suratSekolah: false, izinWali: false, suratKesediaan: false }),
-      now, now
-    );
+    if (accountAction !== 'none') {
+      if (roleCodeVal === 'super_admin' && user.role !== 'super_admin') {
+        res.status(403).json({ error: 'Hanya Super Admin yang dapat menyiapkan akun Super Admin.' });
+        return;
+      }
+      const existingAcct = db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(cleanEmail);
+      if (existingAcct) {
+        res.status(409).json({ error: 'Email tersebut sudah terdaftar sebagai akun login.' });
+        return;
+      }
+      if (accountAction === 'create_active') {
+        if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role)) {
+          res.status(403).json({ error: 'Hanya Administrator Nasional yang dapat langsung membuat akun aktif.' });
+          return;
+        }
+        if (!b.initialPassword || String(b.initialPassword).length < 8) {
+          res.status(422).json({ error: 'Kata sandi awal minimal 8 karakter wajib diisi saat langsung mengaktifkan akun.' });
+          return;
+        }
+      }
+    }
 
-    writeAuditLog(db, user, 'CREATE_PERSONNEL', 'personnel', refNo);
+    let linkedUserId: string | null = null;
+    let inviteToken: string | null = null;
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      if (accountAction === 'create_active') {
+        linkedUserId = crypto.randomUUID();
+      }
+      db.prepare(
+        `INSERT INTO personnel (
+          id, member_number, reference_number, user_id, full_name, nickname, birth_place, birth_date, gender,
+          email, phone, province_code, assignment_province_code, regency_code, regency, district, village, postal_code, full_address,
+          school_name, education_level, grade_class, major, npsn, nisn,
+          batch_id, position_title, bidang, role_code, personnel_status, verification_status,
+          guardian_name, guardian_relation, guardian_phone, docs_checklist_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id, memberNo, refNo, linkedUserId, String(b.fullName).trim(), String(b.nickname || ''), String(b.birthPlace || ''), String(b.birthDate || ''), String(b.gender || ''),
+        cleanEmail, String(b.phone || ''), String(b.provinceCode), String(b.assignmentProvinceCode || b.provinceCode),
+        b.regencyCode ? String(b.regencyCode) : null, String(b.regency || ''), String(b.district || ''), String(b.village || ''), String(b.postalCode || ''), String(b.fullAddress || ''),
+        String(b.schoolName || ''), String(b.educationLevel || 'SMA/SMK/MA'), String(b.gradeClass || ''), String(b.major || ''), String(b.npsn || ''), String(b.nisn || ''),
+        String(b.batchId || 'batch-3'), String(b.positionTitle || ROLE_LABELS[roleCodeVal as RoleCode] || 'Duta Pelajar Berbudaya'), String(b.bidang || 'Bidang Pendidikan & Kebudayaan'), roleCodeVal,
+        accountAction === 'create_active' ? 'terverifikasi' : 'menunggu_verifikasi',
+        String(b.guardianName || ''), String(b.guardianRelation || ''), String(b.guardianPhone || ''),
+        JSON.stringify(b.docsChecklist || { pasFoto: false, kartuPelajar: false, suratSekolah: false, izinWali: false, suratKesediaan: false }),
+        now, now
+      );
+
+      if (accountAction === 'create_active' && linkedUserId) {
+        db.prepare(
+          `INSERT INTO users (id, email, password_hash, full_name, role, bidang, province_code, batch_id, personnel_id, account_status, is_demo, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 0, ?)`
+        ).run(
+          linkedUserId,
+          cleanEmail,
+          hashPassword(String(b.initialPassword)),
+          String(b.fullName).trim(),
+          roleCodeVal,
+          String(b.bidang || 'Bidang Pendidikan & Kebudayaan'),
+          String(b.provinceCode),
+          String(b.batchId || 'batch-3'),
+          id,
+          now
+        );
+      } else if (accountAction === 'invite') {
+        const ttlSetting = db.prepare("SELECT value FROM system_settings WHERE key = 'invite_expiry_hours'").get() as { value: string } | undefined;
+        const ttlHours = Math.max(12, Math.min(336, Number(ttlSetting?.value || 72) || 72));
+        inviteToken = crypto.randomBytes(20).toString('hex');
+        const exp = new Date(Date.now() + ttlHours * 3600000).toISOString();
+        db.prepare(
+          `INSERT INTO invitations (id, email, full_name, role, province_code, batch_id, personnel_id, token_hash, status, resend_count, last_sent_at, expires_at, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'undangan_terkirim', 0, ?, ?, ?, ?)`
+        ).run(
+          crypto.randomUUID(),
+          cleanEmail,
+          String(b.fullName).trim(),
+          roleCodeVal,
+          String(b.provinceCode),
+          String(b.batchId || 'batch-3'),
+          id,
+          sha256(inviteToken),
+          now,
+          exp,
+          user.id,
+          now
+        );
+      }
+      db.exec('COMMIT;');
+    } catch {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: 'Gagal menyimpan data personel baru.' });
+      return;
+    }
+
+    if (accountAction === 'invite' && inviteToken) {
+      const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const provName = PROVINCE_BY_CODE.get(String(b.provinceCode))?.name ?? 'Nasional';
+      await sendTransactionalEmail(db, {
+        templateCode: 'undangan_akun',
+        toEmail: cleanEmail,
+        toName: String(b.fullName).trim(),
+        role: ROLE_LABELS[roleCodeVal as RoleCode] ?? roleCodeVal,
+        provinsi: provName,
+        referenceCode: refNo,
+        tautan: `${appUrl}/aktivasi-undangan?token=${inviteToken}`,
+        tautanAktivasi: `${appUrl}/aktivasi-undangan?token=${inviteToken}`,
+        fallbackSubject: `[SATU DPBI] Undangan Aktivasi Akun ${ROLE_LABELS[roleCodeVal as RoleCode] ?? roleCodeVal}`,
+        fallbackBody: `Yth. ${String(b.fullName).trim()},\n\nAkun resmi Anda telah disiapkan. Aktivasi melalui tautan: ${appUrl}/aktivasi-undangan?token=${inviteToken}`,
+        actorId: user.id,
+        actorName: user.fullName,
+      });
+    }
+
+    writeAuditLog(db, user, 'CREATE_PERSONNEL', 'personnel', refNo, 'berhasil', `Account action: ${accountAction}`);
     writeActivityTimeline(db, 'Personalia', `Personel Baru ${b.fullName}`, `${refNo} didaftarkan di ${PROVINCE_BY_CODE.get(String(b.provinceCode))?.name}.`, user.fullName, String(b.provinceCode), String(b.batchId || 'batch-3'), '/personalia');
-    res.status(201).json({ ok: true, id, referenceNumber: refNo, memberNumber: memberNo });
+    res.status(201).json({
+      ok: true,
+      id,
+      referenceNumber: refNo,
+      memberNumber: roleCodeVal === 'duta' || roleCodeVal === 'alumni' ? memberNo : '',
+      accountAction,
+      userId: linkedUserId,
+      inviteToken: IS_DEMO_MODE && inviteToken ? inviteToken : undefined,
+    });
   });
 
   app.get('/api/personnel/:id/history', requireAuth, requirePermission('personalia', 'view'), (req: AuthenticatedRequest, res: Response) => {
@@ -2063,9 +2870,35 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const b = req.body ?? {};
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    if (!isNationalAdmin) {
+      const attemptedLocked: string[] = [];
+      if (b.fullName !== undefined && String(b.fullName).trim() !== String(existing.full_name)) {
+        attemptedLocked.push('Nama Lengkap');
+      }
+      if (b.email !== undefined && String(b.email).trim().toLowerCase() !== String(existing.email).toLowerCase()) {
+        attemptedLocked.push('Email');
+      }
+      if (b.memberNumber !== undefined && String(b.memberNumber).trim() !== String(existing.member_number || '')) {
+        attemptedLocked.push('Nomor Anggota');
+      }
+      if (b.roleCode !== undefined && String(b.roleCode) !== String(existing.role_code)) {
+        attemptedLocked.push('Role Sistem');
+      }
+      if (attemptedLocked.length > 0) {
+        res.status(403).json({
+          error: `Perubahan field identitas inti (${attemptedLocked.join(', ')}) dikunci. Ajukan Permintaan Koreksi Data untuk pemeriksaan Administrator.`,
+          lockedFields: attemptedLocked,
+          code: 403,
+        });
+        return;
+      }
+    }
+
     db.prepare(
       `UPDATE personnel SET
         full_name = COALESCE(?, full_name),
+        email = COALESCE(?, email),
         nickname = COALESCE(?, nickname),
         birth_place = COALESCE(?, birth_place),
         birth_date = COALESCE(?, birth_date),
@@ -2099,7 +2932,8 @@ export function registerCoreRoutes(app: Express): void {
         updated_at = ?
        WHERE id = ?`
     ).run(
-      b.fullName ?? null,
+      isNationalAdmin && b.fullName !== undefined ? String(b.fullName).trim() : null,
+      isNationalAdmin && b.email !== undefined ? String(b.email).trim().toLowerCase() : null,
       b.nickname ?? null,
       b.birthPlace ?? null,
       b.birthDate ?? null,
@@ -2129,10 +2963,17 @@ export function registerCoreRoutes(app: Express): void {
       b.docsChecklist ? JSON.stringify(b.docsChecklist) : null,
       user.role !== 'duta' ? (b.positionTitle ?? null) : null,
       user.role !== 'duta' ? (b.bidang ?? null) : null,
-      user.role !== 'duta' ? (b.roleCode ?? null) : null,
+      isNationalAdmin ? (b.roleCode ?? null) : null,
       new Date().toISOString(),
       id
     );
+    if (isNationalAdmin && existing.user_id && (b.fullName || b.email)) {
+      db.prepare('UPDATE users SET full_name = COALESCE(?, full_name), email = COALESCE(?, email) WHERE id = ?').run(
+        b.fullName ? String(b.fullName).trim() : null,
+        b.email ? String(b.email).trim().toLowerCase() : null,
+        String(existing.user_id)
+      );
+    }
     if (user.role !== 'duta' && (b.positionTitle || b.bidang) && (b.positionTitle !== existing.position_title || b.bidang !== existing.bidang)) {
       const nowIso = new Date().toISOString();
       db.prepare('UPDATE org_position_history SET ended_at = ? WHERE personnel_id = ? AND ended_at IS NULL').run(nowIso, id);
@@ -2155,6 +2996,156 @@ export function registerCoreRoutes(app: Express): void {
     }
     writeAuditLog(db, user, 'UPDATE_PERSONNEL', 'personnel', String(existing.reference_number));
     res.json({ ok: true });
+  });
+
+  // ==================== DATA CORRECTION REQUESTS (CORE IDENTITY LOCK) ====================
+  app.get('/api/data-correction-requests', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    let sql = `SELECT r.*, p.full_name AS personnel_name, p.province_code AS p_prov
+               FROM data_correction_requests r
+               LEFT JOIN personnel p ON p.id = r.personnel_id
+               WHERE 1=1`;
+    const params: string[] = [];
+    if (!isNationalAdmin) {
+      if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+        sql += ' AND (r.requester_user_id = ? OR p.province_code = ?)';
+        params.push(user.id, user.provinceCode);
+      } else {
+        sql += ' AND r.requester_user_id = ?';
+        params.push(user.id);
+      }
+    }
+    sql += ' ORDER BY r.created_at DESC LIMIT 80';
+    const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+    res.json({
+      requests: rows.map((r) => ({
+        id: String(r.id),
+        personnelId: String(r.personnel_id),
+        personnelName: r.personnel_name ? String(r.personnel_name) : 'Personel DPBI',
+        requesterUserId: String(r.requester_user_id),
+        requesterName: String(r.requester_name),
+        fieldName: String(r.field_name),
+        currentValue: String(r.current_value),
+        requestedValue: String(r.requested_value),
+        reason: String(r.reason),
+        evidenceFileId: r.evidence_file_id ? String(r.evidence_file_id) : null,
+        status: String(r.status),
+        decidedBy: r.decided_by ? String(r.decided_by) : null,
+        decisionNote: r.decision_note ? String(r.decision_note) : null,
+        decidedAt: r.decided_at ? String(r.decided_at) : null,
+        createdAt: String(r.created_at),
+      })),
+    });
+  });
+
+  app.post('/api/data-correction-requests', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const b = req.body ?? {};
+    const targetPersId = String(b.personnelId || user.personnelId || '').trim();
+    const fieldName = String(b.fieldName || '').trim();
+    const requestedValue = String(b.requestedValue || '').trim();
+    const reason = String(b.reason || '').trim();
+
+    if (!targetPersId || !['full_name', 'email', 'province_code', 'position_title', 'school_name'].includes(fieldName)) {
+      res.status(422).json({ error: 'Target personel dan kolom data koreksi tidak valid.' });
+      return;
+    }
+    if (!requestedValue || reason.length < 6) {
+      res.status(422).json({ error: 'Nilai usulan baru dan alasan pengajuan koreksi minimal 6 karakter wajib diisi.' });
+      return;
+    }
+    const pers = db.prepare('SELECT * FROM personnel WHERE id = ?').get(targetPersId) as Record<string, unknown> | undefined;
+    if (!pers) {
+      res.status(404).json({ error: 'Data personel tidak ditemukan.' });
+      return;
+    }
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    if (!isNationalAdmin && user.personnelId !== targetPersId && !(user.role === 'koordinator_wilayah' && user.provinceCode === String(pers.province_code))) {
+      res.status(403).json({ error: 'Anda tidak berwenang mengajukan koreksi data untuk personel ini.' });
+      return;
+    }
+
+    const currentValue = String(pers[fieldName] ?? '');
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO data_correction_requests (id, personnel_id, requester_user_id, requester_name, field_name, current_value, requested_value, reason, evidence_file_id, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu', ?)`
+    ).run(id, targetPersId, user.id, user.fullName, fieldName, currentValue, requestedValue, reason, b.evidenceFileId ? String(b.evidenceFileId) : null, now);
+
+    writeAuditLog(db, user, 'CREATE_DATA_CORRECTION_REQUEST', 'data_correction_request', id, 'berhasil', `${fieldName}: ${requestedValue}`);
+    res.status(201).json({ ok: true, id });
+  });
+
+  app.post('/api/data-correction-requests/:id/decide', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin / Sekretariat Nasional yang dapat menyetujui koreksi data inti.' });
+      return;
+    }
+    const id = String(req.params.id);
+    const reqRow = db.prepare('SELECT * FROM data_correction_requests WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!reqRow) {
+      res.status(404).json({ error: 'Permintaan koreksi data tidak ditemukan.' });
+      return;
+    }
+    if (String(reqRow.status) !== 'menunggu') {
+      res.status(409).json({ error: 'Permintaan koreksi data ini sudah diproses.' });
+      return;
+    }
+    const decision = String(req.body?.decision || '');
+    const note = String(req.body?.note || '').trim();
+    if (!['disetujui', 'ditolak'].includes(decision)) {
+      res.status(422).json({ error: 'Keputusan harus disetujui atau ditolak.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const fieldName = String(reqRow.field_name);
+    const newVal = String(reqRow.requested_value);
+    const persId = String(reqRow.personnel_id);
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare('UPDATE data_correction_requests SET status = ?, decided_by = ?, decision_note = ?, decided_at = ? WHERE id = ?').run(
+        decision,
+        user.fullName,
+        note || (decision === 'disetujui' ? 'Disetujui Administrator Nasional' : 'Ditolak'),
+        now,
+        id
+      );
+
+      if (decision === 'disetujui') {
+        const colAllowed = ['full_name', 'email', 'province_code', 'position_title', 'school_name'];
+        if (colAllowed.includes(fieldName)) {
+          const sanitizedVal = fieldName === 'email' ? newVal.toLowerCase() : newVal;
+          db.prepare(`UPDATE personnel SET ${fieldName} = ?, updated_at = ? WHERE id = ?`).run(sanitizedVal, now, persId);
+          const pers = db.prepare('SELECT user_id FROM personnel WHERE id = ?').get(persId) as { user_id: string | null } | undefined;
+          if (pers?.user_id && ['full_name', 'email', 'province_code'].includes(fieldName)) {
+            db.prepare(`UPDATE users SET ${fieldName} = ? WHERE id = ?`).run(sanitizedVal, pers.user_id);
+          }
+        }
+      }
+      db.exec('COMMIT;');
+    } catch {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: 'Gagal memproses keputusan koreksi data.' });
+      return;
+    }
+
+    createNotificationIdempotent(db, {
+      userId: String(reqRow.requester_user_id),
+      title: `Koreksi Data ${decision === 'disetujui' ? 'Disetujui' : 'Ditolak'}`,
+      message: `Usulan perubahan ${fieldName} menjadi "${newVal}" ${decision}.`,
+      category: 'Personalia',
+      targetPath: '/personalia',
+      eventKey: `corr:${id}`,
+    });
+    writeAuditLog(db, user, 'DECIDE_DATA_CORRECTION_REQUEST', 'data_correction_request', id, 'berhasil', `${decision} (${fieldName})`);
+    res.json({ ok: true, status: decision });
   });
 
   app.post('/api/personnel/:id/verify', requireAuth, requirePermission('personalia', 'review'), (req: AuthenticatedRequest, res: Response) => {
@@ -2297,18 +3288,103 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ batches });
   });
 
+  app.post('/api/personnel/import/preview', requireAuth, requirePermission('personalia', 'create'), (req: AuthenticatedRequest, res: Response) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const fileChecksum = req.body?.fileChecksum ? String(req.body.fileChecksum).trim() : null;
+    if (rows.length === 0) {
+      res.status(422).json({ error: 'Tidak ada baris CSV untuk dipratinjau.' });
+      return;
+    }
+    const db = getDb();
+    const user = req.authUser!;
+    const duplicateBatch = fileChecksum
+      ? (db.prepare("SELECT id, file_name, created_at FROM import_batches WHERE file_checksum = ? AND status != 'dibatalkan_rollback' LIMIT 1").get(fileChecksum) as
+          | { id: string; file_name: string; created_at: string }
+          | undefined)
+      : undefined;
+
+    const seenEmails = new Set<string>();
+    const validRows: Array<Record<string, unknown>> = [];
+    const invalidRows: Array<{ row: number; email: string; fullName: string; reason: string }> = [];
+
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i] as Record<string, unknown>;
+      const email = String(r.email || '').trim().toLowerCase();
+      const fullName = String(r.fullName || '').trim();
+      const nisn = String(r.nisn || '').trim();
+      const prov = String(r.provinceCode || user.provinceCode || '31').trim();
+      const requestedRole = String(r.roleCode || 'duta').trim().toLowerCase();
+
+      if (!email || !fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        invalidRows.push({ row: i + 1, email: email || '(kosong)', fullName: fullName || '(kosong)', reason: 'Nama kosong atau format email tidak valid' });
+        continue;
+      }
+      if (seenEmails.has(email)) {
+        invalidRows.push({ row: i + 1, email, fullName, reason: 'Email duplikat di dalam file CSV yang sama' });
+        continue;
+      }
+      seenEmails.add(email);
+      if (requestedRole === 'super_admin' || requestedRole === 'wakil_super_admin') {
+        invalidRows.push({ row: i + 1, email, fullName, reason: `Hak peran '${requestedRole}' tidak dapat diberikan melalui impor CSV.` });
+        continue;
+      }
+      if (!PROVINCE_BY_CODE.has(prov)) {
+        invalidRows.push({ row: i + 1, email, fullName, reason: `Kode provinsi '${prov}' tidak dikenal.` });
+        continue;
+      }
+      if (user.role === 'koordinator_wilayah' && prov !== user.provinceCode) {
+        invalidRows.push({ row: i + 1, email, fullName, reason: `Di luar wilayah Koordinator (${prov})` });
+        continue;
+      }
+      if (db.prepare('SELECT id FROM personnel WHERE LOWER(email) = ?').get(email)) {
+        invalidRows.push({ row: i + 1, email, fullName, reason: 'Email sudah terdaftar di database personel' });
+        continue;
+      }
+      if (nisn && nisn.length >= 6 && nisn !== '-' && db.prepare('SELECT id FROM personnel WHERE nisn = ?').get(nisn)) {
+        invalidRows.push({ row: i + 1, email, fullName, reason: `NISN ${nisn} sudah terdaftar` });
+        continue;
+      }
+      validRows.push({ ...r, email, fullName, provinceCode: prov, roleCode: requestedRole });
+    }
+
+    res.json({
+      totalRows: rows.length,
+      validCount: validRows.length,
+      invalidCount: invalidRows.length,
+      validRows: validRows.slice(0, 50),
+      invalidRows,
+      duplicateFileWarning: duplicateBatch ? `File dengan isi identik sudah pernah diimpor pada ${duplicateBatch.created_at} (${duplicateBatch.file_name}).` : null,
+    });
+  });
+
   app.post('/api/personnel/import', requireAuth, requirePermission('personalia', 'create'), (req: AuthenticatedRequest, res: Response) => {
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const fileName = String(req.body?.fileName || 'impor-personel.csv').trim();
+    const fileChecksum = req.body?.fileChecksum ? String(req.body.fileChecksum).trim() : null;
+    const createInvitations = Boolean(req.body?.createInvitations);
     if (rows.length === 0) {
       res.status(422).json({ error: 'Tidak ada baris data yang dikirim untuk diimpor.' });
       return;
     }
     const db = getDb();
     const user = req.authUser!;
+    if (fileChecksum) {
+      const dupBatch = db
+        .prepare("SELECT id, file_name FROM import_batches WHERE file_checksum = ? AND status != 'dibatalkan_rollback' LIMIT 1")
+        .get(fileChecksum) as { id: string; file_name: string } | undefined;
+      if (dupBatch && !req.body?.allowDuplicateFile) {
+        res.status(409).json({
+          error: `File CSV dengan checksum yang sama sudah pernah diimpor (${dupBatch.file_name}).`,
+          code: 409,
+        });
+        return;
+      }
+    }
+
     const now = new Date().toISOString();
     const batchImportId = crypto.randomUUID();
     let inserted = 0;
+    let invitationsCreatedCount = 0;
     const skipped: { row: number; email: string; reason: string }[] = [];
 
     db.exec('BEGIN IMMEDIATE;');
@@ -2318,7 +3394,6 @@ export function registerCoreRoutes(app: Express): void {
         const email = String(r.email || '').trim().toLowerCase();
         const fullName = String(r.fullName || '').trim();
         const nisn = String(r.nisn || '').trim();
-        const memberNoInput = String(r.memberNumber || '').trim();
         const prov = String(r.provinceCode || user.provinceCode || '31').trim();
         const requestedRole = String(r.roleCode || 'duta').trim().toLowerCase();
 
@@ -2353,21 +3428,15 @@ export function registerCoreRoutes(app: Express): void {
             continue;
           }
         }
-        if (memberNoInput) {
-          const dupMem = db.prepare('SELECT id FROM personnel WHERE member_number = ?').get(memberNoInput);
-          if (dupMem) {
-            skipped.push({ row: i + 1, email, reason: `Nomor anggota ${memberNoInput} sudah terdaftar` });
-            continue;
-          }
-        }
 
+        const persId = crypto.randomUUID();
         const refNo = nextReferenceNumber(db, 'PERS');
-        const memberNo = memberNoInput || `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+        const memberNo = assignPersonnelMemberCode(db, safeRoleCode, refNo);
         db.prepare(
           `INSERT INTO personnel (id, member_number, reference_number, full_name, email, phone, province_code, regency, school_name, nisn, batch_id, position_title, bidang, role_code, personnel_status, verification_status, import_batch_id, docs_checklist_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'menunggu_verifikasi', ?, '{}', ?, ?)`
         ).run(
-          crypto.randomUUID(),
+          persId,
           memberNo,
           refNo,
           fullName,
@@ -2386,20 +3455,45 @@ export function registerCoreRoutes(app: Express): void {
           now
         );
         inserted += 1;
+
+        if (createInvitations && !db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email)) {
+          const rawToken = crypto.randomBytes(20).toString('hex');
+          const exp = new Date(Date.now() + 72 * 3600000).toISOString();
+          db.prepare(
+            `INSERT INTO invitations (id, email, full_name, role, province_code, batch_id, personnel_id, token_hash, status, resend_count, last_sent_at, expires_at, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'siap_diundang', 0, ?, ?, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            email,
+            fullName,
+            safeRoleCode,
+            prov,
+            String(r.batchId || 'batch-3'),
+            persId,
+            sha256(rawToken),
+            now,
+            exp,
+            user.id,
+            now
+          );
+          invitationsCreatedCount += 1;
+        }
       }
 
       db.prepare(
-        `INSERT INTO import_batches (id, file_name, total_rows, success_count, skipped_count, error_count, status, imported_by, imported_by_name, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, 0, 'selesai', ?, ?, ?, ?)`
+        `INSERT INTO import_batches (id, file_name, file_checksum, invitations_created_count, total_rows, success_count, skipped_count, error_count, status, imported_by, imported_by_name, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'selesai', ?, ?, ?, ?)`
       ).run(
         batchImportId,
         fileName,
+        fileChecksum,
+        invitationsCreatedCount,
         rows.length,
         inserted,
         skipped.length,
         user.id,
         user.fullName,
-        `Impor massal CSV oleh ${user.fullName}: ${inserted} masuk, ${skipped.length} dilewati.`,
+        `Impor massal CSV oleh ${user.fullName}: ${inserted} masuk, ${skipped.length} dilewati${invitationsCreatedCount ? `, ${invitationsCreatedCount} undangan disiapkan` : ''}.`,
         now
       );
       db.exec('COMMIT;');
@@ -2409,7 +3503,7 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     writeAuditLog(db, user, 'BULK_IMPORT_PERSONNEL', 'import_batch', batchImportId, 'berhasil', `Masuk: ${inserted}, Dilewati: ${skipped.length}`);
-    res.json({ ok: true, batchId: batchImportId, inserted, skipped });
+    res.json({ ok: true, batchId: batchImportId, inserted, skipped, invitationsCreatedCount });
   });
 
   app.post('/api/personnel/import-batches/:id/rollback', requireAuth, requirePermission('personalia', 'manage'), (req: AuthenticatedRequest, res: Response) => {
@@ -2769,7 +3863,7 @@ export function registerCoreRoutes(app: Express): void {
     if (shouldAutoApprove) {
       let personnelId = crypto.randomUUID();
       const persRef = nextReferenceNumber(db, 'PERS');
-      const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+      const memberNo = assignPersonnelMemberCode(db, 'duta', persRef);
       inviteToken = crypto.randomBytes(20).toString('hex');
       const exp = new Date(Date.now() + ttlHours * 3600000).toISOString();
 
@@ -2950,7 +4044,7 @@ export function registerCoreRoutes(app: Express): void {
       if (!personnelId) {
         personnelId = crypto.randomUUID();
         const persRef = nextReferenceNumber(db, 'PERS');
-        const memberNo = `DPBI-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 8999))}`;
+        const memberNo = assignPersonnelMemberCode(db, 'duta', persRef);
         db.prepare(
           `INSERT INTO personnel (id, member_number, reference_number, full_name, email, phone, province_code, school_name, npsn, batch_id, position_title, bidang, role_code, guardian_name, docs_checklist_json, personnel_status, verification_status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta', ?, ?, 'aktif', 'terverifikasi', ?, ?)`

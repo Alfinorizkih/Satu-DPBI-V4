@@ -4,7 +4,7 @@ import { apiGet } from '../lib/api';
 import { OFFICIAL_BIDANGS } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { GlassCard } from '../components/ui/Primitives';
+import { CharacterHeroCard, GlassCard } from '../components/ui';
 
 interface PublicCmsPayload {
   cms?: Record<string, { title: string; body: string; updatedAt?: string }>;
@@ -45,20 +45,19 @@ export function PublicAboutPage() {
     <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
       <PublicNavbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-10 space-y-10">
-        {/* Heading */}
-        <section className="max-w-3xl space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
-            Tentang Organisasi
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {about?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
-          </h1>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-            {about?.body ||
-              'Duta Pelajar Berbudaya Indonesia (DPBI) adalah organisasi kepemimpinan pelajar independen di bawah naungan yayasan yang membina pelajar di 38 provinsi.'}
-          </p>
-        </section>
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10 motion-page-enter">
+        {/* Heading with bottom-anchored illustration */}
+        <CharacterHeroCard
+          variant="subtle"
+          eyebrow="Tentang Organisasi"
+          title={about?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
+          subtitle={
+            about?.body ||
+            'Duta Pelajar Berbudaya Indonesia (DPBI) adalah organisasi kepemimpinan pelajar independen di bawah naungan yayasan yang membina pelajar di 38 provinsi.'
+          }
+          characterSrc="/assets/aistudio/assets-bersama_e0ffac58.png"
+          characterAlt="Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia"
+        />
 
         {/* Vision, Mission & Governance */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -122,7 +121,7 @@ export function PublicAboutPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {OFFICIAL_BIDANGS.map((b) => (
-              <GlassCard key={b.id} className="p-5 space-y-2">
+              <GlassCard key={b.id} className="p-5 space-y-2 motion-card">
                 <p className="font-mono text-xs font-bold text-[#0EA5E9] tabular-nums">{b.number}.</p>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">{b.id}</h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{b.summary}</p>
@@ -151,10 +150,10 @@ export function PublicAboutPage() {
                     </p>
                   </div>
                   <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    className={`text-xs font-semibold shrink-0 ${
                       pos.isVacant
-                        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
                     }`}
                   >
                     {pos.isVacant ? 'Lowong' : 'Aktif'}
@@ -166,7 +165,7 @@ export function PublicAboutPage() {
         )}
       </main>
 
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }

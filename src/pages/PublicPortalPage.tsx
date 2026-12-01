@@ -1,21 +1,39 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  ArrowLeft,
   ArrowRight,
+  BookOpen,
   Building2,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
   Eye,
   EyeOff,
+  HelpCircle,
+  KeyRound,
   Lock,
   Mail,
   MapPin,
   Megaphone,
+  RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { ApiError, apiGet, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatTanggalIndonesia } from '../lib/rbac';
-import type { FlagshipProgramRecord, ProvinceRecord, RegencyRecord, RoleCode } from '../lib/types';
+import type {
+  FlagshipProgramRecord,
+  ProvinceRecord,
+  PublicBannerRecord,
+  RegencyRecord,
+  RoleCode,
+} from '../lib/types';
 import { IndonesiaMap } from '../components/IndonesiaMap';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicPromoBanner } from '../components/public/PublicPromoBanner';
+import { DPBI_EASE } from '../components/ui/MotionPrimitives';
 import { GlassCard, StatusIndicator } from '../components/ui/Primitives';
 import heroBudayaImg from '../assets/images/hero_dpbi_budaya_1794822751932.jpg';
 
@@ -44,6 +62,7 @@ interface PublicOverviewPayload {
     publishedAt: string;
   }[];
   provinces?: (ProvinceRecord & { approvedLklCount?: number })[];
+  publicBanners?: PublicBannerRecord[];
   demoAccounts: {
     id: string;
     email: string;
@@ -55,40 +74,122 @@ interface PublicOverviewPayload {
   }[];
 }
 
+interface LoginResponsePayload {
+  ok: boolean;
+  requiresOtp?: boolean;
+  authenticated?: boolean;
+  challengeId?: string;
+  maskedEmail?: string;
+  expiresAt?: string;
+  resendCooldownSec?: number;
+  allowTrustDevice?: boolean;
+  trustedDeviceUsed?: boolean;
+  trustedDeviceLabel?: string;
+  deliveryStatus?: string;
+  deliveryMode?: string;
+  sandboxOtpPreview?: string;
+}
+
+interface OtpChallengeState {
+  challengeId: string;
+  maskedEmail: string;
+  expiresAt: string;
+  allowTrustDevice?: boolean;
+  deliveryStatus: string;
+  deliveryMode: string;
+  sandboxOtpPreview?: string;
+}
+
+function formatCountdownSeconds(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function getBrowserDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Browser Super Admin';
+  const ua = navigator.userAgent || '';
+  const browser = ua.includes('Edg')
+    ? 'Edge'
+    : ua.includes('Chrome')
+    ? 'Chrome'
+    : ua.includes('Firefox')
+    ? 'Firefox'
+    : ua.includes('Safari')
+    ? 'Safari'
+    : 'Browser';
+  const os = ua.includes('Windows')
+    ? 'Windows'
+    : ua.includes('Mac')
+    ? 'macOS'
+    : ua.includes('Linux')
+    ? 'Linux'
+    : ua.includes('Android')
+    ? 'Android'
+    : 'Desktop';
+  return `${browser} · ${os}`;
+}
+
 export function PublicPortalPage({
   mode = 'home',
   initialAuthTab = 'login',
 }: {
-  mode?: 'home' | 'auth';
-  initialAuthTab?: 'login' | 'reset' | 'invite';
+  mode?: 'home' | 'auth' | 'admin_access';
+  initialAuthTab?: 'login' | 'forgot' | 'reset' | 'invite';
 }) {
   const {
     refreshUser,
     navigate,
     notify,
+    isDemoMode,
     setAccountPending,
     pendingRedirectPath,
     setPendingRedirectPath,
     preferences,
   } = useAuth();
+  const shouldReduceMotion = useReducedMotion();
 
   const [overview, setOverview] = useState<PublicOverviewPayload | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>('31');
   const [drillCode, setDrillCode] = useState<string | null>(null);
   const [drillRegencies, setDrillRegencies] = useState<RegencyRecord[]>([]);
 
-  // Auth Portal State (mode === 'auth')
-  const [authTab, setAuthTab] = useState<'login' | 'reset' | 'invite'>(initialAuthTab);
+  // Auth Portal State (mode === 'auth' | 'admin_access')
+  const [authTab, setAuthTab] = useState<'login' | 'forgot' | 'reset' | 'invite'>(
+    mode === 'admin_access' ? 'login' : initialAuthTab
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [bootstrapName, setBootstrapName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [demoExpanded, setDemoExpanded] = useState(true);
+  const [demoExpanded, setDemoExpanded] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
+
+  // Forgot & Reset Password States
+  const [forgotSubmitted, setForgotSubmitted] = useState(false);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
+  const [demoResetToken, setDemoResetToken] = useState<string | null>(null);
+  const [forgotMessage, setForgotMessage] = useState('');
+  const [resetValidation, setResetValidation] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
+  const [resetValidationError, setResetValidationError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState(false);
+
+  // Real 2-step OTP & Super Admin Trusted Device State
+  const [otpChallenge, setOtpChallenge] = useState<OtpChallengeState | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [trustThisDevice, setTrustThisDevice] = useState(false);
+  const [otpRemainingSec, setOtpRemainingSec] = useState(0);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const [publicPrograms, setPublicPrograms] = useState<FlagshipProgramRecord[]>([]);
   const [invitePreview, setInvitePreview] = useState<{
@@ -100,19 +201,100 @@ export function PublicPortalPage({
     expiresAt: string;
   } | null>(null);
   const [verifyingInvite, setVerifyingInvite] = useState(false);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const validateResetToken = async (tokVal: string) => {
+    const clean = tokVal.trim();
+    if (!clean) {
+      setResetValidation('invalid');
+      setResetValidationError('Tautan tidak menyertakan token reset kata sandi yang valid.');
+      return;
+    }
+    setResetValidation('checking');
+    setResetValidationError('');
+    try {
+      await apiGet<{ valid: boolean; expiresAt: string }>(
+        `/api/auth/reset-password/validate?token=${encodeURIComponent(clean)}`,
+        true
+      );
+      setResetValidation('valid');
+    } catch (err) {
+      setResetValidation('invalid');
+      setResetValidationError(
+        err instanceof Error
+          ? err.message
+          : 'Token reset kata sandi tidak valid atau sudah kedaluwarsa.'
+      );
+    }
+  };
 
   useEffect(() => {
-    setAuthTab(initialAuthTab);
+    setAuthTab(mode === 'admin_access' ? 'login' : initialAuthTab);
+    setOtpChallenge(null);
+    setOtpCode('');
+    setTrustThisDevice(false);
+    setError(null);
+    setInfoMsg(null);
+    setForgotSubmitted(false);
+    setDemoResetToken(null);
+    setResetSuccess(false);
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      const qTok = sp.get('token');
-      if (qTok && initialAuthTab === 'invite') {
+      const qTok = sp.get('token')?.trim() || '';
+      if (qTok && (initialAuthTab === 'invite' || initialAuthTab === 'reset')) {
         setToken(qTok);
+        if (initialAuthTab === 'reset') {
+          validateResetToken(qTok);
+        }
+      } else if (initialAuthTab === 'reset') {
+        setToken('');
+        setResetValidation('invalid');
+        setResetValidationError('Tautan reset tidak memuat token. Anda dapat meminta ulang tautan reset atau memasukkan token secara manual.');
+      } else {
+        setResetValidation('idle');
       }
     }
-  }, [initialAuthTab]);
+  }, [mode, initialAuthTab]);
 
   useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const t = window.setInterval(() => {
+      setForgotCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [forgotCooldown]);
+
+  useEffect(() => {
+    if (!otpChallenge) return;
+    const syncRemaining = () => {
+      const diffMs = new Date(otpChallenge.expiresAt).getTime() - Date.now();
+      setOtpRemainingSec(Math.max(0, Math.floor(diffMs / 1000)));
+    };
+    syncRemaining();
+    const timer = window.setInterval(() => {
+      syncRemaining();
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpChallenge]);
+
+  useEffect(() => {
+    if (mode !== 'home') return;
+    const seoTitle = overview?.cms?.seo_meta?.title?.trim();
+    const seoDesc = overview?.cms?.seo_meta?.body?.trim();
+    if (seoTitle) {
+      document.title = seoTitle;
+    }
+    if (seoDesc) {
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) {
+        metaDesc.setAttribute('content', seoDesc);
+      }
+    }
+  }, [mode, overview?.cms?.seo_meta?.title, overview?.cms?.seo_meta?.body]);
+
+  useEffect(() => {
+    if (mode === 'admin_access') return;
     apiGet<PublicOverviewPayload>('/api/public/overview', true)
       .then((d) => {
         setOverview(d);
@@ -177,9 +359,32 @@ export function PublicPortalPage({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMsg(null);
     setSubmitting(true);
     try {
-      await apiPost('/api/auth/login', { email, password }, true);
+      const res = await apiPost<LoginResponsePayload>(
+        '/api/auth/login',
+        { email, password, adminAccessOnly: mode === 'admin_access' },
+        true
+      );
+      if (res.requiresOtp && res.challengeId) {
+        setOtpChallenge({
+          challengeId: res.challengeId,
+          maskedEmail: res.maskedEmail || email,
+          expiresAt: res.expiresAt || new Date(Date.now() + 5 * 60_000).toISOString(),
+          allowTrustDevice: Boolean(res.allowTrustDevice),
+          deliveryStatus: res.deliveryStatus || 'terantre_outbox',
+          deliveryMode: res.deliveryMode || 'sandbox_outbox',
+          sandboxOtpPreview: res.sandboxOtpPreview,
+        });
+        setResendCooldown(res.resendCooldownSec || 45);
+        setOtpCode('');
+        setTrustThisDevice(false);
+        return;
+      }
+      if (res.trustedDeviceUsed) {
+        notify('Masuk cepat melalui Perangkat Tepercaya Super Admin terverifikasi.', 'success');
+      }
       await refreshUser();
       redirectAfterAuth();
     } catch (err) {
@@ -188,6 +393,68 @@ export function PublicPortalPage({
         return;
       }
       setError(err instanceof Error ? err.message : 'Gagal masuk ke sistem.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpChallenge) return;
+    const cleanOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setError('Masukkan tepat 6 digit kode verifikasi OTP.');
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await apiPost(
+        '/api/auth/verify-otp',
+        {
+          challengeId: otpChallenge.challengeId,
+          otpCode: cleanOtp,
+          adminAccessOnly: mode === 'admin_access',
+          trustThisDevice: Boolean(otpChallenge.allowTrustDevice && trustThisDevice),
+          deviceLabel: getBrowserDeviceLabel(),
+        },
+        true
+      );
+      await refreshUser();
+      redirectAfterAuth();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kode OTP tidak valid.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpChallenge || resendCooldown > 0) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await apiPost<LoginResponsePayload>(
+        '/api/auth/resend-otp',
+        { challengeId: otpChallenge.challengeId },
+        true
+      );
+      if (res.challengeId) {
+        setOtpChallenge({
+          challengeId: res.challengeId,
+          maskedEmail: res.maskedEmail || otpChallenge.maskedEmail,
+          expiresAt: res.expiresAt || new Date(Date.now() + 5 * 60_000).toISOString(),
+          allowTrustDevice: otpChallenge.allowTrustDevice,
+          deliveryStatus: res.deliveryStatus || 'terantre_outbox',
+          deliveryMode: res.deliveryMode || 'sandbox_outbox',
+          sandboxOtpPreview: res.sandboxOtpPreview,
+        });
+        setResendCooldown(res.resendCooldownSec || 45);
+        setOtpCode('');
+        setInfoMsg('Kode OTP baru telah diterbitkan ke email Anda.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim ulang kode OTP.');
     } finally {
       setSubmitting(false);
     }
@@ -223,22 +490,26 @@ export function PublicPortalPage({
     }
   };
 
-  const handleResetRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResetRequest = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setError(null);
     setInfoMsg(null);
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Masukkan alamat email akun yang valid.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await apiPost<{ message: string; demoResetToken?: string }>(
-        '/api/auth/request-reset',
-        { email },
-        true
-      );
-      setInfoMsg(
-        res.demoResetToken
-          ? `${res.message} Token simulasi: ${res.demoResetToken}`
-          : res.message
-      );
+      const res = await apiPost<{
+        message: string;
+        resendCooldownSec?: number;
+        demoResetToken?: string;
+      }>('/api/auth/forgot-password', { email: cleanEmail }, true);
+      setForgotSubmitted(true);
+      setForgotMessage(res.message);
+      setForgotCooldown(res.resendCooldownSec ?? 45);
+      setDemoResetToken(res.demoResetToken || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memproses permintaan reset.');
     } finally {
@@ -249,15 +520,29 @@ export function PublicPortalPage({
   const handleCompleteReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!token.trim()) {
+      setError('Token reset kata sandi wajib tersedia.');
+      return;
+    }
+    if (newPassword.trim().length < 8) {
+      setError('Kata sandi baru minimal 8 karakter dan tidak boleh hanya berisi spasi.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Konfirmasi kata sandi tidak cocok dengan kata sandi baru.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiPost<{ message: string }>(
-        '/api/auth/complete-reset',
-        { token, newPassword },
+        '/api/auth/reset-password',
+        { token: token.trim(), newPassword, confirmPassword },
         true
       );
+      setResetSuccess(true);
       setInfoMsg(res.message);
-      setAuthTab('login');
+      setNewPassword('');
+      setConfirmPassword('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Token reset tidak valid.');
     } finally {
@@ -286,12 +571,41 @@ export function PublicPortalPage({
 
   // ==================== PUBLIC WEBSITE HOME (/) ====================
   if (mode === 'home') {
+    const heroHeadline =
+      overview?.cms?.hero_headline?.title?.trim() ||
+      'Satu Pintu Layanan & Koordinasi Duta Pelajar Berbudaya Indonesia.';
     const heroSubtitle =
-      overview?.cms?.hero_subtitle?.body ||
-      'Program kepemimpinan pelajar independen berskala nasional yang menghubungkan generasi muda di 38 provinsi untuk berkarya melalui literasi budaya, pendidikan karakter, dan kolaborasi daerah.';
-    const aboutSummary =
-      overview?.cms?.about_dpbi?.body ||
-      'Duta Pelajar Berbudaya Indonesia (DPBI) membina pelajar tingkat menengah di 38 provinsi dengan prinsip tata kelola terstruktur, pelaporan kegiatan berbasis bukti, dan perlindungan peserta didik.';
+      overview?.cms?.hero_subtitle?.body?.trim() ||
+      'Akses informasi resmi wilayah 38 provinsi, program unggulan budaya pelajar, panduan aktivasi undangan, serta portal administrasi terpadu SATU DPBI.';
+    const servicesHeading =
+      overview?.cms?.services_overview?.title?.trim() || 'Layanan Utama Portal';
+    const servicesIntro =
+      overview?.cms?.services_overview?.body?.trim() ||
+      'Pilih layanan publik atau masuk ke ruang kerja operasional sesuai peran Anda.';
+    const accessGuideTitle =
+      overview?.cms?.access_guide?.title?.trim() || 'Panduan Akses & Aktivasi Akun';
+    const accessGuideBody =
+      overview?.cms?.access_guide?.body?.trim() ||
+      'Akun internal diterbitkan oleh Koordinator Wilayah atau Pengurus Nasional. Gunakan tautan aktivasi undangan untuk mengatur kata sandi awal sebelum masuk portal.';
+    const faqSectionTitle =
+      overview?.cms?.faq_public?.title?.trim() || 'Pertanyaan Umum SATU DPBI';
+    const faqRawBody = overview?.cms?.faq_public?.body?.trim() || '';
+    const faqItems = faqRawBody
+      ? faqRawBody
+          .split(/\n\s*\n/)
+          .map((block) => {
+            const lines = block
+              .split('\n')
+              .map((l) => l.trim())
+              .filter(Boolean);
+            if (lines.length === 0) return null;
+            return {
+              question: lines[0],
+              answer: lines.slice(1).join(' ') || lines[0],
+            };
+          })
+          .filter((item): item is { question: string; answer: string } => Boolean(item))
+      : [];
 
     const provincesList = overview?.provinces || [];
     const selectedProv = provincesList.find((p) => p.code === selectedCode) || null;
@@ -301,16 +615,22 @@ export function PublicPortalPage({
       <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
         <PublicNavbar />
 
-        <main className="flex-1">
-          {/* Hero Section */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-              <div className="lg:col-span-6 space-y-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
-                  Duta Pelajar Berbudaya Indonesia · Organisasi Independen
+        <main className="flex-1 motion-page-enter">
+          {/* 4:1 Admin-Managed Carousel Banner */}
+          <PublicPromoBanner
+            banners={overview?.publicBanners || []}
+            onNavigate={navigate}
+          />
+
+          {/* Focused Rumah Pendidikan-style Single-Door Hero */}
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 pb-8 lg:pt-10 lg:pb-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
+              <div className="lg:col-span-6 space-y-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0EA5E9]">
+                  SATU DPBI · Portal Terpadu 38 Provinsi
                 </p>
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-slate-900 dark:text-white leading-[1.15] [text-wrap:balance]">
-                  Berbudaya, Bergerak, dan Berdampak Untuk Negeri.
+                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.18] [text-wrap:balance]">
+                  {heroHeadline}
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                   {heroSubtitle}
@@ -318,78 +638,86 @@ export function PublicPortalPage({
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => navigate('/wilayah')}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold shadow-sm transition-colors"
+                    onClick={() => navigate('/login')}
+                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold shadow-sm"
                   >
-                    <MapPin className="w-4 h-4" />
-                    <span>Lihat Persebaran Wilayah</span>
+                    <span>Masuk Portal Internal</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => navigate('/login')}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0EA5E9] text-sm font-semibold transition-colors"
+                    onClick={() => navigate('/wilayah')}
+                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0EA5E9] text-sm font-semibold"
                   >
-                    <span>Masuk SATU DPBI</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <MapPin className="w-4 h-4 text-[#0EA5E9]" />
+                    <span>Persebaran Wilayah</span>
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">SATU DPBI</span> — Satu Sistem, Satu Data, Satu Koordinasi.
-                </p>
               </div>
 
               <div className="lg:col-span-6">
-                <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg bg-slate-900 aspect-[16/9]">
+                <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md bg-slate-900 aspect-[16/9]">
                   <img
                     src={heroBudayaImg}
                     alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
+                  <div className="hidden sm:flex items-end gap-3 absolute bottom-3 right-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-700 pl-4 pr-2 pt-2.5 pb-0 shadow-md overflow-hidden max-w-[265px]">
+                    <div className="pb-2.5 min-w-0">
+                      <p className="text-xs font-bold text-[#0EA5E9]">38 Provinsi</p>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                        Satu Data, Satu Koordinasi
+                      </p>
+                    </div>
+                    <img
+                      src="/assets/aistudio/assets-sayhai_01bf1f0f.png"
+                      alt="Maskot sapaan pelajar DPBI"
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-auto object-contain object-bottom -mb-0.5 shrink-0"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* 4-Column National Aggregate KPI Strip (Directly from DB, zero PII) */}
+            {/* Concise 4-Metric Aggregate Strip */}
             {overview?.statsApproved && stats && (
-              <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <GlassCard className="p-5">
+              <div className="mt-7 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <GlassCard className="p-4 sm:p-5 motion-card">
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Provinsi Aktif</p>
-                  <p className="font-mono text-2xl sm:text-3xl font-bold text-[#0EA5E9] tabular-nums mt-1">
+                  <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums mt-1">
                     {stats.activeProvinces}
                     <span className="text-sm font-normal text-slate-400">/{stats.totalProvinces}</span>
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    +{stats.developingProvinces ?? 0} dalam pengembangan
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    +{stats.developingProvinces ?? 0} pengembangan
                   </p>
                 </GlassCard>
 
-                <GlassCard className="p-5">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Kabupaten / Kota Terjangkau</p>
-                  <p className="font-mono text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                <GlassCard className="p-4 sm:p-5 motion-card">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Kabupaten / Kota</p>
+                  <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
                     {stats.coveredRegencies ?? 0}
                     <span className="text-sm font-normal text-slate-400">/{stats.totalRegencies ?? 514}</span>
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Cakupan administratif daerah
-                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Cakupan daerah</p>
                 </GlassCard>
 
-                <GlassCard className="p-5">
+                <GlassCard className="p-4 sm:p-5 motion-card">
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Kegiatan Terverifikasi</p>
-                  <p className="font-mono text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                  <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
                     {stats.approvedActivities}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Laporan LKL tervalidasi koordinator
-                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">LKL tervalidasi</p>
                 </GlassCard>
 
-                <GlassCard className="p-5">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Duta &amp; Personel Aktif</p>
-                  <p className="font-mono text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-                    {stats.activePersonnel !== null ? stats.activePersonnel : 'Internal'}
+                <GlassCard className="p-4 sm:p-5 motion-card">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Duta &amp; Pengurus</p>
+                  <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                    {stats.activePersonnel !== null ? stats.activePersonnel : 'Terdaftar'}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                     {stats.activeBatches} angkatan berjalan
                   </p>
                 </GlassCard>
@@ -397,29 +725,94 @@ export function PublicPortalPage({
             )}
           </section>
 
-          {/* Interactive 38-Province GeoJSON Map Section */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          {/* Service Access Cards (Grouped cleanly like Rumah Pendidikan) */}
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                  Peta Persebaran Wilayah 38 Provinsi &amp; Kabupaten/Kota
+                  {servicesHeading}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                  Pantau keterwakilan resmi DPBI secara transparan tanpa menampilkan data pribadi peserta didik.
-                </p>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{servicesIntro}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/wilayah')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap shrink-0"
-              >
-                <span>Buka Direktori Lengkap 38 Provinsi</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                {
+                  title: 'Direktori 38 Provinsi',
+                  desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja DPBI.',
+                  action: 'Buka Peta',
+                  path: '/wilayah',
+                  icon: MapPin,
+                },
+                {
+                  title: 'Program Unggulan',
+                  desc: 'Kenali 3 program prioritas literasi budaya dan kontribusi nasional.',
+                  action: 'Lihat Program',
+                  path: '/program',
+                  icon: Sparkles,
+                },
+                {
+                  title: 'Profil & Tata Kelola',
+                  desc: 'Pelajari peran organisasi independen, visi gerakan, dan 6 bidang kerja.',
+                  action: 'Tentang DPBI',
+                  path: '/tentang',
+                  icon: Building2,
+                },
+                {
+                  title: 'Aktivasi & Bantuan',
+                  desc: 'Panduan aktivasi undangan resmi, OTP, dan bantuan pengguna baru.',
+                  action: 'Buka Panduan',
+                  path: '/bantuan',
+                  icon: BookOpen,
+                },
+              ].map((svc) => {
+                const Icon = svc.icon;
+                return (
+                  <button
+                    key={svc.path}
+                    type="button"
+                    onClick={() => navigate(svc.path)}
+                    className="motion-card text-left glass-surface rounded-2xl p-5 hover:border-[#0EA5E9] flex flex-col justify-between gap-4 group"
+                  >
+                    <div className="space-y-2">
+                      <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-100 dark:border-sky-900/70 text-[#0EA5E9] inline-flex items-center justify-center">
+                        <Icon className="w-5 h-5" aria-hidden="true" />
+                      </div>
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#0EA5E9] transition-colors">
+                        {svc.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {svc.desc}
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] whitespace-nowrap">
+                      <span>{svc.action}</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Compact Access Guide & Interactive Map Preview */}
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <GlassCard className="lg:col-span-8 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                    Peta Persebaran Nasional 38 Provinsi
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/wilayah')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                  >
+                    <span>Direktori Wilayah</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <IndonesiaMap
                   provinces={provincesList}
                   selectedCode={selectedCode}
@@ -433,174 +826,128 @@ export function PublicPortalPage({
                 />
               </GlassCard>
 
-              <GlassCard className="lg:col-span-4 p-5 space-y-4">
-                {selectedProv ? (
-                  <>
-                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                          Kode Wilayah {selectedProv.code} · {selectedProv.island}
-                        </p>
-                        <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
-                          {selectedProv.name}
-                        </h3>
+              <div className="lg:col-span-4 space-y-4">
+                <GlassCard className="p-5 space-y-3.5">
+                  {selectedProv ? (
+                    <>
+                      <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                            Wilayah {selectedProv.code} · {selectedProv.island}
+                          </p>
+                          <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                            {selectedProv.name}
+                          </h3>
+                        </div>
+                        <StatusIndicator status={selectedProv.status} />
                       </div>
-                      <StatusIndicator status={selectedProv.status} />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                        <p className="text-slate-500 dark:text-slate-400">Kab/Kota Aktif</p>
-                        <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                          {selectedProv.activeRegencyCount ?? 0}/{selectedProv.regencyCount ?? 0}
-                        </p>
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <p className="text-slate-500 dark:text-slate-400">Kab/Kota</p>
+                          <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                            {selectedProv.activeRegencyCount ?? 0}/{selectedProv.regencyCount ?? 0}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <p className="text-slate-500 dark:text-slate-400">LKL Disetujui</p>
+                          <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                            {selectedProv.approvedLklCount ?? 0}
+                          </p>
+                        </div>
                       </div>
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                        <p className="text-slate-500 dark:text-slate-400">LKL Disetujui</p>
-                        <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                          {selectedProv.approvedLklCount ?? 0}
-                        </p>
+                      <div className="flex flex-col gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setDrillCode(drillCode === selectedProv.code ? null : selectedProv.code)}
+                          className="w-full py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                        >
+                          {drillCode === selectedProv.code ? 'Kembali ke Peta Nasional' : `Peta Kab/Kota ${selectedProv.name}`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/wilayah/${selectedProv.code}`)}
+                          className="w-full py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+                        >
+                          Detail Wilayah Provinsi
+                        </button>
                       </div>
-                    </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-500">Pilih provinsi pada peta untuk melihat ringkasan publik.</p>
+                  )}
+                </GlassCard>
 
-                    {selectedProv.description && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {selectedProv.description}
-                      </p>
-                    )}
-
-                    <div className="flex flex-col gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setDrillCode(drillCode === selectedProv.code ? null : selectedProv.code)}
-                        className="w-full py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
-                      >
-                        {drillCode === selectedProv.code ? 'Kembali ke Peta Nasional' : `Lihat Peta Kab/Kota ${selectedProv.name}`}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/wilayah/${selectedProv.code}`)}
-                        className="w-full py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9] transition-colors"
-                      >
-                        Detail Wilayah Provinsi
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-slate-500">Pilih provinsi pada peta untuk melihat ringkasan publik.</p>
-                )}
-              </GlassCard>
+                <GlassCard className="p-5 space-y-2.5 bg-sky-50/75 dark:bg-sky-950/35 border-sky-200/80 dark:border-sky-800/70">
+                  <p className="text-xs font-bold text-[#0EA5E9] flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{accessGuideTitle}</span>
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {accessGuideBody}
+                  </p>
+                  <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
+                    <button type="button" onClick={() => navigate('/login')} className="text-[#0EA5E9] hover:underline">
+                      Masuk Portal
+                    </button>
+                    <button type="button" onClick={() => navigate('/aktivasi-undangan')} className="text-slate-700 dark:text-slate-200 hover:text-[#0EA5E9]">
+                      Aktivasi Undangan
+                    </button>
+                  </div>
+                </GlassCard>
+              </div>
             </div>
           </section>
 
-          {/* 3 Flagship Programs Showcase */}
-          {publicPrograms.length > 0 && (
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#0EA5E9]">Pilar Gerakan Nasional</p>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
-                    3 Program Unggulan DPBI
-                  </h2>
+          {/* Programs & Public Announcements Compact Grid */}
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {publicPrograms.length > 0 && (
+              <GlassCard className="lg:col-span-6 p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Program Unggulan</span>
+                  </div>
+                  <button type="button" onClick={() => navigate('/program')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+                    Lihat Semua
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/program')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap shrink-0"
-                >
-                  <span>Jelajahi Semua Program</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {publicPrograms.map((prog) => (
-                  <GlassCard key={prog.id} className="p-5 flex flex-col justify-between gap-3">
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-semibold text-[#0EA5E9]">{prog.bidang}</p>
-                      <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{prog.name}</h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
-                        {prog.tagline} — {prog.description}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs">
-                      <span className="text-slate-500 tabular-nums">
-                        {prog.metrics?.approvedLklCount ?? 0} kegiatan · {(prog.metrics as { totalParticipants?: number } | undefined)?.totalParticipants ?? 0} peserta
-                      </span>
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                  {publicPrograms.map((prog) => (
+                    <div key={prog.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#0EA5E9]">{prog.bidang}</p>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{prog.name}</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
+                          {prog.tagline}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => navigate(`/program/${prog.slug}`)}
-                        className="font-semibold text-[#0EA5E9] hover:underline"
+                        className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap shrink-0 mt-1"
                       >
                         Detail
                       </button>
                     </div>
-                  </GlassCard>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Two-Column Institutional About + Public Announcements */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-14 grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <GlassCard className="lg:col-span-6 p-6 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
-                  <Building2 className="w-4 h-4" />
-                  <span>Tentang Organisasi &amp; Tata Kelola</span>
+                  ))}
                 </div>
-                <img
-                  src="/assets/aistudio/logotp_bf31c116.png"
-                  alt="Lambang Duta Pelajar Berbudaya Indonesia"
-                  referrerPolicy="no-referrer"
-                  className="w-11 h-11 rounded-full object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
-                />
-              </div>
-              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                {overview?.cms?.about_dpbi?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line line-clamp-6">
-                {aboutSummary}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Didukung &amp; dikelola oleh Duta Pelajar Berbudaya Indonesia — Berbudaya, Bergerak, Berdampak Untuk Negeri.
-              </p>
-              <div className="pt-2 flex flex-wrap items-center gap-4 text-xs">
-                <button
-                  type="button"
-                  onClick={() => navigate('/tentang')}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[#0EA5E9] hover:underline"
-                >
-                  <span>Baca Profil Lengkap &amp; 6 Bidang</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/bantuan')}
-                  className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#0EA5E9]"
-                >
-                  Pusat Bantuan Publik
-                </button>
-              </div>
-            </GlassCard>
+              </GlassCard>
+            )}
 
-            <GlassCard className="lg:col-span-6 p-6 space-y-4">
+            <GlassCard className={`${publicPrograms.length > 0 ? 'lg:col-span-6' : 'lg:col-span-12'} p-6 space-y-4`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
                   <Megaphone className="w-4 h-4" />
                   <span>Pengumuman Resmi Publik</span>
                 </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Terverifikasi Sekretariat
-                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">Terverifikasi Sekretariat</span>
               </div>
               {overview?.publicAnnouncements && overview.publicAnnouncements.length > 0 ? (
                 <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                  {overview.publicAnnouncements.slice(0, 4).map((ann) => (
+                  {overview.publicAnnouncements.slice(0, 3).map((ann) => (
                     <article key={ann.id} className="py-3 first:pt-0 last:pb-0">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="uppercase tracking-wider font-semibold text-[#0EA5E9]">
-                          {ann.scope}
-                        </span>
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="uppercase tracking-wider font-semibold text-[#0EA5E9]">{ann.scope}</span>
                         <span className="tabular-nums">{formatTanggalIndonesia(ann.publishedAt)}</span>
                       </div>
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{ann.title}</h3>
@@ -617,203 +964,320 @@ export function PublicPortalPage({
               )}
             </GlassCard>
           </section>
+
+          {/* Compact Public FAQ Section (CMS-managed faq_public) */}
+          {faqItems.length > 0 && (
+            <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-12">
+              <GlassCard className="p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <HelpCircle className="w-4 h-4 text-[#0EA5E9]" />
+                    <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                      {faqSectionTitle}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/bantuan')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline self-start sm:self-auto"
+                  >
+                    <span>Pusat Bantuan Lengkap</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                  {faqItems.map((item, idx) => {
+                    const isOpen = openFaqIndex === idx;
+                    return (
+                      <div key={idx} className="py-3 first:pt-0 last:pb-0">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                          className="w-full flex items-center justify-between gap-4 text-left py-1 font-semibold text-sm text-slate-900 dark:text-white hover:text-[#0EA5E9] transition-colors"
+                        >
+                          <span>{item.question}</span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                              isOpen ? 'rotate-180 text-[#0EA5E9]' : ''
+                            }`}
+                          />
+                        </button>
+                        {isOpen && (
+                          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed pt-1.5 pb-1">
+                            {item.answer}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </GlassCard>
+            </section>
+          )}
         </main>
 
-        <PublicFooter />
+        <PublicFooter footerCopyright={overview?.cms?.footer_copyright} />
       </div>
     );
   }
 
-  // ==================== PORTAL AUTHENTICATION (/login, /lupa-password, /aktivasi) ====================
+  // ==================== PORTAL AUTHENTICATION (/login, /admin-access, /forgot-password, /reset-password, /aktivasi-undangan) ====================
+  const isAdminAccess = mode === 'admin_access';
+  const isSecurityVisual =
+    isAdminAccess || Boolean(otpChallenge) || authTab === 'forgot' || authTab === 'reset' || authTab === 'invite';
+  const showcaseImage = isSecurityVisual
+    ? '/assets/aistudio/assets-keamananotp_7609a919.png'
+    : '/assets/aistudio/assets-bersama_e0ffac58.png';
+  const showcaseAlt = isSecurityVisual
+    ? 'Ilustrasi keamanan verifikasi OTP dan pemulihan akses akun'
+    : 'Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia';
+
+  const activeRightPanelKey = otpChallenge
+    ? 'otp'
+    : overview?.bootstrapRequired
+    ? 'bootstrap'
+    : isAdminAccess
+    ? 'admin_access'
+    : authTab;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
-      <PublicNavbar />
+      {!isAdminAccess && <PublicNavbar />}
 
-      {overview?.isDemoMode && (
-        <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-center text-xs text-amber-900 dark:text-amber-200">
-          <strong>Lingkungan Simulasi (Demo Mode)</strong> — Database demo terpisah untuk evaluasi peran, RBAC, 6 Bidang, dan alur administrasi.
+      {!isAdminAccess && (overview?.isDemoMode || isDemoMode) && (
+        <div className="hidden sm:block bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-1.5 text-center text-xs text-amber-900 dark:text-amber-200">
+          <strong>Mode Simulasi Aktif</strong> — Lingkungan uji peran, RBAC, dan verifikasi OTP terisolasi.
         </div>
       )}
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-5 space-y-5">
-          <div className="space-y-3">
-            <img
-              src="/assets/aistudio/icon-utama_7bb14cc7.png"
-              alt="Logo Utama SATU DPBI"
-              referrerPolicy="no-referrer"
-              className="h-12 w-auto object-contain rounded-xl bg-white px-2.5 py-1 border border-slate-200 dark:border-slate-700"
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-8 lg:py-10 space-y-5 motion-page-enter flex flex-col justify-center">
+        <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
+          {/* Left Showcase Panel — Oversized Bottom-Flush Character anchored cleanly inside card */}
+          <div className="relative overflow-hidden lg:col-span-5 bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8] text-white px-5 pt-4 pb-0 sm:px-7 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-0 flex flex-col justify-between">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-14 -bottom-16 w-72 h-72 rounded-full bg-white/10"
             />
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
-              Portal Internal Terpadu
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
-              Masuk ke SATU DPBI
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Pusat administrasi internal bagi Duta Pelajar, Koordinator Wilayah, Pengurus Nasional 6 Bidang, Sekretariat Nasional, dan Pengawas Organisasi.
-            </p>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 p-5 text-xs text-slate-600 dark:text-slate-400 space-y-2">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
-              <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" />
-              <span>Akses Berbasis Undangan &amp; RBAC</span>
+            <div className="relative z-10 flex items-end justify-between gap-3 lg:block lg:space-y-3">
+              <div className="pb-3.5 lg:pb-0 space-y-1.5 lg:space-y-2.5 min-w-0">
+                {!isAdminAccess ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100 hover:text-white transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Beranda Publik</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100">
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Portal Administrasi Terbatas</span>
+                  </span>
+                )}
+                <h1 className="font-display text-xl sm:text-2xl lg:text-[28px] font-bold leading-[1.15] [text-wrap:balance]">
+                  {otpChallenge
+                    ? 'Verifikasi OTP'
+                    : isAdminAccess
+                    ? 'Akses Super Admin'
+                    : authTab === 'invite'
+                    ? 'Aktivasi Undangan'
+                    : authTab === 'forgot'
+                    ? 'Lupa Kata Sandi'
+                    : authTab === 'reset'
+                    ? 'Atur Ulang Sandi'
+                    : 'Selamat Datang!'}
+                </h1>
+                <p className="text-xs sm:text-sm text-sky-50/95 leading-snug max-w-xs">
+                  {otpChallenge
+                    ? 'Masukkan 6 digit kode verifikasi yang dikirim ke email terdaftar Anda.'
+                    : isAdminAccess
+                    ? 'Jalur masuk khusus pengelola utama Super Admin dengan proteksi berlapis dan dukungan perangkat tepercaya.'
+                    : isSecurityVisual
+                    ? 'Verifikasi satu kali pakai menjaga keamanan akun pengurus dan duta.'
+                    : 'Masuk ke ruang kerja terpadu SATU DPBI sesuai kewenangan peran Anda.'}
+                </p>
+              </div>
+
+              {/* Compact Bottom-Flush Mobile Character (< lg) */}
+              <img
+                src={showcaseImage}
+                alt={showcaseAlt}
+                referrerPolicy="no-referrer"
+                className="lg:hidden h-24 sm:h-28 w-auto max-w-[120px] sm:max-w-[140px] object-contain object-bottom drop-shadow-md shrink-0 pointer-events-none select-none"
+              />
             </div>
-            <p className="leading-relaxed">
-              Pendaftaran akun baru diterbitkan secara resmi melalui Koordinator Wilayah dan diverifikasi Sekretariat Nasional. Tidak tersedia pendaftaran mandiri terbuka demi menjaga perlindungan data pelajar.
-            </p>
+
+            {/* Large Desktop Bottom-Flush Character (>= lg) */}
+            <div className="relative z-10 hidden lg:flex flex-col items-center justify-end pt-4 pb-0 flex-1">
+              <AnimatePresence mode="wait">
+                <motion.img
+                  key={showcaseImage}
+                  src={showcaseImage}
+                  alt={showcaseAlt}
+                  referrerPolicy="no-referrer"
+                  initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                  transition={{ duration: 0.24, ease: DPBI_EASE }}
+                  className="w-full max-w-[330px] h-[270px] xl:h-[300px] object-contain object-bottom drop-shadow-xl motion-char-float pointer-events-none select-none"
+                />
+              </AnimatePresence>
+            </div>
           </div>
-        </div>
 
-        <div className="lg:col-span-7 space-y-5">
-          <GlassCard className="p-6 sm:p-7">
-            {overview?.bootstrapRequired ? (
-              <form onSubmit={handleBootstrap} className="space-y-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Inisialisasi Super Admin Pertama
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Basis data produksi masih kosong. Buat akun Super Admin awal; setelah selesai, halaman ini terkunci permanen.
-                  </p>
-                </div>
-                <div>
-                  <label htmlFor="bs-name" className="block text-xs font-semibold mb-1">Nama Lengkap</label>
-                  <input
-                    id="bs-name"
-                    type="text"
-                    required
-                    value={bootstrapName}
-                    onChange={(e) => setBootstrapName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="bs-email" className="block text-xs font-semibold mb-1">Email Resmi</label>
-                  <input
-                    id="bs-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="bs-pass" className="block text-xs font-semibold mb-1">Kata Sandi (Min. 10 Karakter)</label>
-                  <input
-                    id="bs-pass"
-                    type="password"
-                    required
-                    minLength={10}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold transition-colors"
-                >
-                  {submitting ? 'Memproses...' : 'Buat Akun Super Admin'}
-                </button>
-              </form>
-            ) : (
-              <div className="space-y-5">
-                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('login'); setError(null); setInfoMsg(null); }}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                      authTab === 'login' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Masuk Portal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('reset'); setError(null); setInfoMsg(null); }}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                      authTab === 'reset' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Lupa / Reset Sandi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setAuthTab('invite'); setError(null); setInfoMsg(null); }}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                      authTab === 'invite' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Aktivasi Undangan
-                  </button>
-                </div>
-
-                {authTab === 'login' && (
-                  <form onSubmit={handleLogin} className="space-y-4">
+          {/* Right Panel — Uncluttered Clean Form Area (no duplicate top logo banner inside card) */}
+          <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10 flex flex-col justify-center">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeRightPanelKey}
+                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: DPBI_EASE }}
+              >
+                {overview?.bootstrapRequired ? (
+                  <form onSubmit={handleBootstrap} className="space-y-4">
                     <div>
-                      <h2 className="text-lg font-bold text-slate-900 dark:text-white">Autentikasi Akun</h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Masukkan email dan kata sandi akun SATU DPBI Anda.
+                      <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                        Inisialisasi Super Admin Pertama
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                        Buat akun pengelola utama sebelum portal digunakan oleh tim nasional.
                       </p>
                     </div>
                     <div>
-                      <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Email
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          id="login-email"
-                          type="email"
-                          required
-                          autoComplete="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="nama@dpbi.or.id"
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-3.5 py-2.5 text-sm"
-                        />
-                      </div>
+                      <label htmlFor="bs-name" className="block text-xs font-semibold mb-1.5">Nama Lengkap</label>
+                      <input
+                        id="bs-name"
+                        type="text"
+                        required
+                        value={bootstrapName}
+                        onChange={(e) => setBootstrapName(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                      />
                     </div>
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Kata Sandi
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setAuthTab('reset')}
-                          className="text-[11px] font-medium text-[#0EA5E9] hover:underline"
-                        >
-                          Lupa kata sandi?
-                        </button>
+                      <label htmlFor="bs-email" className="block text-xs font-semibold mb-1.5">Email Resmi</label>
+                      <input
+                        id="bs-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="bs-pass" className="block text-xs font-semibold mb-1.5">Kata Sandi (Min. 10 Karakter)</label>
+                      <input
+                        id="bs-pass"
+                        type="password"
+                        required
+                        minLength={10}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="motion-cta w-full py-3 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+                    >
+                      {submitting ? 'Memproses...' : 'Buat Akun Super Admin'}
+                    </button>
+                  </form>
+                ) : otpChallenge ? (
+                  <form onSubmit={handleVerifyOtp} className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold text-[#0EA5E9] flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Otentikasi 2 Langkah</span>
+                        </p>
+                        <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                          Masukkan Kode OTP 6 Digit
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                          Dikirim ke <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{otpChallenge.maskedEmail}</span>
+                        </p>
                       </div>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          id="login-password"
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          autoComplete="current-password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Masukkan kata sandi"
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((v) => !v)}
-                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
+                      <div className="text-right shrink-0">
+                        <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                          <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" aria-hidden="true" />
+                          {otpRemainingSec > 0 ? formatCountdownSeconds(otpRemainingSec) : 'Kedaluwarsa'}
+                        </span>
                       </div>
                     </div>
+
+                    {/* Honest Delivery Status Notice */}
+                    <div className="rounded-xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                      <span>
+                        {otpChallenge.deliveryStatus === 'diterima_server_email'
+                          ? 'Kode OTP telah diterima server email pengiriman.'
+                          : 'Kode OTP tercatat di antrean internal portal (mode evaluasi).'}
+                      </span>
+                    </div>
+
+                    {/* Demo Sandbox OTP Preview (rendered ONLY if returned by backend in Demo Mode) */}
+                    {otpChallenge.sandboxOtpPreview && (
+                      <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                        <span>
+                          Kode Simulasi: <strong className="font-mono text-sm tracking-widest">{otpChallenge.sandboxOtpPreview}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOtpCode(otpChallenge.sandboxOtpPreview || '')}
+                          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0"
+                        >
+                          Isi Otomatis
+                        </button>
+                      </div>
+                    )}
+
+                    <div>
+                      <label htmlFor="otp-code-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Kode Verifikasi 6 Digit
+                      </label>
+                      <input
+                        id="otp-code-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        required
+                        autoFocus
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    {otpChallenge.allowTrustDevice && (
+                      <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={trustThisDevice}
+                          onChange={(e) => setTrustThisDevice(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-[#0EA5E9] focus:ring-[#0EA5E9]"
+                        />
+                        <span>
+                          <strong className="font-semibold text-slate-900 dark:text-white block">
+                            Percayai perangkat ini selama 30 hari
+                          </strong>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Masuk berikutnya sebagai Super Admin dari browser ini akan melewati kode OTP (dapat dicabut kapan saja di Pengaturan).
+                          </span>
+                        </span>
+                      </label>
+                    )}
 
                     {error && (
                       <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
@@ -821,206 +1285,587 @@ export function PublicPortalPage({
                       </div>
                     )}
                     {infoMsg && (
-                      <div className="rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-800 dark:text-sky-200 break-all">
+                      <div className="rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-800 dark:text-sky-200">
                         {infoMsg}
                       </div>
                     )}
 
                     <button
                       type="submit"
-                      disabled={submitting}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+                      disabled={submitting || otpRemainingSec === 0 || otpCode.length !== 6}
+                      className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
                     >
-                      <span>{submitting ? 'Memverifikasi...' : 'Masuk ke Portal'}</span>
+                      <span>{submitting ? 'Memverifikasi OTP...' : 'Verifikasi & Masuk'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
-                  </form>
-                )}
 
-                {authTab === 'reset' && (
-                  <div className="space-y-4">
-                    <form onSubmit={handleResetRequest} className="space-y-3">
-                      <div>
-                        <h2 className="text-base font-bold text-slate-900 dark:text-white">Lupa Kata Sandi</h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Langkah 1: Minta token pemulihan satu kali pakai (berlaku 60 menit).
-                        </p>
-                      </div>
-                      <div>
-                        <label htmlFor="reset-email" className="block text-xs font-semibold mb-1">Email Terdaftar</label>
-                        <input
-                          id="reset-email"
-                          type="email"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="nama@dpbi.or.id"
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
-                        />
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                       <button
-                        type="submit"
-                        disabled={submitting}
-                        className="w-full py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+                        type="button"
+                        onClick={() => {
+                          setOtpChallenge(null);
+                          setOtpCode('');
+                          setTrustThisDevice(false);
+                          setError(null);
+                          setInfoMsg(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium"
                       >
-                        Kirim Token Reset
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Ganti Akun</span>
                       </button>
-                    </form>
-                    <form onSubmit={handleCompleteReset} className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                        Langkah 2: Masukkan Token &amp; Sandi Baru
-                      </p>
-                      <div>
-                        <label htmlFor="reset-token" className="block text-xs font-semibold mb-1">Token Reset</label>
-                        <input
-                          id="reset-token"
-                          type="text"
-                          required
-                          value={token}
-                          onChange={(e) => setToken(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="reset-newpass" className="block text-xs font-semibold mb-1">Kata Sandi Baru (Min. 8 Karakter)</label>
-                        <input
-                          id="reset-newpass"
-                          type="password"
-                          required
-                          minLength={8}
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
-                        />
-                      </div>
-                      {error && <p className="text-xs text-rose-600">{error}</p>}
-                      {infoMsg && <p className="text-xs text-sky-700 dark:text-sky-300 break-all">{infoMsg}</p>}
                       <button
-                        type="submit"
-                        disabled={submitting}
-                        className="w-full py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+                        type="button"
+                        disabled={submitting || resendCooldown > 0}
+                        onClick={handleResendOtp}
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#0EA5E9] hover:underline disabled:opacity-50 disabled:no-underline"
                       >
-                        Simpan Kata Sandi Baru
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>
+                          {resendCooldown > 0 ? `Kirim Ulang (${resendCooldown}d)` : 'Kirim Ulang Kode OTP'}
+                        </span>
                       </button>
-                    </form>
-                  </div>
-                )}
-
-                {authTab === 'invite' && (
-                  <form onSubmit={handleAcceptInvite} className="space-y-3">
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900 dark:text-white">Verifikasi Undangan &amp; Aktivasi Akun</h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Masukkan token undangan satu kali pakai yang diterbitkan setelah pengajuan Koordinator Wilayah atau Admin disetujui.
-                      </p>
                     </div>
-                    <div>
-                      <label htmlFor="inv-token" className="block text-xs font-semibold mb-1">Token Undangan</label>
-                      <div className="flex gap-2">
-                        <input
-                          id="inv-token"
-                          type="text"
-                          required
-                          value={token}
-                          onChange={(e) => setToken(e.target.value)}
-                          placeholder="Tempel token undangan..."
-                          className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono"
-                        />
+                  </form>
+                ) : (
+                  <div className="space-y-5">
+                    {!isAdminAccess && authTab !== 'reset' && (
+                      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
                         <button
                           type="button"
-                          onClick={() => handleVerifyInvitationToken()}
-                          disabled={verifyingInvite || !token.trim()}
-                          className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9] shrink-0"
+                          onClick={() => navigate('/login')}
+                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
+                            authTab === 'login' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          }`}
                         >
-                          {verifyingInvite ? 'Mengecek...' : 'Cek Token'}
+                          Masuk
                         </button>
-                      </div>
-                    </div>
-
-                    {invitePreview && (
-                      <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 text-xs space-y-1">
-                        <p className="font-bold text-emerald-900 dark:text-emerald-200">
-                          Undangan Terverifikasi: {invitePreview.fullName}
-                        </p>
-                        <p className="text-emerald-800 dark:text-emerald-300">
-                          Email: <span className="font-mono">{invitePreview.emailMasked}</span> · Peran: {invitePreview.roleLabel} · Wilayah: {invitePreview.provinceName}
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => navigate('/forgot-password')}
+                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
+                            authTab === 'forgot' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Lupa Sandi
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('/aktivasi-undangan')}
+                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
+                            authTab === 'invite' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Aktivasi
+                        </button>
                       </div>
                     )}
 
-                    <div>
-                      <label htmlFor="inv-pass" className="block text-xs font-semibold mb-1">Buat Kata Sandi Pribadi (Min. 8 Karakter)</label>
-                      <input
-                        id="inv-pass"
-                        type="password"
-                        required
-                        minLength={8}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
-                      />
-                    </div>
-                    {error && <p className="text-xs text-rose-600">{error}</p>}
-                    {infoMsg && <p className="text-xs text-sky-700">{infoMsg}</p>}
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="w-full py-2.5 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
-                    >
-                      Aktifkan Akun Resmi
-                    </button>
-                  </form>
+                    {(authTab === 'login' || isAdminAccess) && (
+                      <form onSubmit={handleLogin} className="space-y-4">
+                        <div className="space-y-1">
+                          {isAdminAccess && (
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0EA5E9] flex items-center gap-1.5">
+                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Akses Khusus Super Admin</span>
+                            </p>
+                          )}
+                          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                            {isAdminAccess ? 'Masuk Pengelola Utama' : 'Masuk ke SATU DPBI'}
+                          </h2>
+                          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                            {isAdminAccess
+                              ? 'Hanya akun dengan peran Super Admin yang diizinkan masuk melalui jalur ini.'
+                              : 'Gunakan email resmi dan kata sandi akun Anda.'}
+                          </p>
+                        </div>
+                        <div>
+                          <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            Email
+                          </label>
+                          <div className="relative">
+                            <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              id="login-email"
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="nama@dpbi.or.id"
+                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-3.5 py-2.5 text-sm"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              Kata Sandi
+                            </label>
+                            {!isAdminAccess && (
+                              <button
+                                type="button"
+                                onClick={() => navigate('/forgot-password')}
+                                className="text-xs font-medium text-[#0EA5E9] hover:underline"
+                              >
+                                Lupa kata sandi?
+                              </button>
+                            )}
+                          </div>
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              id="login-password"
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              autoComplete="current-password"
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder="Masukkan kata sandi"
+                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        {error && (
+                          <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                            {error}
+                          </div>
+                        )}
+                        {infoMsg && (
+                          <div className="rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-800 dark:text-sky-200 break-all">
+                            {infoMsg}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                        >
+                          <span>{submitting ? 'Memproses...' : isAdminAccess ? 'Verifikasi Super Admin' : 'Masuk ke Portal'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </form>
+                    )}
+
+                    {!isAdminAccess && authTab === 'forgot' && (
+                      forgotSubmitted ? (
+                        <div className="space-y-4">
+                          <div className="rounded-2xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-4 space-y-2">
+                            <div className="flex items-center gap-2 text-sky-900 dark:text-sky-100 font-bold text-sm">
+                              <CheckCircle2 className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                              <span>Permintaan Reset Kata Sandi Diproses</span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {forgotMessage || 'Jika email terdaftar dan aktif, tautan atur ulang kata sandi telah dikirimkan dan berlaku selama 30 menit.'}
+                            </p>
+                          </div>
+
+                          {demoResetToken && (
+                            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-4 space-y-2.5 text-xs">
+                              <p className="font-semibold text-amber-900 dark:text-amber-200">
+                                Pratinjau Mode Simulasi (Email di Antrean Portal)
+                              </p>
+                              <p className="text-amber-800 dark:text-amber-300">
+                                Karena lingkungan ini berjalan dalam mode simulasi tanpa server SMTP eksternal, gunakan tombol di bawah untuk langsung membuka halaman atur ulang kata sandi:
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/reset-password?token=${encodeURIComponent(demoResetToken)}`)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                              >
+                                <span>Buka Halaman Reset Kata Sandi</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+
+                          {error && (
+                            <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                              {error}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => navigate('/login')}
+                              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-[#0EA5E9]"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              <span>Kembali ke Halaman Masuk</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting || forgotCooldown > 0}
+                              onClick={() => handleResetRequest()}
+                              className="inline-flex items-center gap-1.5 font-semibold text-[#0EA5E9] hover:underline disabled:opacity-50 disabled:no-underline"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>
+                                {forgotCooldown > 0 ? `Kirim Ulang (${forgotCooldown}d)` : 'Kirim Ulang Tautan Reset'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleResetRequest} className="space-y-4">
+                          <div>
+                            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                              Lupa Kata Sandi
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                              Masukkan alamat email resmi akun Anda. Kami akan mengirimkan tautan satu kali pakai yang berlaku selama 30 menit.
+                            </p>
+                          </div>
+                          <div>
+                            <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Email Terdaftar
+                            </label>
+                            <div className="relative">
+                              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                id="forgot-email"
+                                type="email"
+                                required
+                                autoComplete="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="nama@dpbi.or.id"
+                                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-3.5 py-2.5 text-sm"
+                              />
+                            </div>
+                          </div>
+
+                          {error && (
+                            <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                              {error}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={submitting}
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                          >
+                            <span>{submitting ? 'Mengirim Tautan...' : 'Kirim Tautan Reset'}</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+
+                          <div className="pt-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => navigate('/login')}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0EA5E9]"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              <span>Kembali ke Halaman Masuk</span>
+                            </button>
+                          </div>
+                        </form>
+                      )
+                    )}
+
+                    {!isAdminAccess && authTab === 'reset' && (
+                      resetSuccess ? (
+                        <div className="space-y-4">
+                          <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-4 space-y-2">
+                            <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 font-bold text-sm">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span>Kata Sandi Berhasil Diperbarui</span>
+                            </div>
+                            <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                              {infoMsg || 'Kata sandi baru telah aktif dan seluruh sesi login lama Anda sudah dicabut demi keamanan akun.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/login')}
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+                          >
+                            <span>Masuk ke Portal</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : resetValidation === 'checking' ? (
+                        <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
+                          <RefreshCw className="w-6 h-6 text-[#0EA5E9] animate-spin" />
+                          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            Memeriksa validitas tautan reset kata sandi...
+                          </p>
+                        </div>
+                      ) : resetValidation === 'invalid' ? (
+                        <div className="space-y-4">
+                          <div role="alert" className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-4 space-y-1.5">
+                            <p className="font-bold text-sm text-rose-800 dark:text-rose-200">
+                              Tautan Reset Tidak Valid atau Kedaluwarsa
+                            </p>
+                            <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                              {resetValidationError || 'Token reset hanya berlaku satu kali selama 30 menit.'}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3.5 space-y-2">
+                            <label htmlFor="manual-reset-token" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              Punya kode token manual? Tempel di sini untuk memeriksa:
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                id="manual-reset-token"
+                                type="text"
+                                value={token}
+                                onChange={(e) => setToken(e.target.value)}
+                                placeholder="Tempel token reset..."
+                                className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                              />
+                              <button
+                                type="button"
+                                disabled={!token.trim()}
+                                onClick={() => validateResetToken(token)}
+                                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9] disabled:opacity-50"
+                              >
+                                Cek Token
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => navigate('/forgot-password')}
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+                            >
+                              Minta Tautan Reset Baru
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate('/login')}
+                              className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              Kembali ke Masuk
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleCompleteReset} className="space-y-4">
+                          <div>
+                            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                              Buat Kata Sandi Baru
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                              Tautan valid. Buat kata sandi baru minimal 8 karakter untuk mengamankan akun Anda.
+                            </p>
+                          </div>
+
+                          <div>
+                            <label htmlFor="reset-newpass" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Kata Sandi Baru (Min. 8 Karakter)
+                            </label>
+                            <div className="relative">
+                              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                id="reset-newpass"
+                                type={showNewPassword ? 'text' : 'password'}
+                                required
+                                minLength={8}
+                                autoComplete="new-password"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                placeholder="Minimal 8 karakter"
+                                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPassword((v) => !v)}
+                                aria-label={showNewPassword ? 'Sembunyikan kata sandi baru' : 'Lihat kata sandi baru'}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              >
+                                {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label htmlFor="reset-confirmpass" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Konfirmasi Kata Sandi Baru
+                            </label>
+                            <div className="relative">
+                              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                id="reset-confirmpass"
+                                type={showConfirmPassword ? 'text' : 'password'}
+                                required
+                                minLength={8}
+                                autoComplete="new-password"
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                placeholder="Ketik ulang kata sandi baru"
+                                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-10 py-2.5 text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowConfirmPassword((v) => !v)}
+                                aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi kata sandi' : 'Lihat konfirmasi kata sandi'}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              >
+                                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                            {confirmPassword && newPassword !== confirmPassword && (
+                              <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                                Konfirmasi kata sandi belum cocok.
+                              </p>
+                            )}
+                          </div>
+
+                          {error && (
+                            <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                              {error}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={
+                              submitting ||
+                              newPassword.trim().length < 8 ||
+                              newPassword !== confirmPassword
+                            }
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                          >
+                            <span>{submitting ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </form>
+                      )
+                    )}
+
+                    {!isAdminAccess && authTab === 'invite' && (
+                      <form onSubmit={handleAcceptInvite} className="space-y-3">
+                        <div>
+                          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">Verifikasi Undangan Akun</h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Masukkan token undangan satu kali pakai yang dikirimkan kepada Anda.
+                          </p>
+                        </div>
+                        <div>
+                          <label htmlFor="inv-token" className="block text-xs font-semibold mb-1">Token Undangan</label>
+                          <div className="flex gap-2">
+                            <input
+                              id="inv-token"
+                              type="text"
+                              required
+                              value={token}
+                              onChange={(e) => setToken(e.target.value)}
+                              placeholder="Tempel token undangan..."
+                              className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyInvitationToken()}
+                              disabled={verifyingInvite || !token.trim()}
+                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9] shrink-0"
+                            >
+                              {verifyingInvite ? 'Mengecek...' : 'Cek Token'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {invitePreview && (
+                          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 text-xs space-y-1">
+                            <p className="font-bold text-emerald-900 dark:text-emerald-200">
+                              Undangan Terverifikasi: {invitePreview.fullName}
+                            </p>
+                            <p className="text-emerald-800 dark:text-emerald-300">
+                              Email: <span className="font-mono">{invitePreview.emailMasked}</span> · Peran: {invitePreview.roleLabel} · {invitePreview.provinceName}
+                            </p>
+                          </div>
+                        )}
+
+                        <div>
+                          <label htmlFor="inv-pass" className="block text-xs font-semibold mb-1">Kata Sandi Pribadi (Min. 8 Karakter)</label>
+                          <input
+                            id="inv-pass"
+                            type="password"
+                            required
+                            minLength={8}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                          />
+                        </div>
+                        {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+                        {infoMsg && <p className="text-xs text-sky-700">{infoMsg}</p>}
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="w-full py-2.5 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+                        >
+                          Aktifkan Akun Resmi
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Demo Mode Role Quick Switcher — strictly ONLY on standard auth portal when IS_DEMO_MODE active (NEVER on /admin-access) */}
+        {!isAdminAccess && overview?.isDemoMode && overview.demoAccounts.length > 0 && (
+          <GlassCard className="p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Akses Cepat Simulasi Peran (Khusus Demo Mode)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Masuk cepat sebagai peran uji tanpa mengubah alur login pengguna resmi.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoExpanded((v) => !v)}
+                className="text-xs font-semibold text-[#0EA5E9] hover:underline shrink-0"
+              >
+                {demoExpanded ? 'Sembunyikan' : 'Tampilkan'}
+              </button>
+            </div>
+            {demoExpanded && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-3">
+                {overview.demoAccounts.map((acc) => (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDemoSwitch(acc.email)}
+                    className="text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:border-[#0EA5E9] hover:bg-sky-50/60 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {acc.roleLabel}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {acc.bidang || acc.provinceName || acc.fullName.replace(' (Simulasi)', '')}
+                    </p>
+                  </button>
+                ))}
               </div>
             )}
           </GlassCard>
-
-          {/* Demo Mode Role Quick Switcher — strictly ONLY on /login when Demo Mode active */}
-          {overview?.isDemoMode && overview.demoAccounts.length > 0 && (
-            <GlassCard className="p-5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Akses Simulasi Peran (Khusus Demo Mode)
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Uji isolasi hak akses RBAC dan cakupan 6 Bidang secara instan.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDemoExpanded((v) => !v)}
-                  className="text-xs font-semibold text-[#0EA5E9] hover:underline shrink-0"
-                >
-                  {demoExpanded ? 'Sembunyikan' : 'Tampilkan'}
-                </button>
-              </div>
-              {demoExpanded && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
-                  {overview.demoAccounts.map((acc) => (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleDemoSwitch(acc.email)}
-                      className="text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:border-[#0EA5E9] hover:bg-sky-50/60 dark:hover:bg-slate-800 transition-colors"
-                    >
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {acc.roleLabel}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {acc.bidang || acc.provinceName || acc.fullName.replace(' (Simulasi)', '')}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </GlassCard>
-          )}
-        </div>
+        )}
       </main>
 
-      <PublicFooter />
+      {!isAdminAccess && <PublicFooter footerCopyright={overview?.cms?.footer_copyright} />}
     </div>
   );
 }

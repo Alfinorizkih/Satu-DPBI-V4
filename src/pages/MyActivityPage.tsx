@@ -98,7 +98,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/proposal')}
-          className="glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Proposal Saya</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -108,7 +108,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/laporan-kegiatan')}
-          className="glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">LKL Saya</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -118,7 +118,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/tugas-saya')}
-          className="glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Tugas Terkait</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -128,7 +128,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/notifikasi')}
-          className="glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Notifikasi Terakhir</p>
           <p className="text-2xl font-bold text-[#0EA5E9] mt-1 tabular-nums">

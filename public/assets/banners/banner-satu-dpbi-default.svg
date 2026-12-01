@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 480" width="1920" height="480" role="img" aria-label="Banner Resmi SATU DPBI — Berbudaya, Bergerak, Berdampak Untuk Negeri">
+  <defs>
+    <linearGradient id="bgSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="55%" stop-color="#0EA5E9" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="accentWave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#E0F2FE" stop-opacity="0.06" />
+    </linearGradient>
+    <pattern id="motifGrid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <circle cx="40" cy="40" r="1.5" fill="#FFFFFF" fill-opacity="0.18" />
+      <path d="M0 40 Q20 26 40 40 T80 40" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5" />
+    </pattern>
+  </defs>
+  <rect width="1920" height="480" fill="url(#bgSky)" />
+  <rect width="1920" height="480" fill="url(#motifGrid)" />
+  <path d="M0 370 C360 280 680 450 1120 340 C1420 265 1690 320 1920 245 L1920 480 L0 480 Z" fill="url(#accentWave)" />
+  <circle cx="1640" cy="145" r="240" fill="#FFFFFF" fill-opacity="0.08" />
+  <circle cx="1760" cy="310" r="150" fill="#0F172A" fill-opacity="0.10" />
+
+  <g transform="translate(110, 88)">
+    <rect x="0" y="0" width="356" height="36" rx="8" fill="#0F172A" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1" />
+    <text x="18" y="24" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#E0F2FE">PORTAL NASIONAL · 38 PROVINSI</text>
+
+    <text x="0" y="106" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="-1.2" fill="#FFFFFF">Program Unggulan &amp; Gerakan</text>
+    <text x="0" y="168" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="-1.2" fill="#E0F2FE">Pelajar Nusantara 2026</text>
+
+    <text x="0" y="224" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22" font-weight="500" fill="#F0F9FF">Telusuri inisiatif pelestarian budaya sekolah dan jaringan Duta di seluruh Indonesia.</text>
+
+    <rect x="0" y="256" width="290" height="48" rx="12" fill="#FFFFFF" />
+    <text x="26" y="286" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#0369A1">Jelajahi Program Unggulan &#8594;</text>
+  </g>
+
+  <g transform="translate(1410, 78)">
+    <rect x="0" y="0" width="400" height="324" rx="20" fill="#0F172A" fill-opacity="0.18" stroke="#FFFFFF" stroke-opacity="0.26" stroke-width="1.5" />
+    <text x="28" y="52" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1.5" fill="#BAE6FD">GERAKAN PELAJAR BERBUDAYA</text>
+    <text x="28" y="114" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">38 Provinsi</text>
+    <text x="28" y="148" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="17" font-weight="500" fill="#E0F2FE">Terhubung dalam Satu Koordinasi</text>
+    <line x1="28" y1="184" x2="372" y2="184" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1" />
+    <text x="28" y="226" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="26" font-weight="800" fill="#FFFFFF">3 Program Unggulan</text>
+    <text x="28" y="258" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#E0F2FE">Behind The Culture · Sedapnya Warisanku</text>
+    <text x="28" y="284" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#E0F2FE">Budaya Masuk Sekolah</text>
+  </g>
+</svg>

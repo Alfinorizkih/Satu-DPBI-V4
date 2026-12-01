@@ -418,7 +418,7 @@ export function ProposalsPage({
                 setCreateOpen(true);
                 navigate('/proposal/baru');
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
             >
               <Plus className="w-4 h-4" /> Ajukan Proposal Baru
             </button>

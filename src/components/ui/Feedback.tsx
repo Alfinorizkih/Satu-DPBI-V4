@@ -3,26 +3,71 @@ import { AlertTriangle, ArrowLeft, Clock, LogIn, RefreshCw, ShieldAlert, WifiOff
 import { GlassCard } from './DataDisplay';
 import type { HttpErrorCode } from '../../lib/types';
 
+const EMPTY_STATE_ASSETS: Record<
+  'default' | 'search' | 'document' | 'email' | 'notification' | 'corrupt' | 'security',
+  { src: string; alt: string }
+> = {
+  default: {
+    src: '/assets/aistudio/assets-berkastidakditemukan_8e127476.png',
+    alt: 'Ilustrasi berkas tidak ditemukan',
+  },
+  search: {
+    src: '/assets/aistudio/assets-pencarian_dc552672.png',
+    alt: 'Ilustrasi pencarian data',
+  },
+  document: {
+    src: '/assets/aistudio/assets-dokumen_524c5c68.png',
+    alt: 'Ilustrasi dokumen resmi',
+  },
+  email: {
+    src: '/assets/aistudio/assets-email_ffd9757b.png',
+    alt: 'Ilustrasi kotak email',
+  },
+  notification: {
+    src: '/assets/aistudio/assets-notifikasi_c67e12c7.png',
+    alt: 'Ilustrasi notifikasi',
+  },
+  corrupt: {
+    src: '/assets/aistudio/assets-berkasrusak_6e04609a.png',
+    alt: 'Ilustrasi berkas bermasalah',
+  },
+  security: {
+    src: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    alt: 'Ilustrasi keamanan akses',
+  },
+};
+
 export function EmptyState({
   title,
   description,
   actionLabel,
   onAction,
+  variant = 'default',
 }: {
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  variant?: 'default' | 'search' | 'document' | 'email' | 'notification' | 'corrupt' | 'security';
 }) {
+  const asset = EMPTY_STATE_ASSETS[variant] || EMPTY_STATE_ASSETS.default;
   return (
-    <div className="text-center py-12 px-6 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl">
-      <p className="text-base font-semibold text-slate-800 dark:text-slate-200">{title}</p>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">{description}</p>
+    <div className="relative overflow-hidden text-center pt-7 pb-8 px-6 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40">
+      <div className="inline-flex items-end justify-center w-36 h-32 rounded-2xl bg-gradient-to-b from-sky-100/70 to-sky-50/20 dark:from-sky-950/50 dark:to-slate-900/20 border border-sky-200/50 dark:border-sky-800/40 overflow-hidden mb-4">
+        <img
+          src={asset.src}
+          alt={asset.alt}
+          referrerPolicy="no-referrer"
+          className="w-28 h-28 object-contain object-bottom -mb-1 motion-char-float drop-shadow-sm"
+        />
+      </div>
+      <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">{title}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto leading-relaxed">{description}</p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-medium transition-colors"
+          className="motion-cta cursor-pointer mt-4 inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
         >
           {actionLabel}
         </button>
@@ -43,46 +88,66 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 
 export const LoadingSkeleton = Skeleton;
 
-const ERROR_DEFAULTS: Record<HttpErrorCode, { title: string; message: string }> = {
+const ERROR_DEFAULTS: Record<HttpErrorCode, { title: string; message: string; asset: string; alt: string }> = {
   400: {
     title: 'Permintaan Tidak Valid (400)',
     message: 'Format permintaan atau parameter yang dikirim tidak dapat dipahami oleh sistem. Periksa kembali masukan Anda.',
+    asset: '/assets/aistudio/assets-error2_baeeb2b7.png',
+    alt: 'Ilustrasi validasi permintaan',
   },
   401: {
     title: 'Autentikasi Diperlukan (401)',
     message: 'Anda belum masuk ke portal SATU DPBI. Silakan masuk terlebih dahulu menggunakan akun resmi Anda.',
+    asset: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    alt: 'Ilustrasi perisai keamanan',
   },
   403: {
     title: 'Akses Ditolak — Hak Akses RBAC (403)',
     message: 'Peran atau delegasi aktif Anda tidak memiliki kewenangan untuk mengakses halaman atau tindakan ini.',
+    asset: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    alt: 'Ilustrasi akses terbatas',
   },
   404: {
     title: 'Halaman atau Data Tidak Ditemukan (404)',
     message: 'Tautan atau catatan yang Anda cari tidak tersedia, telah dipindahkan, atau sudah diarsipkan.',
+    asset: '/assets/aistudio/assets-error_be995b32.png',
+    alt: 'Ilustrasi halaman tidak ditemukan',
   },
   419: {
     title: 'Sesi atau Token Telah Kedaluwarsa (419)',
     message: 'Demi keamanan data organisasi, sesi Anda telah berakhir atau diakhiri karena tidak ada aktivitas. Silakan masuk kembali.',
+    asset: '/assets/aistudio/assets-menunggu_3c2d2fc0.png',
+    alt: 'Ilustrasi sesi berakhir',
   },
   422: {
     title: 'Data Masukan Tidak Valid (422)',
     message: 'Beberapa kolom wajib belum lengkap atau format data tidak memenuhi ketentuan validasi sistem.',
+    asset: '/assets/aistudio/assets-error2_baeeb2b7.png',
+    alt: 'Ilustrasi data masukan tidak valid',
   },
   429: {
     title: 'Terlalu Banyak Permintaan (429)',
     message: 'Sistem mendeteksi frekuensi permintaan yang terlalu tinggi. Mohon tunggu beberapa saat sebelum mencoba lagi.',
+    asset: '/assets/aistudio/assets-menunggu_3c2d2fc0.png',
+    alt: 'Ilustrasi jeda permintaan',
   },
   500: {
     title: 'Kesalahan Layanan Internal (500)',
     message: 'Terjadi gangguan sementara saat memproses permintaan Anda. Kejadian ini telah dicatat oleh sistem.',
+    asset: '/assets/aistudio/assets-kesalahanserver_a35b49e3.png',
+    alt: 'Ilustrasi kesalahan server',
   },
   502: {
     title: 'Gateway Bermasalah (502)',
     message: 'Layanan penghubung menerima respons tidak valid dari server aplikasi. Silakan muat ulang dalam beberapa saat.',
+    asset: '/assets/aistudio/assets-kesalahanserver_a35b49e3.png',
+    alt: 'Ilustrasi gangguan penghubung',
   },
   503: {
-    title: 'Layanan Sementara Tidak Tersedia (503)',
-    message: 'Portal sedang dalam pemeliharaan singkat atau beban sistem sedang penuh. Silakan coba kembali sebentar lagi.',
+    title: 'Layanan Sedang Dalam Pemeliharaan (503)',
+    message: 'Portal sedang dalam pemeliharaan terjadwal atau beban sistem sedang penuh. Seluruh data tersimpan dengan aman.',
+    asset: '/assets/aistudio/assets-maintence_458a58a9.png',
+    alt: 'Ilustrasi pemeliharaan sistem',
   },
 };
 
@@ -90,66 +155,98 @@ export function ErrorView({
   code,
   title,
   message,
+  eta,
+  contact,
   referenceId,
+  loginLabel,
   onBack,
   onLogin,
   onRetry,
+  onLogout,
   onReportIssue,
+  hideRecoveryHint = false,
 }: {
   code: HttpErrorCode;
   title?: string;
   message?: string;
+  eta?: string;
+  contact?: string;
   referenceId?: string;
-  onBack: () => void;
+  loginLabel?: string;
+  onBack?: () => void;
   onLogin?: () => void;
   onRetry?: () => void;
+  onLogout?: () => void;
   onReportIssue?: () => void;
+  hideRecoveryHint?: boolean;
 }) {
   const defaults = ERROR_DEFAULTS[code];
   return (
-    <div className="min-h-[65vh] flex items-center justify-center p-6">
-      <GlassCard className="max-w-lg w-full p-8 text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 mx-auto flex items-center justify-center text-[#0EA5E9]">
-          {code === 419 || code === 401 ? (
-            <LogIn className="w-6 h-6" />
-          ) : code >= 500 ? (
-            <AlertTriangle className="w-6 h-6 text-amber-500" />
-          ) : (
-            <ShieldAlert className="w-6 h-6" />
-          )}
+    <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
+      <GlassCard className="max-w-lg w-full overflow-hidden text-center">
+        <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex flex-col items-center">
+          <img
+            src={defaults.asset}
+            alt={defaults.alt}
+            referrerPolicy="no-referrer"
+            className="w-36 h-36 sm:w-40 sm:h-40 object-contain object-bottom -mb-1 drop-shadow-sm motion-char-float"
+          />
         </div>
-        <div>
-          <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums">{code}</p>
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-1">
-            {title || defaults.title}
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">
-            {message || defaults.message}
-          </p>
-        </div>
+        <div className="p-6 sm:p-8 space-y-4">
+          <div>
+            <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums">{code}</p>
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-1">
+              {title || defaults.title}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">
+              {message || defaults.message}
+            </p>
+          </div>
+
+        {(eta || contact) && (
+          <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 p-3 text-left text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            {eta && (
+              <p>
+                <span className="font-semibold text-slate-900 dark:text-white">Estimasi Selesai:</span> {eta}
+              </p>
+            )}
+            {contact && (
+              <p>
+                <span className="font-semibold text-slate-900 dark:text-white">Kontak Bantuan:</span> {contact}
+              </p>
+            )}
+          </div>
+        )}
+
         {referenceId && (
           <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
             Kode Referensi Kejadian: <span className="font-semibold text-slate-800 dark:text-slate-200">{referenceId}</span>
           </p>
         )}
-        <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-left text-xs text-slate-600 dark:text-slate-300 space-y-1">
-          <p className="font-semibold text-slate-800 dark:text-slate-100">Langkah Pemulihan yang Disarankan:</p>
-          <p>
-            {code === 401 || code === 419
-              ? 'Masuk kembali ke portal. Jika Anda sedang mengisi formulir Proposal atau LKL, draf lokal Anda tetap tersimpan otomatis.'
-              : code === 403
-              ? 'Pastikan Anda menggunakan akun dengan peran yang sesuai atau hubungi Koordinator/Sekretariat bila memerlukan delegasi akses.'
-              : 'Muat ulang halaman atau kembali ke Beranda. Bila kendala berulang, kirimkan laporan melalui Pusat Kendala.'}
-          </p>
-        </div>
+
+        {!hideRecoveryHint && (
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-left text-xs text-slate-600 dark:text-slate-300 space-y-1">
+            <p className="font-semibold text-slate-800 dark:text-slate-100">Langkah Pemulihan yang Disarankan:</p>
+            <p>
+              {code === 401 || code === 419
+                ? 'Masuk kembali ke portal. Jika Anda sedang mengisi formulir Proposal atau LKL, draf lokal Anda tetap tersimpan otomatis.'
+                : code === 403
+                ? 'Pastikan Anda menggunakan akun dengan peran yang sesuai atau hubungi Koordinator/Sekretariat bila memerlukan delegasi akses.'
+                : code === 503
+                ? 'Operasi perubahan data ditangguhkan sementara oleh Super Admin. Muat ulang halaman beberapa saat lagi atau hubungi Sekretariat.'
+                : 'Muat ulang halaman atau kembali ke Beranda. Bila kendala berulang, kirimkan laporan melalui Pusat Kendala.'}
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-          {(code === 401 || code === 419) && onLogin && (
+          {(code === 401 || code === 419 || code === 503) && onLogin && (
             <button
               type="button"
               onClick={onLogin}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold transition-colors"
             >
-              <LogIn className="w-4 h-4" /> Masuk Kembali
+              <LogIn className="w-4 h-4" /> {loginLabel || 'Masuk Kembali'}
             </button>
           )}
           {onRetry && (
@@ -161,17 +258,28 @@ export function ErrorView({
               <RefreshCw className="w-4 h-4" /> Coba Lagi
             </button>
           )}
-          <button
-            type="button"
-            onClick={onBack}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-              (code === 401 || code === 419) && onLogin
-                ? 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                : 'bg-[#0EA5E9] hover:bg-sky-600 text-white'
-            }`}
-          >
-            <ArrowLeft className="w-4 h-4" /> Kembali ke Halaman Utama
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                (code === 401 || code === 419 || code === 503) && onLogin
+                  ? 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                  : 'bg-[#0EA5E9] hover:bg-sky-600 text-white'
+              }`}
+            >
+              <ArrowLeft className="w-4 h-4" /> Kembali ke Halaman Utama
+            </button>
+          )}
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 hover:text-rose-600"
+            >
+              Keluar Akun
+            </button>
+          )}
           {onReportIssue && (
             <button
               type="button"
@@ -182,6 +290,7 @@ export function ErrorView({
             </button>
           )}
         </div>
+        </div>
       </GlassCard>
     </div>
   );
@@ -191,24 +300,31 @@ export const ErrorState = ErrorView;
 
 export function AccountPendingView({ onBack }: { onBack: () => void }) {
   return (
-    <div className="min-h-[65vh] flex items-center justify-center p-6">
-      <GlassCard className="max-w-lg w-full p-8 text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 mx-auto flex items-center justify-center text-amber-600">
-          <Clock className="w-6 h-6" />
+    <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
+      <GlassCard className="max-w-lg w-full overflow-hidden text-center">
+        <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex justify-center">
+          <img
+            src="/assets/aistudio/assets-menunggu_3c2d2fc0.png"
+            alt="Ilustrasi menunggu persetujuan akun"
+            referrerPolicy="no-referrer"
+            className="w-36 h-36 sm:w-40 sm:h-40 object-contain object-bottom -mb-1 drop-shadow-sm motion-char-float"
+          />
         </div>
-        <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-          Akun Menunggu Persetujuan
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-          Pendaftaran akun Anda telah tercatat dan saat ini sedang dalam proses peninjauan oleh Sekretariat Nasional DPBI. Anda akan menerima pemberitahuan setelah akun diaktifkan.
-        </p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="px-5 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
-        >
-          Kembali ke Portal Masuk
-        </button>
+        <div className="p-6 sm:p-8 space-y-4">
+          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            Akun Menunggu Persetujuan
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            Pendaftaran akun Anda telah tercatat dan saat ini sedang dalam proses peninjauan oleh Sekretariat Nasional DPBI. Anda akan menerima pemberitahuan setelah akun diaktifkan.
+          </p>
+          <button
+            type="button"
+            onClick={onBack}
+            className="motion-cta cursor-pointer px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+          >
+            Kembali ke Portal Masuk
+          </button>
+        </div>
       </GlassCard>
     </div>
   );

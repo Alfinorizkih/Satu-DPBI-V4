@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell } from './components/AppShell';
 import { AccountPendingView, ErrorView, LoadingSkeleton } from './components/ui';
@@ -138,13 +139,47 @@ function AppRouter() {
     pendingRedirectPath,
     setPendingRedirectPath,
     preferences,
+    maintenanceMode,
+    maintenanceTitle,
+    maintenanceMessage,
+    maintenanceEta,
+    maintenanceContact,
+    maintenanceBlockPublic,
+    logout,
+    refreshSystemMeta,
   } = useAuth();
+
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.search.includes('autostart=1')) return false;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    return !sessionStorage.getItem('satu_dpbi_splash_seen');
+  });
+  const [splashFading, setSplashFading] = useState(false);
+
+  useEffect(() => {
+    if (!showSplash) return;
+    sessionStorage.setItem('satu_dpbi_splash_seen', '1');
+    const fadeTimer = setTimeout(() => setSplashFading(true), 320);
+    const hideTimer = setTimeout(() => setShowSplash(false), 620);
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [showSplash]);
 
   const normalizedPath = normalizePathname(currentPath);
   const homePath = preferences.startPage || '/beranda';
 
+  const isAdminAccessPath =
+    normalizedPath === '/admin-access' || normalizedPath === '/superadmin-access';
+
   useEffect(() => {
-    if (!loading && user && normalizedPath === '/login') {
+    if (
+      !loading &&
+      user &&
+      (normalizedPath === '/login' || (isAdminAccessPath && user.role === 'super_admin'))
+    ) {
       if (pendingRedirectPath) {
         const dest = pendingRedirectPath;
         setPendingRedirectPath(null);
@@ -153,7 +188,16 @@ function AppRouter() {
         navigate(homePath);
       }
     }
-  }, [loading, user, normalizedPath, navigate, pendingRedirectPath, setPendingRedirectPath, homePath]);
+  }, [
+    loading,
+    user,
+    normalizedPath,
+    isAdminAccessPath,
+    navigate,
+    pendingRedirectPath,
+    setPendingRedirectPath,
+    homePath,
+  ]);
 
   if (loading) {
     return (
@@ -204,13 +248,51 @@ function AppRouter() {
     );
   }
 
+  // Strict Maintenance Mode = Real HTTP 404 Lockdown for public & non-Super Admin roles
+  // Only /admin-access and /superadmin-access remain reachable so Super Admin can sign in
+  if (maintenanceMode && (!user || user.role !== 'super_admin')) {
+    if (isAdminAccessPath) {
+      if (!user) {
+        return <PublicPortalPage mode="admin_access" />;
+      }
+      return (
+        <ErrorView
+          code={403}
+          title="Akses Khusus Super Admin (403)"
+          message="Portal akses khusus ini hanya diperuntukkan bagi Super Admin."
+          onLogout={logout}
+          hideRecoveryHint
+        />
+      );
+    }
+    return (
+      <ErrorView
+        code={404}
+        title="404 — Halaman Tidak Ditemukan"
+        message="Halaman atau sumber daya yang Anda minta tidak tersedia."
+        onLogout={user ? logout : undefined}
+        hideRecoveryHint
+      />
+    );
+  }
+
   if (normalizedPath === '/pemeliharaan') {
     const view = (
       <ErrorView
         code={503}
-        title="Portal Sedang Dalam Pemeliharaan Terjadwal (503)"
-        message="SATU DPBI sedang menjalani pemeliharaan sistem terjadwal untuk meningkatkan keandalan layanan nasional. Seluruh data tersimpan dengan aman."
-        onRetry={() => window.location.reload()}
+        title={maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal (503)'}
+        message={
+          maintenanceMessage ||
+          'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal untuk meningkatkan keandalan layanan nasional. Seluruh data tersimpan dengan aman.'
+        }
+        eta={maintenanceEta || undefined}
+        contact={maintenanceContact || undefined}
+        onRetry={async () => {
+          await refreshSystemMeta();
+          window.location.reload();
+        }}
+        onLogin={!user ? () => navigate('/login') : undefined}
+        loginLabel="Masuk Pengelola (Super Admin)"
         onBack={() => navigate(user ? '/dashboard' : '/')}
       />
     );
@@ -266,10 +348,21 @@ function AppRouter() {
     if (normalizedPath === '/login') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
     }
-    if (normalizedPath === '/lupa-password' || normalizedPath === '/reset-password') {
+    if (isAdminAccessPath) {
+      return <PublicPortalPage mode="admin_access" />;
+    }
+    if (normalizedPath === '/forgot-password' || normalizedPath === '/lupa-password') {
+      return <PublicPortalPage mode="auth" initialAuthTab="forgot" />;
+    }
+    if (normalizedPath === '/reset-password' || normalizedPath === '/reset-sandi') {
       return <PublicPortalPage mode="auth" initialAuthTab="reset" />;
     }
-    if (normalizedPath === '/aktivasi' || normalizedPath === '/aktivasi-akun' || normalizedPath === '/verifikasi-undangan') {
+    if (
+      normalizedPath === '/aktivasi' ||
+      normalizedPath === '/aktivasi-akun' ||
+      normalizedPath === '/aktivasi-undangan' ||
+      normalizedPath === '/verifikasi-undangan'
+    ) {
       return <PublicPortalPage mode="auth" initialAuthTab="invite" />;
     }
     if (normalizedPath === '/bantuan' || normalizedPath === '/pusat-bantuan') {
@@ -294,8 +387,21 @@ function AppRouter() {
     return <PublicAboutPage />;
   }
 
+  if (isAdminAccessPath && user.role !== 'super_admin') {
+    return (
+      <AppShell>
+        <ErrorView
+          code={403}
+          title="Akses Khusus Super Admin (403)"
+          message="Portal akses khusus /admin-access hanya diperuntukkan bagi akun Super Admin."
+          onBack={() => navigate('/beranda')}
+        />
+      </AppShell>
+    );
+  }
+
   const effectivePath =
-    normalizedPath === '/' || normalizedPath === '/login' ? homePath : normalizedPath;
+    normalizedPath === '/' || normalizedPath === '/login' || isAdminAccessPath ? homePath : normalizedPath;
   const route = matchPrivateRoute(effectivePath);
 
   if (!route) {
@@ -352,15 +458,44 @@ function AppRouter() {
     );
   }
 
-  return <AppShell>{renderMatchedPage(route)}</AppShell>;
+  return (
+    <>
+      <AppShell>{renderMatchedPage(route)}</AppShell>
+      {showSplash && (
+        <div
+          aria-hidden="true"
+          className={`fixed inset-0 z-[100] bg-white dark:bg-slate-950 flex flex-col items-center justify-center gap-3 transition-opacity duration-300 pointer-events-none ${
+            splashFading ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <img
+            src="/assets/aistudio/icon-app-sd_f7fda3a9.png"
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-16 h-16 rounded-2xl object-contain shadow-md border border-slate-200 dark:border-slate-800"
+          />
+          <div className="text-center">
+            <p className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-white">
+              SATU <span className="text-[#0EA5E9]">DPBI</span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Satu Sistem, Satu Data, Satu Koordinasi
+            </p>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export default function App() {
   return (
-    <AppErrorBoundary>
-      <AuthProvider>
-        <AppRouter />
-      </AuthProvider>
-    </AppErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary>
+        <AuthProvider>
+          <AppRouter />
+        </AuthProvider>
+      </AppErrorBoundary>
+    </MotionConfig>
   );
 }

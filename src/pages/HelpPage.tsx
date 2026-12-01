@@ -103,7 +103,7 @@ export function HelpPage() {
   const activeTour = ROLE_TOURS[guideRole] || ROLE_TOURS.duta;
 
   const body = (
-    <div className="space-y-6 max-w-5xl mx-auto py-6 px-4 sm:px-6 w-full">
+    <div className="space-y-6 max-w-5xl mx-auto py-6 px-4 sm:px-6 w-full motion-page-enter">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
@@ -139,21 +139,21 @@ export function HelpPage() {
 
       {/* Role Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <GlassCard className="p-5 space-y-2">
+        <GlassCard className="p-5 space-y-2 motion-card">
           <BookOpen className="w-5 h-5 text-[#0EA5E9]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Panduan Duta</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Lengkapi profil &amp; dokumen identitas, ajukan proposal PDF 4-langkah, kirim LKL setelah kegiatan, dan pantau tugas pribadi.
           </p>
         </GlassCard>
-        <GlassCard className="p-5 space-y-2">
+        <GlassCard className="p-5 space-y-2 motion-card">
           <ShieldCheck className="w-5 h-5 text-[#0EA5E9]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Panduan Koordinator Wilayah</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Kelola keterwakilan kabupaten/kota, ajukan akun Duta wilayah, periksa LKL, dan kirim laporan bulanan sebelum tanggal 5.
           </p>
         </GlassCard>
-        <GlassCard className="p-5 space-y-2">
+        <GlassCard className="p-5 space-y-2 motion-card">
           <HelpCircle className="w-5 h-5 text-[#0EA5E9]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Sekretariat Nasional</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">

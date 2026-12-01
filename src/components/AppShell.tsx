@@ -46,10 +46,26 @@ import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost } from '../lib/api';
 import type { ModuleCode, NotificationRecord, PermissionAction } from '../lib/types';
 import { getRouteTitle, resolveBaseNavPath } from '../lib/routes';
+import { resolveMobileBottomTabs, type MobileTabIcon } from '../lib/navigation';
 import { CommandPalette } from './CommandPalette';
 import { ContextualHelpDrawer, RoleTourModal } from './HelpTourDrawer';
 import { OfflineBanner } from './ui';
 import { formatTanggalIndonesia } from '../lib/rbac';
+
+const MOBILE_TAB_ICONS: Record<MobileTabIcon, React.ComponentType<{ className?: string }>> = {
+  home: Home,
+  dashboard: LayoutDashboard,
+  tasks: CheckSquare,
+  proposal: FileCheck2,
+  lkl: ClipboardCheck,
+  approval: CheckCircle2,
+  regions: MapIcon,
+  personnel: Users,
+  correspondence: FileSpreadsheet,
+  archive: Archive,
+  documents: FolderOpen,
+  settings: Settings,
+};
 
 interface NavItem {
   label: string;
@@ -173,6 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,6 +204,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    let blurTimer: number | undefined;
+    const isTextControl = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'textarea' || tag === 'select') return true;
+      if (tag === 'input') {
+        const type = (el as HTMLInputElement).type.toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(type);
+      }
+      return el.isContentEditable;
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      if (window.innerWidth < 1024 && isTextControl(e.target)) {
+        setKeyboardFocused(true);
+      }
+    };
+    const onFocusOut = () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        if (!isTextControl(document.activeElement)) {
+          setKeyboardFocused(false);
+        }
+      }, 90);
+    };
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focusout', onFocusOut);
+    };
   }, []);
 
   useEffect(() => {
@@ -230,6 +282,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const favoriteItems = preferences.favoritePaths
     .map((fp) => visibleNavItems.find((item) => item.path === fp))
     .filter((x): x is NavItem => Boolean(x));
+  const mobileBottomTabs = resolveMobileBottomTabs(user, can);
 
   const SidebarBody = (
     <div className="flex flex-col h-full">
@@ -407,7 +460,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Compact User Footer */}
       {user && (
-        <div className="p-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0">
+        <div className="p-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0 space-y-2">
+          {!collapsed && isDemoMode && (
+            <div className="sm:hidden px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-200 text-center">
+              Mode Simulasi Aktif
+            </div>
+          )}
           <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between gap-2'}`}>
             {!collapsed && (
               <button
@@ -473,11 +531,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {offline && <OfflineBanner onRetry={refreshUser} />}
 
         {isDemoMode && (
-          <div className="bg-amber-50/90 dark:bg-amber-950/70 border-b border-amber-200 dark:border-amber-800 px-4 py-1 text-[11px] text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2 no-print">
+          <div className="hidden sm:flex bg-amber-50/90 dark:bg-amber-950/70 border-b border-amber-200 dark:border-amber-800 px-4 py-1 text-[11px] text-amber-900 dark:text-amber-200 items-center justify-between gap-2 no-print">
             <span className="truncate">
               <strong>Mode Simulasi Aktif</strong> — Database demo terpisah untuk evaluasi fitur & peran.
             </span>
-            <span className="hidden sm:inline font-semibold shrink-0">Simulasi Internal</span>
+            <span className="font-semibold shrink-0">Simulasi Internal</span>
           </div>
         )}
 
@@ -526,12 +584,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Buka pencarian global"
-              className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 text-xs text-slate-500 dark:text-slate-400 hover:border-[#0EA5E9] transition-colors"
+              className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 text-xs text-slate-500 dark:text-slate-400 hover:border-[#0EA5E9] transition-colors"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline whitespace-nowrap">Cari cepat...</span>
@@ -545,10 +603,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setHelpDrawerOpen(true)}
               aria-label="Buka panduan halaman ini"
               title="Bantuan halaman ini (pintasan ?)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9] transition-colors whitespace-nowrap"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#0EA5E9]" />
-              <span className="hidden sm:inline">Panduan</span>
+              <span>Panduan</span>
             </button>
 
             <button
@@ -722,16 +780,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
-          {children}
+        <main className="flex-1 p-4 pb-24 lg:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <div key={baseActivePath} className="motion-page-enter">
+            {children}
+          </div>
         </main>
 
-        {/* Quiet Institutional Copyright Footer */}
-        <footer className="border-t border-slate-200/80 dark:border-slate-800/80 px-4 lg:px-6 py-3.5 text-[11px] text-slate-500 dark:text-slate-400 no-print">
+        {/* Quiet Institutional Footer */}
+        <footer className="border-t border-slate-200/80 dark:border-slate-800/80 px-4 lg:px-6 pt-3.5 pb-24 lg:pb-3.5 text-xs text-slate-500 dark:text-slate-400 no-print">
           <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p>
-              Hak Cipta © {new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia (DPBI) ·{' '}
-              <span className="font-medium text-slate-700 dark:text-slate-300">SATU DPBI v{appVersion}</span> — Satu Sistem, Satu Data, Satu Koordinasi.
+              © {new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia (DPBI) ·{' '}
+              <span className="font-medium text-slate-700 dark:text-slate-300">SATU DPBI v{appVersion}</span>
             </p>
             <div className="flex flex-wrap items-center gap-4 font-medium shrink-0">
               <button
@@ -746,7 +806,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => navigate('/ketentuan')}
                 className="hover:text-[#0EA5E9] transition-colors whitespace-nowrap"
               >
-                Hak Cipta &amp; Ketentuan
+                Ketentuan Penggunaan
               </button>
               <button
                 type="button"
@@ -809,6 +869,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Mobile Floating Pill Bottom Tab Bar (max 4 primary tabs + Menu drawer trigger) */}
+      {user && !keyboardFocused && !mobileOpen && (
+        <nav
+          aria-label="Navigasi Cepat Seluler"
+          className="lg:hidden fixed bottom-2.5 inset-x-3 z-30 pb-[env(safe-area-inset-bottom)] pointer-events-none no-print"
+        >
+          <div
+            className="pointer-events-auto max-w-md mx-auto rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/80 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22)] grid items-center p-1.5 gap-1"
+            style={{ gridTemplateColumns: `repeat(${mobileBottomTabs.length + 1}, minmax(0, 1fr))` }}
+          >
+            {mobileBottomTabs.map((tab) => {
+              const Icon = MOBILE_TAB_ICONS[tab.icon] || Home;
+              const isActive = baseActivePath === resolveBaseNavPath(tab.path);
+              return (
+                <button
+                  key={tab.path}
+                  type="button"
+                  onClick={() => navigate(tab.path)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`motion-cta min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full px-1 transition-all ${
+                    isActive
+                      ? 'bg-[#0EA5E9] text-white font-semibold shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-[17px] h-[17px] shrink-0" aria-hidden="true" />
+                  <span className="text-[10px] leading-tight truncate max-w-full px-0.5">{tab.shortLabel}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Buka seluruh menu portal"
+              className="motion-cta min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full px-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white"
+            >
+              <Menu className="w-[17px] h-[17px] shrink-0" aria-hidden="true" />
+              <span className="text-[10px] leading-tight">Menu</span>
+            </button>
+          </div>
+        </nav>
       )}
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />

@@ -11,7 +11,7 @@ import { registerModuleRoutes } from './server/routes_modules';
 import { registerWorkflowAndEmailRoutes } from './server/routes_workflow_email';
 import { registerProgramAndCorrespondenceRoutes } from './server/routes_programs_correspondence';
 import { registerAddendumRoutes } from './server/routes_addendum';
-import { readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
+import { getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 
 async function startServer() {
   const app = express();
@@ -86,18 +86,56 @@ async function startServer() {
     });
   });
 
-  app.get('/api/system/version', (_req, res) => {
-    const maint = db
-      .prepare("SELECT key, value FROM system_settings WHERE key IN ('maintenance_mode', 'maintenance_message')")
-      .all() as { key: string; value: string }[];
-    const map = new Map(maint.map((m) => [m.key, m.value]));
+  app.get('/api/system/version', (req, res) => {
+    const maint = getMaintenanceSnapshot(db);
+    const superActive = isActiveSuperAdminRequest(req, db);
     res.json({
       version: readAppVersion(),
       service: 'SATU DPBI',
       mode: IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI',
-      maintenanceMode: map.get('maintenance_mode') === 'true',
-      maintenanceMessage: map.get('maintenance_message') || '',
+      isDemoMode: IS_DEMO_MODE,
+      maintenanceMode: maint.maintenanceMode,
+      ...(superActive ? maint : {}),
     });
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dpbi.or.id'}`).replace(/\/$/, '');
+    res.type('text/plain').send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Allow: /tentang',
+        'Allow: /wilayah',
+        'Allow: /program',
+        'Allow: /bantuan',
+        'Allow: /privasi',
+        'Allow: /ketentuan',
+        'Disallow: /api/',
+        'Disallow: /dashboard',
+        'Disallow: /beranda',
+        'Disallow: /sistem',
+        'Disallow: /pengaturan',
+        `Sitemap: ${baseUrl}/sitemap.xml`,
+      ].join('\n')
+    );
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dpbi.or.id'}`).replace(/\/$/, '');
+    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/bantuan', '/privasi', '/ketentuan'];
+    let programPaths: string[] = [];
+    try {
+      const progs = db.prepare("SELECT slug FROM flagship_programs WHERE status != 'arsip'").all() as { slug: string }[];
+      programPaths = progs.map((p) => `/program/${encodeURIComponent(p.slug)}`);
+    } catch {
+      programPaths = [];
+    }
+    const allPaths = [...staticPaths, ...programPaths];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allPaths
+      .map((p) => `  <url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`)
+      .join('\n')}\n</urlset>`;
+    res.type('application/xml').send(xml);
   });
 
   // CSRF / Origin validation & Maintenance Mode write-lock for API requests
@@ -126,17 +164,31 @@ async function startServer() {
     });
   });
 
+  const resolveHtmlHttpStatus = (req: express.Request): number => {
+    try {
+      const snap = getMaintenanceSnapshot(db);
+      if (!snap.maintenanceMode) return 200;
+      const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
+      if (cleanPath === '/admin-access' || cleanPath === '/superadmin-access') return 200;
+      if (isActiveSuperAdminRequest(req, db)) return 200;
+      return 404;
+    } catch {
+      return 200;
+    }
+  };
+
   // Frontend middleware (Vite in dev, static dist in production)
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      const status = resolveHtmlHttpStatus(req);
+      res.status(status).sendFile(path.join(distDir, 'index.html'));
     });
   } else {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
     app.get('*', async (req, res, next) => {
@@ -144,7 +196,8 @@ async function startServer() {
         const htmlPath = path.resolve(process.cwd(), 'index.html');
         let html = fs.readFileSync(htmlPath, 'utf8');
         html = await vite.transformIndexHtml(req.originalUrl, html);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        const status = resolveHtmlHttpStatus(req);
+        res.status(status).set({ 'Content-Type': 'text/html' }).end(html);
       } catch (err) {
         next(err);
       }
