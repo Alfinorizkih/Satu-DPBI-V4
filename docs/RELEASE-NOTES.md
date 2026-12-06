@@ -1,42 +1,36 @@
-# Catatan Rilis Resmi — SATU DPBI v4.1.0
+# Catatan Rilis Resmi — SATU DPBI v4.2.0
 
-**Tanggal Rilis:** November 2026  
-**Versi Aplikasi:** `4.1.0` (diperiksa via `/api/system/version` dan ditampilkan pada footer publik, footer portal, serta Pusat Kendali Sistem)
+**Tanggal Rilis:** Desember 2026  
+**Versi Aplikasi:** `4.2.0` (diperiksa via `/api/system/version`, `/api/health`, `/api/ready` serta ditampilkan pada Pusat Kendali Sistem)
 
 ---
 
-## Sorotan Pembaruan Utama (v4.1.0)
+## Sorotan Pembaruan Utama (v4.2.0)
 
-1. **Pemisahan Bersih Personel, Akun Login, Jabatan & Siklus Undangan**
-   - Tiga mode pembuatan akun di `/pengaturan/pengguna` (`create_both`, `link_existing`, `operational_only`) beserta pengaman anti-tautan ganda (`HTTP 409`) dan opsi eksplisit `allowMultipleAccounts`.
-   - Impor CSV Personalia dengan templat resmi, pemetaan kolom, deteksi duplikasi (email, NISN, nomor anggota), laporan validasi per baris, dan *rollback* batch impor yang mempertahankan baris tertaut akun.
-   - Siklus penuh undangan (`draft → menunggu_persetujuan → siap_diundang → undangan_terkirim → aktivasi_dibuka → aktif`), cooldown kirim ulang `60 detik`, invalidasi token lama saat kirim ulang, dan pencatatan riwayat jabatan `org_position_history`.
+1. **Identitas Visual, Login & Komposisi Karakter Presisi (`v4.2.0`)**
+   - Penyempurnaan halaman masuk (`/login`) satu kolom rapi di ponsel serta panel ganda berilustrasi karakter presisi (*bottom-flush*), tombol lihat/sembunyikan kata sandi, alur lupa/reset kata sandi, serta verifikasi OTP/perangkat tepercaya.
+   - Kartu hero sapaan pada `/beranda`, `/dashboard`, dan halaman publik menampilkan maskot/karakter sejajar tanpa celah maupun pemotongan teks, serta footer publik ringkas yang hanya memuat teks hak cipta resmi.
 
-2. **Bagan Organisasi Hierarkis & Handover Paket Lengkap**
-   - Bagan organisasi interaktif dari tingkat Pembina hingga Duta & Alumni, pemisahan *Role Sistem* vs *Jabatan Organisasi*, pelacakan posisi kosong, cetak A4, dan ringkasan publik bebas-PII.
-   - Serah terima Koordinator Wilayah mencakup paket serah terima (`checklist_json`, laporan tertunda, dokumen aktif, inventaris) serta pencabutan otomatis sesi pejabat lama saat handover disahkan.
+2. **Mode Pemeliharaan Dedikasi (`HTTP 503`) Tanpa ETA Palsu**
+   - Mengaktifkan Mode Pemeliharaan menampilkan halaman khusus **HTTP 503** bermerek SATU DPBI untuk akses publik/non-Super Admin, **tanpa** estimasi waktu selesai palsu ketika kolom ETA dikosongkan.
+   - Rute pemulihan `/admin-access`, `/superadmin-access`, `/pemeliharaan`, `/api/auth/*`, `/api/health`, `/api/ready`, `/api/system/version`, dan `/api/system/maintenance` tetap tersedia agar Super Admin selalu dapat memulihkan sistem.
 
-3. **Approval Engine Permanen, SLA & Pusat Revisi Terpusat**
-   - Tabel permanen `approval_history` lintas modul, penanda SLA & eskalasi, penugasan ulang peninjau beralasan, blokir ketat *self-approval* (`HTTP 403`), dan tab **Pusat Revisi Terpusat** di Pusat Persetujuan & Proposal.
+3. **Pusat Email HTML Dark Hero + Dual Logos + Floating Card & Penjadwal Persisten (`Asia/Jakarta`)**
+   - Templat HTML email menggunakan tata letak berbasis tabel (*Dark Hero `#0F172A`*, *Dual Logos* DPBI, *Overlapping Floating White Card `#FFFFFF`*, *Dark Footer* dengan pemberitahuan otomatis & keamanan akun), mendukung **25 variabel aman** (termasuk `nomor_dokumen`, `judul_kegiatan`, `tautan_aksi`) berproteksi *HTML escape* dan nol kebocoran `{{...}}`.
+   - Penjadwal antrean email berbasis SQLite (Migrasi 18) mendukung zona waktu **`Asia/Jakarta`**, pemulihan *stale lock*, penguncian atomik, *exponential retry backoff*, penjadwalan ulang (`PATCH /api/email/campaigns/:id/schedule`), pembatalan aman, `GET /api/email/scheduler/status`, dan `POST /api/email/scheduler/tick`.
 
-4. **Flagship Program Command Center & Persuratan Digital**
-   - Modul terpadu **Program Unggulan Nasional** (*Behind The Culture*, *Sedapnya Warisanku*, *Budaya Masuk Sekolah*) di `/program` & `/program/:slug` yang terhubung ke Proposal, LKL, Tugas, Dokumen, Persuratan, dan Evaluasi.
-   - Modul **Persuratan & Disposisi Digital** (`/persuratan`) dengan penomoran atomik `DPBI/SURAT/[TAHUN]/[URUTAN]` dan pelacakan status disposisi (`dibaca`, `ditindaklanjuti`, `selesai`).
+4. **Pembersihan Aman Modul Integrasi Kemendikdasmen & CMS Banner Publik**
+   - Modul Integrasi Data Pendidikan Kemendikdasmen telah dihapus bersih dari antarmuka `/sistem`, ringkasan `/api/system/overview`, skrip *seed*, pengujian, dan dokumentasi aktif tanpa migrasi destruktif `DELETE`.
+   - `PublicPromoBanner` kini langsung dapat diklik tanpa tombol *Pause/Play*, sementara `BannerManager` menampilkan metadata ukuran berkas (byte), dimensi piksel (`width×height`), rasio aspek, dan *fallback* gambar rusak tanpa URL contoh kementerian.
 
-5. **Pusat Email 50 Templat Resmi DPBI, Antrean Batch & Repositori Dokumen Versi**
-   - 50 templat resmi DPBI tersemai secara idempoten (dengan toggle aktif/nonaktif) mendukung `body_html` anti-XSS, pratinjau Teks/HTML, riwayat sunting templat (`email_template_history`), 20 variabel aman, lampiran berkas (`email_attachments`), parser penerima CSV RFC-4180, serta antrean pengiriman bertahap (`email_queue`) dengan kontrol jeda/lanjut/batal.
-   - Repositori dokumen mendukung rantai penggantian versi (`replaced_by_id`) dengan peringatan otomatis pada versi usang.
+5. **Aksesibilitas, Kejujuran Draft Lokal & Kinerja Bundel**
+   - Dialog/Modal (`Overlay.tsx`) mendukung *focus trap*, tombol `Escape`, pemulihan fokus awal, penguncian *scroll* halaman, serta bilah konfirmasi perubahan belum disimpan (`hasUnsavedChanges`).
+   - Peta Nusantara (`IndonesiaMap.tsx`) dilengkapi toggle tabel data provinsi/kabupaten yang sepenuhnya aksesibel bagi pembaca layar dan keyboard.
+   - Pelaporan draft lokal (`offlineDraft.ts`, `GuidedStepperForm.tsx`, `CoordinatorReportsPage.tsx`) menampilkan status sinkronisasi jujur (`Tersimpan lokal (belum dikirim)` vs tersinkron ke server).
+   - Pemisahan kode (*code splitting*) `React.lazy` + `<Suspense>`, konfigurasi *manualChunks* di Vite, perbaikan query N+1 pada `GET /api/tasks`, dan endpoint kesiapan `GET /api/ready`.
 
-6. **Ketahanan Sistem, Backup WAL-Safe & Mode Pemeliharaan**
-   - Backup SQLite menggunakan `VACUUM INTO` (aman terhadap frame `-wal`) dan pemulihan aman dengan pembersihan `-wal`/`-shm`.
-   - Mode Pemeliharaan global yang memblokir operasi tulis non-Super Admin (`HTTP 503`) dan menampilkan banner **Mode Baca-Saja** di seluruh antarmuka portal.
-   - Perbaikan keandalan transaksi SQLite: `nextReferenceNumber()` menggunakan `SAVEPOINT` agar aman dipanggil di dalam transaksi outer (`accept-invitation` & impor personalia).
+6. **Pengujian & Validasi Kualitas (`42/42 LULUS`)**
+   - **42/42** sub-tes otomatis lulus (`src/lib/domain.test.ts` 25 tes, `server/api.security.test.ts` 14 tes, `server/email.scheduler.test.ts` 2 tes, `server/migration.verify.test.ts` 1 tes).
+   - `tsc --noEmit` lulus dengan `0` galat, build produksi terverifikasi, serta uji peramban Chromium *headless* Desktop & Mobile.
 
-7. **Pengalaman Pengguna Zero-Confusion, Preferensi & Identitas Brand Resmi**
-   - Ruang kerja `/beranda` adaptif per peran sebagai halaman awal default pasca-login, formulir pengajuan 4 langkah bertahap dengan *autosave* & *draft recovery*, `ProcessTracker` lini masa lengkap, Pusat Bantuan & Tur Interaktif per peran, Pusat Kendala (`/kendala`), dan tab **Tampilan & Preferensi** di `/pengaturan`.
-   - Perlindungan *double submission* (`X-Idempotency-Key`), *optimistic locking* (`version` guard), pengajuan Duta 2 jalur dengan `perlu_revisi`/`resubmit`, dan penyematan logo resmi DPBI (`icon-app-sd`, `icon-utama`, `logotp`).
-
-8. **Pengujian & Keamanan Terverifikasi**
-   - **31/31** pengujian otomatis lulus (`21` unit domain/RBAC/CSV/router/guidance + `10` integrasi keamanan & alur kerja API).
-   - `tsc --noEmit` lulus dengan `0` galat, build produksi `vite build && esbuild` sukses, serta verifikasi browser Playwright pada Desktop (`1440x900` Light/Dark) dan Mobile (`390x844`) dengan `0` galat konsol maupun luapan horizontal.
 

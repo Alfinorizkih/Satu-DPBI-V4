@@ -1,49 +1,96 @@
 # Security Summary
 
-Audit keamanan aplikasi **SATU DPBI** dilaksanakan pada lapisan backend Express + SQLite dan frontend React + TypeScript dengan ruang lingkup pengendalian autentikasi 2 langkah, otorisasi RBAC lintas peran dan provinsi, integritas data keanggotaan, pengelolaan email massal, impor CSV massal, serta pencegahan SSRF/XSS pada dokumen dan spanduk promosi publik.
+**Reviewed Files**: 14
+**Issues Resolved**: 7
 
-## Safeguards Implemented
+### Issues Resolved
+| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
+|---|---|---|---|---|---|---|
+| Browser Camera Policy | `server.ts` | 87 | The server sent `camera=()` in `Permissions-Policy`, causing the browser to block the live QR scanner even on user click inside the same origin. | Medium | Fixed | Changed `Permissions-Policy` to `camera=(self), microphone=(), geolocation=(self)` so only the app's own origin can access the camera upon explicit user gesture. |
+| Uploaded DOCX Safety | `server/docPdfService.ts` | 150 | Needed strict structural and macro checks before parsing uploaded Word submissions. | High | Fixed | Enforced `PK\x03\x04` archive header checks, rejected embedded VBA macros (`word/vbaProject.bin`) and executables, required WordprocessingML parts, and capped uncompressed XML size at 20 MB. |
+| QR Payload Validation | `src/lib/documentVerify.ts` | 183 | QR camera and image scans needed strict destination filtering before navigation or lookup. | High | Fixed | Added `validateVerifyQrContent` to permit only trusted DPBI verify domains/tokens and reject foreign URLs or executable schemes (`javascript:`, `data:`). |
+| Cross-Origin Request Guard | `server/security.ts` | 296 | `requireSafeOrigin` checked `X-Requested-With: SATU-DPBI` before inspecting `Origin`/`Referer`, allowing a custom header paired with a foreign `Origin` to pass. | High | Fixed | Evaluated explicit `Origin` and `Referer` allowlist checks **before** falling back to the `X-Requested-With` custom-header check. |
+| Email HTML Fragment Sanitization | `server/email.ts` | 429 | User-supplied `bodyHtml` fragments on email send, template save, and scheduled campaign edit needed defense-in-depth neutralization before persistence and rendering. | High | Fixed | Added `sanitizeEmailHtmlFragment` to strip active tags (`<script>`, `<iframe>`, `<svg>`, `<object>`, `<form>`), inline event handlers (`on*=`), dangerous URI schemes, and CSS `expression()` / `url(...)`. |
+| Account Lock & Idle Timeout Parity | `server/security.ts`, `server/routes.ts` | 248 | Temporary lockout (`locked_until`) and Super Admin idle session expiration needed consistent enforcement across `isActiveSuperAdminRequest`, `requireAuth`, `resolveOptionalAuth`, and `POST /api/auth/login`. | High | Fixed | Added `locked_until` rejection (`403`/`401`) on login and session lookups plus session idle-timeout enforcement inside `isActiveSuperAdminRequest`. |
+| Maintenance Retry-After Honesty | `server/security.ts`, `server.ts`, `server/routes.ts` | 401 | HTTP `503` maintenance responses defaulted to `Retry-After: 300` even when no ETA was configured by Super Admin. | Low | Fixed | Added `computeRetryAfterSeconds` so `Retry-After` is emitted strictly when a valid future maintenance ETA is configured. |
 
-1. **Otentikasi 2 Langkah OTP & Manajemen Sesi (`server/routes.ts`, `server/security.ts`, `server/db.ts`)**
-   - Login kredensial (`/api/auth/login`) memverifikasi kata sandi *scrypt* dan menerbitkan tantangan OTP 6 digit acak secara kriptografis (`crypto.randomInt`) yang disimpan sebagai hash SHA-256 (`otp_hash`) di tabel `otp_challenges`.
-   - Kode OTP dibatasi sekali pakai (`consumed_at`), masa berlaku 5 menit (`expires_at`), batas maksimal 5 percobaan (`attempts`), serta pembatalan kode lama saat pengiriman ulang (`resend` dengan jeda tunggu 45 detik).
-   - Toggle kebijakan `otp_required` pada `system_settings` dikontrol oleh administrator berwenang dan tercatat pada `audit_logs`.
-   - Sesi dibatasi maksimal 24 jam (`session_ttl_hours`) dengan cookie `HttpOnly`, `SameSite=Lax`, serta dukungan pencabutan sesi aktif per perangkat atau massal.
-   - Pratinjau kode OTP uji (`sandboxOtpPreview`) hanya dikembalikan ketika `IS_DEMO_MODE` aktif dan SMTP belum dikonfigurasi.
-
-2. **Kontrol Akses (RBAC) & Batas Wilayah (`src/lib/rbac.ts`, `server/routes_modules.ts`)**
-   - Pemisahan kewenangan antarperan (`super_admin`, `wakil_super_admin`, `penanggung_jawab`, `pengurus_nasional`, `sekretariat_nasional`, `koordinator_wilayah`, `duta`, `alumni`) ditegakkan pada setiap rute API melalui middleware `requireAuth`, `requirePermission`, dan pemeriksaan ruang lingkup provinsi (`hasScopedPermission`).
-   - Pengawasan akun `last Super Admin` mencegah penurunan atau pengarsipan Super Admin terakhir.
-   - Penolakan persetujuan diri sendiri (*self-approval*) mengembalikan HTTP `403`.
-
-3. **Kunci Identitas Inti & Alur Koreksi Data (`server/routes_modules.ts`, `src/pages/PersonnelPage.tsx`)**
-   - Bidang identitas inti personel (`full_name`, `email`, `member_number`, `role`) dikunci terhadap pengeditan langsung oleh selain administrator nasional yang berwenang.
-   - Operator wilayah atau pemilik profil mengajukan perubahan lewat `/api/data-correction-requests`; administrator nasional menyetujui atau menolak secara atomik melalui `/api/data-correction-requests/:id/decide` yang langsung memperbarui profil sekaligus menulis log audit.
-
-4. **Keamanan Impor CSV & Pusat Email (`server/routes_workflow_email.ts`, `server/email.ts`, `src/lib/domain.ts`)**
-   - Pratinjau impor CSV (`/api/personnel/import/preview`) memvalidasi baris sebelum eksekusi, menghitung *checksum* SHA-256 berkas, menolak unggahan ulang berkas identik tanpa persetujuan eksplisit (HTTP `409`), memblokir eskalasi peran `super_admin` melalui CSV, dan menyediakan ekspor baris gagal yang disanitasi menggunakan `csvSafeCell` terhadap injeksi formula spreadsheet (`=`, `+`, `-`, `@`).
-   - Pengiriman email massal dibatasi maksimal 100 penerima per batch (`batchLimit: 100`) melalui `resolveEmailAudience`, memvalidasi placeholder hanya dari 22 variabel resmi (`ALLOWED_EMAIL_VARIABLES`), meng-*escape* seluruh nilai variabel HTML via `renderEmailTemplate(..., { htmlEscape: true })`, serta memantau progres antrean melalui `/api/email/campaigns/:id/progress`.
-
-5. **Pencegahan SSRF & XSS pada Dokumen, Pengumuman, & Banner Publik (`server/routes_modules.ts`, `src/lib/banner.ts`)**
-   - Dokumen bertipe tautan eksternal (`gdrive_link`) divalidasi ketat terhadap daftar domain resmi Google Drive/Docs (`drive.google.com`, `docs.google.com`), memblokir protokol non-HTTPS maupun alamat IP privat/metadata seperti `169.254.169.254` (HTTP `422`).
-   - Pengunggahan aset banner memverifikasi *magic bytes* gambar pada sisi server dan tautan aksi disanitasi dari skema berbahaya (`javascript:`, `data:`).
-   - Pengumuman terarah (`roleTargets`, `provinceCode`) melakukan *fan-out* notifikasi secara idempoten berdasarkan peran dan wilayah target yang sah.
+### Safeguards Verified
+| Area | File | How It's Protected |
+|---|---|---|
+| Regional Approval Isolation | `server/routes_doc_verify.ts` | Checks user role and assigned province code before allowing Korwil to approve, revise, or reject province-scoped documents; blocks cross-province actions (`403`) and restricts revocation/national documents/numbering & certificate-type settings to Super Admin. |
+| Issued Archive & Code Immutability | `server/routes_doc_verify.ts` | Prevents modification or deletion (`409`) of supporting attachments once an official document reaches `diterbitkan` or `dicabut`, and prevents deleting system or in-use certificate type codes (`409`). |
+| Public Verify Privacy & Rate Limit | `server/routes_doc_verify.ts` | Redacts recipient PII from public verification payloads, supports cryptographic SHA-256 verification for both final PDFs and source DOCX files, and enforces IP rate limiting (`429`). |
+| Session & Client Dependencies | `package.json`, `server/security.ts` | Pinned `dompurify` via `"overrides": "^3.5.1"`, clearing all high and critical production dependency vulnerabilities. |
 
 ## PoC Verification
 
-Seluruh kontrol keamanan dan alur fungsional diverifikasi melalui uji unit (`src/lib/domain.test.ts`) serta uji integrasi API terhadap aplikasi Express + SQLite aktual (`server/api.security.test.ts`):
+### Camera Permissions Policy Block on Live QR Scanner
 
-- **Uji Unit (`npm test`)**: `24 / 24` skenario lulus (`pass 24`, `fail 0`), mencakup validasi 22 variabel email, sanitasi formula `csvSafeCell`, *escape* HTML `escapeHtml`, pengurai CSV RFC-4180, batas wewenang `hasScopedPermission`, sanitasi tautan banner, dan batasan 4 tab navigasi seluler berdasarkan RBAC.
-- **Uji Integrasi Keamanan & Fungsional API (`npx --yes tsx --test server/api.security.test.ts`)**: `13 / 13` skenario lulus (`pass 13`, `fail 0`), mencakup:
-  - *Subtest 1*: Pembatasan durasi sesi <= 24 jam, pencabutan sesi aktif, dan penguncian kegagalan login.
-  - *Subtest 2*: Penegakan batas IDOR & lintas provinsi antara Duta dan Koordinator Wilayah.
-  - *Subtest 4–5*: Pencegahan duplikasi penerima email, validasi placeholder, jeda/lanjut antrean, ekspor CSV aman formula.
-  - *Subtest 6, 9, 11*: Impor CSV personel dengan *rollback* batch, penolakan eskalasi peran CSV, penguncian Super Admin terakhir, *masking* nomor anggota per peran, serta pencetakan dokumen ber-*watermark*.
-  - *Subtest 12*: CRUD *promotional header banner*, pemeriksaan *magic bytes*, pemblokiran tautan XSS.
-  - *Subtest 13 (`v4.5.0 Final Audit`)*:
-    - Uji siklus OTP 2 langkah penuh: penolakan OTP salah hingga penguncian percobaan ke-5 (`423`/`429`), batas jeda kirim ulang 45 detik (`429`), pembatalan OTP lama saat kode baru diterbitkan, penolakan kode kedaluwarsa, verifikasi kode terbaru (`200`), penolakan *replay* kode yang sudah terpakai (`401`/`409`), serta pengubahan toggle `otp_required`.
-    - Uji *Core Identity Lock* (HTTP `403` saat pihak non-admin nasional mencoba mengubah identitas inti langsung) dan persetujuan pengajuan koreksi data (`/api/data-correction-requests`).
-    - Uji pratinjau CSV dengan *checksum* SHA-256 dan pemblokiran impor ganda (`409`).
-    - Uji batas batch 100 penerima pada `/api/email/audience-preview` (`totalMatched: 105`, `selectedCount: 100`, `truncatedByLimit: true`, `batchLimit: 100`) dan pelacakan progres `/api/email/campaigns/:id/progress`.
-    - Uji pemblokiran SSRF/domain eksternal pada dokumen Google Drive (`https://169.254.169.254/latest/meta-data` -> `422`, `https://evil-site.example/doc.pdf` -> `422`, tautan Drive resmi -> `201`), verifikasi dokumen, dan riwayat dokumen.
-    - Uji *fan-out* pengumuman terarah berdasarkan `roleTargets` dan `provinceCode`.
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Over-Restrictive Browser Feature Policy |
+| Impact | Medium |
+| Affected File | `server.ts:87` |
+| Test Scenario | Clicking "Pindai QR Kamera" on `/verify/DPBI-VRF-2026-SK0001` in Chromium against `http://localhost:3000`. |
+
+#### How It Was Fixed
+Updated the server response header from `camera=()` to `camera=(self)` so same-origin live QR scanning is permitted while third-party framing and microphone remain disabled.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Browser requests `/verify/DPBI-VRF-2026-SK0001` and receives `Permissions-Policy: camera=(self), microphone=(), geolocation=(self)` from `server.ts:87`. | Same-origin camera capability permitted |
+| 2 | User clicks "Pindai QR Kamera" invoking `navigator.mediaDevices.getUserMedia` in `src/pages/VerifyPublicPage.tsx`. | Handled without policy violation error |
+| 3 | Final result | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** - Browser verification confirmed zero camera permissions policy errors after restarting the server with the updated header.
+
+### Macro-Enabled DOCX Upload Rejection & Safe QR Decoding
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Malicious File Upload & Untrusted QR Redirect Risk |
+| Impact | High |
+| Affected File | `server/docPdfService.ts:150`, `src/lib/documentVerify.ts:183` |
+| Test Scenario | Submitting a `.docx` containing `word/vbaProject.bin` to `inspectUploadedDocx` and passing `javascript:alert(1)` / foreign URLs to `validateVerifyQrContent`. |
+
+#### How It Was Fixed
+`inspectUploadedDocx` rejects ZIP archives containing macro binaries or missing valid WordprocessingML XML before any inspection occurs; `validateVerifyQrContent` blocks non-DPBI hosts and script schemes prior to lookup.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Payload arrives at `inspectUploadedDocx` (`server/docPdfService.ts`) or `validateVerifyQrContent` (`src/lib/documentVerify.ts`). | Enters validation gate |
+| 2 | ZIP entry scan detects `word/vbaProject.bin`; QR parser rejects `javascript:` scheme and untrusted domains. | Rejected before processing or routing |
+| 3 | Final result | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** - Automated unit and integration tests confirm macro-embedded `.docx` payloads and untrusted QR payloads are reliably rejected.
+
+### Cross-Site Origin Precedence, Email HTML Sanitization & Lockout Parity
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Request Origin Bypass, Stored HTML Injection & Session Lock Enforcement |
+| Impact | High |
+| Affected File | `server/security.ts`, `server/email.ts:429`, `server/routes.ts` |
+| Test Scenario | Sending a state-changing request with `Origin: https://evil-attacker.example` and `X-Requested-With: SATU-DPBI`, sending `bodyHtml` containing `<script>`/`onerror=`/`javascript:`/`url()`, and testing an account with future `locked_until`. |
+
+#### How It Was Fixed
+`requireSafeOrigin` validates any explicit `Origin` or `Referer` against the allowlist before honoring `X-Requested-With`; `sanitizeEmailHtmlFragment` neutralizes active HTML/CSS vectors on write and dispatch; `locked_until` rejects both login attempts and existing sessions consistently.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `requireSafeOrigin` inspects `req.headers.origin` prior to `X-Requested-With`. | Returns HTTP `403` |
+| 2 | `sanitizeEmailHtmlFragment` processes `bodyHtml` before persisting or queuing mail. | Executable tags, handlers, and CSS `url()` stripped |
+| 3 | `requireAuth` and `POST /api/auth/login` inspect `locked_until` against `Date.now()`. | Locked session/login blocked (`403`) |
+| 4 | Final result | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** - Covered by automated security regression tests in `server/api.security.test.ts` and `server/email.scheduler.test.ts`.
+

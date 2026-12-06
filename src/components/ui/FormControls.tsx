@@ -2,7 +2,7 @@ import React from 'react';
 import { Filter, Search, X } from 'lucide-react';
 
 const CONTROL_BASE =
-  'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0EA5E9]/40 focus:border-[#0EA5E9] transition-colors';
+  'w-full px-3.5 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0284C7]/25 focus:border-[#0284C7] transition-colors';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -11,15 +11,17 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 }
 
 export function Input({ label, error, hint, id, className = '', type = 'text', ...rest }: InputProps) {
+  const autoId = React.useId();
+  const controlId = id || autoId;
   return (
     <div className="space-y-1">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label htmlFor={controlId} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           {label}
         </label>
       )}
       <input
-        id={id}
+        id={controlId}
         type={type}
         aria-invalid={error ? 'true' : undefined}
         className={`${CONTROL_BASE} ${error ? 'border-rose-500 focus:ring-rose-500/30' : ''} ${className}`}
@@ -37,15 +39,17 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 
 export function Textarea({ label, error, id, className = '', rows = 3, ...rest }: TextareaProps) {
+  const autoId = React.useId();
+  const controlId = id || autoId;
   return (
     <div className="space-y-1">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label htmlFor={controlId} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           {label}
         </label>
       )}
       <textarea
-        id={id}
+        id={controlId}
         rows={rows}
         aria-invalid={error ? 'true' : undefined}
         className={`${CONTROL_BASE} ${error ? 'border-rose-500 focus:ring-rose-500/30' : ''} ${className}`}
@@ -62,15 +66,17 @@ export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElemen
 }
 
 export function Select({ label, error, id, className = '', children, ...rest }: SelectProps) {
+  const autoId = React.useId();
+  const controlId = id || autoId;
   return (
     <div className="space-y-1">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label htmlFor={controlId} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           {label}
         </label>
       )}
       <select
-        id={id}
+        id={controlId}
         aria-invalid={error ? 'true' : undefined}
         className={`${CONTROL_BASE} ${error ? 'border-rose-500 focus:ring-rose-500/30' : ''} ${className}`}
         {...rest}
@@ -97,16 +103,18 @@ export function Combobox({
   placeholder?: string;
   id?: string;
 }) {
-  const listId = id ? `${id}-list` : `cb-${Math.random().toString(36).slice(2, 8)}`;
+  const autoId = React.useId();
+  const controlId = id || autoId;
+  const listId = `${controlId}-list`;
   return (
     <div className="space-y-1">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label htmlFor={controlId} className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           {label}
         </label>
       )}
       <input
-        id={id}
+        id={controlId}
         type="text"
         list={listId}
         value={value}
@@ -142,14 +150,16 @@ export function Checkbox({
   description?: string;
   id?: string;
 }) {
+  const autoId = React.useId();
+  const controlId = id || autoId;
   return (
-    <label htmlFor={id} className="flex items-start gap-2.5 cursor-pointer select-none">
+    <label htmlFor={controlId} className="flex items-start gap-2.5 cursor-pointer select-none">
       <input
-        id={id}
+        id={controlId}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0EA5E9] focus:ring-[#0EA5E9]"
+        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0284C7] focus:ring-[#0284C7]"
       />
       <span className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
         <span className="font-medium block">{label}</span>
@@ -180,7 +190,7 @@ export function Radio({
         value={value}
         checked={checked}
         onChange={() => onChange(value)}
-        className="w-4 h-4 text-[#0EA5E9] border-slate-300 focus:ring-[#0EA5E9]"
+        className="w-4 h-4 text-[#0284C7] border-slate-300 focus:ring-[#0284C7]"
       />
       <span>{label}</span>
     </label>
@@ -209,7 +219,7 @@ export function Switch({
     >
       <span
         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-          checked ? 'bg-[#0EA5E9]' : 'bg-slate-300 dark:bg-slate-700'
+          checked ? 'bg-[#0284C7]' : 'bg-slate-300 dark:bg-slate-700'
         }`}
       >
         <span
@@ -269,16 +279,16 @@ export function FilterPanel({
   hasActiveFilters?: boolean;
 }) {
   return (
-    <div className="glass-surface rounded-2xl p-4 flex flex-wrap items-center gap-3">
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
-        <Filter className="w-3.5 h-3.5 text-[#0EA5E9]" /> Filter
+    <div className="glass-surface rounded-xl p-4 flex flex-wrap items-center gap-3">
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 mr-1">
+        <Filter className="w-3.5 h-3.5 text-[#0284C7]" /> Filter
       </span>
       <div className="flex-1 flex flex-wrap items-center gap-2.5">{children}</div>
       {hasActiveFilters && onReset && (
         <button
           type="button"
           onClick={onReset}
-          className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+          className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
         >
           Reset Filter
         </button>

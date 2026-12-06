@@ -496,6 +496,7 @@ export interface EmailTemplateRecord {
   code: string;
   name: string;
   category: string;
+  notificationClassification?: 'security_mandatory' | 'transactional' | 'operational';
   subject: string;
   bodyText: string;
   bodyHtml?: string | null;
@@ -511,6 +512,7 @@ export interface EmailCampaignRecord {
   templateId: string | null;
   subject: string;
   bodyText: string;
+  bodyHtml?: string | null;
   audienceFilter: {
     mode: 'single' | 'bulk';
     allActive?: boolean;
@@ -521,12 +523,26 @@ export interface EmailCampaignRecord {
     manualEmails?: string[];
   };
   deliveryMode: 'smtp_live' | 'sandbox_outbox';
-  status: 'draft' | 'terjadwal' | 'dalam_antrean' | 'sedang_dikirim' | 'terkirim' | 'sebagian_gagal' | 'gagal' | 'dibatalkan';
+  status:
+    | 'draft'
+    | 'terjadwal'
+    | 'dalam_antrean'
+    | 'sedang_dikirim'
+    | 'menunggu_percobaan_ulang'
+    | 'terkirim'
+    | 'sebagian_gagal'
+    | 'gagal'
+    | 'dibatalkan';
   paused?: boolean;
   queuedCount?: number;
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
+  attempts?: number;
+  maxAttempts?: number;
+  nextRetryAt?: string | null;
+  lastError?: string | null;
+  timezone?: string;
   attachments?: EmailAttachmentRecord[];
   scheduledAt: string | null;
   sentAt: string | null;
@@ -545,6 +561,7 @@ export interface EmailLogRecord {
     | 'sedang_diproses'
     | 'diterima_server_email'
     | 'terantre_outbox'
+    | 'menunggu_percobaan_ulang'
     | 'terkirim'
     | 'gagal'
     | 'tidak_dapat_dipastikan'
@@ -701,8 +718,11 @@ export interface CorrespondenceDispositionRecord {
 export type DisplayScale = 'ringkas' | 'nyaman' | 'besar';
 
 export interface NotificationPreferenceSettings {
+  emailDokumen: boolean;
   emailProposal: boolean;
   emailTugas: boolean;
+  emailKegiatan: boolean;
+  emailPengingatAktif: boolean;
   pengingatSesi: boolean;
 }
 
@@ -724,7 +744,17 @@ export type SupportTicketCategory =
   | 'saran_perbaikan';
 
 export type SupportTicketPriority = 'rendah' | 'sedang' | 'tinggi' | 'kritis';
-export type SupportTicketStatus = 'baru' | 'ditinjau' | 'diproses' | 'selesai' | 'ditolak';
+export type SupportTicketStatus =
+  | 'baru'
+  | 'menunggu_penugasan'
+  | 'ditangani'
+  | 'menunggu_informasi_pengguna'
+  | 'menunggu_tindak_lanjut'
+  | 'selesai'
+  | 'ditutup'
+  | 'ditinjau'
+  | 'diproses'
+  | 'ditolak';
 
 export interface SupportTicketRecord {
   id: string;
@@ -741,6 +771,8 @@ export interface SupportTicketRecord {
   description: string;
   screenshotFileId: string | null;
   screenshotFileName: string | null;
+  videoFileId?: string | null;
+  videoFileName?: string | null;
   errorRefCode: string | null;
   priority: SupportTicketPriority;
   status: SupportTicketStatus;
@@ -748,9 +780,72 @@ export interface SupportTicketRecord {
   assignedToName: string | null;
   adminNote: string;
   resolutionNote: string;
+  closedReason?: string | null;
+  lastMessageAt?: string | null;
+  messageCount?: number;
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+}
+
+export interface SupportTicketMessageRecord {
+  id: string;
+  ticketId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: string;
+  isStaff: boolean;
+  message: string;
+  attachmentFileId: string | null;
+  attachmentFileName: string | null;
+  attachmentMimeType: string | null;
+  createdAt: string;
+}
+
+export interface SupportTicketRoutingRecord {
+  category: SupportTicketCategory;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  targetRole: string;
+  slaHours: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface EmergencyContactRecord {
+  id: string;
+  provinceCode: string;
+  provinceName: string;
+  agencyName: string;
+  serviceType: string;
+  phone: string;
+  publicAddress: string;
+  serviceHours: string;
+  notes: string;
+  isVerified: boolean;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface TwoPersonApprovalRecord {
+  id: string;
+  actionType: 'role_elevation' | 'batch_closure' | 'permanent_delete_personnel' | 'backup_restore';
+  targetType: string;
+  targetId: string;
+  targetLabel: string;
+  payload: Record<string, unknown>;
+  reason: string;
+  requestedById: string;
+  requestedByName: string;
+  requestedByRole: string;
+  approvedById: string | null;
+  approvedByName: string | null;
+  decisionNote: string | null;
+  status: 'menunggu' | 'disetujui' | 'ditolak';
+  createdAt: string;
+  decidedAt: string | null;
 }
 
 export interface ProcessTrackerStep {
@@ -909,6 +1004,293 @@ export interface DataCorrectionRequestRecord {
 }
 
 export type { BannerLinkType, BannerStatus, PublicBannerRecord } from './banners';
+
+export type OfficialDocKind =
+  | 'surat_keputusan'
+  | 'surat_tugas'
+  | 'surat_undangan'
+  | 'surat_keterangan'
+  | 'surat_resmi'
+  | 'surat_mandat'
+  | 'nota_dinas'
+  | 'berita_acara'
+  | 'proposal_program'
+  | 'proposal_kegiatan'
+  | 'sertifikat'
+  | 'piagam_penghargaan'
+  | 'laporan_resmi';
+
+export type OfficialDocStatus =
+  | 'draft'
+  | 'siap_diajukan'
+  | 'menunggu_persetujuan_super_admin'
+  | 'perlu_perbaikan'
+  | 'disetujui'
+  | 'diterbitkan'
+  | 'ditolak'
+  | 'dicabut'
+  | 'kedaluwarsa';
+
+export type SignatureTrustLevelDto =
+  | 'internal_approval'
+  | 'satu_dpbi_internal_tte'
+  | 'psre_certified';
+
+export interface SignaturePlacementDto {
+  page: number;
+  sigX: number;
+  sigY: number;
+  sigWidth: number;
+  sigHeight: number;
+  qrX: number;
+  qrY: number;
+  qrSize: number;
+}
+
+export interface OfficialDocumentRecord {
+  id: string;
+  verificationId: string;
+  documentNumber: string | null;
+  legacyDocumentId: string | null;
+  documentKind: OfficialDocKind;
+  documentKindLabel: string;
+  typeCode: string;
+  activityCode: string | null;
+  title: string;
+  subject: string;
+  description: string;
+  issuedDate: string;
+  expiresAt: string | null;
+  issuerUserId: string;
+  issuerName: string;
+  signerUserId: string | null;
+  signerName: string;
+  signerTitle: string;
+  unitOrRegion: string;
+  provinceCode: string | null;
+  recipientName: string;
+  batchCode: string;
+  templateId: string | null;
+  templateVersion: number | null;
+  batchId: string | null;
+  status: OfficialDocStatus;
+  currentVersion: number;
+  activeFileId: string | null;
+  activeFileName: string | null;
+  activeFileSha256: string | null;
+  finalFileId: string | null;
+  finalFileName: string | null;
+  finalPdfSha256: string | null;
+  signatureTrustLevel: SignatureTrustLevelDto;
+  placement: SignaturePlacementDto;
+  inspectionStatus: string;
+  inspectionReport: {
+    status?: string;
+    pageCount?: number;
+    hasBlankPage?: boolean;
+    orientationDetected?: 'portrait' | 'landscape' | 'campuran';
+    orientationMatchesExpected?: boolean;
+    numberPresentInPdf?: boolean;
+    qrZoneClear?: boolean;
+    warnings?: string[];
+    summary?: string;
+  };
+  publicPreviewAllowed: boolean;
+  privateScope: string;
+  ownerUserId: string | null;
+  submittedAt: string | null;
+  approvedById: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  signedAt: string | null;
+  issuedAt: string | null;
+  revokedById: string | null;
+  revokedByName: string | null;
+  revokedAt: string | null;
+  revocationReasonPublic: string | null;
+  verificationUrl: string;
+  submissionNumber?: string;
+  canApprove?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentCertificateTypeRecord {
+  code: string;
+  label: string;
+  description: string;
+  isSystem: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentTemplateRecord {
+  id: string;
+  code: string;
+  documentKind: OfficialDocKind;
+  name: string;
+  version: number;
+  orientation: 'portrait' | 'landscape';
+  pageSize: string;
+  letterheadTitle: string;
+  letterheadSubtitle: string;
+  bodyTemplate: string;
+  footerText: string;
+  placeholders: string[];
+  defaultPlacement: SignaturePlacementDto;
+  numberingRule: string;
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface DocumentBatchRecord {
+  id: string;
+  title: string;
+  documentKind: string;
+  templateId: string;
+  certTypeCode: string;
+  batchCode: string;
+  year: number;
+  signerName: string;
+  signerTitle: string;
+  unitOrRegion: string;
+  sourceFileName: string;
+  totalRows: number;
+  validRows: number;
+  duplicateRows: number;
+  invalidRows: number;
+  issuedCount: number;
+  failedCount: number;
+  status: string;
+  zipFileId: string | null;
+  zipFileName: string | null;
+  createdByName: string;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentBatchItemRecord {
+  id: string;
+  rowIndex: number;
+  recipientName: string;
+  certTypeCode: string;
+  batchCode: string;
+  year: number;
+  activityName: string;
+  issuedDate: string;
+  signerTitle: string;
+  notes: string;
+  status: string;
+  errorMessage: string | null;
+  assignedDocumentId: string | null;
+  assignedDocumentNumber: string | null;
+  assignedVerificationId: string | null;
+}
+
+export interface PublicVerifyApiResponse {
+  status: 'valid' | 'dicabut' | 'kedaluwarsa' | 'belum_resmi' | 'tidak_ditemukan' | 'hash_mismatch';
+  verificationStatus?:
+    | 'valid'
+    | 'tidak_ditemukan'
+    | 'belum_diterbitkan'
+    | 'menunggu_persetujuan'
+    | 'perlu_revisi'
+    | 'ditolak'
+    | 'dicabut'
+    | 'kedaluwarsa'
+    | 'token_qr_tidak_valid'
+    | 'perlu_pemeriksaan_manual'
+    | 'file_tidak_dapat_diverifikasi'
+    | 'hash_tidak_cocok';
+  valid: boolean;
+  found?: boolean;
+  title: string;
+  statusDescription: string;
+  verificationId: string | null;
+  verifyUrl: string | null;
+  canonicalSlug?: string | null;
+  suggestedRoute?: string | null;
+  checkedInput?: string | null;
+  checkedAt?: string | null;
+  documentNumber: string | null;
+  documentKindLabel: string | null;
+  administrativeCategory?: string | null;
+  documentVersion?: number | null;
+  documentTitle: string | null;
+  notesPublic?: string | null;
+  issuedAt: string | null;
+  approvedAt?: string | null;
+  signedAt: string | null;
+  revokedAt: string | null;
+  revocationReasonPublic: string | null;
+  expiresAt: string | null;
+  signerName: string | null;
+  signerTitle: string | null;
+  signatureTrustLevel: SignatureTrustLevelDto | null;
+  signatureMethodLabel: string | null;
+  unitOrRegion: string | null;
+  integrityHashSha256: string | null;
+  hashMatchesUploadedFile?: boolean;
+  matchedArtifactType?: 'final_pdf' | 'source_docx' | 'metadata_only' | null;
+  computedSha256?: string;
+  publicPdfAvailable: boolean;
+  issuerOrganization: string;
+  qrSvgUrl?: string;
+  qrPngUrl?: string;
+  pdfPreviewUrl?: string | null;
+  statusHistory?: {
+    label: string;
+    status: string | null;
+    occurredAt: string;
+  }[];
+}
+
+export interface InactiveReminderOverview {
+  config: { enabled: boolean; dailyLimit: number };
+  sentToday: number;
+  remainingToday: number;
+  candidates: {
+    userId: string;
+    email: string;
+    fullName: string;
+    role: string;
+    lastLoginAt: string | null;
+    inactiveDays: number | null;
+    eligibleStage: number | null;
+    sentStages: number[];
+    isExcluded: boolean;
+    optedOutByUser: boolean;
+  }[];
+  exclusions: {
+    userId: string;
+    email: string;
+    fullName: string;
+    role: string;
+    reason: string;
+    excludedByName: string;
+    createdAt: string;
+  }[];
+  logs: {
+    id: string;
+    userId: string;
+    email: string;
+    fullName: string;
+    role: string;
+    stageDays: number;
+    loginAnchorAt: string;
+    status: string;
+    deliveryMode: string;
+    errorMessage: string | null;
+    campaignId: string | null;
+    sentAt: string;
+  }[];
+}
 
 
 

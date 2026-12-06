@@ -98,7 +98,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/proposal')}
-          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0284C7] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Proposal Saya</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -108,7 +108,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/laporan-kegiatan')}
-          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0284C7] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">LKL Saya</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -118,7 +118,7 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/tugas-saya')}
-          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0284C7] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Tugas Terkait</p>
           <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
@@ -128,10 +128,10 @@ export function MyActivityPage() {
         <button
           type="button"
           onClick={() => navigate('/notifikasi')}
-          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0EA5E9] transition-colors"
+          className="motion-card glass-surface rounded-2xl p-4 text-left hover:border-[#0284C7] transition-colors"
         >
           <p className="text-xs text-slate-500 dark:text-slate-400">Notifikasi Terakhir</p>
-          <p className="text-2xl font-bold text-[#0EA5E9] mt-1 tabular-nums">
+          <p className="text-2xl font-bold text-[#0284C7] mt-1 tabular-nums">
             {data?.unreadNotifications.length ?? 0}
           </p>
         </button>
@@ -141,12 +141,12 @@ export function MyActivityPage() {
         <GlassCard className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FileCheck2 className="w-4 h-4 text-[#0EA5E9]" /> Proposal Kegiatan Pribadi
+              <FileCheck2 className="w-4 h-4 text-[#0284C7]" /> Proposal Kegiatan Pribadi
             </h2>
             <button
               type="button"
               onClick={() => navigate('/proposal/baru')}
-              className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+              className="text-xs font-semibold text-[#0284C7] hover:underline"
             >
               + Ajukan Baru
             </button>
@@ -180,12 +180,12 @@ export function MyActivityPage() {
         <GlassCard className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ClipboardCheck className="w-4 h-4 text-[#0EA5E9]" /> Laporan Kegiatan Lapangan (LKL)
+              <ClipboardCheck className="w-4 h-4 text-[#0284C7]" /> Laporan Kegiatan Lapangan (LKL)
             </h2>
             <button
               type="button"
               onClick={() => navigate('/laporan-kegiatan/baru')}
-              className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+              className="text-xs font-semibold text-[#0284C7] hover:underline"
             >
               + Buat LKL
             </button>
@@ -221,12 +221,12 @@ export function MyActivityPage() {
         <GlassCard className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ListTodo className="w-4 h-4 text-[#0EA5E9]" /> Tugas Saya Terkini
+              <ListTodo className="w-4 h-4 text-[#0284C7]" /> Tugas Saya Terkini
             </h2>
             <button
               type="button"
               onClick={() => navigate('/tugas-saya')}
-              className="text-xs font-semibold text-[#0EA5E9] hover:underline"
+              className="text-xs font-semibold text-[#0284C7] hover:underline"
             >
               Buka Semua Tugas
             </button>
@@ -256,7 +256,7 @@ export function MyActivityPage() {
 
         <GlassCard className="p-5 space-y-3">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <History className="w-4 h-4 text-[#0EA5E9]" /> Jejak Aktivitas Akun Saya
+            <History className="w-4 h-4 text-[#0284C7]" /> Jejak Aktivitas Akun Saya
           </h2>
           {!data || data.recentActions.length === 0 ? (
             <EmptyState
@@ -293,7 +293,7 @@ export function MyActivityPage() {
       {data && data.unreadNotifications.length > 0 && (
         <GlassCard className="p-5 space-y-3">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Bell className="w-4 h-4 text-[#0EA5E9]" /> Pemberitahuan Terkait
+            <Bell className="w-4 h-4 text-[#0284C7]" /> Pemberitahuan Terkait
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {data.unreadNotifications.slice(0, 4).map((n) => (
@@ -301,7 +301,7 @@ export function MyActivityPage() {
                 key={n.id}
                 type="button"
                 onClick={() => navigate(n.target_path || '/notifikasi')}
-                className="text-left rounded-xl border border-slate-200 dark:border-slate-800 p-3 hover:border-[#0EA5E9] transition-colors"
+                className="text-left rounded-xl border border-slate-200 dark:border-slate-800 p-3 hover:border-[#0284C7] transition-colors"
               >
                 <p className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{n.message}</p>

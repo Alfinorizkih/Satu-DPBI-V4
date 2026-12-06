@@ -6,6 +6,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import { PRIVATE_STORAGE_DIR } from './db';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { csvSafeCell, renderEmailTemplate, ROLE_LABELS, validateEmailTemplatePlaceholders } from '../src/lib/rbac';
+import {
+  determineEligibleInactiveMilestone,
+  shouldSendNotificationEmailForCategory,
+} from '../src/lib/documentVerify';
 import type { EmailAttachmentRecord, RoleCode } from '../src/lib/types';
 
 export interface AudienceFilter {
@@ -56,6 +60,98 @@ export function getEmailRuntimeStatus(): {
 
 function isValidEmailAddress(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+export interface SmtpVerificationSnapshot {
+  ok: boolean;
+  smtpConfigured: boolean;
+  deliveryMode: 'smtp_live' | 'sandbox_outbox';
+  host: string | null;
+  port: number;
+  secure: boolean;
+  senderAddress: string;
+  latencyMs: number;
+  error: string | null;
+  checkedAt: string;
+}
+
+let lastSmtpVerification: SmtpVerificationSnapshot | null = null;
+
+export function getLastSmtpVerificationSnapshot(): SmtpVerificationSnapshot | null {
+  return lastSmtpVerification;
+}
+
+export async function verifySmtpConnection(): Promise<SmtpVerificationSnapshot> {
+  const runtime = getEmailRuntimeStatus();
+  const host = (process.env.SMTP_HOST || '').trim() || null;
+  const port = Number(process.env.SMTP_PORT || 587) || 587;
+  const secure = process.env.SMTP_SECURE === 'true';
+  const checkedAt = new Date().toISOString();
+
+  if (!runtime.smtpConfigured || !host) {
+    const snap: SmtpVerificationSnapshot = {
+      ok: false,
+      smtpConfigured: false,
+      deliveryMode: 'sandbox_outbox',
+      host: null,
+      port,
+      secure,
+      senderAddress: runtime.senderAddress,
+      latencyMs: 0,
+      error: 'Variabel SMTP_HOST belum dikonfigurasi pada server.',
+      checkedAt,
+    };
+    lastSmtpVerification = snap;
+    return snap;
+  }
+
+  const startedAt = Date.now();
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      connectionTimeout: 10_000,
+      greetingTimeout: 8_000,
+      socketTimeout: 10_000,
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASS
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          : undefined,
+    });
+    await transporter.verify();
+    const snap: SmtpVerificationSnapshot = {
+      ok: true,
+      smtpConfigured: true,
+      deliveryMode: 'smtp_live',
+      host,
+      port,
+      secure,
+      senderAddress: runtime.senderAddress,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      error: null,
+      checkedAt,
+    };
+    lastSmtpVerification = snap;
+    return snap;
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Gagal terhubung ke server SMTP.';
+    const safeMsg = rawMsg.replace(/pass[^\s]*/gi, '[TERLINDUNGI]').slice(0, 240);
+    const snap: SmtpVerificationSnapshot = {
+      ok: false,
+      smtpConfigured: true,
+      deliveryMode: 'smtp_live',
+      host,
+      port,
+      secure,
+      senderAddress: runtime.senderAddress,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      error: safeMsg,
+      checkedAt,
+    };
+    lastSmtpVerification = snap;
+    return snap;
+  }
 }
 
 export function resolveEmailAttachmentsForOwner(
@@ -273,7 +369,7 @@ function buildTemplateVars(
   },
   db?: DatabaseSync
 ): Record<string, string> {
-  const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+  const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
   const ref = meta?.referenceCode || campaignId.slice(0, 8).toUpperCase();
   const baseLink = meta?.tautan || appUrl;
   let unreadNotifCount = meta?.jumlahNotifikasi !== undefined ? String(meta.jumlahNotifikasi) : '0';
@@ -298,12 +394,15 @@ function buildTemplateVars(
     nomor_anggota: r.nomorAnggota || '—',
     nomor_surat: meta?.nomorSurat || ref,
     nomor_pengajuan: meta?.nomorPengajuan || ref,
+    nomor_dokumen: meta?.nomorSurat || meta?.referenceCode || ref,
     nama_program: meta?.namaProgram || 'Program Resmi DPBI',
+    judul_kegiatan: meta?.namaProgram || meta?.nomorPengajuan || 'Kegiatan Resmi DPBI',
     tanggal: tanggalLabel,
     tenggat: meta?.tenggat || tanggalLabel,
     tautan: baseLink,
     tautan_aktivasi: meta?.tautanAktivasi || baseLink,
     tautan_dokumen: meta?.tautanDokumen || `${appUrl}/dokumen`,
+    tautan_aksi: meta?.tautanAktivasi || meta?.tautan || baseLink,
     catatan_pemeriksa: meta?.catatanPemeriksa || '—',
     nama_pemeriksa: meta?.namaPemeriksa || 'Sekretariat Nasional DPBI',
     nama_organisasi: 'Duta Pelajar Berbudaya Indonesia (DPBI)',
@@ -327,6 +426,23 @@ function escapeHtmlEmail(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+export function sanitizeEmailHtmlFragment(rawHtml: string): string {
+  const input = String(rawHtml || '').trim();
+  if (!input) return '';
+  return input
+    .replace(/<(script|iframe|frame|frameset|object|embed|applet|svg|math|form|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<\/?(script|iframe|frame|frameset|object|embed|applet|svg|math|form|base|link|noscript)\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv\s*=[^>]*>/gi, '')
+    .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /\b(href|src|action|formaction|poster|background)\s*=\s*(["']?)\s*(?:javascript|vbscript|data\s*:\s*text\/html|data\s*:\s*image\/svg\+xml)[^"'>\s]*\2/gi,
+      '$1="#"'
+    )
+    .replace(/expression\s*\([^)]*\)/gi, '')
+    .replace(/url\s*\([^)]*\)/gi, 'none')
+    .trim();
+}
+
 function formatParagraphHtml(paragraph: string): string {
   const escaped = escapeHtmlEmail(paragraph);
   const linked = escaped.replace(
@@ -336,11 +452,63 @@ function formatParagraphHtml(paragraph: string): string {
   return `<p style="margin:0 0 14px 0;line-height:1.65;color:#334155;font-size:14px;">${linked.replace(/\n/g, '<br/>')}</p>`;
 }
 
-export function wrapBrandedEmailShell(subject: string, innerHtml: string, preheader?: string): string {
-  const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+export interface BrandedEmailShellOptions {
+  preheader?: string;
+  headline?: string;
+  subheadline?: string;
+  dataRows?: { label: string; value: string }[];
+  ctaLabel?: string;
+  ctaUrl?: string;
+  helpNote?: string;
+}
+
+export function wrapBrandedEmailShell(
+  subject: string,
+  innerHtml: string,
+  preheaderOrOptions?: string | BrandedEmailShellOptions
+): string {
+  const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
   const logoSatuUrl = `${appUrl}/assets/aistudio/icon-utama_7bb14cc7.png`;
   const logoDpbiUrl = `${appUrl}/assets/aistudio/logotp_bf31c116.png`;
-  const preheaderText = (preheader || `${subject} — Informasi resmi SATU DPBI.`).slice(0, 140);
+  const opts: BrandedEmailShellOptions =
+    typeof preheaderOrOptions === 'string'
+      ? { preheader: preheaderOrOptions }
+      : preheaderOrOptions || {};
+  const headline = (opts.headline || subject).trim();
+  const subheadline = (
+    opts.subheadline || 'Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia'
+  ).trim();
+  const preheaderText = (opts.preheader || `${headline} — Informasi resmi SATU DPBI.`).slice(0, 140);
+  const year = new Date().getFullYear();
+
+  const dataBoxHtml =
+    opts.dataRows && opts.dataRows.length > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0 6px 0;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
+           ${opts.dataRows
+             .map(
+               (row) => `<tr>
+                 <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-size:12px;font-weight:700;color:#475569;width:38%;vertical-align:top;">${escapeHtmlEmail(row.label)}</td>
+                 <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:600;color:#0F172A;vertical-align:top;">${escapeHtmlEmail(row.value)}</td>
+               </tr>`
+             )
+             .join('')}
+         </table>`
+      : '';
+
+  const ctaHtml =
+    opts.ctaLabel && opts.ctaUrl
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 12px 0;">
+           <tr>
+             <td style="border-radius:10px;background-color:#0284C7;">
+               <a href="${escapeHtmlEmail(opts.ctaUrl)}" style="display:inline-block;padding:12px 22px;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">${escapeHtmlEmail(opts.ctaLabel)}</a>
+             </td>
+           </tr>
+         </table>`
+      : '';
+
+  const helpNoteHtml = opts.helpNote
+    ? `<p style="margin:14px 0 0 0;font-size:12px;line-height:1.55;color:#64748B;">${escapeHtmlEmail(opts.helpNote)}</p>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -349,64 +517,86 @@ export function wrapBrandedEmailShell(subject: string, innerHtml: string, prehea
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${escapeHtmlEmail(subject)}</title>
 </head>
-<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:Inter,'Segoe UI',Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:'Segoe UI',Inter,Arial,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${escapeHtmlEmail(preheaderText)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
     <tr>
-      <td style="background-color:#0F172A;color:#FFFFFF;padding:20px 24px;border-bottom:3px solid #0EA5E9;">
+      <td style="background-color:#0F172A;color:#FFFFFF;padding:22px 24px 18px 24px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="vertical-align:middle;padding-bottom:14px;">
+            <td style="vertical-align:middle;padding-bottom:16px;">
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="40" style="display:block;height:40px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
+                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
                   </td>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
+                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="36" style="display:block;height:36px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
                   </td>
                 </tr>
               </table>
             </td>
-            <td style="text-align:right;vertical-align:middle;padding-bottom:14px;">
-              <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
+            <td style="text-align:right;vertical-align:middle;padding-bottom:16px;">
+              <span style="display:inline-block;padding:4px 10px;border-radius:6px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
             </td>
           </tr>
           <tr>
             <td colspan="2" style="vertical-align:top;">
-              <h1 style="margin:0;font-size:18px;line-height:1.35;font-weight:700;color:#FFFFFF;">${escapeHtmlEmail(subject)}</h1>
+              <h1 style="margin:0 0 6px 0;font-size:20px;line-height:1.3;font-weight:700;color:#FFFFFF;">${escapeHtmlEmail(headline)}</h1>
+              <p style="margin:0;font-size:12px;line-height:1.5;color:#94A3B8;">${escapeHtmlEmail(subheadline)}</p>
             </td>
           </tr>
         </table>
       </td>
     </tr>
     <tr>
-      <td style="padding:24px;color:#334155;font-size:14px;line-height:1.65;">
-        ${innerHtml}
+      <td style="background-color:#0F172A;padding:0 20px 0 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-top-left-radius:14px;border-top-right-radius:14px;border:1px solid #E2E8F0;border-bottom:none;">
+          <tr>
+            <td style="padding:18px 22px 2px 22px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0284C7;">
+              Informasi Resmi SATU DPBI
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
     <tr>
-      <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 24px;">
+      <td style="background-color:#F8FAFC;padding:0 20px 22px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-bottom-left-radius:14px;border-bottom-right-radius:14px;border:1px solid #E2E8F0;border-top:none;">
+          <tr>
+            <td style="padding:10px 22px 22px 22px;color:#334155;font-size:14px;line-height:1.65;">
+              ${innerHtml}
+              ${dataBoxHtml}
+              ${ctaHtml}
+              ${helpNoteHtml}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color:#0F172A;color:#CBD5E1;padding:20px 24px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="padding-bottom:10px;">
-              <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Didukung oleh</p>
+            <td style="padding-bottom:12px;">
+              <p style="margin:0 0 8px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;">Didukung oleh</p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:2px;" />
+                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:2px;" />
                   </td>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:3px 7px;" />
+                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:3px 7px;" />
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="font-size:11px;color:#64748B;line-height:1.55;">
-              <strong style="color:#0F172A;">SATU DPBI</strong> — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia<br/>
-              Satu Sistem, Satu Data, Satu Koordinasi · <a href="${escapeHtmlEmail(appUrl)}" style="color:#0EA5E9;text-decoration:none;">${escapeHtmlEmail(appUrl)}</a>
+            <td style="font-size:11px;color:#94A3B8;line-height:1.6;">
+              <strong style="color:#FFFFFF;">SATU DPBI</strong> — Duta Pelajar Berbudaya Indonesia<br/>
+              Berbudaya, Bergerak, dan Berdampak Untuk Negeri · &copy; ${year} Duta Pelajar Berbudaya Indonesia · <a href="${escapeHtmlEmail(appUrl)}" style="color:#38BDF8;text-decoration:none;">${escapeHtmlEmail(appUrl)}</a><br/>
+              <span style="color:#64748B;">Email ini dikirim otomatis oleh sistem SATU DPBI. Demi keamanan akun, jangan pernah membagikan kata sandi, kode OTP, atau tautan aktivasi pribadi kepada siapa pun.</span>
             </td>
           </tr>
         </table>
@@ -417,13 +607,17 @@ export function wrapBrandedEmailShell(subject: string, innerHtml: string, prehea
 </html>`;
 }
 
-export function wrapBrandedEmailHtml(subject: string, bodyText: string, preheader?: string): string {
+export function wrapBrandedEmailHtml(
+  subject: string,
+  bodyText: string,
+  preheaderOrOptions?: string | BrandedEmailShellOptions
+): string {
   const paragraphs = bodyText
     .split(/\n{2,}/)
     .filter((p) => p.trim().length > 0)
     .map(formatParagraphHtml)
     .join('');
-  return wrapBrandedEmailShell(subject, paragraphs || formatParagraphHtml(bodyText), preheader);
+  return wrapBrandedEmailShell(subject, paragraphs || formatParagraphHtml(bodyText), preheaderOrOptions);
 }
 
 export type EmailDispatchStatus =
@@ -446,14 +640,14 @@ async function dispatchSingleEmail(
   error?: string;
 }> {
   const runtime = getEmailRuntimeStatus();
-  const trimmedHtml = (bodyHtml || '').trim();
-  const effectiveHtml = !trimmedHtml
+  const safeHtml = bodyHtml ? sanitizeEmailHtmlFragment(bodyHtml) : '';
+  const effectiveHtml = !safeHtml
     ? wrapBrandedEmailHtml(subject, bodyText)
-    : /<!doctype\s+html/i.test(trimmedHtml) && trimmedHtml.includes('logotp_bf31c116.png') && trimmedHtml.includes('Didukung oleh')
-    ? trimmedHtml
-    : /<!doctype\s+html/i.test(trimmedHtml)
+    : /<!doctype\s+html/i.test(safeHtml) && safeHtml.includes('logotp_bf31c116.png') && safeHtml.includes('Didukung oleh')
+    ? safeHtml
+    : /<!doctype\s+html/i.test(safeHtml)
     ? wrapBrandedEmailHtml(subject, bodyText)
-    : wrapBrandedEmailShell(subject, trimmedHtml);
+    : wrapBrandedEmailShell(subject, safeHtml);
   if (!runtime.smtpConfigured) {
     return {
       ok: true,
@@ -514,26 +708,105 @@ async function dispatchSingleEmail(
   }
 }
 
+export function formatJakartaTimestamp(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return `${new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d)} WIB`;
+  } catch {
+    return iso;
+  }
+}
+
+export function computeRetryBackoffIso(attempt: number, nowMs = Date.now(), baseDelayMs = 60_000): string {
+  const safeAttempt = Math.max(1, attempt);
+  const delayMs = Math.min(15 * 60_000, baseDelayMs * Math.pow(2, safeAttempt - 1));
+  return new Date(nowMs + delayMs).toISOString();
+}
+
+export function isCampaignDueForExecution(
+  row: {
+    status: string;
+    scheduled_at?: string | null;
+    next_retry_at?: string | null;
+    cancelled_at?: string | null;
+    paused?: number | null;
+  },
+  nowIso: string
+): boolean {
+  if (row.cancelled_at || row.status === 'dibatalkan' || Number(row.paused || 0) === 1) {
+    return false;
+  }
+  const nowMs = Date.parse(nowIso);
+  if (Number.isNaN(nowMs)) return false;
+  if (row.status === 'terjadwal') {
+    if (!row.scheduled_at) return false;
+    const schedMs = Date.parse(String(row.scheduled_at));
+    return !Number.isNaN(schedMs) && schedMs <= nowMs;
+  }
+  if (row.status === 'menunggu_percobaan_ulang') {
+    if (!row.next_retry_at) return true;
+    const retryMs = Date.parse(String(row.next_retry_at));
+    return Number.isNaN(retryMs) || retryMs <= nowMs;
+  }
+  return row.status === 'sedang_dikirim' || row.status === 'dalam_antrean';
+}
+
 export async function processQueuedCampaignChunk(
   db: DatabaseSync,
   campaignId: string,
-  chunkSize = 15
+  chunkSize = 15,
+  options?: { nowIso?: string }
 ): Promise<{ processed: number; remaining: number; status: string }> {
   const startedAt = Date.now();
+  const nowRefIso = options?.nowIso || new Date().toISOString();
   const cmp = db.prepare('SELECT * FROM email_campaigns WHERE id = ?').get(campaignId) as Record<string, unknown> | undefined;
   if (!cmp) {
     return { processed: 0, remaining: 0, status: 'tidak_ditemukan' };
   }
   if (Number(cmp.paused || 0) === 1 || cmp.cancelled_at || String(cmp.status) === 'dibatalkan') {
-    const rem = (db.prepare("SELECT COUNT(*) AS c FROM email_queue WHERE campaign_id = ? AND queue_status = 'dalam_antrean'").get(campaignId) as { c: number }).c;
+    const rem = (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM email_queue WHERE campaign_id = ? AND queue_status IN ('dalam_antrean', 'menunggu_percobaan_ulang')")
+        .get(campaignId) as { c: number }
+    ).c;
     return { processed: 0, remaining: rem, status: String(cmp.status) };
   }
 
   const pendingItems = db
-    .prepare("SELECT * FROM email_queue WHERE campaign_id = ? AND queue_status = 'dalam_antrean' ORDER BY created_at ASC LIMIT ?")
-    .all(campaignId, chunkSize) as Record<string, unknown>[];
+    .prepare(
+      `SELECT * FROM email_queue
+       WHERE campaign_id = ?
+         AND (
+           queue_status = 'dalam_antrean'
+           OR (queue_status = 'menunggu_percobaan_ulang' AND (next_retry_at IS NULL OR next_retry_at <= ?))
+         )
+       ORDER BY created_at ASC LIMIT ?`
+    )
+    .all(campaignId, nowRefIso, chunkSize) as Record<string, unknown>[];
 
   if (pendingItems.length === 0) {
+    const waitingRetry = db
+      .prepare(
+        "SELECT MIN(next_retry_at) AS next_retry, COUNT(*) AS c FROM email_queue WHERE campaign_id = ? AND queue_status = 'menunggu_percobaan_ulang'"
+      )
+      .get(campaignId) as { next_retry: string | null; c: number };
+    if (Number(waitingRetry?.c || 0) > 0) {
+      db.prepare(
+        "UPDATE email_campaigns SET status = 'menunggu_percobaan_ulang', queued_count = ?, next_retry_at = ? WHERE id = ?"
+      ).run(Number(waitingRetry.c), waitingRetry.next_retry || nowRefIso, campaignId);
+      return { processed: 0, remaining: Number(waitingRetry.c), status: 'menunggu_percobaan_ulang' };
+    }
+
     const counts = db
       .prepare(
         `SELECT
@@ -546,8 +819,8 @@ export async function processQueuedCampaignChunk(
     const failedCount = Number(counts?.fail_c ?? 0);
     const finalStatus = failedCount > 0 && sentCount === 0 ? 'gagal' : failedCount > 0 ? 'sebagian_gagal' : 'terkirim';
     db.prepare(
-      'UPDATE email_campaigns SET status = ?, sent_count = ?, failed_count = ?, queued_count = 0, sent_at = COALESCE(sent_at, ?) WHERE id = ?'
-    ).run(finalStatus, sentCount, failedCount, new Date().toISOString(), campaignId);
+      'UPDATE email_campaigns SET status = ?, sent_count = ?, failed_count = ?, queued_count = 0, next_retry_at = NULL, sent_at = COALESCE(sent_at, ?) WHERE id = ?'
+    ).run(finalStatus, sentCount, failedCount, nowRefIso, campaignId);
     return { processed: 0, remaining: 0, status: finalStatus };
   }
 
@@ -558,10 +831,10 @@ export async function processQueuedCampaignChunk(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const markProcessing = db.prepare(
-    "UPDATE email_queue SET queue_status = 'sedang_diproses' WHERE id = ? AND queue_status = 'dalam_antrean'"
+    "UPDATE email_queue SET queue_status = 'sedang_diproses' WHERE id = ? AND queue_status IN ('dalam_antrean', 'menunggu_percobaan_ulang')"
   );
-  const updQueue = db.prepare(
-    'UPDATE email_queue SET queue_status = ?, attempts = attempts + 1, last_error = ?, processed_at = ? WHERE id = ?'
+  const updQueueDone = db.prepare(
+    'UPDATE email_queue SET queue_status = ?, attempts = attempts + 1, next_retry_at = ?, last_error = ?, processed_at = ? WHERE id = ?'
   );
 
   // Mark selected items in-flight atomically so concurrent workers never double-send
@@ -573,9 +846,9 @@ export async function processQueuedCampaignChunk(
     }
   }
 
-  // Concurrency-controlled sub-chunks of 5 to avoid overloading mail servers
   const concurrency = 5;
   let processed = 0;
+  let lastItemError: string | null = null;
   for (let i = 0; i < claimedItems.length; i += concurrency) {
     const subChunk = claimedItems.slice(i, i + concurrency);
     const results = await Promise.all(
@@ -593,30 +866,67 @@ export async function processQueuedCampaignChunk(
     for (const { item, res } of results) {
       const now = new Date().toISOString();
       const safeBody = redactSensitiveTokenInLog(String(item.body_rendered));
-      logStmt.run(
-        crypto.randomUUID(),
-        campaignId,
-        item.recipient_user_id ? String(item.recipient_user_id) : null,
-        String(item.recipient_email),
-        String(item.recipient_name || item.recipient_email),
-        String(item.subject_rendered),
-        safeBody,
-        res.status,
-        res.mode,
-        res.mode,
-        res.error || null,
-        res.messageId || null,
-        res.ok ? now : null,
-        now
-      );
-      updQueue.run(res.ok ? 'selesai' : 'gagal', res.error || null, now, String(item.id));
+      const nextAttempt = Number(item.attempts || 0) + 1;
+      const maxAttempts = Math.max(1, Number(item.max_attempts || 3));
+      const canRetryItem = !res.ok && nextAttempt < maxAttempts;
+      if (res.error) lastItemError = res.error;
+
+      if (canRetryItem) {
+        const retryAt = computeRetryBackoffIso(nextAttempt, Date.parse(nowRefIso) || Date.now());
+        updQueueDone.run('menunggu_percobaan_ulang', retryAt, res.error || 'Pengiriman sementara gagal', null, String(item.id));
+        logStmt.run(
+          crypto.randomUUID(),
+          campaignId,
+          item.recipient_user_id ? String(item.recipient_user_id) : null,
+          String(item.recipient_email),
+          String(item.recipient_name || item.recipient_email),
+          String(item.subject_rendered),
+          safeBody,
+          'menunggu_percobaan_ulang',
+          res.mode,
+          res.mode,
+          res.error || 'Menunggu percobaan ulang otomatis',
+          res.messageId || null,
+          null,
+          now
+        );
+      } else {
+        logStmt.run(
+          crypto.randomUUID(),
+          campaignId,
+          item.recipient_user_id ? String(item.recipient_user_id) : null,
+          String(item.recipient_email),
+          String(item.recipient_name || item.recipient_email),
+          String(item.subject_rendered),
+          safeBody,
+          res.status,
+          res.mode,
+          res.mode,
+          res.error || null,
+          res.messageId || null,
+          res.ok ? now : null,
+          now
+        );
+        updQueueDone.run(res.ok ? 'selesai' : 'gagal', null, res.error || null, now, String(item.id));
+      }
       processed += 1;
     }
   }
 
-  const remaining = (
-    db.prepare("SELECT COUNT(*) AS c FROM email_queue WHERE campaign_id = ? AND queue_status IN ('dalam_antrean', 'sedang_diproses')").get(campaignId) as { c: number }
-  ).c;
+  const remRow = db
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN queue_status IN ('dalam_antrean', 'sedang_diproses') THEN 1 ELSE 0 END) AS immediate_rem,
+         SUM(CASE WHEN queue_status = 'menunggu_percobaan_ulang' THEN 1 ELSE 0 END) AS retry_rem,
+         MIN(CASE WHEN queue_status = 'menunggu_percobaan_ulang' THEN next_retry_at ELSE NULL END) AS min_retry_at
+       FROM email_queue WHERE campaign_id = ?`
+    )
+    .get(campaignId) as { immediate_rem: number | null; retry_rem: number | null; min_retry_at: string | null };
+
+  const immediateRemaining = Number(remRow?.immediate_rem ?? 0);
+  const retryRemaining = Number(remRow?.retry_rem ?? 0);
+  const remaining = immediateRemaining + retryRemaining;
+
   const counts = db
     .prepare(
       `SELECT
@@ -629,8 +939,10 @@ export async function processQueuedCampaignChunk(
   const failedCount = Number(counts?.fail_c ?? 0);
 
   const nextStatus =
-    remaining > 0
+    immediateRemaining > 0
       ? 'sedang_dikirim'
+      : retryRemaining > 0
+      ? 'menunggu_percobaan_ulang'
       : failedCount > 0 && sentCount === 0
       ? 'gagal'
       : failedCount > 0
@@ -639,8 +951,24 @@ export async function processQueuedCampaignChunk(
 
   const elapsedMs = Date.now() - startedAt;
   db.prepare(
-    'UPDATE email_campaigns SET status = ?, sent_count = ?, failed_count = ?, queued_count = ?, processing_duration_ms = COALESCE(processing_duration_ms, 0) + ?, sent_at = COALESCE(sent_at, ?) WHERE id = ?'
-  ).run(nextStatus, sentCount, failedCount, remaining, elapsedMs, new Date().toISOString(), campaignId);
+    `UPDATE email_campaigns
+     SET status = ?, sent_count = ?, failed_count = ?, queued_count = ?,
+         next_retry_at = ?, last_error = COALESCE(?, last_error),
+         processing_duration_ms = COALESCE(processing_duration_ms, 0) + ?,
+         sent_at = CASE WHEN ? IN ('terkirim', 'sebagian_gagal') THEN COALESCE(sent_at, ?) ELSE sent_at END
+     WHERE id = ?`
+  ).run(
+    nextStatus,
+    sentCount,
+    failedCount,
+    remaining,
+    retryRemaining > 0 ? remRow.min_retry_at || computeRetryBackoffIso(1) : null,
+    lastItemError,
+    elapsedMs,
+    nextStatus,
+    nowRefIso,
+    campaignId
+  );
 
   return { processed, remaining, status: nextStatus };
 }
@@ -653,9 +981,637 @@ export function scheduleCampaignQueueTick(db: DatabaseSync, campaignId: string, 
         scheduleCampaignQueueTick(db, campaignId, delayMs);
       }
     } catch {
-      // Non-fatal background queue tick failure; remaining items can be retried via /process-next
+      // Non-fatal background queue tick failure; scheduler tick will recover
     }
   }, delayMs);
+}
+
+export function enqueueScheduledCampaign(
+  db: DatabaseSync,
+  campaignId: string,
+  nowIso = new Date().toISOString()
+): { queued: number; status: string } {
+  const cmp = db.prepare('SELECT * FROM email_campaigns WHERE id = ?').get(campaignId) as Record<string, unknown> | undefined;
+  if (!cmp) return { queued: 0, status: 'tidak_ditemukan' };
+
+  const existingCount = (
+    db.prepare('SELECT COUNT(*) AS c FROM email_queue WHERE campaign_id = ?').get(campaignId) as { c: number }
+  ).c;
+  if (existingCount > 0) {
+    return { queued: existingCount, status: String(cmp.status) };
+  }
+
+  let filter: AudienceFilter = {};
+  try {
+    filter = JSON.parse(String(cmp.audience_filter_json || '{}')) as AudienceFilter;
+  } catch {
+    filter = { mode: 'single' };
+  }
+  const resolved = resolveEmailAudience(db, filter);
+  if (resolved.recipients.length === 0) {
+    db.prepare(
+      "UPDATE email_campaigns SET status = 'gagal', queued_count = 0, last_error = ? WHERE id = ?"
+    ).run('Tidak ada alamat email penerima yang valid pada saat eksekusi jadwal.', campaignId);
+    return { queued: 0, status: 'gagal' };
+  }
+
+  const tanggalLabel = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(nowIso));
+
+  const subjectTpl = String(cmp.subject || '');
+  const bodyTpl = String(cmp.body_text || '');
+  const htmlTpl = cmp.body_html ? sanitizeEmailHtmlFragment(String(cmp.body_html)) : null;
+  const maxAttempts = Math.max(1, Number(cmp.max_attempts || 3));
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const qStmt = db.prepare(
+      `INSERT INTO email_queue
+       (id, campaign_id, recipient_user_id, recipient_email, recipient_name, subject_rendered, body_rendered, html_rendered, queue_status, attempts, max_attempts, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'dalam_antrean', 0, ?, ?)`
+    );
+    for (const r of resolved.recipients) {
+      const vars = buildTemplateVars(r, campaignId, tanggalLabel, undefined, db);
+      const subjectRendered = renderEmailTemplate(subjectTpl, vars);
+      const bodyRendered = renderEmailTemplate(bodyTpl, vars);
+      const htmlRendered = htmlTpl ? renderEmailTemplate(htmlTpl, vars, { htmlEscape: true }) : null;
+      qStmt.run(
+        crypto.randomUUID(),
+        campaignId,
+        r.userId,
+        r.email,
+        r.fullName,
+        subjectRendered,
+        bodyRendered,
+        htmlRendered,
+        maxAttempts,
+        nowIso
+      );
+    }
+    db.prepare(
+      "UPDATE email_campaigns SET status = 'sedang_dikirim', total_recipients = ?, queued_count = ?, attempts = attempts + 1 WHERE id = ?"
+    ).run(resolved.recipients.length, resolved.recipients.length, campaignId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return { queued: resolved.recipients.length, status: 'sedang_dikirim' };
+}
+
+export function rescheduleEmailCampaign(
+  db: DatabaseSync,
+  campaignId: string,
+  newScheduledAtIso: string,
+  timezone = 'Asia/Jakarta'
+): { ok: boolean; scheduledAt: string; timezone: string } {
+  const parsed = Date.parse(newScheduledAtIso);
+  if (Number.isNaN(parsed)) {
+    throw new Error('Format waktu penjadwalan baru tidak valid.');
+  }
+  const cmp = db.prepare('SELECT id, status FROM email_campaigns WHERE id = ?').get(campaignId) as
+    | { id: string; status: string }
+    | undefined;
+  if (!cmp) {
+    throw new Error('Kampanye email tidak ditemukan.');
+  }
+  if (['terkirim', 'dibatalkan'].includes(cmp.status)) {
+    throw new Error('Kampanye yang sudah terkirim atau dibatalkan tidak dapat dijadwalkan ulang.');
+  }
+  const canonicalIso = new Date(parsed).toISOString();
+  db.prepare(
+    `UPDATE email_campaigns
+     SET status = 'terjadwal', scheduled_at = ?, timezone = ?, paused = 0,
+         next_retry_at = NULL, locked_by = NULL, locked_at = NULL, cancelled_at = NULL, last_error = NULL
+     WHERE id = ?`
+  ).run(canonicalIso, timezone || 'Asia/Jakarta', campaignId);
+  return { ok: true, scheduledAt: canonicalIso, timezone: timezone || 'Asia/Jakarta' };
+}
+
+export function updateScheduledCampaign(
+  db: DatabaseSync,
+  campaignId: string,
+  patch: {
+    title?: string;
+    templateId?: string | null;
+    subject?: string;
+    bodyText?: string;
+    bodyHtml?: string | null;
+    audienceFilter?: AudienceFilter;
+    resolvedRecipientCount?: number;
+    attachmentFiles?: { fileId: string; fileName: string; mimeType: string; sizeBytes: number }[];
+    updatedBy?: string;
+    paused?: boolean;
+    scheduledAt?: string | null;
+    timezone?: string;
+  }
+): {
+  ok: boolean;
+  status: string;
+  scheduledAt: string | null;
+  totalRecipients: number;
+  paused: boolean;
+} {
+  const existing = db.prepare('SELECT * FROM email_campaigns WHERE id = ?').get(campaignId) as
+    | Record<string, unknown>
+    | undefined;
+  if (!existing) {
+    throw new Error('Kampanye email tidak ditemukan.');
+  }
+  const currentStatus = String(existing.status || '');
+  if (!['draft', 'terjadwal', 'gagal', 'menunggu_percobaan_ulang', 'dibatalkan'].includes(currentStatus)) {
+    throw new Error('Kampanye yang sudah terkirim atau sedang diproses tidak dapat diubah.');
+  }
+
+  const nextTitle = patch.title !== undefined ? patch.title.trim() : String(existing.title || '');
+  const nextTemplateId =
+    patch.templateId !== undefined ? (patch.templateId ? patch.templateId.trim() : null) : (existing.template_id ? String(existing.template_id) : null);
+  const nextSubject = patch.subject !== undefined ? patch.subject.trim() : String(existing.subject || '');
+  const nextBodyText = patch.bodyText !== undefined ? patch.bodyText.trim() : String(existing.body_text || '');
+  const nextBodyHtml =
+    patch.bodyHtml !== undefined
+      ? patch.bodyHtml
+        ? sanitizeEmailHtmlFragment(patch.bodyHtml)
+        : null
+      : existing.body_html
+      ? sanitizeEmailHtmlFragment(String(existing.body_html))
+      : null;
+
+  if (!nextTitle || !nextSubject || !nextBodyText) {
+    throw new Error('Judul, subjek, dan isi pesan kampanye wajib diisi.');
+  }
+
+  const subCheck = validateEmailTemplatePlaceholders(nextSubject);
+  const bodyCheck = validateEmailTemplatePlaceholders(nextBodyText);
+  const htmlCheck = nextBodyHtml
+    ? validateEmailTemplatePlaceholders(nextBodyHtml)
+    : { valid: true, invalidVariables: [], unclosedBraces: false };
+  if (!subCheck.valid || !bodyCheck.valid || !htmlCheck.valid) {
+    const bad = [...subCheck.invalidVariables, ...bodyCheck.invalidVariables, ...htmlCheck.invalidVariables];
+    throw new Error(
+      bad.length > 0
+        ? `Variabel templat tidak valid: ${bad.map((v) => `{{${v}}}`).join(', ')}.`
+        : 'Format tanda kurung kurawal {{variabel}} pada templat belum tertutup dengan benar.'
+    );
+  }
+
+  let nextAudienceJson = String(existing.audience_filter_json || '{"mode":"single"}');
+  let nextTotalRecipients = Number(existing.total_recipients || 0);
+  if (patch.audienceFilter !== undefined) {
+    const resolvedCount =
+      patch.resolvedRecipientCount !== undefined
+        ? patch.resolvedRecipientCount
+        : resolveEmailAudience(db, patch.audienceFilter).recipients.length;
+    if (resolvedCount === 0) {
+      throw new Error('Target penerima tidak boleh kosong. Pastikan minimal 1 alamat email valid.');
+    }
+    nextAudienceJson = JSON.stringify(patch.audienceFilter);
+    nextTotalRecipients = resolvedCount;
+  }
+
+  let nextScheduledAt = existing.scheduled_at ? String(existing.scheduled_at) : null;
+  let nextStatus = currentStatus;
+  if (patch.scheduledAt !== undefined) {
+    if (patch.scheduledAt === null || patch.scheduledAt.trim() === '') {
+      nextScheduledAt = null;
+      if (nextStatus === 'terjadwal') nextStatus = 'draft';
+    } else {
+      const parsed = Date.parse(patch.scheduledAt);
+      if (Number.isNaN(parsed)) {
+        throw new Error('Format waktu penjadwalan tidak valid.');
+      }
+      nextScheduledAt = new Date(parsed).toISOString();
+      nextStatus = 'terjadwal';
+    }
+  }
+
+  const nextPaused =
+    patch.paused !== undefined
+      ? patch.paused
+        ? 1
+        : 0
+      : ['terjadwal', 'draft'].includes(nextStatus) && patch.scheduledAt !== undefined
+      ? 0
+      : Number(existing.paused || 0);
+
+  const nextTimezone = (patch.timezone || String(existing.timezone || 'Asia/Jakarta')).trim() || 'Asia/Jakarta';
+  const now = new Date().toISOString();
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `UPDATE email_campaigns
+       SET title = ?, template_id = ?, subject = ?, body_text = ?, body_html = ?,
+           audience_filter_json = ?, total_recipients = ?,
+           scheduled_at = ?, timezone = ?, status = ?, paused = ?,
+           cancelled_at = CASE WHEN ? = 'terjadwal' THEN NULL ELSE cancelled_at END,
+           next_retry_at = CASE WHEN ? IN ('terjadwal', 'draft') THEN NULL ELSE next_retry_at END,
+           last_error = CASE WHEN ? IN ('terjadwal', 'draft') THEN NULL ELSE last_error END
+       WHERE id = ?`
+    ).run(
+      nextTitle,
+      nextTemplateId,
+      nextSubject,
+      nextBodyText,
+      nextBodyHtml,
+      nextAudienceJson,
+      nextTotalRecipients,
+      nextScheduledAt,
+      nextTimezone,
+      nextStatus,
+      nextPaused,
+      nextStatus,
+      nextStatus,
+      nextStatus,
+      campaignId
+    );
+
+    if (patch.attachmentFiles !== undefined) {
+      db.prepare("DELETE FROM email_attachments WHERE owner_type = 'campaign' AND owner_id = ?").run(campaignId);
+      if (patch.attachmentFiles.length > 0) {
+        const attStmt = db.prepare(
+          `INSERT INTO email_attachments (id, owner_type, owner_id, file_id, file_name, mime_type, size_bytes, uploaded_by, created_at)
+           VALUES (?, 'campaign', ?, ?, ?, ?, ?, ?, ?)`
+        );
+        for (const f of patch.attachmentFiles) {
+          attStmt.run(
+            crypto.randomUUID(),
+            campaignId,
+            f.fileId,
+            f.fileName,
+            f.mimeType,
+            f.sizeBytes,
+            patch.updatedBy || String(existing.created_by || 'system'),
+            now
+          );
+        }
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return {
+    ok: true,
+    status: nextStatus,
+    scheduledAt: nextScheduledAt,
+    totalRecipients: nextTotalRecipients,
+    paused: Boolean(nextPaused),
+  };
+}
+
+export function deleteEmailCampaign(db: DatabaseSync, campaignId: string): { ok: boolean; title: string } {
+  const existing = db.prepare('SELECT id, title, status, locked_by, locked_at FROM email_campaigns WHERE id = ?').get(campaignId) as
+    | { id: string; title: string; status: string; locked_by: string | null; locked_at: string | null }
+    | undefined;
+  if (!existing) {
+    throw new Error('Kampanye email tidak ditemukan.');
+  }
+  if (existing.status === 'terkirim') {
+    throw new Error('Riwayat kampanye yang sudah terkirim tidak dapat dihapus demi keutuhan jejak audit.');
+  }
+  if (existing.status === 'sedang_dikirim') {
+    throw new Error('Hentikan atau batalkan kampanye yang sedang dikirim sebelum menghapusnya.');
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare("DELETE FROM email_attachments WHERE owner_type = 'campaign' AND owner_id = ?").run(campaignId);
+    db.prepare('DELETE FROM email_queue WHERE campaign_id = ?').run(campaignId);
+    db.prepare('DELETE FROM email_logs WHERE campaign_id = ?').run(campaignId);
+    db.prepare('DELETE FROM email_campaigns WHERE id = ?').run(campaignId);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { ok: true, title: existing.title };
+}
+
+interface SchedulerRuntimeState {
+  running: boolean;
+  intervalMs: number;
+  lastTickAt: string | null;
+  lastRecoveredStaleLocks: number;
+  lastProcessedCount: number;
+}
+
+const schedulerState: SchedulerRuntimeState = {
+  running: false,
+  intervalMs: 30_000,
+  lastTickAt: null,
+  lastRecoveredStaleLocks: 0,
+  lastProcessedCount: 0,
+};
+
+let schedulerTimer: ReturnType<typeof setInterval> | null = null;
+
+export function processScheduledContent(
+  db: DatabaseSync,
+  nowIso = new Date().toISOString()
+): { publishedAnnouncements: number; activatedBanners: number; expiredBanners: number } {
+  const dueAnnouncements = db
+    .prepare(
+      `SELECT id, title, body, scope, province_code, batch_id, role_targets_json
+       FROM announcements
+       WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`
+    )
+    .all(nowIso) as {
+    id: string;
+    title: string;
+    body: string;
+    scope: string;
+    province_code: string | null;
+    batch_id: string | null;
+    role_targets_json: string | null;
+  }[];
+
+  let publishedAnnouncements = 0;
+  for (const ann of dueAnnouncements) {
+    const ch = db
+      .prepare("UPDATE announcements SET status = 'terbit', published_at = ? WHERE id = ? AND status = 'terjadwal'")
+      .run(nowIso, ann.id);
+    if (Number(ch.changes ?? 0) === 0) continue;
+    publishedAnnouncements += 1;
+    let cleanRoles: string[] = [];
+    try {
+      const parsed = JSON.parse(String(ann.role_targets_json || '[]'));
+      if (Array.isArray(parsed)) cleanRoles = parsed.map(String).filter(Boolean);
+    } catch {
+      cleanRoles = [];
+    }
+    const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
+    const fanParams: string[] = [];
+    if (cleanRoles.length > 0) {
+      conds.push(`role IN (${cleanRoles.map(() => '?').join(',')})`);
+      fanParams.push(...cleanRoles);
+    }
+    if (ann.province_code) {
+      conds.push('province_code = ?');
+      fanParams.push(ann.province_code);
+    }
+    if (ann.batch_id && ann.scope !== 'nasional') {
+      conds.push('batch_id = ?');
+      fanParams.push(ann.batch_id);
+    }
+    const targets = db
+      .prepare(`SELECT id FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
+      .all(...fanParams) as { id: string }[];
+    const notifStmt = db.prepare(
+      `INSERT OR IGNORE INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
+       VALUES (?, ?, ?, ?, 'Pengumuman', '/pengumuman', 0, ?, ?)`
+    );
+    for (const t of targets) {
+      notifStmt.run(
+        crypto.randomUUID(),
+        t.id,
+        `Pengumuman: ${ann.title.slice(0, 90)}`,
+        ann.body.slice(0, 180),
+        nowIso,
+        `ann:${ann.id}:${t.id}`
+      );
+    }
+  }
+
+  const activatedBanners = Number(
+    db
+      .prepare(
+        `UPDATE public_banners
+         SET status = 'aktif', updated_at = ?
+         WHERE status = 'terjadwal'
+           AND (starts_at IS NULL OR starts_at <= ?)
+           AND (ends_at IS NULL OR ends_at >= ?)`
+      )
+      .run(nowIso, nowIso, nowIso).changes ?? 0
+  );
+
+  const expiredBanners = Number(
+    db
+      .prepare(
+        `UPDATE public_banners
+         SET status = 'kedaluwarsa', updated_at = ?
+         WHERE status = 'aktif'
+           AND ends_at IS NOT NULL AND ends_at < ?`
+      )
+      .run(nowIso, nowIso).changes ?? 0
+  );
+
+  return { publishedAnnouncements, activatedBanners, expiredBanners };
+}
+
+export async function runEmailSchedulerTick(
+  db: DatabaseSync,
+  options?: { nowIso?: string; workerId?: string; staleLockMs?: number }
+): Promise<{
+  checked: number;
+  started: number;
+  processed: number;
+  recoveredStaleLocks: number;
+  tickAt: string;
+}> {
+  const nowIso = options?.nowIso || new Date().toISOString();
+  const nowMs = Date.parse(nowIso) || Date.now();
+  const workerId = options?.workerId || `worker-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
+  const staleCutoffIso = new Date(nowMs - (options?.staleLockMs ?? 5 * 60_000)).toISOString();
+
+  // 0. Publish due scheduled announcements & banners
+  try {
+    processScheduledContent(db, nowIso);
+  } catch {
+    // Non-fatal scheduled content promotion error
+  }
+
+  // 1. Startup / stale-lock recovery
+  const staleRes = db
+    .prepare(
+      `UPDATE email_campaigns
+       SET locked_by = NULL, locked_at = NULL
+       WHERE locked_at IS NOT NULL AND locked_at < ?`
+    )
+    .run(staleCutoffIso);
+  const recoveredStaleLocks = Number(staleRes.changes ?? 0);
+  if (recoveredStaleLocks > 0) {
+    db.prepare(
+      `UPDATE email_queue
+       SET queue_status = 'dalam_antrean'
+       WHERE queue_status = 'sedang_diproses'
+         AND campaign_id IN (SELECT id FROM email_campaigns WHERE locked_by IS NULL AND status IN ('sedang_dikirim', 'dalam_antrean'))`
+    ).run();
+  }
+
+  // 2. Find due scheduled, retrying, or active queued campaigns
+  const candidates = db
+    .prepare(
+      `SELECT id, status, scheduled_at, next_retry_at, cancelled_at, paused
+       FROM email_campaigns
+       WHERE cancelled_at IS NULL
+         AND COALESCE(paused, 0) = 0
+         AND (
+           (status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?)
+           OR (status = 'menunggu_percobaan_ulang' AND (next_retry_at IS NULL OR next_retry_at <= ?))
+           OR status IN ('sedang_dikirim', 'dalam_antrean')
+         )
+       ORDER BY COALESCE(scheduled_at, created_at) ASC
+       LIMIT 8`
+    )
+    .all(nowIso, nowIso) as {
+    id: string;
+    status: string;
+    scheduled_at: string | null;
+    next_retry_at: string | null;
+    cancelled_at: string | null;
+    paused: number | null;
+  }[];
+
+  let started = 0;
+  let processed = 0;
+  for (const row of candidates) {
+    if (!isCampaignDueForExecution(row, nowIso)) continue;
+
+    // Atomic distributed/process lock
+    const lockRes = db
+      .prepare(
+        `UPDATE email_campaigns
+         SET locked_by = ?, locked_at = ?
+         WHERE id = ? AND (locked_by IS NULL OR locked_at < ?)`
+      )
+      .run(workerId, nowIso, row.id, staleCutoffIso);
+    if (Number(lockRes.changes ?? 0) === 0) continue;
+
+    try {
+      if (row.status === 'terjadwal') {
+        const enq = enqueueScheduledCampaign(db, row.id, nowIso);
+        if (enq.queued === 0) {
+          continue;
+        }
+        started += 1;
+      }
+
+      for (let round = 0; round < 4; round += 1) {
+        const chunk = await processQueuedCampaignChunk(db, row.id, 25, { nowIso });
+        processed += chunk.processed;
+        if (chunk.remaining === 0 || chunk.status !== 'sedang_dikirim') {
+          break;
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 240) : 'Kesalahan penjadwal email';
+      const cur = db.prepare('SELECT attempts, max_attempts FROM email_campaigns WHERE id = ?').get(row.id) as
+        | { attempts: number; max_attempts: number }
+        | undefined;
+      const attempt = Number(cur?.attempts || 0) + 1;
+      const maxAtt = Math.max(1, Number(cur?.max_attempts || 3));
+      if (attempt < maxAtt) {
+        db.prepare(
+          "UPDATE email_campaigns SET status = 'menunggu_percobaan_ulang', attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?"
+        ).run(attempt, computeRetryBackoffIso(attempt, nowMs), msg, row.id);
+      } else {
+        db.prepare(
+          "UPDATE email_campaigns SET status = 'gagal', attempts = ?, last_error = ? WHERE id = ?"
+        ).run(attempt, msg, row.id);
+      }
+    } finally {
+      db.prepare('UPDATE email_campaigns SET locked_by = NULL, locked_at = NULL WHERE id = ? AND locked_by = ?').run(
+        row.id,
+        workerId
+      );
+    }
+  }
+
+  try {
+    await runInactiveLoginReminderSweep(db, { nowMs });
+  } catch {
+    // Non-fatal inactive reminder sweep error
+  }
+
+  schedulerState.lastTickAt = nowIso;
+  schedulerState.lastRecoveredStaleLocks = recoveredStaleLocks;
+  schedulerState.lastProcessedCount = processed;
+  return {
+    checked: candidates.length,
+    started,
+    processed,
+    recoveredStaleLocks,
+    tickAt: nowIso,
+  };
+}
+
+export function getEmailSchedulerStatus(db: DatabaseSync): {
+  running: boolean;
+  timezone: string;
+  intervalMs: number;
+  lastTickAt: string | null;
+  lastRecoveredStaleLocks: number;
+  lastProcessedCount: number;
+  scheduledCount: number;
+  dueNowCount: number;
+  processingCount: number;
+  retryingCount: number;
+  failedCount: number;
+} {
+  const nowIso = new Date().toISOString();
+  const row = db
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN status = 'terjadwal' AND cancelled_at IS NULL THEN 1 ELSE 0 END) AS scheduled_c,
+         SUM(CASE WHEN status = 'terjadwal' AND cancelled_at IS NULL AND scheduled_at IS NOT NULL AND scheduled_at <= ? THEN 1 ELSE 0 END) AS due_c,
+         SUM(CASE WHEN status IN ('dalam_antrean', 'sedang_dikirim') AND cancelled_at IS NULL THEN 1 ELSE 0 END) AS proc_c,
+         SUM(CASE WHEN status = 'menunggu_percobaan_ulang' AND cancelled_at IS NULL THEN 1 ELSE 0 END) AS retry_c,
+         SUM(CASE WHEN status = 'gagal' THEN 1 ELSE 0 END) AS fail_c
+       FROM email_campaigns`
+    )
+    .get(nowIso) as {
+    scheduled_c: number | null;
+    due_c: number | null;
+    proc_c: number | null;
+    retry_c: number | null;
+    fail_c: number | null;
+  };
+
+  return {
+    running: schedulerState.running,
+    timezone: 'Asia/Jakarta',
+    intervalMs: schedulerState.intervalMs,
+    lastTickAt: schedulerState.lastTickAt,
+    lastRecoveredStaleLocks: schedulerState.lastRecoveredStaleLocks,
+    lastProcessedCount: schedulerState.lastProcessedCount,
+    scheduledCount: Number(row?.scheduled_c ?? 0),
+    dueNowCount: Number(row?.due_c ?? 0),
+    processingCount: Number(row?.proc_c ?? 0),
+    retryingCount: Number(row?.retry_c ?? 0),
+    failedCount: Number(row?.fail_c ?? 0),
+  };
+}
+
+export function startEmailScheduler(db: DatabaseSync, intervalMs = 30_000): void {
+  if (schedulerTimer) return;
+  schedulerState.running = true;
+  schedulerState.intervalMs = Math.max(5_000, intervalMs);
+  void runEmailSchedulerTick(db, { workerId: 'startup-recovery' }).catch(() => {
+    // non-fatal startup recovery check
+  });
+  schedulerTimer = setInterval(() => {
+    void runEmailSchedulerTick(db).catch(() => {
+      // non-fatal background tick
+    });
+  }, schedulerState.intervalMs);
+  if (typeof schedulerTimer.unref === 'function') {
+    schedulerTimer.unref();
+  }
+}
+
+export function stopEmailScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
+  schedulerState.running = false;
 }
 
 export async function executeEmailCampaign(
@@ -725,6 +1681,8 @@ export async function executeEmailCampaign(
     }
   };
 
+  const safeInputBodyHtml = input.bodyHtml ? sanitizeEmailHtmlFragment(input.bodyHtml) : null;
+
   if (input.actionMode === 'save_draft' || input.actionMode === 'schedule') {
     const status = input.actionMode === 'schedule' ? 'terjadwal' : 'draft';
     db.prepare(
@@ -737,7 +1695,7 @@ export async function executeEmailCampaign(
       input.templateId || null,
       input.subject,
       input.bodyText,
-      input.bodyHtml || null,
+      safeInputBodyHtml,
       JSON.stringify(input.audienceFilter),
       runtime.deliveryMode,
       status,
@@ -777,7 +1735,7 @@ export async function executeEmailCampaign(
       input.templateId || null,
       input.subject,
       input.bodyText,
-      input.bodyHtml || null,
+      safeInputBodyHtml,
       JSON.stringify(input.audienceFilter),
       runtime.deliveryMode,
       input.recipients.length,
@@ -798,7 +1756,7 @@ export async function executeEmailCampaign(
       const vars = buildTemplateVars(r, campaignId, tanggalLabel, input, db);
       const subjectRendered = renderEmailTemplate(input.subject, vars);
       const bodyRendered = renderEmailTemplate(input.bodyText, vars);
-      const htmlRendered = input.bodyHtml ? renderEmailTemplate(input.bodyHtml, vars, { htmlEscape: true }) : null;
+      const htmlRendered = safeInputBodyHtml ? renderEmailTemplate(safeInputBodyHtml, vars, { htmlEscape: true }) : null;
       qStmt.run(crypto.randomUUID(), campaignId, r.userId, r.email, r.fullName, subjectRendered, bodyRendered, htmlRendered, now);
     }
 
@@ -837,7 +1795,7 @@ export async function executeEmailCampaign(
     input.templateId || null,
     input.subject,
     input.bodyText,
-    input.bodyHtml || null,
+    safeInputBodyHtml,
     JSON.stringify(input.audienceFilter),
     runtime.deliveryMode,
     input.recipients.length,
@@ -859,7 +1817,7 @@ export async function executeEmailCampaign(
     const vars = buildTemplateVars(r, campaignId, tanggalLabel, input, db);
     const subjectRendered = renderEmailTemplate(input.subject, vars);
     const bodyRendered = renderEmailTemplate(input.bodyText, vars);
-    const htmlRendered = input.bodyHtml ? renderEmailTemplate(input.bodyHtml, vars, { htmlEscape: true }) : null;
+    const htmlRendered = safeInputBodyHtml ? renderEmailTemplate(safeInputBodyHtml, vars, { htmlEscape: true }) : null;
     const result = await dispatchSingleEmail(r.email, subjectRendered, bodyRendered, htmlRendered, mailAttachments);
 
     if (result.ok) sentCount += 1;
@@ -942,6 +1900,37 @@ export async function sendTransactionalEmail(
   if (!isValidEmailAddress(email)) {
     return { ok: false, campaignId: '', status: 'invalid_email', mode: 'sandbox_outbox' };
   }
+  const runtime = getEmailRuntimeStatus();
+  if (input.userId) {
+    const prefRow = db
+      .prepare('SELECT * FROM notification_preferences WHERE user_id = ?')
+      .get(input.userId) as Record<string, unknown> | undefined;
+    let userPrefs: Record<string, unknown> | null = null;
+    if (prefRow) {
+      userPrefs = {
+        emailDokumen: Number(prefRow.email_dokumen ?? 1) === 1,
+        emailProposal: Number(prefRow.email_proposal ?? 1) === 1,
+        emailTugas: Number(prefRow.email_tugas ?? 1) === 1,
+        emailKegiatan: Number(prefRow.email_kegiatan ?? 1) === 1,
+        emailPengingatAktif: Number(prefRow.email_pengingat_aktif ?? 1) === 1,
+      };
+    } else {
+      const upRow = db
+        .prepare('SELECT notification_prefs_json FROM user_preferences WHERE user_id = ?')
+        .get(input.userId) as { notification_prefs_json?: string } | undefined;
+      if (upRow?.notification_prefs_json) {
+        try {
+          userPrefs = JSON.parse(String(upRow.notification_prefs_json)) as Record<string, unknown>;
+        } catch {
+          userPrefs = null;
+        }
+      }
+    }
+    if (!shouldSendNotificationEmailForCategory(input.templateCode, userPrefs)) {
+      return { ok: true, campaignId: '', status: 'dilewati_preferensi_pengguna', mode: runtime.deliveryMode };
+    }
+  }
+
   const tpl = db
     .prepare('SELECT id, subject, body_text, body_html, is_active FROM email_templates WHERE code = ? LIMIT 1')
     .get(input.templateCode) as Record<string, unknown> | undefined;
@@ -950,8 +1939,6 @@ export async function sendTransactionalEmail(
   const subject = useTpl ? String(tpl.subject) : input.fallbackSubject;
   const bodyText = useTpl ? String(tpl.body_text) : input.fallbackBody;
   const bodyHtml = useTpl && tpl.body_html ? String(tpl.body_html) : null;
-
-  const runtime = getEmailRuntimeStatus();
   const campaignId = crypto.randomUUID();
   const now = new Date().toISOString();
   const tanggalLabel = new Intl.DateTimeFormat('id-ID', {
@@ -1139,3 +2126,291 @@ export function exportCampaignLogsCsv(db: DatabaseSync, campaignId?: string): st
 
   return [header, ...lines].join('\n');
 }
+
+function getJakartaDayBoundsUtcIso(nowMs: number): { startIso: string; endIso: string; dateLabel: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(nowMs));
+  const y = parts.find((p) => p.type === 'year')?.value || '2026';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  const startUtcMs = Date.parse(`${y}-${m}-${d}T00:00:00+07:00`);
+  const endUtcMs = startUtcMs + 24 * 60 * 60 * 1000;
+  return {
+    startIso: new Date(startUtcMs).toISOString(),
+    endIso: new Date(endUtcMs).toISOString(),
+    dateLabel: `${y}-${m}-${d}`,
+  };
+}
+
+export function getInactiveReminderOverview(db: DatabaseSync, options?: { nowMs?: number }) {
+  const nowMs = options?.nowMs ?? Date.now();
+  const settingRows = db
+    .prepare("SELECT key, value FROM system_settings WHERE key IN ('inactive_reminder_enabled', 'inactive_reminder_daily_limit')")
+    .all() as { key: string; value: string }[];
+  const map = new Map(settingRows.map((r) => [r.key, r.value]));
+  const enabled = map.get('inactive_reminder_enabled') !== 'false';
+  const dailyLimit = Math.max(1, Math.min(500, Number(map.get('inactive_reminder_daily_limit') ?? 50) || 50));
+
+  const { startIso, endIso } = getJakartaDayBoundsUtcIso(nowMs);
+  const sentTodayRow = db
+    .prepare('SELECT COUNT(*) AS c FROM inactive_reminder_logs WHERE sent_at >= ? AND sent_at < ?')
+    .get(startIso, endIso) as { c: number };
+  const sentToday = Number(sentTodayRow?.c ?? 0);
+
+  const logs = db
+    .prepare(
+      `SELECT l.*, u.full_name, u.role, u.last_login_at
+       FROM inactive_reminder_logs l
+       LEFT JOIN users u ON u.id = l.user_id
+       ORDER BY l.sent_at DESC
+       LIMIT 100`
+    )
+    .all() as Record<string, unknown>[];
+
+  const exclusions = db
+    .prepare(
+      `SELECT e.*, u.email, u.full_name, u.role
+       FROM inactive_reminder_exclusions e
+       LEFT JOIN users u ON u.id = e.user_id
+       ORDER BY e.created_at DESC`
+    )
+    .all() as Record<string, unknown>[];
+
+  const persCols = db.prepare('PRAGMA table_info(personnel)').all() as { name: string }[];
+  const hasPersonnelArchiveCols =
+    persCols.some((c) => c.name === 'archived_at') && persCols.some((c) => c.name === 'personnel_status');
+
+  const activeUsers = db
+    .prepare(
+      `SELECT u.id, u.email, u.full_name, u.role, u.account_status, u.last_login_at,
+              np.email_pengingat_aktif,
+              CASE WHEN ex.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_excluded
+       FROM users u
+       LEFT JOIN personnel p ON p.id = u.personnel_id
+       LEFT JOIN notification_preferences np ON np.user_id = u.id
+       LEFT JOIN inactive_reminder_exclusions ex ON ex.user_id = u.id
+       WHERE u.account_status = 'aktif'
+         AND u.role != 'alumni'
+         ${hasPersonnelArchiveCols ? "AND COALESCE(p.personnel_status, 'aktif') != 'diarsipkan' AND p.archived_at IS NULL" : ''}
+       ORDER BY u.last_login_at ASC NULLS FIRST`
+    )
+    .all() as Record<string, unknown>[];
+
+  const candidates = activeUsers
+    .filter((u) => isValidEmailAddress(String(u.email || '').trim().toLowerCase()))
+    .map((u) => {
+      const uid = String(u.id);
+      const lastLoginAt = u.last_login_at ? String(u.last_login_at) : null;
+      const sentStages = lastLoginAt
+        ? (
+            db
+              .prepare(
+                "SELECT stage_days FROM inactive_reminder_logs WHERE user_id = ? AND login_anchor_at = ? AND status != 'dibatalkan_pengguna_login'"
+              )
+              .all(uid, lastLoginAt) as { stage_days: number }[]
+          ).map((r) => Number(r.stage_days))
+        : [];
+      const optedOut = Number(u.email_pengingat_aktif ?? 1) === 0;
+      const excluded = Number(u.is_excluded ?? 0) === 1 || optedOut;
+      const eligibleStage = determineEligibleInactiveMilestone({
+        accountStatus: String(u.account_status),
+        lastLoginAt,
+        sentStagesAfterLastLogin: sentStages,
+        excluded,
+        nowMs,
+      });
+      const inactiveDays = lastLoginAt ? Math.max(0, Math.floor((nowMs - Date.parse(lastLoginAt)) / 86_400_000)) : null;
+      return {
+        userId: uid,
+        email: String(u.email),
+        fullName: String(u.full_name),
+        role: String(u.role),
+        lastLoginAt,
+        inactiveDays,
+        eligibleStage,
+        sentStages,
+        isExcluded: Number(u.is_excluded ?? 0) === 1,
+        optedOutByUser: optedOut,
+      };
+    })
+    .filter((c) => (c.inactiveDays !== null && c.inactiveDays >= 7) || c.eligibleStage !== null);
+
+  return {
+    config: { enabled, dailyLimit },
+    sentToday,
+    remainingToday: Math.max(0, dailyLimit - sentToday),
+    candidates,
+    exclusions: exclusions.map((e) => ({
+      userId: String(e.user_id),
+      email: e.email ? String(e.email) : '-',
+      fullName: e.full_name ? String(e.full_name) : '-',
+      role: e.role ? String(e.role) : '-',
+      reason: String(e.reason || ''),
+      excludedByName: String(e.excluded_by_name || ''),
+      createdAt: String(e.created_at),
+    })),
+    logs: logs.map((l) => ({
+      id: String(l.id),
+      userId: String(l.user_id),
+      email: String(l.email),
+      fullName: l.full_name ? String(l.full_name) : String(l.email),
+      role: l.role ? String(l.role) : '-',
+      stageDays: Number(l.stage_days),
+      loginAnchorAt: String(l.login_anchor_at),
+      status: String(l.status),
+      deliveryMode: String(l.delivery_mode || 'sandbox_outbox'),
+      errorMessage: l.error_message ? String(l.error_message) : null,
+      campaignId: l.campaign_id ? String(l.campaign_id) : null,
+      sentAt: String(l.sent_at),
+    })),
+  };
+}
+
+export async function runInactiveLoginReminderSweep(
+  db: DatabaseSync,
+  options?: { nowMs?: number; actorId?: string; actorName?: string; forceEvenIfDisabled?: boolean }
+): Promise<{
+  skippedDisabled: boolean;
+  checkedUsers: number;
+  sentCount: number;
+  skippedLimitCount: number;
+  details: { userId: string; email: string; stageDays: number; status: string }[];
+}> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const overview = getInactiveReminderOverview(db, { nowMs });
+  if (!overview.config.enabled && !options?.forceEvenIfDisabled) {
+    return {
+      skippedDisabled: true,
+      checkedUsers: overview.candidates.length,
+      sentCount: 0,
+      skippedLimitCount: 0,
+      details: [],
+    };
+  }
+
+  let budgetLeft = overview.remainingToday;
+  let sentCount = 0;
+  let skippedLimitCount = 0;
+  const details: { userId: string; email: string; stageDays: number; status: string }[] = [];
+  const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+
+  const userDetailsStmt = db.prepare('SELECT role, province_code FROM users WHERE id = ?');
+
+  for (const cand of overview.candidates) {
+    if (!cand.eligibleStage || !cand.lastLoginAt) continue;
+    if (budgetLeft <= 0) {
+      skippedLimitCount += 1;
+      continue;
+    }
+
+    const rowId = crypto.randomUUID();
+    const sentIso = new Date(nowMs).toISOString();
+    // Atomic idempotency claim so concurrent ticks or retries cannot double-send for the same (user, stage, loginAnchor)
+    const claim = db
+      .prepare(
+        `INSERT OR IGNORE INTO inactive_reminder_logs
+         (id, user_id, email, stage_days, login_anchor_at, status, delivery_mode, sent_at)
+         VALUES (?, ?, ?, ?, ?, 'mengirim', 'sandbox_outbox', ?)`
+      )
+      .run(rowId, cand.userId, cand.email, cand.eligibleStage, cand.lastLoginAt, sentIso);
+
+    if (Number(claim.changes ?? 0) === 0) continue;
+
+    const uMeta = userDetailsStmt.get(cand.userId) as { role?: string; province_code?: string | null } | undefined;
+    const roleLabel = uMeta?.role ? ROLE_LABELS[uMeta.role as RoleCode] ?? String(uMeta.role) : cand.role;
+    const provName = uMeta?.province_code ? PROVINCE_BY_CODE.get(String(uMeta.province_code))?.name ?? 'Nasional' : 'Nasional';
+
+    const stageCopy =
+      cand.eligibleStage === 7
+        ? {
+            subject: `[SATU DPBI] Tetap Terhubung Bersama Gerakan Pelajar Berbudaya`,
+            body: `Halo ${cand.fullName},\n\nSudah 7 hari sejak Anda terakhir masuk ke portal SATU DPBI (${roleLabel} — ${provName}). Ada agenda koordinasi wilayah serta dokumen resmi terbaru yang siap Anda tinjau bersama tim.\n\nMasuk kembali ke SATU DPBI melalui tautan berikut:\n${appUrl}/login`,
+          }
+        : cand.eligibleStage === 14
+        ? {
+            subject: `[SATU DPBI] Agenda & Pembaruan Tugas Wilayah Menunggu Anda — ${cand.fullName}`,
+            body: `Yth. ${cand.fullName} (${roleLabel} — ${provName}),\n\nSistem mencatat Anda belum mengakses portal SATU DPBI selama 14 hari terakhir. Mohon luangkan waktu sejenak untuk memeriksa penugasan, pengumuman organisasi, dan laporan kegiatan terbaru.\n\nAkses portal resmi SATU DPBI:\n${appUrl}/login`,
+          }
+        : {
+            subject: `[SATU DPBI] Kami Merindukan Kontribusi Anda di SATU DPBI`,
+            body: `Yth. ${cand.fullName} (${roleLabel} — ${provName}),\n\nSelama 30 hari terakhir akun Anda belum tercatat melakukan login di portal SATU DPBI. Pastikan koordinasi wilayah, berkas keanggotaan, dan dokumen resmi Anda tetap terpantau dengan baik.\n\nSilakan masuk kembali melalui portal resmi:\n${appUrl}/login`,
+          };
+
+    const mailRes = await sendTransactionalEmail(db, {
+      templateCode: `pengingat_tidak_aktif_${cand.eligibleStage}`,
+      toEmail: cand.email,
+      toName: cand.fullName,
+      userId: cand.userId,
+      role: roleLabel,
+      provinsi: provName,
+      tautan: `${appUrl}/login`,
+      fallbackSubject: stageCopy.subject,
+      fallbackBody: stageCopy.body,
+      actorId: options?.actorId || 'system-inactive-scheduler',
+      actorName: options?.actorName || 'Penjadwal Pengingat SATU DPBI',
+    });
+
+    db.prepare(
+      'UPDATE inactive_reminder_logs SET status = ?, delivery_mode = ?, campaign_id = ?, error_message = ? WHERE id = ?'
+    ).run(
+      mailRes.status,
+      mailRes.mode,
+      mailRes.campaignId || null,
+      mailRes.ok ? null : 'Pengiriman email gagal',
+      rowId
+    );
+
+    if (mailRes.status !== 'dilewati_preferensi_pengguna') {
+      sentCount += 1;
+      budgetLeft -= 1;
+    }
+    details.push({
+      userId: cand.userId,
+      email: cand.email,
+      stageDays: cand.eligibleStage,
+      status: mailRes.status,
+    });
+  }
+
+  return {
+    skippedDisabled: false,
+    checkedUsers: overview.candidates.length,
+    sentCount,
+    skippedLimitCount,
+    details,
+  };
+}
+
+export function cancelPendingInactiveRemindersForUser(db: DatabaseSync, userId: string): number {
+  let cancelledCount = 0;
+  try {
+    const nowIso = new Date().toISOString();
+    const res1 = db
+      .prepare("UPDATE inactive_reminder_logs SET status = 'dibatalkan_pengguna_login' WHERE user_id = ? AND status = 'mengirim'")
+      .run(userId);
+    cancelledCount += Number(res1.changes ?? 0);
+
+    const res2 = db
+      .prepare(
+        `UPDATE email_queue
+         SET queue_status = 'dibatalkan', cancelled_at = ?, processed_at = ?
+         WHERE recipient_user_id = ?
+           AND queue_status IN ('dalam_antrean', 'menunggu_percobaan_ulang')
+           AND campaign_id IN (
+             SELECT id FROM email_campaigns
+             WHERE audience_filter_json LIKE '%pengingat_tidak_aktif%'
+                OR title LIKE '%Pengingat%'
+           )`
+      )
+      .run(nowIso, nowIso, userId);
+    cancelledCount += Number(res2.changes ?? 0);
+  } catch {
+    // Non-fatal in minimal test fixtures without inactive_reminder_logs
+  }
+  return cancelledCount;
+}
+

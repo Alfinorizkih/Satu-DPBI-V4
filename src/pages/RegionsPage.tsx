@@ -7,6 +7,7 @@ import { LocationVerifyModal } from '../components/LocationVerifyModal';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import { FileDropzone, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import { getProvinceLogoUrl } from '../lib/provinces';
 import type { ProvinceRecord, ProvinceStatus, RegencyRecord } from '../lib/types';
 
 interface RegionHistoryEntry {
@@ -257,22 +258,22 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
           <button
             type="button"
             onClick={openRecapPrint}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap shrink-0"
           >
-            <Printer className="w-4 h-4 text-[#0EA5E9]" /> Cetak Rekap A4
+            <Printer className="w-4 h-4 text-[#0284C7]" /> Cetak Rekap A4
           </button>
           <button
             type="button"
             onClick={() => setLocModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold whitespace-nowrap shrink-0"
           >
-            <MapPin className="w-4 h-4 text-[#0EA5E9]" /> Uji Verifikasi Lokasi
+            <MapPin className="w-4 h-4 text-[#0284C7]" /> Uji Verifikasi Lokasi
           </button>
           {can('wilayah', 'edit') && (
             <button
               type="button"
               onClick={() => setHandoverOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <ArrowLeftRight className="w-4 h-4" /> Ajukan Serah Terima
             </button>
@@ -281,7 +282,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
           <button
             type="button"
             onClick={() => setTab('peta')}
@@ -321,7 +322,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
         </div>
 
         {tab === 'peta' && (
-          <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+          <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
             <button
               type="button"
               onClick={() => setViewMode('gabungan')}
@@ -412,7 +413,21 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                         }`}
                       >
                         <td className="py-2 pr-3 font-mono">{p.code}</td>
-                        <td className="py-2 pr-3 font-semibold text-slate-900 dark:text-white">{p.name}</td>
+                        <td className="py-2 pr-3 font-semibold text-slate-900 dark:text-white">
+                          <span className="inline-flex items-center gap-2">
+                            <img
+                              src={getProvinceLogoUrl(p.code, p.logoFileId)}
+                              alt=""
+                              aria-hidden="true"
+                              width={22}
+                              height={22}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-5.5 h-5.5 rounded bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-0.5 object-contain shrink-0"
+                            />
+                            <span>{p.name}</span>
+                          </span>
+                        </td>
                         <td className="py-2 pr-3">{p.coordinatorName || '—'}</td>
                         <td className="py-2 pr-3 text-right">{p.domicileDutaCount ?? p.activeDutaCount}</td>
                         <td className="py-2 pr-3 text-right">{p.assignmentDutaCount ?? 0}</td>
@@ -460,18 +475,18 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               <>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-mono text-xs text-[#0EA5E9]">Kode Wilayah {selected.code}</p>
+                    <p className="font-mono text-xs text-[#0284C7]">Kode Wilayah {selected.code}</p>
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white">{selected.name}</h2>
                     <p className="text-xs text-slate-500">{selected.island}</p>
                   </div>
-                  {selected.logoFileId && (
-                    <img
-                      src={`/api/public/files/${selected.logoFileId}`}
-                      alt={`Logo Provinsi ${selected.name}`}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                    />
-                  )}
+                  <img
+                    src={getProvinceLogoUrl(selected.code, selected.logoFileId)}
+                    alt={`Lambang Provinsi ${selected.name}`}
+                    width={52}
+                    height={52}
+                    decoding="async"
+                    className="w-13 h-13 rounded-xl bg-white dark:bg-slate-800 object-contain p-1 border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
                 </div>
 
                 <StatusIndicator status={selected.status} />
@@ -520,7 +535,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                       <button
                         type="button"
                         onClick={() => setAddRegencyOpen(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white font-semibold text-[11px] whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold text-[11px] whitespace-nowrap shrink-0"
                       >
                         <Plus className="w-3 h-3" /> Tambah Daerah
                       </button>
@@ -652,7 +667,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                 <div key={String(h.id)} className="py-4 space-y-3 text-xs">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1">
-                      <p className="font-mono text-[11px] text-[#0EA5E9]">{String(h.referenceNumber)}</p>
+                      <p className="font-mono text-[11px] text-[#0284C7]">{String(h.referenceNumber)}</p>
                       <p className="font-bold text-sm text-slate-900 dark:text-white">
                         {String(h.provinceName)}: {String(h.outgoingCoordinatorName)} → {String(h.incomingCoordinatorName)}
                       </p>
@@ -693,7 +708,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                           <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                             {snap.activeTasks.slice(0, 5).map((t) => (
                               <li key={t.id} className="truncate">
-                                <span className="font-mono text-[#0EA5E9]">{t.ref}</span> · {t.title} ({formatTanggalIndonesia(t.deadline)})
+                                <span className="font-mono text-[#0284C7]">{t.ref}</span> · {t.title} ({formatTanggalIndonesia(t.deadline)})
                               </li>
                             ))}
                           </ul>
@@ -709,7 +724,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                           <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
                             {snap.openProposals.slice(0, 5).map((p) => (
                               <li key={p.id} className="truncate">
-                                <span className="font-mono text-[#0EA5E9]">{p.ref}</span> · {p.title} ({p.status.replace(/_/g, ' ')})
+                                <span className="font-mono text-[#0284C7]">{p.ref}</span> · {p.title} ({p.status.replace(/_/g, ' ')})
                               </li>
                             ))}
                           </ul>
@@ -807,7 +822,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
       {tab === 'riwayat' && (
         <GlassCard className="p-5 space-y-3">
           <h2 className="text-sm font-bold flex items-center gap-2">
-            <History className="w-4 h-4 text-[#0EA5E9]" /> Riwayat Pemekaran &amp; Perubahan Data Wilayah
+            <History className="w-4 h-4 text-[#0284C7]" /> Riwayat Pemekaran &amp; Perubahan Data Wilayah
           </h2>
           {historyList.length === 0 ? (
             <p className="text-xs text-slate-500 py-4">Belum ada catatan perubahan wilayah.</p>
@@ -914,7 +929,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-sm font-semibold">
+          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
             Simpan Daerah Baru
           </button>
         </form>
@@ -964,7 +979,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-sm font-semibold">
+          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
             Ajukan Berita Acara
           </button>
         </form>

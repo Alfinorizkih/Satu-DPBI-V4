@@ -35,12 +35,13 @@ Seluruh komponen antarmuka dipusatkan pada modul terpisah dan diekspor ulang mel
 - `Button.tsx`: `Button`, `IconButton` dengan dukungan status *loading* dan variasi warna institusional.
 - `FormControls.tsx`: `Input`, `Textarea`, `Select`, `Combobox`, `DatePicker`, `Checkbox`, `Radio`, `Switch`, `SearchBar`, `FilterPanel`.
 - `DataDisplay.tsx`: `Card`, `GlassCard`, `PageContainer`, `PageHeader`, `Breadcrumb`, `Badge`, `Avatar`, `StatusIndicator`, `DataTable`, `Pagination`.
-- `Overlay.tsx`: `Modal`, `Dialog`, `ConfirmDialog`, `Drawer`, `DropdownMenu`, `Tabs`, `Tooltip`.
-- `Feedback.tsx`: `EmptyState`, `LoadingSkeleton`, `ErrorView` (HTTP 400–503), `AccountPendingView`, `OfflineBanner`, `FormErrorSummary`.
+- `Overlay.tsx`: `Modal`, `Dialog`, `ConfirmDialog`, `Drawer`, `DropdownMenu`, `Tabs`, `Tooltip` (dilengkapi *focus trap*, `Escape`, penguncian *scroll*, pemulihan fokus, dan `hasUnsavedChanges`).
+- `Feedback.tsx`: `EmptyState`, `LoadingSkeleton`, `ErrorView` (HTTP 400–503 termasuk layar khusus pemeliharaan `503`), `AccountPendingView`, `OfflineBanner`, `FormErrorSummary`.
 - `DocumentPreview.tsx`: `FileDropzone` / `FileUploader`, `DocumentPreview` (PDF iframe + gambar terautentikasi).
 
-### B. Routing URL Bersih & Deep Linking (`src/lib/routes.ts`)
-- Seluruh rute privat menggunakan pola URL deterministik tanpa ketergantungan state memori sementara, seperti `/personalia/:id`, `/personalia/:id/ubah`, `/proposal/baru`, `/proposal/:id`, `/laporan-kegiatan/:id`, `/dokumen/:id`, `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/audit-log`, `/status-sistem`, serta `/pengaturan/sesi` dan `/pengaturan/hak-akses`.
+### B. Routing URL Bersih, Code Splitting & Deep Linking (`src/App.tsx`, `src/lib/routes.ts`)
+- Seluruh halaman dimuat secara *lazy* melalui `React.lazy` + `<Suspense>` dengan pemisahan *vendorChunks* di `vite.config.ts` (`vendor-charts`, `vendor-pdf`, `vendor-motion`).
+- Seluruh rute privat menggunakan pola URL deterministik tanpa ketergantungan state memori sementara, seperti `/personalia/:id`, `/personalia/:id/ubah`, `/proposal/baru`, `/proposal/:id`, `/laporan-kegiatan/:id`, `/dokumen/:id`, `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/audit-log`, `/status-sistem`, `/admin-access`, `/superadmin-access`, `/pemeliharaan`, serta `/pengaturan/sesi` dan `/pengaturan/hak-akses`.
 - Segmen ID divalidasi (`safeSegment`) untuk mencegah *path traversal* sebelum mencocokkan komponen halaman.
 - Jika pengguna mengakses rute privat dalam kondisi belum login, sistem menampilkan `401` dan menyimpan `pendingRedirectPath` untuk dikembalikan tepat ke halaman tujuan setelah login berhasil.
 
@@ -55,16 +56,18 @@ Seluruh komponen antarmuka dipusatkan pada modul terpisah dan diekspor ulang mel
 
 | Berkas | Tanggung Jawab |
 |---|---|
-| `server.ts` | Bootstrapping Express, CORS berbasis `CORS_ALLOWED_ORIGINS`, header keamanan HTTP, asset statis `/assets`, endpoint `/api/health`, dan Vite/static fallback. |
-| `server/db.ts` | Koneksi SQLite `WAL` mode, foreign key aktif, pembuatan tabel idempoten, serta migrasi kolom aman. |
-| `server/seed.ts` | Penanaman 38 provinsi Indonesia lengkap dengan batas koordinat (*bounding box*) serta dataset simulasi bila `DEMO_MODE=true`. |
-| `server/security.ts` | Derivasi kata sandi `scrypt`, generasi token acak, rotasi sesi, *rate limiting* login, verifikasi origin/CSRF, pencatatan `audit_logs`, dan pencatatan `system_errors`. |
+| `server.ts` | Entrypoint Express, CORS berbasis `CORS_ALLOWED_ORIGINS`, header keamanan HTTP, asset statis `/assets`, endpoint `/api/health`, `/api/ready`, `/api/system/version`, serta Vite/static fallback. |
+| `server/db.ts` | Koneksi SQLite `WAL` mode, foreign key aktif, pembuatan tabel idempoten, serta migrasi kolom dan indeks aman (termasuk Migrasi 18 untuk antrean penjadwal email & indeks komposit). |
+| `server/seed.ts` | Penanaman 38 provinsi Indonesia lengkap dengan batas koordinat (*bounding box*), 50 templat email bermerek, serta dataset simulasi bila `DEMO_MODE=true`. |
+| `server/security.ts` | Derivasi kata sandi `scrypt`, generasi token acak, rotasi sesi, *rate limiting* login, verifikasi OTP/perangkat tepercaya, middleware pemeliharaan `HTTP 503`, origin/CSRF check, pencatatan `audit_logs`, dan `system_errors`. |
+| `server/email.ts` | Mesin HTML email berbasis tabel (*Dark Hero + Dual Logos + Floating White Card + Dark Footer*), 25 variabel ter-whitelist anti-XSS, serta penjadwal persisten `Asia/Jakarta` dengan *stale lock recovery* & *exponential backoff*. |
 | `server/routes.ts` | Autentikasi, manajemen sesi, publik, dashboard, organisasi/delegasi, personalia, wilayah 38 provinsi, angkatan, proposal, LKL, dan laporan koordinator. |
-| `server/routes_modules.ts` | Tugas, dokumen + bulk PDF/ZIP generator, pengumuman, kalender, notifikasi, aktivitas pribadi, perlindungan peserta, evaluasi, arsip & ekspor CSV, kontrol sistem/backup, dan pengaturan. |
+| `server/routes_modules.ts` | Tugas, dokumen + bulk PDF/ZIP generator, pengumuman, kalender, notifikasi, aktivitas pribadi, perlindungan peserta, evaluasi, arsip & ekspor CSV, kontrol sistem/backup/pemeliharaan, dan pengaturan. |
+| `server/routes_workflow_email.ts` | Mesin persetujuan berjenjang serta seluruh endpoint kampanye/templat/penjadwalan email. |
 
 ---
 
 ## 4. Topologi Deployment Terpisah (Vercel + Backend Hosting)
 
 - **Frontend (Vercel)**: Mengompilasi berkas statis `dist/` dari Vite, melayani rute SPA lewat `vercel.json` (`/(.*) -> /index.html`), dan menunjuk ke backend via variabel `VITE_API_BASE_URL`.
-- **Backend API (Hosting Node.js / VPS)**: Melayani seluruh `/api/*` di balik HTTPS, mengizinkan domain Vercel di `CORS_ALLOWED_ORIGINS`, dan menggunakan `COOKIE_SAMESITE="none"` (jika domain berbeda) atau `COOKIE_SAMESITE="lax"` + `COOKIE_DOMAIN=".dpbi.or.id"` (jika satu domain induk, mis. `satu.dpbi.or.id` dan `api.dpbi.or.id`).
+- **Backend API (Hosting Node.js / VPS)**: Melayani seluruh `/api/*` di balik HTTPS, mengizinkan domain Vercel di `CORS_ALLOWED_ORIGINS`, dan menggunakan `COOKIE_SAMESITE="none"` (jika domain berbeda) atau `COOKIE_SAMESITE="lax"` + `COOKIE_DOMAIN=".dutapelajarberbudaya.web.id"` (jika satu domain induk, mis. `satu.dutapelajarberbudaya.web.id` dan `api.dutapelajarberbudaya.web.id`).

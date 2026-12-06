@@ -35,5 +35,5 @@ Dapat diakses oleh **Super Admin**, **Wakil Super Admin**, **Sekretariat Nasiona
 
 - **Generator Dokumen Massal PDF/ZIP (`/dokumen`)**: Pilih banyak personel sekaligus dan terbitkan sertifikat/surat tugas personal ber-nomor referensi atomik dalam satu unduhan ZIP.
 - **Pengelolaan Pengguna & Sesi (`/pengaturan/pengguna`, `/pengaturan/sesi`)**: Tambah akun dengan pilihan Bidang resmi, nonaktifkan/aktifkan akun, atau pantau sesi perangkat aktif. Setiap perubahan peran/status otomatis mencabut sesi lama target.
-- **Kontrol Sistem & Backup (`/sistem`, `/audit-log`, `/status-sistem`)**: Pantau kapasitas penyimpanan `storage/private/`, buat & validasi arsip backup ZIP SHA-256, jalankan pekerjaan otomasi, serta tinjau log audit *append-only* dan referensi error `system_errors`.
-- **Integrasi Kemendikdasmen**: Tetap terkunci **`nonaktif`** secara sistem dan tidak dapat diaktifkan sampai terdapat MoU serta kredensial resmi.
+- **Kontrol Sistem, Backup & Mode Pemeliharaan (`/sistem`, `/audit-log`, `/status-sistem`)**: Pantau kapasitas penyimpanan `storage/private/`, buat & validasi arsip backup ZIP SHA-256, jalankan pekerjaan otomasi, tinjau log audit *append-only*, serta kelola Mode Pemeliharaan khusus **HTTP 503** (dengan akses pemulihan Super Admin melalui `/admin-access` dan `/superadmin-access`).
+

@@ -3,6 +3,7 @@ import {
   Activity,
   Building2,
   CheckCircle2,
+  ClipboardCheck,
   DatabaseBackup,
   Download,
   Edit3,
@@ -12,6 +13,7 @@ import {
   Hash,
   KeyRound,
   Laptop,
+  Lock,
   Play,
   Plus,
   RefreshCw,
@@ -26,6 +28,8 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../lib/api
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import {
+  AlertBanner,
+  Badge,
   ConfirmDialog,
   EmptyState,
   GlassCard,
@@ -38,23 +42,122 @@ import { BannerManager } from '../components/BannerManager';
 import { BASE_ROLE_PERMISSIONS, formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import type { ModuleCode, PersonnelRecord, RoleCode } from '../lib/types';
 
+type LaunchReadinessResult =
+  | 'Lulus'
+  | 'Perlu perbaikan'
+  | 'Gagal'
+  | 'Belum diuji'
+  | 'Bergantung pada konfigurasi eksternal';
+
+type AuditStatusCode = 'PASS' | 'NEEDS FIX' | 'FAIL' | 'NOT TESTED' | 'EXTERNAL DEPENDENCY';
+
+interface LaunchReadinessCheck {
+  id: string;
+  moduleName: string;
+  featureName: string;
+  result: LaunchReadinessResult;
+  auditStatus?: AuditStatusCode;
+  riskLevel: 'BLOCKER' | 'HIGH' | 'MEDIUM' | 'LOW';
+  findings: string;
+  recommendation: string;
+  fixStatus: string;
+}
+
+interface LaunchReadinessPayload {
+  checkedAt: string;
+  version: string;
+  environment: string;
+  isDemoMode: boolean;
+  goNoGo: 'SIAP' | 'BERSYARAT' | 'TIDAK_SIAP';
+  summary: {
+    total: number;
+    passed: number;
+    needsFix: number;
+    failed: number;
+    untested: number;
+    externalDependent: number;
+    blockersFailed: number;
+    blockersPending: number;
+  };
+  checks: LaunchReadinessCheck[];
+}
+
+function mapReadinessStatusKey(result: LaunchReadinessResult): string {
+  switch (result) {
+    case 'Lulus':
+      return 'lulus';
+    case 'Perlu perbaikan':
+      return 'perlu_perbaikan';
+    case 'Gagal':
+      return 'gagal';
+    case 'Belum diuji':
+      return 'belum_diuji';
+    case 'Bergantung pada konfigurasi eksternal':
+      return 'bergantung_eksternal';
+  }
+}
+
+function resolveAuditBadge(
+  result: LaunchReadinessResult,
+  auditStatus?: AuditStatusCode
+): { code: AuditStatusCode; tone: 'emerald' | 'amber' | 'rose' | 'neutral' | 'sky' } {
+  const code: AuditStatusCode =
+    auditStatus ||
+    (result === 'Lulus'
+      ? 'PASS'
+      : result === 'Perlu perbaikan'
+      ? 'NEEDS FIX'
+      : result === 'Gagal'
+      ? 'FAIL'
+      : result === 'Belum diuji'
+      ? 'NOT TESTED'
+      : 'EXTERNAL DEPENDENCY');
+  const tone =
+    code === 'PASS'
+      ? 'emerald'
+      : code === 'FAIL'
+      ? 'rose'
+      : code === 'NOT TESTED'
+      ? 'neutral'
+      : 'amber';
+  return { code, tone };
+}
+
 export function SystemAdminPage({
   initialTab = 'storage',
 }: {
-  initialTab?: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'otomatisasi' | 'kemendikdasmen' | 'audit' | 'timeline';
+  initialTab?: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'audit' | 'timeline';
 }) {
-  const { can, notify, navigate, refreshSystemMeta } = useAuth();
+  const { user, can, notify, navigate, refreshSystemMeta } = useAuth();
   const [tab, setTab] = useState<
-    'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'otomatisasi' | 'kemendikdasmen' | 'audit' | 'timeline'
+    'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'audit' | 'timeline'
   >(initialTab);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [readinessData, setReadinessData] = useState<LaunchReadinessPayload | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [riskFilter, setRiskFilter] = useState<'SEMUA' | 'BLOCKER' | 'HIGH' | 'MEDIUM' | 'LOW'>('SEMUA');
+  const [resultFilter, setResultFilter] = useState<'SEMUA' | LaunchReadinessResult>('SEMUA');
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState<string | null>(null);
   const [restoreChecked, setRestoreChecked] = useState(false);
+  const [tpaBackupTarget, setTpaBackupTarget] = useState<{ id: string; name: string } | null>(null);
+  const [tpaBackupReason, setTpaBackupReason] = useState('');
+  const [submittingBackupTpa, setSubmittingBackupTpa] = useState(false);
+  const [verifyingSmtp, setVerifyingSmtp] = useState(false);
+  const [smtpVerifyResult, setSmtpVerifyResult] = useState<{
+    ok: boolean;
+    smtpConfigured: boolean;
+    host: string | null;
+    port: number;
+    latencyMs: number;
+    error: string | null;
+    checkedAt: string;
+  } | null>(null);
+  const [runningTick, setRunningTick] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<'semua' | 'tinggi' | 'sedang' | 'rendah'>('semua');
   const [maintTitleDraft, setMaintTitleDraft] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintMsgDraft, setMaintMsgDraft] = useState('');
-  const [maintEtaDraft, setMaintEtaDraft] = useState('Segera selesai sesuai jadwal pemeliharaan');
+  const [maintEtaDraft, setMaintEtaDraft] = useState('');
   const [maintContactDraft, setMaintContactDraft] = useState('sekretariat@dpbi.or.id');
   const [maintBlockPublicDraft, setMaintBlockPublicDraft] = useState(false);
   const [maintPreviewOpen, setMaintPreviewOpen] = useState(false);
@@ -65,21 +168,35 @@ export function SystemAdminPage({
     setTab(initialTab);
   }, [initialTab]);
 
+  const loadReadiness = async () => {
+    setReadinessLoading(true);
+    try {
+      const res = await apiGet<LaunchReadinessPayload>('/api/system/launch-readiness');
+      setReadinessData(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan audit kesiapan peluncuran.', 'error');
+    } finally {
+      setReadinessLoading(false);
+    }
+  };
+
   const load = () => {
     setLoading(true);
-    apiGet<any>('/api/system/overview')
-      .then((res) => {
+    Promise.all([
+      apiGet<any>('/api/system/overview'),
+      apiGet<LaunchReadinessPayload>('/api/system/launch-readiness').catch(() => null),
+    ])
+      .then(([res, readinessRes]) => {
         setData(res);
+        if (readinessRes) setReadinessData(readinessRes);
         setMaintTitleDraft(
           res?.maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal'
         );
         setMaintMsgDraft(
           res?.maintenanceMessage ||
-            'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Operasi tulis sementara ditangguhkan.'
+            'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
         );
-        setMaintEtaDraft(
-          res?.maintenanceEta || 'Segera selesai sesuai jadwal pemeliharaan'
-        );
+        setMaintEtaDraft(res?.maintenanceEta || '');
         setMaintContactDraft(
           res?.maintenanceContact || 'sekretariat@dpbi.or.id'
         );
@@ -111,7 +228,7 @@ export function SystemAdminPage({
         message: maintMsgDraft,
         eta: maintEtaDraft,
         contact: maintContactDraft,
-        blockPublic: targetEnabled ? true : maintBlockPublicDraft,
+        blockPublic: targetEnabled ? maintBlockPublicDraft : false,
       });
       await refreshSystemMeta();
       setMaintConfirmOpen(false);
@@ -119,7 +236,7 @@ export function SystemAdminPage({
         keepCurrentMode
           ? 'Konfigurasi informasi Mode Pemeliharaan disimpan.'
           : res.maintenanceMode
-          ? 'Mode Pemeliharaan DIAKTIFKAN (HTTP 404 Lockdown). Akses masuk khusus tersedia melalui /admin-access.'
+          ? 'Mode Pemeliharaan DIAKTIFKAN (HTTP 503 Service Unavailable). Akses khusus Super Admin tersedia via /admin-access atau /superadmin-access.'
           : 'Mode Pemeliharaan DINONAKTIFKAN. Seluruh halaman publik dan internal kembali beroperasi normal.',
         keepCurrentMode ? 'success' : res.maintenanceMode ? 'warning' : 'success'
       );
@@ -168,6 +285,75 @@ export function SystemAdminPage({
     }
   };
 
+  const handleSubmitBackupTpa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tpaBackupTarget) return;
+    if (tpaBackupReason.trim().length < 8) {
+      notify('Alasan pengajuan persetujuan 2 orang minimal 8 karakter.', 'error');
+      return;
+    }
+    setSubmittingBackupTpa(true);
+    try {
+      const res = await apiPost<{ id: string }>('/api/two-person-approvals', {
+        actionType: 'backup_restore',
+        targetType: 'backup',
+        targetId: tpaBackupTarget.id,
+        targetLabel: tpaBackupTarget.name,
+        reason: tpaBackupReason.trim(),
+      });
+      notify(`Permohonan Persetujuan 2 Orang (${res.id}) dikirim ke Pusat Persetujuan untuk eksekusi oleh pimpinan kedua.`, 'success');
+      setTpaBackupTarget(null);
+      setTpaBackupReason('');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan persetujuan pemulihan 2 orang.', 'error');
+    } finally {
+      setSubmittingBackupTpa(false);
+    }
+  };
+
+  const handleVerifySmtpLive = async () => {
+    setVerifyingSmtp(true);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        smtpConfigured: boolean;
+        host: string | null;
+        port: number;
+        latencyMs: number;
+        error: string | null;
+        checkedAt: string;
+      }>('/api/email/smtp/verify', {});
+      setSmtpVerifyResult(res);
+      notify(
+        res.ok
+          ? `Koneksi SMTP Live ke ${res.host}:${res.port} berhasil (${res.latencyMs} ms).`
+          : res.error || (res.smtpConfigured ? 'Uji koneksi SMTP Live gagal.' : 'Mode Outbox Internal aktif — SMTP eksternal belum dikonfigurasi.'),
+        res.ok ? 'success' : res.smtpConfigured ? 'error' : 'warning'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan uji SMTP Live.', 'error');
+    } finally {
+      setVerifyingSmtp(false);
+    }
+  };
+
+  const handleRunSchedulerTick = async () => {
+    setRunningTick(true);
+    try {
+      const res = await apiPost<{ ok: boolean; dispatched?: number; retried?: number; reminderSent?: number }>('/api/email/scheduler/tick', {});
+      notify(
+        `Tick penjadwal selesai: ${res.dispatched ?? 0} kampanye diproses, ${res.retried ?? 0} antrean retry, ${res.reminderSent ?? 0} pengingat tidak aktif.`,
+        'success'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan tick penjadwal.', 'error');
+    } finally {
+      setRunningTick(false);
+    }
+  };
+
   const toggleJob = async (id: string) => {
     try {
       await apiPost(`/api/system/automation/${id}/toggle`);
@@ -200,8 +386,8 @@ export function SystemAdminPage({
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
-            <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0EA5E9]">
-              v{data.version || '4.1.0'}
+            <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
+              v{data.version || '4.4.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -221,13 +407,13 @@ export function SystemAdminPage({
         <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="space-y-1">
             <p className="font-bold text-amber-900 dark:text-amber-200">
-              Mode Pemeliharaan Aktif (HTTP 404 Lockdown — Publik &amp; Non-Super Admin Diblokir)
+              Mode Pemeliharaan Aktif (HTTP 503 Service Unavailable — Portal Umum Diblokir)
             </p>
             <p className="text-amber-800 dark:text-amber-300">{data.maintenanceMessage}</p>
             {(data.maintenanceStartedAt || data.maintenanceStartedBy) && (
               <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 tabular-nums">
                 Diaktifkan{data.maintenanceStartedBy ? ` oleh ${data.maintenanceStartedBy}` : ''}
-                {data.maintenanceStartedAt ? ` pada ${formatTanggalIndonesia(data.maintenanceStartedAt, true)}` : ''} · Portal masuk khusus: <code className="font-mono font-bold">/admin-access</code>
+                {data.maintenanceStartedAt ? ` pada ${formatTanggalIndonesia(data.maintenanceStartedAt, true)}` : ''} · Portal pemulihan Super Admin: <code className="font-mono font-bold">/admin-access</code> / <code className="font-mono font-bold">/superadmin-access</code>
               </p>
             )}
           </div>
@@ -244,14 +430,14 @@ export function SystemAdminPage({
         </div>
       )}
 
-      <div className="flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+      <div className="flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
         {[
           ['storage', 'Storage Control'],
           ['backup', 'Backup & Restore'],
           ['kualitas', `Data Quality (${data.findings?.length || 0})`],
           ['kesehatan', 'System Health & Pemeliharaan'],
+          ['kesiapan', 'Audit Kesiapan Peluncuran'],
           ['otomatisasi', 'Automation Center'],
-          ['kemendikdasmen', 'Integrasi Kemendikdasmen'],
           ['audit', 'Audit Log'],
           ['timeline', 'Activity Timeline'],
         ].map(([k, lbl]) => (
@@ -259,8 +445,10 @@ export function SystemAdminPage({
             key={k}
             type="button"
             onClick={() => setTab(k as typeof tab)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-              tab === k ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              tab === k
+                ? 'bg-[#0284C7] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {lbl}
@@ -273,13 +461,13 @@ export function SystemAdminPage({
           <GlassCard className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <HardDrive className="w-5 h-5 text-[#0EA5E9]" />
+                <HardDrive className="w-5 h-5 text-[#0284C7]" />
                 <h2 className="text-base font-bold">Kapasitas Penyimpanan Privat & Database</h2>
               </div>
               <StatusIndicator status={alertLevel} customLabel={`${pct}% Terpakai`} />
             </div>
             <div className="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div className="h-full bg-[#0EA5E9] transition-all" style={{ width: `${Math.min(100, Math.max(2, pct))}%` }} />
+              <div className="h-full bg-[#0284C7] transition-all" style={{ width: `${Math.min(100, Math.max(2, pct))}%` }} />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs tabular-nums">
               <div><p className="text-slate-500">Kuota Total</p><p className="font-mono font-bold text-base">{(data.storage.quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB</p></div>
@@ -287,6 +475,15 @@ export function SystemAdminPage({
               <div><p className="text-slate-500">Ukuran Database</p><p className="font-mono font-bold text-base">{(data.storage.dbSizeBytes / 1024).toFixed(1)} KB</p></div>
               <div><p className="text-slate-500">Ambang Peringatan</p><p className="font-mono font-bold text-base">70% / 85% / 95%</p></div>
             </div>
+            {data.storage.diskMeasured && (
+              <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 tabular-nums">
+                <span>Ruang Disk Server Tersedia (statfs):</span>
+                <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                  {((data.storage.diskFreeBytes || 0) / (1024 * 1024 * 1024)).toFixed(2)} GB bebas dari{' '}
+                  {((data.storage.diskTotalBytes || 0) / (1024 * 1024 * 1024)).toFixed(2)} GB
+                </span>
+              </div>
+            )}
           </GlassCard>
 
           <GlassCard className="p-5 space-y-3 text-xs">
@@ -308,14 +505,14 @@ export function SystemAdminPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold flex items-center gap-2">
-                <DatabaseBackup className="w-4 h-4 text-[#0EA5E9]" /> Manajemen Backup &amp; Pemulihan WAL-Safe
+                <DatabaseBackup className="w-4 h-4 text-[#0284C7]" /> Manajemen Backup &amp; Pemulihan WAL-Safe
               </h2>
               <p className="text-xs text-slate-500">
-                Snapshot database menggunakan <code className="font-mono text-[#0EA5E9]">VACUUM INTO</code> (WAL-safe), pembersihan sidecar <code className="font-mono">-wal/-shm</code> saat restore, dan arsip ZIP tervalidasi checksum SHA-256.
+                Snapshot database menggunakan <code className="font-mono text-[#0284C7]">VACUUM INTO</code> (WAL-safe), pembersihan sidecar <code className="font-mono">-wal/-shm</code> saat restore, dan arsip ZIP tervalidasi checksum SHA-256.
               </p>
             </div>
             {can('sistem', 'manage') && (
-              <button type="button" onClick={handleBackup} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+              <button type="button" onClick={handleBackup} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
                 Buat Backup Sekarang
               </button>
             )}
@@ -334,9 +531,21 @@ export function SystemAdminPage({
                     <button type="button" onClick={() => handleValidateBackup(b.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
                       Validasi SHA-256
                     </button>
-                    <a href={apiUrl(`/api/system/backup/${b.id}/download`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold">
+                    <a href={apiUrl(`/api/system/backup/${b.id}/download`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold">
                       <Download className="w-3.5 h-3.5" /> Unduh ZIP
                     </a>
+                    {['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTpaBackupTarget({ id: b.id, name: b.backup_name });
+                          setTpaBackupReason('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                      >
+                        Ajukan Persetujuan 2 Orang
+                      </button>
+                    )}
                     {can('sistem', 'restore') && (
                       <button type="button" onClick={() => setRestoreConfirmOpen(b.id)} className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white font-semibold">
                         Restore
@@ -362,7 +571,7 @@ export function SystemAdminPage({
                 <h2 className="text-sm font-bold">Data Quality Center (7 Aturan Audit — Rekomendasi Tindak Lanjut)</h2>
                 <p className="text-slate-500 mt-0.5">Pemeriksaan otomatis tanpa penghapusan data sepihak.</p>
               </div>
-              <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+              <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
                 {(['semua', 'tinggi', 'sedang', 'rendah'] as const).map((sev) => (
                   <button
                     key={sev}
@@ -399,7 +608,7 @@ export function SystemAdminPage({
                       <button
                         type="button"
                         onClick={() => navigate(f.actionPath)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9] shrink-0"
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7] shrink-0"
                       >
                         Tindak Lanjuti
                       </button>
@@ -420,22 +629,25 @@ export function SystemAdminPage({
               <p className="font-bold text-sm mt-1">Basis Data Utama Terpadu</p>
               <StatusIndicator status={data.health.database} />
               <p className="text-slate-500 font-mono tabular-nums">
-                Latensi: {data.health.dbLatencyMs ?? '—'} ms · Pembaruan Skema: {data.health.migrationsApplied ?? 0}
+                quick_check: {data.health.dbQuickCheck || 'ok'} · {data.health.dbJournalMode || 'WAL'} · {data.health.dbLatencyMs ?? '—'} ms
               </p>
-              {data.health.latestMigration && (
-                <p className="text-[11px] text-slate-400 truncate" title={data.health.latestMigration.name}>
-                  Terakhir: #{data.health.latestMigration.version} {data.health.latestMigration.name}
-                </p>
-              )}
+              <p className="text-[11px] text-slate-400 tabular-nums">
+                Skema: {data.health.migrationsApplied ?? 0} migrasi{data.health.latestMigration ? ` (#${data.health.latestMigration.version})` : ''}
+              </p>
             </GlassCard>
 
             <GlassCard className="p-5 space-y-1.5">
-              <HardDrive className="w-5 h-5 text-[#0EA5E9]" />
+              <HardDrive className="w-5 h-5 text-[#0284C7]" />
               <p className="font-bold text-sm mt-1">Penyimpanan &amp; Backup</p>
               <StatusIndicator status={data.health.storage || 'sehat'} />
               <p className="text-slate-500 font-mono tabular-nums">
-                Terpakai: {data.storage?.percentUsed ?? 0}% ({data.storage?.fileCount ?? 0} file)
+                Tulis Privat: {data.health.storageWritable ? 'Siap Tulis' : 'Gagal'} · {data.storage?.percentUsed ?? 0}% ({data.storage?.fileCount ?? 0} file)
               </p>
+              {data.storage?.diskMeasured && (
+                <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  Disk Server: {((data.storage.diskFreeBytes || 0) / (1024 * 1024 * 1024)).toFixed(1)} / {((data.storage.diskTotalBytes || 0) / (1024 * 1024 * 1024)).toFixed(1)} GB bebas
+                </p>
+              )}
               <p className="text-[11px] text-slate-400 tabular-nums">
                 Backup terakhir: {data.health.lastBackupAt ? formatTanggalIndonesia(data.health.lastBackupAt, true) : 'Belum ada'}
                 {data.health.lastBackupStatus ? ` (${data.health.lastBackupStatus})` : ''}
@@ -444,25 +656,26 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <Shield className="w-5 h-5 text-emerald-500" />
-              <p className="font-bold text-sm mt-1">Antrean Email &amp; Kendala</p>
+              <p className="font-bold text-sm mt-1">Antrean &amp; Penjadwal Email</p>
               <StatusIndicator
-                status={data.health.authSessionEngine}
-                customLabel={data.health.emailQueue?.mode === 'smtp_live' ? 'SMTP Aktif' : 'Mode Simulasi'}
+                status={data.health.smtp || (data.health.smtpConfigured ? 'terkonfigurasi' : 'belum_dikonfigurasi')}
               />
               <p className="text-slate-500 font-mono tabular-nums">
                 Antre: {data.health.emailQueue?.pending ?? 0} · Terkirim: {data.health.emailQueue?.sent ?? 0} · Gagal: {data.health.emailQueue?.failed ?? 0}
               </p>
               <p className="text-[11px] text-slate-400 tabular-nums">
-                Tiket kendala terbuka: {data.health.openSupportTickets ?? 0}
+                Penjadwal WIB: {data.health.emailScheduler?.scheduledCount ?? 0} terjadwal · {data.health.emailScheduler?.retryingCount ?? 0} retry · Tiket: {data.health.openSupportTickets ?? 0}
               </p>
             </GlassCard>
 
             <GlassCard className="p-5 space-y-1.5">
-              <CheckCircle2 className="w-5 h-5 text-[#0EA5E9]" />
-              <p className="font-bold text-sm mt-1">Layanan API (v{data.version || '4.1.0'})</p>
-              <p className="font-mono text-lg font-bold tabular-nums">{data.health.uptimeSeconds} detik</p>
+              <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.4.0'})</p>
+              <p className="font-mono text-lg font-bold tabular-nums">
+                {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
+              </p>
               <p className="text-slate-500 font-mono tabular-nums">
-                Permintaan: {data.health.apiMetrics?.totalRequests ?? 0} · Rata-rata: {data.health.apiMetrics?.avgLatencyMs ?? 0} ms
+                Sampel API: {data.health.apiMetrics?.sampleCount ?? data.health.apiMetrics?.totalRequests ?? 0} · Rata-rata: {data.health.apiMetrics?.avgLatencyMs ?? 0} ms
               </p>
               <p className="text-[11px] text-slate-400 font-mono tabular-nums">
                 HTTP 5xx: {data.health.apiMetrics?.error5xxCount ?? 0} · Error log: {data.health.recentSystemErrorsCount ?? 0}
@@ -470,21 +683,103 @@ export function SystemAdminPage({
             </GlassCard>
           </div>
 
+          <GlassCard className="p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Pemeriksaan Komponen Sistem Real-Time ({Array.isArray(data.health.components) ? data.health.components.length : 0} Komponen)
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  Status nyata hasil probing SQLite, direktori penyimpanan, antrean penjadwal email, dan konfigurasi SMTP live.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('kesiapan')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-[#0284C7]"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span>Audit Kesiapan Peluncuran</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={verifyingSmtp}
+                  onClick={handleVerifySmtpLive}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${verifyingSmtp ? 'animate-spin' : ''}`} />
+                  <span>{verifyingSmtp ? 'Menguji SMTP...' : 'Uji Koneksi SMTP Live'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={runningTick}
+                  onClick={handleRunSchedulerTick}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{runningTick ? 'Memproses...' : 'Jalankan Tick Penjadwal'}</span>
+                </button>
+              </div>
+            </div>
+
+            {(smtpVerifyResult || data.health.lastSmtpCheck) && (() => {
+              const res = smtpVerifyResult || data.health.lastSmtpCheck;
+              return (
+                <div
+                  className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
+                    res.ok
+                      ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                      : 'border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  <div>
+                    <p className="font-bold">
+                      Hasil Uji SMTP Live: {res.ok ? `Terhubung (${res.host}:${res.port})` : res.smtpConfigured ? `Gagal (${res.host}:${res.port})` : 'Outbox Internal (SMTP belum diatur)'}
+                    </p>
+                    {res.error && <p className="text-[11px] mt-0.5">{res.error}</p>}
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums">
+                    Latensi: {res.latencyMs ?? 0} ms · {res.checkedAt ? formatTanggalIndonesia(res.checkedAt, true) : ''}
+                  </span>
+                </div>
+              );
+            })()}
+
+            {Array.isArray(data.health.components) && data.health.components.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {data.health.components.map((comp: { id: string; name: string; status: string; detail: string }) => (
+                  <div
+                    key={comp.id}
+                    className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-slate-900 dark:text-white">{comp.name}</p>
+                      <StatusIndicator status={comp.status} />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed [overflow-wrap:anywhere]">{comp.detail}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
           {can('sistem', 'configure') && (
             <GlassCard className="p-5 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Kendali Mode Pemeliharaan Ketat (HTTP 404 Lockdown)
+                    Kendali Mode Pemeliharaan Terdedikasi (HTTP 503 Service Unavailable)
                   </h2>
                   <p className="text-slate-500 mt-0.5">
-                    Saat aktif, seluruh halaman publik, rute masuk standar, dan API non-Super Admin mengembalikan HTTP 404 tanpa menampilkan pesan pemeliharaan kepada publik. Hanya Super Admin via{' '}
-                    <code className="font-mono text-[#0EA5E9] font-semibold">/admin-access</code> yang dapat masuk dan mengelola sistem.
+                    Saat aktif, pengguna non-Super Admin menerima status resmi HTTP 503 dan halaman pemeliharaan SATU DPBI. Hanya Super Admin via{' '}
+                    <code className="font-mono text-[#0284C7] font-semibold">/admin-access</code> atau{' '}
+                    <code className="font-mono text-[#0284C7] font-semibold">/superadmin-access</code> yang dapat masuk dan mengelola sistem.
                   </p>
                 </div>
                 <StatusIndicator
                   status={data.maintenanceMode ? 'peringatan' : 'aktif'}
-                  customLabel={data.maintenanceMode ? 'Pemeliharaan Aktif (404)' : 'Operasional Normal'}
+                  customLabel={data.maintenanceMode ? 'Pemeliharaan Aktif (HTTP 503)' : 'Operasional Normal'}
                 />
               </div>
 
@@ -514,13 +809,13 @@ export function SystemAdminPage({
                 </div>
                 <div>
                   <label htmlFor="maint-eta" className="block font-semibold mb-1">
-                    Estimasi Waktu Selesai
+                    Estimasi Waktu Selesai (Opsional)
                   </label>
                   <input
                     id="maint-eta"
                     value={maintEtaDraft}
                     onChange={(e) => setMaintEtaDraft(e.target.value)}
-                    placeholder="Contoh: Pukul 22.00 WIB"
+                    placeholder="Kosongkan jika belum ada estimasi pasti (mis. 22.00 WIB)"
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
                   />
                 </div>
@@ -529,7 +824,7 @@ export function SystemAdminPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="maint-msg" className="block font-semibold mb-1">
-                    Catatan Internal Pemeliharaan
+                    Pesan Pemeliharaan untuk Pengguna
                   </label>
                   <input
                     id="maint-msg"
@@ -540,7 +835,7 @@ export function SystemAdminPage({
                 </div>
                 <div>
                   <label htmlFor="maint-contact" className="block font-semibold mb-1">
-                    Kontak Internal Pengelola
+                    Kontak Resmi Pengelola
                   </label>
                   <input
                     id="maint-contact"
@@ -554,26 +849,26 @@ export function SystemAdminPage({
               <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
-                  checked={maintBlockPublicDraft || Boolean(data.maintenanceMode)}
+                  checked={maintBlockPublicDraft}
                   onChange={(e) => setMaintBlockPublicDraft(e.target.checked)}
                 />
-                <span>Kunci total seluruh rute publik &amp; non-Super Admin dengan HTTP 404 (hanya /admin-access yang aktif)</span>
+                <span>Blokir juga halaman informasi publik (/ , /tentang, /program-unggulan, /pusat-bantuan) dengan HTTP 503 saat pemeliharaan</span>
               </label>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setMaintPreviewOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                 >
-                  <Eye className="w-3.5 h-3.5 text-[#0EA5E9]" />
-                  <span>Pratinjau Tampilan 404</span>
+                  <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span>Pratinjau Halaman 503</span>
                 </button>
                 <button
                   type="button"
                   disabled={togglingMaint}
                   onClick={() => handleToggleMaintenance(Boolean(data.maintenanceMode), true, true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Simpan Teks</span>
@@ -594,7 +889,7 @@ export function SystemAdminPage({
                       : 'bg-amber-600 hover:bg-amber-700'
                   }`}
                 >
-                  {data.maintenanceMode ? 'Nonaktifkan Mode Pemeliharaan' : 'Aktifkan Mode Pemeliharaan (404)'}
+                  {data.maintenanceMode ? 'Nonaktifkan Mode Pemeliharaan' : 'Aktifkan Mode Pemeliharaan (503)'}
                 </button>
               </div>
             </GlassCard>
@@ -650,6 +945,227 @@ export function SystemAdminPage({
         </div>
       )}
 
+      {tab === 'kesiapan' && (() => {
+        const rd = readinessData;
+        const filteredChecks = (rd?.checks || []).filter((c) => {
+          const matchRisk = riskFilter === 'SEMUA' || c.riskLevel === riskFilter;
+          const matchResult = resultFilter === 'SEMUA' || c.result === resultFilter;
+          return matchRisk && matchResult;
+        });
+        const goTone: 'success' | 'warning' | 'danger' =
+          rd?.goNoGo === 'SIAP' ? 'success' : rd?.goNoGo === 'TIDAK_SIAP' ? 'danger' : 'warning';
+        const goTitle =
+          rd?.goNoGo === 'SIAP'
+            ? 'STATUS PELUNCURAN: SIAP DILUNCURKAN'
+            : rd?.goNoGo === 'TIDAK_SIAP'
+            ? 'STATUS PELUNCURAN: BELUM SIAP (ADA BLOCKER GAGAL)'
+            : 'STATUS PELUNCURAN: SIAP BERSYARAT (PERLU KONFIGURASI EKSTERNAL / PRODUKSI)';
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ClipboardCheck className="w-4 h-4 text-[#0284C7]" /> Audit Kesiapan Peluncuran Nasional (Live Server Probe)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Evaluasi objektif berdasarkan pemeriksaan langsung basis data, registry verifikasi, penyimpanan privat, backup, RBAC, runtime DEMO_MODE, dan dependensi eksternal.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={readinessLoading}
+                onClick={loadReadiness}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${readinessLoading ? 'animate-spin' : ''}`} />
+                <span>{readinessLoading ? 'Memeriksa...' : 'Jalankan Ulang Audit Live'}</span>
+              </button>
+            </div>
+
+            {!rd ? (
+              <GlassCard className="p-6 text-xs text-slate-500">
+                {readinessLoading ? 'Menjalankan pemeriksaan kesiapan peluncuran...' : 'Klik "Jalankan Ulang Audit Live" untuk memuat hasil audit.'}
+              </GlassCard>
+            ) : (
+              <>
+                <AlertBanner tone={goTone} title={goTitle}>
+                  <p>
+                    Versi portal <strong className="font-mono">v{rd.version}</strong> · Lingkungan{' '}
+                    <strong className="font-mono uppercase">{rd.environment}</strong> ·{' '}
+                    {rd.isDemoMode
+                      ? 'DEMO_MODE sedang aktif (harus disetel DEMO_MODE=false saat peluncuran produksi).'
+                      : 'DEMO_MODE nonaktif (mode produksi).'}{' '}
+                    Diperiksa pada <span className="font-mono tabular-nums">{formatTanggalIndonesia(rd.checkedAt, true)}</span>.
+                  </p>
+                </AlertBanner>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Pemeriksaan Lulus</p>
+                    <p className="font-mono text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
+                      {rd.summary.passed} / {rd.summary.total}
+                    </p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Perlu Perbaikan</p>
+                    <p className="font-mono text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums mt-1">
+                      {rd.summary.needsFix}
+                    </p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Gagal / Blocker Gagal</p>
+                    <p className="font-mono text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums mt-1">
+                      {rd.summary.failed} ({rd.summary.blockersFailed} Blocker)
+                    </p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Konfigurasi Eksternal / Belum Diuji</p>
+                    <p className="font-mono text-2xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums mt-1">
+                      {rd.summary.externalDependent + rd.summary.untested}
+                    </p>
+                  </GlassCard>
+                </div>
+
+                <GlassCard className="p-5 space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="inline-flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+                      {(['SEMUA', 'BLOCKER', 'HIGH', 'MEDIUM', 'LOW'] as const).map((rk) => (
+                        <button
+                          key={rk}
+                          type="button"
+                          onClick={() => setRiskFilter(rk)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                            riskFilter === rk
+                              ? 'bg-[#0284C7] text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {rk === 'SEMUA' ? 'Semua Risiko' : rk}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      aria-label="Filter hasil uji kesiapan"
+                      value={resultFilter}
+                      onChange={(e) => setResultFilter(e.target.value as typeof resultFilter)}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="SEMUA">Semua Hasil Uji ({rd.checks.length})</option>
+                      <option value="Lulus">Lulus</option>
+                      <option value="Perlu perbaikan">Perlu perbaikan</option>
+                      <option value="Gagal">Gagal</option>
+                      <option value="Belum diuji">Belum diuji</option>
+                      <option value="Bergantung pada konfigurasi eksternal">Bergantung pada konfigurasi eksternal</option>
+                    </select>
+                  </div>
+
+                  <div className="hidden lg:block overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-3">Modul &amp; Fitur</th>
+                          <th className="py-2 pr-3">Risiko</th>
+                          <th className="py-2 pr-3">Hasil Uji</th>
+                          <th className="py-2 pr-3">Temuan Fakta</th>
+                          <th className="py-2 pr-3">Rekomendasi</th>
+                          <th className="py-2">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800 align-top">
+                        {filteredChecks.map((item) => {
+                          const auditBadge = resolveAuditBadge(item.result, item.auditStatus);
+                          return (
+                            <tr key={item.id}>
+                              <td className="py-3 pr-3 min-w-[190px]">
+                                <p className="font-bold text-slate-900 dark:text-white">{item.moduleName}</p>
+                                <p className="text-slate-500 mt-0.5">{item.featureName}</p>
+                              </td>
+                              <td className="py-3 pr-3 whitespace-nowrap">
+                                <Badge
+                                  tone={
+                                    item.riskLevel === 'BLOCKER'
+                                      ? 'rose'
+                                      : item.riskLevel === 'HIGH'
+                                      ? 'amber'
+                                      : item.riskLevel === 'MEDIUM'
+                                      ? 'sky'
+                                      : 'neutral'
+                                  }
+                                >
+                                  {item.riskLevel}
+                                </Badge>
+                              </td>
+                              <td className="py-3 pr-3 whitespace-nowrap space-y-1">
+                                <div>
+                                  <Badge tone={auditBadge.tone}>{auditBadge.code}</Badge>
+                                </div>
+                                <StatusIndicator status={mapReadinessStatusKey(item.result)} customLabel={item.result} />
+                              </td>
+                              <td className="py-3 pr-3 text-slate-700 dark:text-slate-300 leading-relaxed max-w-xs">
+                                {item.findings}
+                              </td>
+                              <td className="py-3 pr-3 text-slate-600 dark:text-slate-400 leading-relaxed max-w-xs">
+                                {item.recommendation}
+                              </td>
+                              <td className="py-3 whitespace-nowrap font-semibold text-slate-800 dark:text-slate-200">
+                                {item.fixStatus}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="lg:hidden divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {filteredChecks.map((item) => {
+                      const auditBadge = resolveAuditBadge(item.result, item.auditStatus);
+                      return (
+                        <div key={item.id} className="py-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-bold text-slate-900 dark:text-white">{item.moduleName}</p>
+                              <p className="text-slate-500">{item.featureName}</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge
+                                tone={
+                                  item.riskLevel === 'BLOCKER'
+                                    ? 'rose'
+                                    : item.riskLevel === 'HIGH'
+                                    ? 'amber'
+                                    : item.riskLevel === 'MEDIUM'
+                                    ? 'sky'
+                                    : 'neutral'
+                                }
+                              >
+                                {item.riskLevel}
+                              </Badge>
+                              <Badge tone={auditBadge.tone}>{auditBadge.code}</Badge>
+                              <StatusIndicator status={mapReadinessStatusKey(item.result)} customLabel={item.result} />
+                            </div>
+                          </div>
+                          <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{item.findings}</p>
+                          <p className="text-[11px] text-slate-500">
+                            <strong>Rekomendasi:</strong> {item.recommendation} ({item.fixStatus})
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {filteredChecks.length === 0 && (
+                    <p className="py-4 text-center text-slate-500">Tidak ada item audit pada filter risiko/hasil ini.</p>
+                  )}
+                </GlassCard>
+              </>
+            )}
+          </div>
+        );
+      })()}
+
       {tab === 'otomatisasi' && (
         <GlassCard className="p-5 divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
           {data.automationJobs.map((j: any) => (
@@ -668,23 +1184,6 @@ export function SystemAdminPage({
               </div>
             </div>
           ))}
-        </GlassCard>
-      )}
-
-      {tab === 'kemendikdasmen' && (
-        <GlassCard className="p-6 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Modul Integrasi Data Pendidikan Kemendikdasmen
-            </h2>
-            <StatusIndicator status="nonaktif" customLabel="Nonaktif (Menunggu Akses Resmi)" />
-          </div>
-          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-            Sesuai kebijakan tata kelola dan kepatuhan hukum data pribadi peserta didik, modul integrasi Kemendikdasmen sengaja berada dalam status <strong>Nonaktif</strong> hingga terdapat perjanjian kerja sama resmi, surat permohonan yang disetujui, dan kredensial API resmi.
-          </p>
-          <p className="text-slate-500">
-            <strong>Fallback Aktif Saat Ini:</strong> Pengisian data sekolah dan pencocokan NPSN dilakukan secara manual serta diverifikasi oleh Sekretariat Nasional tanpa melakukan scraping tidak sah maupun pengambilan data siswa massal.
-          </p>
         </GlassCard>
       )}
 
@@ -707,7 +1206,7 @@ export function SystemAdminPage({
                   <tr key={a.id}>
                     <td className="py-2.5 pr-4 font-mono">{formatTanggalIndonesia(a.created_at, true)}</td>
                     <td className="py-2.5 pr-4">{a.actor_name} ({a.actor_role})</td>
-                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#0EA5E9]">{a.action}</td>
+                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#0284C7]">{a.action}</td>
                     <td className="py-2.5 pr-4 font-mono">{a.target_type}:{a.target_id}</td>
                     <td className="py-2.5 text-slate-500">{a.context_note || a.outcome}</td>
                   </tr>
@@ -718,7 +1217,7 @@ export function SystemAdminPage({
           <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800 text-xs tabular-nums">
             {data.auditLogs.map((a: any) => (
               <div key={a.id} className="py-3 space-y-1">
-                <p className="font-mono font-semibold text-[#0EA5E9]">{a.action}</p>
+                <p className="font-mono font-semibold text-[#0284C7]">{a.action}</p>
                 <p className="font-semibold text-slate-900 dark:text-white">{a.actor_name} ({a.actor_role})</p>
                 <p className="text-[11px] text-slate-500">{formatTanggalIndonesia(a.created_at, true)} · {a.target_type}:{a.target_id}</p>
                 {a.context_note && <p className="text-slate-600 dark:text-slate-400">{a.context_note}</p>}
@@ -763,24 +1262,70 @@ export function SystemAdminPage({
       </Modal>
       <ConfirmDialog
         open={maintConfirmOpen}
-        title="Aktifkan Mode Pemeliharaan (HTTP 404 Lockdown)?"
-        message="Seluruh halaman publik, formulir masuk standar (/login), dan akun non-Super Admin akan diblokir dengan HTTP 404 tanpa petunjuk pemeliharaan. Untuk masuk kembali sebagai Super Admin saat pemeliharaan aktif, gunakan jalur khusus /admin-access."
+        title="Aktifkan Mode Pemeliharaan (HTTP 503)?"
+        message="Pengguna non-Super Admin dan formulir masuk standar (/login) akan dialihkan ke halaman pemeliharaan resmi HTTP 503. Untuk mengelola dan menonaktifkan pemeliharaan, gunakan jalur Super Admin /admin-access atau /superadmin-access."
         danger
-        confirmLabel="Ya, Aktifkan Penguncian 404"
+        confirmLabel="Ya, Aktifkan Mode 503"
         onConfirm={() => handleToggleMaintenance(true, false, true)}
         onCancel={() => setMaintConfirmOpen(false)}
       />
       <Modal
+        open={Boolean(tpaBackupTarget)}
+        onClose={() => setTpaBackupTarget(null)}
+        title="Ajukan Pemulihan Backup (Persetujuan 2 Orang)"
+      >
+        <form onSubmit={handleSubmitBackupTpa} className="space-y-4 text-xs">
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200">
+            <p className="font-bold">Kontrol Tata Kelola 2 Pimpinan (Two-Person Approval)</p>
+            <p className="mt-0.5">
+              Permohonan restore untuk arsip <code className="font-mono font-bold">{tpaBackupTarget?.name}</code> akan dikirim ke Pusat Persetujuan agar ditinjau dan dieksekusi oleh pimpinan kedua yang berbeda.
+            </p>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Alasan Pemulihan Database (min. 8 karakter) *</label>
+            <textarea
+              rows={3}
+              required
+              minLength={8}
+              value={tpaBackupReason}
+              onChange={(e) => setTpaBackupReason(e.target.value)}
+              placeholder="Jelaskan insiden atau kebutuhan pemulihan dari arsip snapshot ini..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setTpaBackupTarget(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submittingBackupTpa}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
+            >
+              {submittingBackupTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      <Modal
         open={maintPreviewOpen}
         onClose={() => setMaintPreviewOpen(false)}
-        title="Pratinjau Tampilan Pengunjung Saat Pemeliharaan (HTTP 404)"
+        title="Pratinjau Halaman Pemeliharaan Resmi (HTTP 503)"
         maxWidth="max-w-2xl"
       >
         <ErrorView
-          code={404}
-          title="404 — Halaman Tidak Ditemukan"
-          message="Halaman atau sumber daya yang Anda minta tidak tersedia."
-          hideRecoveryHint
+          code={503}
+          title={maintTitleDraft || 'Portal Sedang Dalam Pemeliharaan Terjadwal'}
+          message={
+            maintMsgDraft ||
+            'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
+          }
+          eta={maintEtaDraft.trim() || undefined}
+          contact={maintContactDraft.trim() || undefined}
         />
       </Modal>
     </div>
@@ -876,10 +1421,21 @@ export function SettingsPage({
   // Profile & notification prefs
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [notifPrefs, setNotifPrefs] = useState({
-    emailProposal: true,
-    emailTugas: true,
-    pengingatSesi: true,
+    emailDokumen: preferences.notificationPrefs?.emailDokumen ?? true,
+    emailProposal: preferences.notificationPrefs?.emailProposal ?? true,
+    emailTugas: preferences.notificationPrefs?.emailTugas ?? true,
+    emailKegiatan: preferences.notificationPrefs?.emailKegiatan ?? true,
+    emailPengingatAktif: preferences.notificationPrefs?.emailPengingatAktif ?? true,
+    pengingatSesi: preferences.notificationPrefs?.pengingatSesi ?? true,
   });
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionForm, setCorrectionForm] = useState({
+    fieldName: 'full_name' as 'full_name' | 'email' | 'province_code' | 'position_title' | 'school_name',
+    requestedValue: '',
+    reason: '',
+  });
+  const [myCorrections, setMyCorrections] = useState<any[]>([]);
+  const [submittingCorrection, setSubmittingCorrection] = useState(false);
 
   // Change password
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -908,6 +1464,15 @@ export function SettingsPage({
   const [confirmDeleteArticle, setConfirmDeleteArticle] = useState<{ id: string; title: string } | null>(null);
   const [cmsPreviewOpen, setCmsPreviewOpen] = useState(false);
   const [cmsSubTab, setCmsSubTab] = useState<'banner' | 'konten' | 'bantuan'>('banner');
+  const [roleTpaTarget, setRoleTpaTarget] = useState<{
+    id: string;
+    fullName: string;
+    email: string;
+    currentRole: RoleCode;
+  } | null>(null);
+  const [roleTpaNextRole, setRoleTpaNextRole] = useState<RoleCode>('duta');
+  const [roleTpaReason, setRoleTpaReason] = useState('');
+  const [submittingRoleTpa, setSubmittingRoleTpa] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -937,6 +1502,8 @@ export function SettingsPage({
         setCmsContents(cmsRes.contents || []);
         setHelpArticles(cmsRes.helpArticles || []);
       }
+      const corrRes = await apiGet<{ requests: any[] }>('/api/data-correction-requests').catch(() => ({ requests: [] }));
+      setMyCorrections(corrRes.requests || []);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat pengaturan.', 'error');
     } finally {
@@ -952,14 +1519,57 @@ export function SettingsPage({
     if (user?.fullName) setFullName(user.fullName);
   }, [user?.fullName]);
 
+  useEffect(() => {
+    if (preferences.notificationPrefs) {
+      setNotifPrefs({
+        emailDokumen: preferences.notificationPrefs.emailDokumen ?? true,
+        emailProposal: preferences.notificationPrefs.emailProposal ?? true,
+        emailTugas: preferences.notificationPrefs.emailTugas ?? true,
+        emailKegiatan: preferences.notificationPrefs.emailKegiatan ?? true,
+        emailPengingatAktif: preferences.notificationPrefs.emailPengingatAktif ?? true,
+        pengingatSesi: preferences.notificationPrefs.pengingatSesi ?? true,
+      });
+    }
+  }, [preferences.notificationPrefs]);
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       await apiPatch('/api/auth/profile', { fullName, notificationPrefs: notifPrefs });
+      await updatePreferences({ notificationPrefs: notifPrefs });
       await refreshUser();
       notify('Profil dan preferensi notifikasi disimpan.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan profil.', 'error');
+    }
+  };
+
+  const handleSubmitCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.personnelId) {
+      notify('Akun ini bertipe operasional tanpa tautan data personel inti. Hubungi Sekretariat Nasional untuk pembaruan data.', 'warning');
+      return;
+    }
+    if (!correctionForm.requestedValue.trim() || correctionForm.reason.trim().length < 6) {
+      notify('Nilai usulan baru dan alasan pengajuan minimal 6 karakter wajib diisi.', 'error');
+      return;
+    }
+    setSubmittingCorrection(true);
+    try {
+      await apiPost('/api/data-correction-requests', {
+        personnelId: user.personnelId,
+        fieldName: correctionForm.fieldName,
+        requestedValue: correctionForm.requestedValue.trim(),
+        reason: correctionForm.reason.trim(),
+      });
+      notify('Permintaan perubahan data profil dikirim ke Sekretariat Nasional / Super Admin.', 'success');
+      setCorrectionForm({ fieldName: 'full_name', requestedValue: '', reason: '' });
+      setCorrectionOpen(false);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim permintaan koreksi data.', 'error');
+    } finally {
+      setSubmittingCorrection(false);
     }
   };
 
@@ -1090,6 +1700,40 @@ export function SettingsPage({
     }
   };
 
+  const handleSubmitRoleTpa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roleTpaTarget) return;
+    if (roleTpaNextRole === roleTpaTarget.currentRole) {
+      notify('Pilih peran target yang berbeda dari peran saat ini.', 'error');
+      return;
+    }
+    if (roleTpaReason.trim().length < 8) {
+      notify('Alasan perubahan peran minimal 8 karakter wajib diisi.', 'error');
+      return;
+    }
+    setSubmittingRoleTpa(true);
+    try {
+      const res = await apiPost<{ id: string }>('/api/two-person-approvals', {
+        actionType: 'role_elevation',
+        targetType: 'user',
+        targetId: roleTpaTarget.id,
+        targetLabel: `${roleTpaTarget.fullName} (${roleTpaTarget.email}) → ${ROLE_LABELS[roleTpaNextRole] || roleTpaNextRole}`,
+        payload: { role: roleTpaNextRole },
+        reason: roleTpaReason.trim(),
+      });
+      notify(
+        `Pengajuan perubahan peran (${res.id}) berhasil dikirim ke Pusat Persetujuan untuk disahkan oleh pimpinan kedua.`,
+        'success'
+      );
+      setRoleTpaTarget(null);
+      setRoleTpaReason('');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan perubahan peran 2 orang.', 'error');
+    } finally {
+      setSubmittingRoleTpa(false);
+    }
+  };
+
   const handleSaveSystemConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     const ttl = Number(config.settings.session_ttl_hours || 12);
@@ -1210,7 +1854,7 @@ export function SettingsPage({
       </div>
 
       {/* Tab Bar */}
-      <div className="flex items-center overflow-x-auto p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+      <div className="flex items-center overflow-x-auto p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
         {settingsTabs.map((t) => {
           const Icon = t.icon;
           return (
@@ -1218,93 +1862,244 @@ export function SettingsPage({
               key={t.key}
               type="button"
               onClick={() => setTab(t.key as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 tab === t.key
-                  ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white'
+                  ? 'bg-[#0284C7] text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 text-[#0EA5E9]" /> {t.label}
+              <Icon className={`w-3.5 h-3.5 ${tab === t.key ? 'text-white' : 'text-[#0284C7]'}`} /> {t.label}
             </button>
           );
         })}
       </div>
 
       {tab === 'profil' && (
-        <GlassCard className="p-6 max-w-2xl">
-          <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Profil Pribadi & Preferensi Notifikasi</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-semibold mb-1">Nama Lengkap *</label>
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-                />
+        <div className="space-y-4 max-w-2xl">
+          <GlassCard className="p-6">
+            <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Profil Pribadi & Preferensi Notifikasi</h2>
+                <button
+                  type="button"
+                  onClick={() => setCorrectionOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300 font-semibold hover:bg-sky-100"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {correctionOpen ? 'Tutup Formulir Koreksi' : 'Ajukan Perubahan Data Profil'}
+                </button>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Email Resmi</label>
-                <input
-                  disabled
-                  value={user?.email || ''}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-sm text-slate-500"
-                />
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                Kolom bertanda terkunci (Email Resmi, Peran Sistem, dan Wilayah Penugasan) hanya dapat diubah melalui alur persetujuan Sekretariat Nasional / Super Admin demi integritas tata kelola.
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Peran Sistem</label>
-                <input
-                  disabled
-                  value={user?.roleLabel || ''}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Lengkap *</label>
+                  <input
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Email Resmi (Terkunci)</label>
+                  <input
+                    disabled
+                    value={user?.email || ''}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-sm text-slate-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Peran Sistem (Terkunci)</label>
+                  <input
+                    disabled
+                    value={user?.roleLabel || ''}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Wilayah Penugasan (Terkunci)</label>
+                  <input
+                    disabled
+                    value={user?.provinceName || 'Nasional'}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Wilayah Penugasan</label>
-                <input
-                  disabled
-                  value={user?.provinceName || 'Nasional'}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
-                />
-              </div>
-            </div>
 
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <p className="font-bold text-slate-800 dark:text-slate-200">Preferensi Notifikasi Portal</p>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifPrefs.emailProposal}
-                  onChange={(e) => setNotifPrefs({ ...notifPrefs, emailProposal: e.target.checked })}
-                />
-                <span>Pemberitahuan keputusan Proposal & revisi LKL</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifPrefs.emailTugas}
-                  onChange={(e) => setNotifPrefs({ ...notifPrefs, emailTugas: e.target.checked })}
-                />
-                <span>Pengingat tugas baru & tenggat H-3</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifPrefs.pengingatSesi}
-                  onChange={(e) => setNotifPrefs({ ...notifPrefs, pengingatSesi: e.target.checked })}
-                />
-                <span>Tampilkan peringatan sebelum sesi kedaluwarsa karena tidak aktif</span>
-              </label>
-            </div>
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <p className="font-bold text-slate-800 dark:text-slate-200">Preferensi Notifikasi Portal & Email</p>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.emailDokumen}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailDokumen: e.target.checked })}
+                  />
+                  <span>Pemberitahuan penerbitan, permintaan perbaikan, dan persetujuan Dokumen Resmi & TTE</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.emailProposal}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailProposal: e.target.checked })}
+                  />
+                  <span>Pemberitahuan keputusan Proposal & revisi LKL</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.emailTugas}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailTugas: e.target.checked })}
+                  />
+                  <span>Pengingat tugas baru & tenggat H-3</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.emailKegiatan}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailKegiatan: e.target.checked })}
+                  />
+                  <span>Undangan kegiatan nasional, kalender koordinasi, & penerbitan sertifikat</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.emailPengingatAktif}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, emailPengingatAktif: e.target.checked })}
+                  />
+                  <span>Pengingat akun tidak aktif berkala (7 / 14 / 30 hari tanpa masuk portal)</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.pengingatSesi}
+                    onChange={(e) => setNotifPrefs({ ...notifPrefs, pengingatSesi: e.target.checked })}
+                  />
+                  <span>Tampilkan peringatan sebelum sesi kedaluwarsa karena tidak aktif</span>
+                </label>
 
-            <div className="pt-2 flex justify-end">
-              <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold">
-                <Save className="w-4 h-4" /> Simpan Profil & Preferensi
-              </button>
-            </div>
-          </form>
-        </GlassCard>
+                <div className="mt-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/50 p-3 flex items-start gap-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-slate-800 dark:text-slate-100">
+                      Notifikasi Keamanan Wajib (Selalu Aktif & Tidak Dapat Dinonaktifkan)
+                    </p>
+                    <p className="mt-0.5 leading-relaxed">
+                      Email kode OTP masuk, reset kata sandi, aktivasi akun, peringatan keamanan sesi, serta pemberitahuan pencabutan dokumen resmi selalu dikirim demi menjaga integritas akun dan keabsahan organisasi.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
+                  <Save className="w-4 h-4" /> Simpan Profil & Preferensi
+                </button>
+              </div>
+            </form>
+          </GlassCard>
+
+          {correctionOpen && (
+            <GlassCard className="p-6 border border-sky-200 dark:border-sky-900/60">
+              <form onSubmit={handleSubmitCorrection} className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ajukan Perubahan Data Profil Resmi</h3>
+                  <Badge tone="sky">Verifikasi Sekretariat</Badge>
+                </div>
+                {!user?.personnelId ? (
+                  <p className="text-slate-500">
+                    Akun ini tidak terhubung ke profil personel inti. Silakan hubungi Sekretariat Nasional atau Super Admin bila memerlukan pembaruan data akun operasional.
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Kolom Data yang Diajukan *</label>
+                        <select
+                          value={correctionForm.fieldName}
+                          onChange={(e) =>
+                            setCorrectionForm({
+                              ...correctionForm,
+                              fieldName: e.target.value as typeof correctionForm.fieldName,
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        >
+                          <option value="full_name">Nama Lengkap Resmi</option>
+                          <option value="email">Email Resmi</option>
+                          <option value="province_code">Kode Provinsi Penugasan</option>
+                          <option value="position_title">Jabatan / Amanah</option>
+                          <option value="school_name">Asal Sekolah / Perguruan Tinggi</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Nilai Baru yang Diusulkan *</label>
+                        <input
+                          required
+                          value={correctionForm.requestedValue}
+                          onChange={(e) => setCorrectionForm({ ...correctionForm, requestedValue: e.target.value })}
+                          placeholder="Contoh: SMAN 1 Bandung / kode provinsi"
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Alasan / Dasar Perubahan (min. 6 karakter) *</label>
+                      <textarea
+                        rows={2}
+                        required
+                        minLength={6}
+                        value={correctionForm.reason}
+                        onChange={(e) => setCorrectionForm({ ...correctionForm, reason: e.target.value })}
+                        placeholder="Jelaskan dasar pembaruan data atau nomor SK pendukung..."
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCorrectionOpen(false)}
+                        className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingCorrection}
+                        className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                      >
+                        {submittingCorrection ? 'Mengirim...' : 'Kirim Permintaan Perubahan'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </form>
+            </GlassCard>
+          )}
+
+          {myCorrections.length > 0 && (
+            <GlassCard className="p-5 text-xs space-y-2.5">
+              <p className="font-bold text-slate-900 dark:text-white">Riwayat Pengajuan Koreksi Data Profil ({myCorrections.length})</p>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {myCorrections.slice(0, 8).map((c) => (
+                  <div key={c.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {c.fieldName} → <span className="text-sky-600 dark:text-sky-400">{c.requestedValue}</span>
+                      </p>
+                      <p className="text-slate-500 mt-0.5">{c.reason}</p>
+                      {c.decisionNote && <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Catatan pemeriksa: {c.decisionNote}</p>}
+                    </div>
+                    <Badge tone={c.status === 'disetujui' ? 'emerald' : c.status === 'ditolak' ? 'rose' : 'amber'}>
+                      {c.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
+        </div>
       )}
 
       {tab === 'keamanan' && (
@@ -1347,7 +2142,7 @@ export function SettingsPage({
               />
             </div>
             <div className="pt-2 flex justify-end">
-              <button type="submit" className="px-4 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold">
+              <button type="submit" className="px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
                 Perbarui Kata Sandi
               </button>
             </div>
@@ -1361,7 +2156,7 @@ export function SettingsPage({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-                  <Laptop className="w-4 h-4 text-[#0EA5E9]" /> Perangkat & Sesi Aktif ({sessions.length})
+                  <Laptop className="w-4 h-4 text-[#0284C7]" /> Perangkat & Sesi Aktif ({sessions.length})
                 </h2>
                 <p className="text-xs text-slate-500">Login sebagai {user?.email} ({user?.roleLabel})</p>
               </div>
@@ -1404,7 +2199,7 @@ export function SettingsPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-                    <Shield className="w-4 h-4 text-[#0EA5E9]" /> Perangkat Tepercaya Super Admin (Lewati OTP 30 Hari)
+                    <Shield className="w-4 h-4 text-[#0284C7]" /> Perangkat Tepercaya Super Admin (Lewati OTP 30 Hari)
                   </h2>
                   <p className="text-xs text-slate-500">
                     Browser yang ditandai sebagai perangkat tepercaya saat verifikasi OTP dapat masuk tanpa OTP ulang hingga 30 hari atau hingga dicabut.
@@ -1467,7 +2262,7 @@ export function SettingsPage({
                 {loginLogs.map((l) => (
                   <div key={l.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="font-mono font-semibold text-[#0EA5E9]">{l.action}</p>
+                      <p className="font-mono font-semibold text-[#0284C7]">{l.action}</p>
                       <p className="text-slate-500">{l.context_note || l.outcome}</p>
                     </div>
                     <span className="font-mono text-slate-500">{formatTanggalIndonesia(l.created_at, true)}</span>
@@ -1492,19 +2287,19 @@ export function SettingsPage({
                 onClick={() => theme === 'dark' && toggleTheme()}
                 className={`p-4 rounded-xl border text-left transition-all ${
                   theme === 'light'
-                    ? 'border-[#0EA5E9] bg-sky-50/60 dark:bg-sky-950/30'
+                    ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               >
                 <p className="font-bold text-sm text-slate-900 dark:text-white">Mode Terang (Light)</p>
-                <p className="text-slate-500 mt-1">Latar bersih #F1F5F9 dengan permukaan putih lembut untuk pencahayaan siang hari.</p>
+                <p className="text-slate-500 mt-1">Latar bersih #F8FAFC dengan permukaan putih profesional untuk pencahayaan siang hari.</p>
               </button>
               <button
                 type="button"
                 onClick={() => theme === 'light' && toggleTheme()}
                 className={`p-4 rounded-xl border text-left transition-all ${
                   theme === 'dark'
-                    ? 'border-[#0EA5E9] bg-sky-50/60 dark:bg-sky-950/30'
+                    ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               >
@@ -1538,7 +2333,7 @@ export function SettingsPage({
                   }}
                   className={`p-3.5 rounded-xl border text-left transition-all ${
                     preferences.displayScale === scaleVal
-                      ? 'border-[#0EA5E9] bg-sky-50/60 dark:bg-sky-950/30'
+                      ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
                       : 'border-slate-200 dark:border-slate-700'
                   }`}
                 >
@@ -1587,7 +2382,7 @@ export function SettingsPage({
                   <button
                     type="button"
                     onClick={() => setTourOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
                   >
                     Mulai Ulang Tur Peran
                   </button>
@@ -1630,8 +2425,8 @@ export function SettingsPage({
                       onClick={() => toggleFavoritePath(item.path)}
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                         active
-                          ? 'bg-[#0EA5E9] border-[#0EA5E9] text-white'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#0EA5E9]'
+                          ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#0284C7]'
                       }`}
                     >
                       {active ? '★ ' : '+ '}
@@ -1652,7 +2447,7 @@ export function SettingsPage({
             <button
               type="button"
               onClick={() => setCreateUserOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
             >
               <Plus className="w-4 h-4" /> Buat Akun Langsung
             </button>
@@ -1683,10 +2478,28 @@ export function SettingsPage({
                       <button
                         type="button"
                         onClick={() => handleOpenUserSessions(u.id)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                       >
                         Sesi Aktif
                       </button>
+                      {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleTpaTarget({
+                              id: u.id,
+                              fullName: u.fullName,
+                              email: u.email,
+                              currentRole: u.role as RoleCode,
+                            });
+                            setRoleTpaNextRole(u.role as RoleCode);
+                            setRoleTpaReason('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30"
+                        >
+                          Ubah Peran (2 Orang)
+                        </button>
+                      )}
                       {u.id !== user?.id && (
                         <button
                           type="button"
@@ -1697,7 +2510,7 @@ export function SettingsPage({
                               next: u.accountStatus === 'aktif' ? 'nonaktif' : 'aktif',
                             })
                           }
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                         >
                           {u.accountStatus === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
                         </button>
@@ -1720,7 +2533,7 @@ export function SettingsPage({
                   </div>
                   <StatusIndicator status={u.accountStatus} />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => handleOpenUserSessions(u.id)}
@@ -1728,6 +2541,24 @@ export function SettingsPage({
                   >
                     Sesi Aktif
                   </button>
+                  {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleTpaTarget({
+                          id: u.id,
+                          fullName: u.fullName,
+                          email: u.email,
+                          currentRole: u.role as RoleCode,
+                        });
+                        setRoleTpaNextRole(u.role as RoleCode);
+                        setRoleTpaReason('');
+                      }}
+                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-semibold"
+                    >
+                      Ubah Peran (2 Orang)
+                    </button>
+                  )}
                   {u.id !== user?.id && (
                     <button
                       type="button"
@@ -1792,7 +2623,7 @@ export function SettingsPage({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <GlassCard className="p-5 space-y-4 text-xs">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#0EA5E9]" /> Pengaturan Organisasi & Kebijakan Sesi
+              <Building2 className="w-4 h-4 text-[#0284C7]" /> Pengaturan Organisasi & Kebijakan Sesi
             </h2>
             <form onSubmit={handleSaveSystemConfig} className="space-y-3">
               <div>
@@ -1906,11 +2737,11 @@ export function SettingsPage({
                   <button
                     type="button"
                     onClick={() => navigate('/sistem')}
-                    className="text-[#0EA5E9] font-semibold hover:underline"
+                    className="text-[#0284C7] font-semibold hover:underline"
                   >
                     Buka Pusat Kendali Sistem & Backup
                   </button>
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
                     Simpan Konfigurasi
                   </button>
                 </div>
@@ -1920,10 +2751,10 @@ export function SettingsPage({
 
           <GlassCard className="p-5 space-y-3 text-xs">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Hash className="w-4 h-4 text-[#0EA5E9]" /> Penomoran Dokumen Atomik Berjalan
+              <Hash className="w-4 h-4 text-[#0284C7]" /> Penomoran Dokumen Atomik Berjalan
             </h2>
             <p className="text-slate-500">
-              Format standar nasional: <code className="font-mono text-[#0EA5E9]">DPBI/[KATEGORI]/[TAHUN]/[URUTAN]</code>. Urutan dijamin unik secara transaksional di database.
+              Format standar nasional: <code className="font-mono text-[#0284C7]">DPBI/[KATEGORI]/[TAHUN]/[URUTAN]</code>. Urutan dijamin unik secara transaksional di database.
             </p>
             <div className="divide-y divide-slate-200/60 dark:divide-slate-800 tabular-nums">
               {config.sequences.map((seq, idx) => (
@@ -1931,7 +2762,7 @@ export function SettingsPage({
                   <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
                     DPBI/{seq.category}/{seq.year}/XXXX
                   </span>
-                  <span className="font-mono text-[#0EA5E9]">Urutan Terakhir: {String(seq.last_seq).padStart(4, '0')}</span>
+                  <span className="font-mono text-[#0284C7]">Urutan Terakhir: {String(seq.last_seq).padStart(4, '0')}</span>
                 </div>
               ))}
             </div>
@@ -1953,8 +2784,8 @@ export function SettingsPage({
                 onClick={() => setCmsSubTab(item.id)}
                 className={`motion-cta px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
                   cmsSubTab === item.id
-                    ? 'bg-[#0EA5E9] text-white shadow-xs'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]'
+                    ? 'bg-[#0284C7] text-white shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-[#0284C7]'
                 }`}
               >
                 {item.label}
@@ -1969,7 +2800,7 @@ export function SettingsPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-[#0EA5E9]" /> Konten Website Publik SATU DPBI
+                    <Globe className="w-4 h-4 text-[#0284C7]" /> Konten Website Publik SATU DPBI
                   </h2>
                   <p className="text-slate-500 mt-0.5">
                     Perubahan pada bagian ini langsung tampil pada halaman depan (/), Tentang (/tentang), SEO meta, FAQ, dan footer Website Publik.
@@ -1979,13 +2810,13 @@ export function SettingsPage({
                   <button
                     type="button"
                     onClick={() => setCmsPreviewOpen(true)}
-                    className="motion-cta inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                    className="motion-cta inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#0EA5E9]" /> Pratinjau Langsung
+                    <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Pratinjau Langsung
                   </button>
                   <a
                     href="/"
-                    className="motion-cta px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                    className="motion-cta px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                   >
                     Lihat Halaman Depan
                   </a>
@@ -2017,7 +2848,7 @@ export function SettingsPage({
                     className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-[#0EA5E9]">{sec.key}</span>
+                      <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
                       {sec.updated_by && (
                         <span className="text-[11px] text-slate-400">Diperbarui: {sec.updated_by}</span>
                       )}
@@ -2052,7 +2883,7 @@ export function SettingsPage({
                         type="button"
                         disabled={cmsSavingKey === sec.key}
                         onClick={() => handleSaveCmsSection(sec.key, sec.title, sec.body)}
-                        className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
+                        className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
                       >
                         <Save className="w-3.5 h-3.5" /> {cmsSavingKey === sec.key ? 'Menyimpan...' : 'Simpan Konten'}
                       </button>
@@ -2087,7 +2918,7 @@ export function SettingsPage({
                     });
                     setArticleModalOpen(true);
                   }}
-                  className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                  className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
                 >
                   <Plus className="w-4 h-4" /> Tambah Artikel Bantuan
                 </button>
@@ -2119,7 +2950,7 @@ export function SettingsPage({
                           });
                           setArticleModalOpen(true);
                         }}
-                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                       >
                         <Edit3 className="w-3.5 h-3.5" /> Ubah
                       </button>
@@ -2211,7 +3042,7 @@ export function SettingsPage({
             <span>Publikasikan pada halaman Pusat Bantuan (/bantuan)</span>
           </label>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
               Simpan Artikel
             </button>
           </div>
@@ -2348,7 +3179,7 @@ export function SettingsPage({
             </select>
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Buat Akun</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Buat Akun</button>
           </div>
         </form>
       </Modal>
@@ -2469,6 +3300,65 @@ export function SettingsPage({
       />
 
       <Modal
+        open={Boolean(roleTpaTarget)}
+        onClose={() => setRoleTpaTarget(null)}
+        title="Ajukan Perubahan / Elevasi Peran (Persetujuan 2 Orang)"
+      >
+        <form onSubmit={handleSubmitRoleTpa} className="space-y-4 text-xs">
+          <div className="rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
+            <p className="font-bold text-slate-900 dark:text-white">
+              {roleTpaTarget?.fullName} ({roleTpaTarget?.email})
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+              Peran saat ini: <strong>{roleTpaTarget ? ROLE_LABELS[roleTpaTarget.currentRole] : '—'}</strong>. Perubahan peran akan dieksekusi di Pusat Persetujuan setelah disahkan pimpinan kedua &amp; sesi pengguna dirotasi otomatis.
+            </p>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Target Peran Baru *</label>
+            <select
+              value={roleTpaNextRole}
+              onChange={(e) => setRoleTpaNextRole(e.target.value as RoleCode)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            >
+              {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+                <option key={k} value={k}>
+                  {lbl}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Alasan / Dasar SK Perubahan Peran (min. 8 karakter) *</label>
+            <textarea
+              rows={3}
+              required
+              minLength={8}
+              value={roleTpaReason}
+              onChange={(e) => setRoleTpaReason(e.target.value)}
+              placeholder="Contoh: Penetapan SK koordinator wilayah / rotasi amanah periode berjalan..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRoleTpaTarget(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submittingRoleTpa}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+            >
+              {submittingRoleTpa ? 'Mengajukan...' : 'Ajukan ke Pimpinan Kedua'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
         open={cmsPreviewOpen}
         onClose={() => setCmsPreviewOpen(false)}
         title="Pratinjau Langsung Konten Website Publik (Draf CMS)"
@@ -2487,7 +3377,7 @@ export function SettingsPage({
           return (
             <div className="space-y-4 text-xs">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-4 space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0EA5E9]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">
                   Hero Halaman Depan (/)
                 </p>
                 <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
@@ -2496,7 +3386,7 @@ export function SettingsPage({
                 <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
                   {heroSub?.body || '—'}
                 </p>
-                <span className="inline-block px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
+                <span className="inline-block px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
                   {heroHeadline?.body || 'Lihat Persebaran Wilayah'}
                 </span>
               </div>
@@ -2537,7 +3427,7 @@ export function SettingsPage({
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">
                 <p className="font-semibold text-slate-900 dark:text-white">SEO Meta Title &amp; Description</p>
-                <p className="font-mono text-[11px] text-[#0EA5E9]">{seoMeta?.title || '—'}</p>
+                <p className="font-mono text-[11px] text-[#0284C7]">{seoMeta?.title || '—'}</p>
                 <p className="text-slate-600 dark:text-slate-300">{seoMeta?.body || '—'}</p>
               </div>
 

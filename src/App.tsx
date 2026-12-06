@@ -1,34 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppShell } from './components/AppShell';
 import { AccountPendingView, ErrorView, LoadingSkeleton } from './components/ui';
 import type { HttpErrorCode } from './lib/types';
-import { matchPrivateRoute, normalizePathname, VALID_ERROR_CODES, type MatchedPrivateRoute } from './lib/routes';
+import { isPublicWebsitePath, matchPrivateRoute, normalizePathname, VALID_ERROR_CODES, type MatchedPrivateRoute } from './lib/routes';
 
-import { PublicPortalPage } from './pages/PublicPortalPage';
-import { PublicAboutPage } from './pages/PublicAboutPage';
-import { PublicRegionsPage } from './pages/PublicRegionsPage';
-import { PublicLegalPage } from './pages/PublicLegalPage';
-import { HelpPage } from './pages/HelpPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { OrganizationPage, BatchesPage } from './pages/OrganizationAndBatchesPages';
-import { PersonnelPage } from './pages/PersonnelPage';
-import { RegionsPage } from './pages/RegionsPage';
-import { ProposalsPage } from './pages/ProposalsPage';
-import { LklPage } from './pages/LklPage';
-import { CoordinatorReportsPage } from './pages/CoordinatorReportsPage';
-import { TasksPage, DocumentsPage } from './pages/TasksAndDocsPages';
-import { AnnouncementsPage, CalendarPage, NotificationsPage } from './pages/CommsPages';
-import { SafeguardingPage, EvaluationsPage, ArchivePage } from './pages/SafetyEvalArchivePages';
-import { SystemAdminPage, SettingsPage } from './pages/SystemAndSettingsPages';
-import { MyActivityPage } from './pages/MyActivityPage';
-import { AlumniPage } from './pages/AlumniPage';
-import { ApprovalCenterPage } from './pages/ApprovalCenterPage';
-import { EmailCenterPage } from './pages/EmailCenterPage';
-import { ProgramsPage, CorrespondencePage } from './pages/ProgramsAndCorrespondencePages';
-import { BerandaPage } from './pages/BerandaPage';
-import { SupportCenterPage } from './pages/SupportCenterPage';
+const PublicPortalPage = lazy(() => import('./pages/PublicPortalPage').then((m) => ({ default: m.PublicPortalPage })));
+const PublicAboutPage = lazy(() => import('./pages/PublicAboutPage').then((m) => ({ default: m.PublicAboutPage })));
+const PublicRegionsPage = lazy(() => import('./pages/PublicRegionsPage').then((m) => ({ default: m.PublicRegionsPage })));
+const PublicLegalPage = lazy(() => import('./pages/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage })));
+const HelpPage = lazy(() => import('./pages/HelpPage').then((m) => ({ default: m.HelpPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const OrganizationPage = lazy(() => import('./pages/OrganizationAndBatchesPages').then((m) => ({ default: m.OrganizationPage })));
+const BatchesPage = lazy(() => import('./pages/OrganizationAndBatchesPages').then((m) => ({ default: m.BatchesPage })));
+const PersonnelPage = lazy(() => import('./pages/PersonnelPage').then((m) => ({ default: m.PersonnelPage })));
+const RegionsPage = lazy(() => import('./pages/RegionsPage').then((m) => ({ default: m.RegionsPage })));
+const ProposalsPage = lazy(() => import('./pages/ProposalsPage').then((m) => ({ default: m.ProposalsPage })));
+const LklPage = lazy(() => import('./pages/LklPage').then((m) => ({ default: m.LklPage })));
+const CoordinatorReportsPage = lazy(() => import('./pages/CoordinatorReportsPage').then((m) => ({ default: m.CoordinatorReportsPage })));
+const TasksPage = lazy(() => import('./pages/TasksAndDocsPages').then((m) => ({ default: m.TasksPage })));
+const DocumentsPage = lazy(() => import('./pages/TasksAndDocsPages').then((m) => ({ default: m.DocumentsPage })));
+const OfficialDocCenterPage = lazy(() =>
+  import('./pages/OfficialDocCenterPage').then((m) => ({ default: m.OfficialDocCenterPage }))
+);
+const VerifyPublicPage = lazy(() =>
+  import('./pages/VerifyPublicPage').then((m) => ({ default: m.VerifyPublicPage }))
+);
+const AnnouncementsPage = lazy(() => import('./pages/CommsPages').then((m) => ({ default: m.AnnouncementsPage })));
+const CalendarPage = lazy(() => import('./pages/CommsPages').then((m) => ({ default: m.CalendarPage })));
+const NotificationsPage = lazy(() => import('./pages/CommsPages').then((m) => ({ default: m.NotificationsPage })));
+const SafeguardingPage = lazy(() => import('./pages/SafetyEvalArchivePages').then((m) => ({ default: m.SafeguardingPage })));
+const EvaluationsPage = lazy(() => import('./pages/SafetyEvalArchivePages').then((m) => ({ default: m.EvaluationsPage })));
+const ArchivePage = lazy(() => import('./pages/SafetyEvalArchivePages').then((m) => ({ default: m.ArchivePage })));
+const SystemAdminPage = lazy(() => import('./pages/SystemAndSettingsPages').then((m) => ({ default: m.SystemAdminPage })));
+const SettingsPage = lazy(() => import('./pages/SystemAndSettingsPages').then((m) => ({ default: m.SettingsPage })));
+const MyActivityPage = lazy(() => import('./pages/MyActivityPage').then((m) => ({ default: m.MyActivityPage })));
+const AlumniPage = lazy(() => import('./pages/AlumniPage').then((m) => ({ default: m.AlumniPage })));
+const ApprovalCenterPage = lazy(() => import('./pages/ApprovalCenterPage').then((m) => ({ default: m.ApprovalCenterPage })));
+const EmailCenterPage = lazy(() => import('./pages/EmailCenterPage').then((m) => ({ default: m.EmailCenterPage })));
+const ProgramsPage = lazy(() => import('./pages/ProgramsAndCorrespondencePages').then((m) => ({ default: m.ProgramsPage })));
+const CorrespondencePage = lazy(() => import('./pages/ProgramsAndCorrespondencePages').then((m) => ({ default: m.CorrespondencePage })));
+const BerandaPage = lazy(() => import('./pages/BerandaPage').then((m) => ({ default: m.BerandaPage })));
+const SupportCenterPage = lazy(() => import('./pages/SupportCenterPage').then((m) => ({ default: m.SupportCenterPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -90,6 +104,8 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <CoordinatorReportsPage />;
     case 'tasks':
       return <TasksPage scope={route.scope} initialId={route.id} />;
+    case 'official_doc_center':
+      return <OfficialDocCenterPage initialTab={route.initialTab} />;
     case 'documents':
       return <DocumentsPage initialId={route.id} />;
     case 'announcements':
@@ -201,7 +217,7 @@ function AppRouter() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#F1F5F9] dark:bg-slate-950">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC] dark:bg-slate-950">
         <div className="w-full max-w-md space-y-4">
           <div className="flex items-center gap-3">
             <img
@@ -248,8 +264,17 @@ function AppRouter() {
     );
   }
 
-  // Strict Maintenance Mode = Real HTTP 404 Lockdown for public & non-Super Admin roles
-  // Only /admin-access and /superadmin-access remain reachable so Super Admin can sign in
+  // Maintenance Mode = Dedicated HTTP 503 Service Unavailable for blocked routes
+  // /admin-access and /superadmin-access stay reachable for Super Admin recovery; public informational routes stay reachable when maintenanceBlockPublic is false
+  const isPublicInfoRoute =
+    isPublicWebsitePath(normalizedPath) &&
+    normalizedPath !== '/login' &&
+    !normalizedPath.startsWith('/aktivasi') &&
+    normalizedPath !== '/forgot-password' &&
+    normalizedPath !== '/lupa-password' &&
+    normalizedPath !== '/reset-password' &&
+    normalizedPath !== '/reset-sandi';
+
   if (maintenanceMode && (!user || user.role !== 'super_admin')) {
     if (isAdminAccessPath) {
       if (!user) {
@@ -265,15 +290,27 @@ function AppRouter() {
         />
       );
     }
-    return (
-      <ErrorView
-        code={404}
-        title="404 — Halaman Tidak Ditemukan"
-        message="Halaman atau sumber daya yang Anda minta tidak tersedia."
-        onLogout={user ? logout : undefined}
-        hideRecoveryHint
-      />
-    );
+    if (!(!maintenanceBlockPublic && isPublicInfoRoute)) {
+      return (
+        <ErrorView
+          code={503}
+          title={maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal (503)'}
+          message={
+            maintenanceMessage ||
+            'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal untuk meningkatkan keandalan layanan nasional. Seluruh data tersimpan dengan aman.'
+          }
+          eta={maintenanceEta?.trim() ? maintenanceEta.trim() : undefined}
+          contact={maintenanceContact?.trim() ? maintenanceContact.trim() : undefined}
+          loginLabel="Masuk Pengelola (/admin-access)"
+          onLogin={() => navigate('/admin-access')}
+          onRetry={async () => {
+            await refreshSystemMeta();
+            window.location.reload();
+          }}
+          onLogout={user ? logout : undefined}
+        />
+      );
+    }
   }
 
   if (normalizedPath === '/pemeliharaan') {
@@ -345,6 +382,35 @@ function AppRouter() {
       const slug = decodeURIComponent(normalizedPath.slice('/program/'.length));
       return <ProgramsPage initialSlug={slug} isPublicMode />;
     }
+    if (
+      normalizedPath === '/verify' ||
+      normalizedPath === '/verify/valid' ||
+      normalizedPath === '/verify/invalid' ||
+      normalizedPath === '/verify/terverifikasi' ||
+      normalizedPath === '/v'
+    ) {
+      return <VerifyPublicPage />;
+    }
+    if (normalizedPath.startsWith('/verify/valid/')) {
+      const vid = decodeURIComponent(normalizedPath.slice('/verify/valid/'.length)).split('/')[0];
+      return <VerifyPublicPage initialId={vid} initialMode="valid" />;
+    }
+    if (normalizedPath.startsWith('/verify/invalid/')) {
+      const vid = decodeURIComponent(normalizedPath.slice('/verify/invalid/'.length)).split('/')[0];
+      return <VerifyPublicPage initialId={vid} initialMode="invalid" />;
+    }
+    if (normalizedPath.startsWith('/verify/terverifikasi/')) {
+      const vid = decodeURIComponent(normalizedPath.slice('/verify/terverifikasi/'.length)).split('/')[0];
+      return <VerifyPublicPage initialId={vid} initialMode="terverifikasi" />;
+    }
+    if (normalizedPath.startsWith('/verify/')) {
+      const vid = decodeURIComponent(normalizedPath.slice('/verify/'.length));
+      return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+    }
+    if (normalizedPath.startsWith('/v/')) {
+      const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
+      return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+    }
     if (normalizedPath === '/login') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
     }
@@ -385,6 +451,35 @@ function AppRouter() {
 
   if (normalizedPath === '/tentang') {
     return <PublicAboutPage />;
+  }
+  if (
+    normalizedPath === '/verify' ||
+    normalizedPath === '/verify/valid' ||
+    normalizedPath === '/verify/invalid' ||
+    normalizedPath === '/verify/terverifikasi' ||
+    normalizedPath === '/v'
+  ) {
+    return <VerifyPublicPage />;
+  }
+  if (normalizedPath.startsWith('/verify/valid/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/valid/'.length)).split('/')[0];
+    return <VerifyPublicPage initialId={vid} initialMode="valid" />;
+  }
+  if (normalizedPath.startsWith('/verify/invalid/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/invalid/'.length)).split('/')[0];
+    return <VerifyPublicPage initialId={vid} initialMode="invalid" />;
+  }
+  if (normalizedPath.startsWith('/verify/terverifikasi/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/terverifikasi/'.length)).split('/')[0];
+    return <VerifyPublicPage initialId={vid} initialMode="terverifikasi" />;
+  }
+  if (normalizedPath.startsWith('/verify/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/'.length));
+    return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+  }
+  if (normalizedPath.startsWith('/v/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
+    return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
   }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {
@@ -476,7 +571,7 @@ function AppRouter() {
           />
           <div className="text-center">
             <p className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-white">
-              SATU <span className="text-[#0EA5E9]">DPBI</span>
+              SATU <span className="text-[#0284C7]">DPBI</span>
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Satu Sistem, Satu Data, Satu Koordinasi
@@ -493,7 +588,17 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AppErrorBoundary>
         <AuthProvider>
-          <AppRouter />
+          <Suspense
+            fallback={
+              <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC] dark:bg-[#090D16]">
+                <div className="w-full max-w-2xl">
+                  <LoadingSkeleton rows={5} />
+                </div>
+              </div>
+            }
+          >
+            <AppRouter />
+          </Suspense>
         </AuthProvider>
       </AppErrorBoundary>
     </MotionConfig>

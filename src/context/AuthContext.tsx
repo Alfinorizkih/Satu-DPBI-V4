@@ -23,7 +23,14 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   startPage: '/beranda',
   displayScale: 'nyaman',
   favoritePaths: ['/beranda', '/proposal', '/tugas-saya'],
-  notificationPrefs: { emailProposal: true, emailTugas: true, pengingatSesi: true },
+  notificationPrefs: {
+    emailDokumen: true,
+    emailProposal: true,
+    emailTugas: true,
+    emailKegiatan: true,
+    emailPengingatAktif: true,
+    pengingatSesi: true,
+  },
   tourCompletedRoles: [],
 };
 
@@ -41,7 +48,9 @@ export const ROUTE_TITLES: Record<string, string> = {
   '/laporan-kegiatan': 'Laporan Kegiatan Lapangan (LKL)',
   '/laporan-koordinator': 'Laporan Koordinator Wilayah',
   '/tugas': 'Task Management Center',
-  '/dokumen': 'Digital Document Center & SOP',
+  '/pusat-dokumen': 'Pusat Dokumen Resmi & TTE',
+  '/dokumen': 'Pustaka Dokumen & SOP',
+  '/verify': 'Verifikasi Dokumen Digital',
   '/pengumuman': 'Pusat Pengumuman',
   '/kalender': 'Kalender Organisasi',
   '/notifikasi': 'Pusat Notifikasi',
@@ -136,7 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const p = normalizePathname(window.location.pathname || '/');
     return matchPrivateRoute(p) ? p : null;
   });
-  const [appVersion, setAppVersion] = useState('4.1.0');
+  const [appVersion, setAppVersion] = useState('4.4.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -593,7 +602,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               className={`pointer-events-auto rounded-xl px-3.5 py-3 text-xs sm:text-sm font-medium shadow-lg border backdrop-blur-md transition-all flex items-start gap-2.5 ${styleClass}`}
             >
               <Icon
-                className={`w-4 h-4 shrink-0 mt-0.5 ${t.type === 'loading' ? 'animate-spin text-[#0EA5E9]' : ''}`}
+                className={`w-4 h-4 shrink-0 mt-0.5 ${t.type === 'loading' ? 'animate-spin text-[#0284C7]' : ''}`}
                 aria-hidden="true"
               />
               <span className="flex-1 leading-snug">{t.message}</span>

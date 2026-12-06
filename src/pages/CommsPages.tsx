@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, GlassCard, LoadingSkeleton, Modal } from '../components/ui/Primitives';
+import { EmptyState, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
 import type { NotificationRecord, RoleCode, TaskRecord } from '../lib/types';
@@ -36,6 +36,8 @@ export function AnnouncementsPage() {
     scope: 'nasional',
     provinceCode: '',
     priority: 'normal',
+    status: 'terbit' as 'terbit' | 'terjadwal' | 'draft',
+    scheduledAtLocal: '',
     isPublic: false,
     roleTargets: [] as RoleCode[],
     sendEmail: false,
@@ -57,19 +59,30 @@ export function AnnouncementsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.status === 'terjadwal' && !form.scheduledAtLocal) {
+      notify('Pilih tanggal dan waktu publikasi untuk pengumuman terjadwal.', 'warning');
+      return;
+    }
     try {
-      const res = await apiPost<{ ok: boolean; notifiedCount?: number }>('/api/announcements', {
+      const scheduledIso = form.scheduledAtLocal ? new Date(form.scheduledAtLocal).toISOString() : null;
+      const res = await apiPost<{ ok: boolean; status?: string; notifiedCount?: number }>('/api/announcements', {
         title: form.title,
         body: form.body,
         scope: form.scope,
         provinceCode: form.scope === 'wilayah' && form.provinceCode ? form.provinceCode : null,
         priority: form.priority,
+        status: form.status,
+        scheduledAt: form.status === 'terjadwal' ? scheduledIso : null,
         isPublic: form.isPublic,
         roleTargets: form.roleTargets,
         sendEmail: form.sendEmail,
       });
       notify(
-        res.notifiedCount
+        form.status === 'terjadwal'
+          ? 'Pengumuman dijadwalkan untuk terbit otomatis sesuai waktu WIB.'
+          : form.status === 'draft'
+          ? 'Pengumuman disimpan sebagai draft.'
+          : res.notifiedCount
           ? `Pengumuman diterbitkan & notifikasi dikirim ke ${res.notifiedCount} pengguna.`
           : 'Pengumuman diterbitkan.',
         'success'
@@ -81,6 +94,8 @@ export function AnnouncementsPage() {
         scope: 'nasional',
         provinceCode: '',
         priority: 'normal',
+        status: 'terbit',
+        scheduledAtLocal: '',
         isPublic: false,
         roleTargets: [],
         sendEmail: false,
@@ -121,7 +136,7 @@ export function AnnouncementsPage() {
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" /> Buat Pengumuman
           </button>
@@ -129,7 +144,7 @@ export function AnnouncementsPage() {
       </div>
 
       {/* Scope Tabs */}
-      <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1 flex-wrap">
+      <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1 flex-wrap">
         {[
           ['semua', `Semua (${items.length})`],
           ['nasional', 'Nasional'],
@@ -159,6 +174,8 @@ export function AnnouncementsPage() {
           {filtered.map((a) => {
             const prio = String(a.priority || 'normal');
             const isPub = Boolean(a.is_public);
+            const annStatus = String(a.status || 'terbit');
+            const schedAt = a.scheduled_at ? String(a.scheduled_at) : null;
             return (
               <GlassCard key={String(a.id)} className="p-5 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
@@ -168,7 +185,7 @@ export function AnnouncementsPage() {
                         ? 'text-rose-600 dark:text-rose-400'
                         : prio === 'penting'
                         ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-[#0EA5E9]'
+                        : 'text-[#0284C7]'
                     }`}
                   >
                     <Megaphone className="w-3.5 h-3.5" /> Lingkup {String(a.scope).toUpperCase()} · Prioritas {prio}
@@ -178,22 +195,48 @@ export function AnnouncementsPage() {
                       </span>
                     )}
                   </span>
-                  <span className="tabular-nums">{formatTanggalIndonesia(String(a.published_at), true)}</span>
+                  <div className="flex items-center gap-2">
+                    <StatusIndicator status={annStatus} />
+                    <span className="tabular-nums">
+                      {annStatus === 'terjadwal' && schedAt
+                        ? `Jadwal: ${formatTanggalIndonesia(schedAt, true)}`
+                        : formatTanggalIndonesia(String(a.published_at), true)}
+                    </span>
+                  </div>
                 </div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">{String(a.title)}</h2>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{String(a.body)}</p>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <p className="text-slate-400">Diterbitkan oleh: {String(a.author_name)}</p>
-                  {canPublishPublic && can('pengumuman', 'edit') && (
-                    <button
-                      type="button"
-                      onClick={() => togglePublic(String(a.id), isPub)}
-                      className="inline-flex items-center gap-1 text-[#0EA5E9] font-semibold hover:underline"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      {isPub ? 'Sembunyikan dari Website Publik' : 'Tampilkan di Website Publik'}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {annStatus !== 'terbit' && can('pengumuman', 'edit') && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await apiPatch(`/api/announcements/${String(a.id)}`, { status: 'terbit' });
+                            notify('Pengumuman diterbitkan sekarang.', 'success');
+                            load();
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Gagal menerbitkan pengumuman.', 'error');
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                      >
+                        Terbitkan Sekarang
+                      </button>
+                    )}
+                    {canPublishPublic && can('pengumuman', 'edit') && (
+                      <button
+                        type="button"
+                        onClick={() => togglePublic(String(a.id), isPub)}
+                        className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        {isPub ? 'Sembunyikan dari Website Publik' : 'Tampilkan di Website Publik'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </GlassCard>
             );
@@ -308,9 +351,37 @@ export function AnnouncementsPage() {
               <span>Tampilkan di Pengumuman Publik Website (tanpa data internal/PII)</span>
             </label>
           )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="block font-semibold mb-1">Mode Publikasi</label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as 'terbit' | 'terjadwal' | 'draft' })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="terbit">Terbitkan Langsung</option>
+                <option value="terjadwal">Jadwalkan Publikasi</option>
+                <option value="draft">Simpan sebagai Draft</option>
+              </select>
+            </div>
+            {form.status === 'terjadwal' && (
+              <div>
+                <label className="block font-semibold mb-1">Tanggal &amp; Jam Tayang *</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={form.scheduledAtLocal}
+                  onChange={(e) => setForm({ ...form, scheduledAtLocal: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">
-              Terbitkan Pengumuman
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+              {form.status === 'terjadwal' ? 'Jadwalkan Pengumuman' : form.status === 'draft' ? 'Simpan Draft' : 'Terbitkan Pengumuman'}
             </button>
           </div>
         </form>
@@ -437,7 +508,7 @@ export function CalendarPage() {
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" /> Tambah Agenda
           </button>
@@ -446,7 +517,7 @@ export function CalendarPage() {
 
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
           {[
             ['bulanan', 'Bulanan'],
             ['mingguan', 'Mingguan'],
@@ -510,7 +581,7 @@ export function CalendarPage() {
                 <div key={d}>{d}</div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-px bg-slate-200/70 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-800 mt-2 rounded-xl overflow-hidden">
+            <div className="grid grid-cols-7 gap-px bg-slate-200 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 mt-2 rounded-xl overflow-hidden">
               {monthCells.map((cell, idx) => {
                 if (!cell) return <div key={`empty-${idx}`} className="min-h-[84px] bg-slate-50/70 dark:bg-slate-900/40" />;
                 const key = toDateKey(cell);
@@ -520,12 +591,12 @@ export function CalendarPage() {
                   <div
                     key={key}
                     className={`min-h-[84px] p-1.5 bg-white dark:bg-slate-900 space-y-1 ${
-                      isToday ? 'ring-1 ring-inset ring-[#0EA5E9]' : ''
+                      isToday ? 'ring-1 ring-inset ring-[#0284C7]' : ''
                     }`}
                   >
                     <p
                       className={`text-[11px] font-mono tabular-nums font-semibold ${
-                        isToday ? 'text-[#0EA5E9]' : 'text-slate-600 dark:text-slate-400'
+                        isToday ? 'text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {cell.getDate()}
@@ -539,7 +610,7 @@ export function CalendarPage() {
                           className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate ${
                             ev.isDeadline
                               ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                              : 'bg-sky-50 dark:bg-sky-950/50 text-[#0EA5E9]'
+                              : 'bg-sky-50 dark:bg-sky-950/50 text-[#0284C7]'
                           }`}
                         >
                           {ev.title}
@@ -581,7 +652,7 @@ export function CalendarPage() {
                         key={ev.id}
                         type="button"
                         onClick={() => setSelectedEvent(ev)}
-                        className="w-full text-left p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:border-[#0EA5E9] border border-transparent"
+                        className="w-full text-left p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:border-[#0284C7] border border-transparent"
                       >
                         <p className="font-semibold text-slate-900 dark:text-white line-clamp-2">{ev.title}</p>
                         <p className="text-[10px] text-slate-500 mt-0.5">{ev.category}</p>
@@ -606,7 +677,7 @@ export function CalendarPage() {
                   {ev.isDeadline ? (
                     <Clock className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
                   ) : (
-                    <CalendarIcon className="w-4 h-4 text-[#0EA5E9] mt-0.5 shrink-0" />
+                    <CalendarIcon className="w-4 h-4 text-[#0284C7] mt-0.5 shrink-0" />
                   )}
                   <div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white">{ev.title}</p>
@@ -628,7 +699,7 @@ export function CalendarPage() {
       <Modal open={Boolean(selectedEvent)} onClose={() => setSelectedEvent(null)} title={selectedEvent?.title || 'Detail Agenda'}>
         {selectedEvent && (
           <div className="space-y-3 text-xs">
-            <p className="font-semibold text-[#0EA5E9]">{selectedEvent.category}</p>
+            <p className="font-semibold text-[#0284C7]">{selectedEvent.category}</p>
             <p className="tabular-nums"><strong>Waktu:</strong> {formatTanggalIndonesia(selectedEvent.startAt, !selectedEvent.isDeadline)}</p>
             <p><strong>Lokasi / Wilayah:</strong> {selectedEvent.location}</p>
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedEvent.description || 'Tidak ada catatan.'}</p>
@@ -640,7 +711,7 @@ export function CalendarPage() {
                     setSelectedEvent(null);
                     navigate('/tugas');
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
                 >
                   Buka Halaman Tugas
                 </button>
@@ -705,7 +776,7 @@ export function CalendarPage() {
             />
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Simpan Agenda</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Agenda</button>
           </div>
         </form>
       </Modal>
@@ -761,13 +832,13 @@ export function NotificationsPage() {
         <button
           type="button"
           onClick={markAll}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9]"
+          className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
         >
           Tandai Semua Dibaca
         </button>
       </div>
 
-      <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+      <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
         {[
           ['semua', `Semua (${items.length})`],
           ['belum_dibaca', `Belum Dibaca (${items.filter((n) => !n.isRead).length})`],
@@ -797,7 +868,7 @@ export function NotificationsPage() {
           filtered.map((n) => (
             <div key={n.id} className="py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs">
               <div className="flex items-start gap-3">
-                <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.isRead ? 'text-slate-400' : 'text-[#0EA5E9]'}`} />
+                <Bell className={`w-4 h-4 mt-0.5 shrink-0 ${n.isRead ? 'text-slate-400' : 'text-[#0284C7]'}`} />
                 <div>
                   <p className={`font-semibold ${n.isRead ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                     {n.title}
@@ -811,7 +882,7 @@ export function NotificationsPage() {
               <button
                 type="button"
                 onClick={() => markRead(n.id, n.targetPath)}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white font-semibold shrink-0 transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white font-semibold shrink-0 transition-colors"
               >
                 Buka Halaman
               </button>

@@ -20,7 +20,7 @@ Salin `.env.example` menjadi `.env` di server backend, lalu sesuaikan:
 ```env
 NODE_ENV="production"
 PORT="3000"
-APP_URL="https://satu.dpbi.or.id"
+APP_URL="https://satu.dutapelajarberbudaya.web.id"
 DEMO_MODE="false"
 SESSION_SECRET="<64_KARAKTER_HEX_ACAK_HASIL_openssl_rand_-hex_32>"
 STORAGE_QUOTA_MB="10240"
@@ -28,7 +28,7 @@ KEMENDIKDASMEN_INTEGRATION_ENABLED="false"
 
 # Isi bila frontend dan backend terpisah origin/subdomain
 VITE_API_BASE_URL=""
-CORS_ALLOWED_ORIGINS="https://satu.dpbi.or.id"
+CORS_ALLOWED_ORIGINS="https://satu.dutapelajarberbudaya.web.id"
 COOKIE_SAMESITE="lax"
 COOKIE_DOMAIN=""
 
@@ -38,7 +38,7 @@ SMTP_PORT="587"
 SMTP_SECURE="false"
 SMTP_USER=""
 SMTP_PASS=""
-SMTP_FROM="SATU DPBI <noreply@dpbi.or.id>"
+SMTP_FROM="SATU DPBI <noreply@dutapelajarberbudaya.web.id>"
 EMAIL_BATCH_LIMIT="250"
 EMAIL_RATE_PER_MIN="60"
 ```
@@ -79,9 +79,9 @@ pm2 startup
 Berkas `vercel.json` sudah menyiapkan rewrite SPA agar rute bersih seperti `/wilayah/32` atau `/proposal/baru` tidak menghasilkan `404`.
 1. Hubungkan repositori GitHub ke **Vercel**.
 2. Set *Build Command* ke `npx vite build` (atau `npm run build`) dan *Output Directory* ke `dist`.
-3. Tambahkan Environment Variable **`VITE_API_BASE_URL`** berisi URL origin backend HTTPS (contoh: `https://api.dpbi.or.id`, tanpa garis miring di akhir).
-4. Pada server backend, isi `CORS_ALLOWED_ORIGINS="https://satu.dpbi.or.id"` dan atur:
-   - `COOKIE_SAMESITE="lax"` + `COOKIE_DOMAIN=".dpbi.or.id"` bila memakai subdomain satu domain induk.
+3. Tambahkan Environment Variable **`VITE_API_BASE_URL`** berisi URL origin backend HTTPS (contoh: `https://api.dutapelajarberbudaya.web.id`, tanpa garis miring di akhir).
+4. Pada server backend, isi `CORS_ALLOWED_ORIGINS="https://satu.dutapelajarberbudaya.web.id"` dan atur:
+   - `COOKIE_SAMESITE="lax"` + `COOKIE_DOMAIN=".dutapelajarberbudaya.web.id"` bila memakai subdomain satu domain induk.
    - `COOKIE_SAMESITE="none"` + `COOKIE_DOMAIN=""` bila domain Vercel berbeda sepenuhnya dengan domain backend.
 
 ---

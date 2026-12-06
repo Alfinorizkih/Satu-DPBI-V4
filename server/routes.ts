@@ -12,6 +12,7 @@ import {
   clearLoginFailures,
   clearSessionCookie,
   clearTrustedDeviceCookie,
+  computeRetryAfterSeconds,
   createNotificationIdempotent,
   createSession,
   createTrustedDevice,
@@ -44,7 +45,7 @@ import {
   recordApprovalHistory,
 } from './workflow';
 import { csvSafeCell } from '../src/lib/rbac';
-import { getEmailRuntimeStatus, sendTransactionalEmail } from './email';
+import { cancelPendingInactiveRemindersForUser, getEmailRuntimeStatus, sendTransactionalEmail } from './email';
 import {
   calculateAlumniWindow,
   calculateProfileCompleteness,
@@ -559,6 +560,11 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
 
+    if (userRow.locked_until && Number.isFinite(Date.parse(String(userRow.locked_until))) && Date.parse(String(userRow.locked_until)) > Date.now()) {
+      res.status(403).json({ error: 'Akun Anda sedang terkunci sementara oleh administrator.', code: 403 });
+      return;
+    }
+
     if (userRow.role === 'alumni' && userRow.alumni_access_expires_at) {
       if (Date.parse(String(userRow.alumni_access_expires_at)) < Date.now()) {
         res.status(403).json({
@@ -588,9 +594,20 @@ export function registerCoreRoutes(app: Express): void {
 
     const maint = getMaintenanceSnapshot(db);
     if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      res.status(404).json({
-        error: 'Halaman atau layanan tidak tersedia.',
-        code: 404,
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+      if (retryAfterSec !== null) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
+      res.status(503).json({
+        error:
+          maint.maintenanceMessage ||
+          'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal. Silakan coba kembali beberapa saat lagi.',
+        code: 503,
+        maintenanceMode: true,
+        maintenanceTitle: maint.maintenanceTitle,
+        maintenanceMessage: maint.maintenanceMessage,
+        maintenanceEta: maint.maintenanceEta || null,
+        maintenanceContact: maint.maintenanceContact || null,
       });
       return;
     }
@@ -603,6 +620,7 @@ export function registerCoreRoutes(app: Express): void {
 
     if (!otpRequired) {
       db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+      cancelPendingInactiveRemindersForUser(db, userId);
       const { rawToken } = createSession(
         db,
         userId,
@@ -627,6 +645,7 @@ export function registerCoreRoutes(app: Express): void {
     const trustedDevice = isSuperAdmin ? verifyTrustedDevice(db, userId, trustedToken) : null;
     if (trustedDevice) {
       db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+      cancelPendingInactiveRemindersForUser(db, userId);
       const { rawToken } = createSession(
         db,
         userId,
@@ -822,7 +841,21 @@ export function registerCoreRoutes(app: Express): void {
     }
     const maint = getMaintenanceSnapshot(db);
     if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      res.status(404).json({ error: 'Halaman atau layanan tidak tersedia.', code: 404 });
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+      if (retryAfterSec !== null) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
+      res.status(503).json({
+        error:
+          maint.maintenanceMessage ||
+          'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal. Silakan coba kembali beberapa saat lagi.',
+        code: 503,
+        maintenanceMode: true,
+        maintenanceTitle: maint.maintenanceTitle,
+        maintenanceMessage: maint.maintenanceMessage,
+        maintenanceEta: maint.maintenanceEta || null,
+        maintenanceContact: maint.maintenanceContact || null,
+      });
       return;
     }
 
@@ -837,6 +870,7 @@ export function registerCoreRoutes(app: Express): void {
 
     const userId = String(userRow.id);
     db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso, userId);
+    cancelPendingInactiveRemindersForUser(db, userId);
     const { rawToken } = createSession(
       db,
       userId,
@@ -1011,11 +1045,26 @@ export function registerCoreRoutes(app: Express): void {
     }
     const maint = getMaintenanceSnapshot(db);
     if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      res.status(404).json({ error: 'Halaman atau layanan tidak tersedia.', code: 404 });
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+      if (retryAfterSec !== null) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
+      res.status(503).json({
+        error:
+          maint.maintenanceMessage ||
+          'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal. Silakan coba kembali beberapa saat lagi.',
+        code: 503,
+        maintenanceMode: true,
+        maintenanceTitle: maint.maintenanceTitle,
+        maintenanceMessage: maint.maintenanceMessage,
+        maintenanceEta: maint.maintenanceEta || null,
+        maintenanceContact: maint.maintenanceContact || null,
+      });
       return;
     }
     const userId = String(userRow.id);
     db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(new Date().toISOString(), userId);
+    cancelPendingInactiveRemindersForUser(db, userId);
     const { rawToken } = createSession(db, userId, 'Demo Role Switcher', req.ip || '127.0.0.1');
     setSessionCookie(res, rawToken);
     writeAuditLog(
@@ -1321,7 +1370,7 @@ export function registerCoreRoutes(app: Express): void {
         'INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
       ).run(crypto.randomUUID(), user.id, tokenHash, expiresAt, nowIso);
 
-      const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
       const resetLink = `${appUrl}/reset-password?token=${rawToken}`;
       const provName = user.province_code ? PROVINCE_BY_CODE.get(user.province_code)?.name ?? 'Nasional' : 'Nasional';
       const expLabel = new Intl.DateTimeFormat('id-ID', {
@@ -1610,14 +1659,19 @@ export function registerCoreRoutes(app: Express): void {
       res.status(422).json({ error: 'Tidak ada berkas yang diunggah.' });
       return;
     }
-    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname);
+    const moduleName = String(req.body?.module || 'umum');
+    const allowVideo = moduleName === 'support_ticket' || moduleName === 'insiden_perlindungan';
+    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, { allowVideo });
     if (!check.valid) {
       res.status(422).json({ error: check.reason || 'Berkas gagal validasi keamanan.' });
       return;
     }
+    if (!check.detectedMime.startsWith('video/') && file.size > 10 * 1024 * 1024) {
+      res.status(422).json({ error: 'Ukuran berkas dokumen atau gambar maksimal 10 MB.' });
+      return;
+    }
     const db = getDb();
     const checksum = sha256(file.buffer);
-    const moduleName = String(req.body?.module || 'umum');
     const now = new Date().toISOString();
     const existing = db
       .prepare('SELECT id, original_name, mime_type, size_bytes FROM stored_files WHERE checksum_sha256 = ?')
@@ -1957,6 +2011,63 @@ export function registerCoreRoutes(app: Express): void {
 
     const analytics = computeDashboardAnalytics(db, user, daysWindow);
 
+    // Non-PII rule-based early monitoring signals (requires human verification)
+    const earlySignals: { id: string; level: 'kritis' | 'perhatian' | 'info'; ruleLabel: string; count: number; detail: string; path: string }[] = [];
+    const nowIso = new Date().toISOString();
+    const staleDraftCutoff = new Date(Date.now() - 14 * 86400 * 1000).toISOString();
+    if (analytics.overdueSlaCount > 0) {
+      earlySignals.push({
+        id: 'sig-sla-overdue',
+        level: 'kritis',
+        ruleLabel: 'Pengajuan Melewati Batas SLA',
+        count: analytics.overdueSlaCount,
+        detail: `${analytics.overdueSlaCount} pengajuan melewati batas SLA peninjauan (72 jam). Perlu pemeriksaan pengurus.`,
+        path: '/persetujuan',
+      });
+    }
+    const staleDraftProps = (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM proposals WHERE soft_deleted_at IS NULL AND status = 'draft' AND updated_at < ?")
+        .get(staleDraftCutoff) as { c: number }
+    ).c;
+    if (staleDraftProps > 0) {
+      earlySignals.push({
+        id: 'sig-stale-draft',
+        level: 'perhatian',
+        ruleLabel: 'Draft Proposal Tidak Aktif > 14 Hari',
+        count: staleDraftProps,
+        detail: `${staleDraftProps} draft proposal belum dikirimkan melebihi 14 hari sejak pembaruan terakhir.`,
+        path: '/proposal',
+      });
+    }
+    if (overdueTasks > 0) {
+      earlySignals.push({
+        id: 'sig-overdue-tasks',
+        level: 'perhatian',
+        ruleLabel: 'Tugas Melewati Tenggat Waktu',
+        count: overdueTasks,
+        detail: `${overdueTasks} tugas operasional tercatat melewati tanggal tenggat (${nowIso.slice(0, 10)}).`,
+        path: '/tugas',
+      });
+    }
+    if (['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role)) {
+      const urgentTickets = (
+        db
+          .prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE priority IN ('tinggi', 'kritis') AND status NOT IN ('selesai', 'ditutup', 'ditolak')")
+          .get() as { c: number }
+      ).c;
+      if (urgentTickets > 0) {
+        earlySignals.push({
+          id: 'sig-urgent-tickets',
+          level: 'kritis',
+          ruleLabel: 'Tiket Kendala Prioritas Tinggi/Kritis Terbuka',
+          count: urgentTickets,
+          detail: `${urgentTickets} tiket kendala prioritas tinggi/kritis menunggu tindak lanjut di Pusat Kendala.`,
+          path: '/kendala',
+        });
+      }
+    }
+
     res.json({
       summary: {
         totalPersonnel,
@@ -1970,6 +2081,7 @@ export function registerCoreRoutes(app: Express): void {
         totalStorageBytes,
       },
       analytics,
+      earlySignals,
       bidangScope: bidangStats,
       attentionItems,
       charts: {
@@ -2794,7 +2906,7 @@ export function registerCoreRoutes(app: Express): void {
     }
 
     if (accountAction === 'invite' && inviteToken) {
-      const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
       const provName = PROVINCE_BY_CODE.get(String(b.provinceCode))?.name ?? 'Nasional';
       await sendTransactionalEmail(db, {
         templateCode: 'undangan_akun',
@@ -3648,7 +3760,7 @@ export function registerCoreRoutes(app: Express): void {
       now
     );
 
-    const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+    const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
     const provName = PROVINCE_BY_CODE.get(prov)?.name ?? 'Nasional';
     await sendTransactionalEmail(db, {
       templateCode: 'undangan_akun',
@@ -3713,7 +3825,7 @@ export function registerCoreRoutes(app: Express): void {
        WHERE id = ?`
     ).run(sha256(rawToken), nextResend, now, exp, id);
 
-    const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+    const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
     const provName = inv.province_code ? PROVINCE_BY_CODE.get(String(inv.province_code))?.name ?? 'Nasional' : 'Nasional';
     await sendTransactionalEmail(db, {
       templateCode: 'kirim_ulang_undangan',
@@ -3899,7 +4011,7 @@ export function registerCoreRoutes(app: Express): void {
         return;
       }
 
-      const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
       await sendTransactionalEmail(db, {
         templateCode: 'undangan_akun',
         toEmail: cleanEmail,
@@ -4075,7 +4187,7 @@ export function registerCoreRoutes(app: Express): void {
          VALUES (?, ?, ?, 'duta', ?, ?, ?, ?, 'undangan_terkirim', 0, ?, ?, ?, ?)`
       ).run(crypto.randomUUID(), cleanEmail, String(reqRow.full_name), provCode, String(reqRow.batch_id || 'batch-3'), personnelId, sha256(inviteToken), now, exp, user.id, now);
 
-      const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
       await sendTransactionalEmail(db, {
         templateCode: 'undangan_akun',
         toEmail: cleanEmail,

@@ -1,0 +1,1049 @@
+# ADDENDUM MASTER PROMPT FINAL
+# PUSAT DOKUMEN RESMI, TANDA TANGAN ELEKTRONIK INTERNAL, DAN VERIFIKASI DIGITAL SATU DPBI
+
+## 1. TUJUAN PENGEMBANGAN
+
+Tambahkan modul baru bernama **Pusat Dokumen Resmi & Verifikasi Digital DPBI** ke dalam SATU DPBI.
+
+Modul ini menggabungkan sistem verifikasi dokumen yang sebelumnya berdiri sendiri di:
+
+`https://verify.dutapelajarberbudaya.web.id`
+
+Menjadi satu bagian terintegrasi pada:
+
+`https://satu.dutapelajarberbudaya.web.id/verify`
+
+Tidak perlu lagi mempertahankan aplikasi verifikasi sebagai sistem terpisah. Namun, sebelum migrasi, audit sistem lama dan data dokumen yang sudah terdaftar. Jangan sampai nomor dokumen, tautan verifikasi, maupun data verifikasi lama hilang.
+
+Jika domain lama masih diakses, siapkan mekanisme redirect permanen menuju alamat baru apabila domain dan hosting lama masih dapat dikendalikan. Pertahankan kompatibilitas tautan lama jika memungkinkan.
+
+**Tujuan utama:** seluruh proses administrasi dokumen resmi DPBI dapat dikerjakan dalam satu sistem, mulai dari pembuatan identitas dokumen, pemeriksaan format, pengajuan, persetujuan Super Admin, penerbitan, tanda tangan elektronik internal, pembubuhan QR Code, hingga verifikasi publik.
+
+Jangan membuatnya hanya sebagai halaman pencarian nomor dokumen.
+
+---
+
+# 2. KONSEP MODUL DAN STRUKTUR MENU
+
+Buat modul utama bernama:
+
+**Pusat Dokumen & Verifikasi Digital**
+
+Dengan halaman dan subfitur:
+
+1. Dashboard Dokumen.
+2. Buat Dokumen.
+3. Pengajuan Verifikasi.
+4. Antrean Persetujuan.
+5. Tanda Tangan Elektronik.
+6. Generator Sertifikat Massal.
+7. Arsip Dokumen.
+8. Verifikasi Dokumen.
+9. Pengaturan Penomoran.
+10. Riwayat dan Audit Dokumen.
+
+Semua halaman harus menggunakan design system SATU DPBI dan konsep Floating Card.
+
+Jangan membuat modul yang terpisah dari sistem autentikasi, RBAC, notifikasi, dan audit log SATU DPBI.
+
+---
+
+# 3. HAK AKSES DAN KEWENANGAN
+
+Modul dapat diakses oleh role organisasi yang relevan, tetapi tidak berarti semua role boleh menerbitkan, menyetujui, menandatangani, atau mengelola semua dokumen.
+
+Lakukan pemetaan RBAC berdasarkan jabatan dan tanggung jawab organisasi.
+
+Rancangan kewenangan awal:
+
+| Role | Melihat | Mengajukan | Membuat Mandiri | Menyetujui | Mengatur Sistem |
+|---|---|---|---|---|---|
+| Super Admin | Semua sesuai kewenangan | Ya | Ya | Persetujuan final | Ya |
+| Pengurus Nasional | Sesuai kewenangan | Ya | Jika diberi izin | Tidak untuk persetujuan final | Tidak |
+| Sekretariat | Dokumen administrasi | Ya | Sesuai kewenangan | Sesuai delegasi | Terbatas |
+| Media | Dokumen yang diperlukan | Sesuai izin | Tidak secara default | Tidak | Tidak |
+| Korwil | Dokumen wilayahnya | Ya | Sesuai izin | Tidak secara default | Tidak |
+| Duta | Dokumen yang berkaitan dengannya | Sesuai izin | Tidak secara default | Tidak | Tidak |
+| Alumni | Dokumen pribadi/arsip yang diizinkan | Sesuai izin | Tidak secara default | Tidak | Tidak |
+
+Tabel tersebut merupakan rancangan awal. Cocokkan dengan role dan permission yang benar-benar ada di repository.
+
+Ketentuan mutlak:
+
+- Super Admin memiliki kewenangan persetujuan final penerbitan dokumen.
+- Pengajuan dari role lain harus masuk antrean Super Admin.
+- Super Admin dapat membuat dan menerbitkan dokumen secara mandiri melalui jalur khusus yang tetap tercatat dalam audit.
+- Jangan memberikan akses hanya berdasarkan nama role di frontend.
+- Semua izin wajib divalidasi di backend.
+- Role yang tidak berwenang tidak boleh mengakses PDF privat, file tanda tangan, atau endpoint persetujuan.
+- Dokumen pribadi hanya dapat dilihat oleh pemilik atau pejabat yang memiliki kewenangan.
+- Verifikasi publik hanya menampilkan informasi yang memang ditetapkan aman untuk dipublikasikan.
+
+---
+
+# 4. ALUR PENERBITAN DOKUMEN
+
+Buat alur penerbitan yang terstruktur.
+
+## Tahap 1 — Membuat dokumen
+
+Pengguna yang berwenang memilih jenis dokumen:
+
+- Surat resmi.
+- Surat keputusan.
+- Surat undangan.
+- Surat kerja sama.
+- Surat keterangan.
+- Surat permohonan.
+- Surat tugas.
+- Berita acara.
+- Memorandum.
+- Surat edaran.
+- Proposal.
+- Sertifikat.
+- Dokumen resmi lainnya yang telah diizinkan.
+
+Pengguna mengisi identitas dokumen:
+
+- Jenis dokumen.
+- Kode dokumen.
+- Kode kegiatan.
+- Judul.
+- Nomor dokumen jika dihasilkan sistem.
+- Tanggal penerbitan.
+- Nama penerbit.
+- Jabatan penandatangan.
+- Unit atau wilayah.
+- Nama penerima jika relevan.
+- Perihal.
+- Keterangan.
+- Batch atau angkatan jika relevan.
+- File PDF.
+- Lampiran tambahan bila diperlukan.
+
+Field harus dinamis mengikuti jenis dokumen.
+
+Jangan meminta field yang tidak relevan.
+
+## Tahap 2 — Upload PDF dan pemeriksaan otomatis
+
+Setelah PDF diunggah, sistem melakukan pemeriksaan otomatis.
+
+Pemeriksaan minimum:
+
+1. File benar-benar PDF.
+2. Validasi MIME type dan magic bytes.
+3. File dapat dibaca dan diproses.
+4. Tidak melebihi batas ukuran.
+5. Tidak mengandung kerusakan struktur PDF yang terdeteksi.
+6. Ukuran halaman sesuai ketentuan jika ada.
+7. Orientasi halaman dapat diperiksa.
+8. Dokumen memiliki kop surat resmi DPBI sesuai pedoman.
+9. Dokumen memiliki area tanda tangan.
+10. Dokumen memiliki footer verifikasi sesuai ketentuan.
+11. Tidak ada nomor dokumen yang bertabrakan.
+12. Informasi PDF sesuai dengan metadata yang diisi pengguna.
+
+Sistem harus berusaha memeriksa keberadaan:
+- Logo DPBI.
+- Nama organisasi.
+- Identitas surat.
+- Nomor surat.
+- Tanggal.
+- Area tanda tangan.
+- Footer verifikasi.
+
+Pemeriksaan visual dan ekstraksi teks PDF tidak selalu dapat memastikan kebenaran dokumen. Oleh karena itu:
+
+- Gunakan hasil pemeriksaan otomatis sebagai indikator.
+- Jangan menyatakan dokumen pasti resmi hanya karena kop surat terdeteksi.
+- Sediakan pemeriksaan manual oleh petugas.
+- Berikan status yang jelas: Lulus Otomatis, Perlu Pemeriksaan, atau Tidak Memenuhi Ketentuan.
+- Tampilkan alasan spesifik jika gagal.
+- Jangan membuat AI menjadi penentu persetujuan final.
+
+## Tahap 3 — Preview dan koreksi
+
+Sebelum diajukan, pengguna mendapatkan preview PDF.
+
+Sistem menampilkan:
+- Identitas dokumen.
+- Nomor dokumen.
+- Hasil pemeriksaan.
+- Halaman yang perlu diperbaiki.
+- Area tanda tangan yang telah ditentukan.
+- Posisi footer verifikasi.
+- Pratinjau QR Code jika tersedia pada tahap draft.
+
+Pengguna dapat mengganti file dan mengulangi pemeriksaan.
+
+File yang diajukan harus menjadi versi yang tidak berubah selama proses persetujuan. Jika file diubah, buat versi baru dan ulangi pemeriksaan.
+
+## Tahap 4 — Pengajuan verifikasi
+
+Jika semua persyaratan terpenuhi, pengguna dapat menekan:
+
+**Ajukan Verifikasi Dokumen**
+
+Pengajuan masuk ke antrean Super Admin.
+
+Status:
+- Draft.
+- Pemeriksaan Otomatis.
+- Perlu Perbaikan.
+- Siap Diajukan.
+- Menunggu Persetujuan Super Admin.
+- Disetujui.
+- Ditolak.
+- Diterbitkan.
+- Dicabut.
+- Kedaluwarsa jika jenis dokumen memang memiliki masa berlaku.
+
+Setiap perubahan status harus dicatat.
+
+## Tahap 5 — Persetujuan Super Admin
+
+Super Admin menerima notifikasi dalam aplikasi dan email.
+
+Halaman persetujuan harus menampilkan:
+- Identitas pengaju.
+- Jabatan.
+- Jenis dokumen.
+- Nomor dokumen.
+- PDF lengkap.
+- Hasil pemeriksaan otomatis.
+- Riwayat revisi.
+- Metadata.
+- Area tanda tangan.
+- Catatan pengajuan.
+- Riwayat audit.
+
+Super Admin dapat:
+
+1. Menyetujui.
+2. Menolak dengan alasan.
+3. Meminta revisi.
+4. Mengembalikan untuk pemeriksaan ulang.
+
+Jangan memberikan tombol persetujuan tanpa melihat dokumen yang akan diterbitkan.
+
+Jika disetujui, sistem melanjutkan proses penerbitan secara atomik.
+
+Pastikan tidak terjadi penerbitan ganda akibat pengguna menekan tombol berkali-kali atau jaringan mengulang request.
+
+## Tahap 6 — Tanda tangan dan penerbitan
+
+Setelah persetujuan final, sistem:
+
+1. Mengunci versi dokumen yang disetujui.
+2. Menghasilkan nomor dokumen resmi apabila belum tersedia.
+3. Menghasilkan ID verifikasi unik.
+4. Membuat QR Code.
+5. Membubuhkan QR Code pada posisi yang ditentukan.
+6. Membubuhkan identitas tanda tangan elektronik internal pada area tanda tangan.
+7. Menyimpan hash file final.
+8. Mencatat identitas penandatangan.
+9. Mencatat tanggal dan waktu penerbitan.
+10. Menyimpan dokumen final secara privat.
+11. Mengaktifkan halaman verifikasi publik.
+12. Mengirim notifikasi hasil penerbitan.
+
+Jangan mengubah isi dokumen setelah penerbitan tanpa membuat versi baru dan riwayat perubahan.
+
+---
+
+# 5. TANDA TANGAN ELEKTRONIK INTERNAL
+
+Sediakan fitur pembubuhan tanda tangan elektronik internal.
+
+Tujuannya agar pejabat yang berwenang dapat melakukan persetujuan dan pembubuhan identitas tanda tangan secara terstruktur.
+
+Sistem dapat menampilkan:
+- Nama penandatangan.
+- Jabatan.
+- Organisasi.
+- Tanggal dan waktu.
+- Nomor dokumen.
+- ID verifikasi.
+- QR Code.
+- Penanda bahwa dokumen telah disetujui melalui SATU DPBI.
+
+Sediakan area tanda tangan yang dapat ditentukan pada dokumen.
+
+Posisi dapat diatur:
+- Halaman.
+- Koordinat horizontal.
+- Koordinat vertikal.
+- Lebar.
+- Tinggi.
+- Posisi QR.
+- Posisi blok identitas penandatangan.
+
+Gunakan PDF preview untuk memastikan hasil tidak menutupi teks atau elemen dokumen.
+
+**Ketentuan keamanan dan keabsahan:**
+
+- Jangan menggunakan gambar tanda tangan yang dapat diambil bebas dan digunakan oleh siapa saja.
+- Jangan mengizinkan pengguna membubuhkan tanda tangan atas nama pejabat lain.
+- Identitas penandatangan harus terikat pada akun yang terautentikasi dan memiliki izin.
+- Catat tindakan persetujuan dan penandatanganan dalam audit log.
+- Lindungi proses dengan autentikasi ulang apabila risikonya tinggi.
+- Jangan mengizinkan perubahan file setelah ditandatangani tanpa membatalkan status dan menerbitkan versi baru.
+- Simpan hash dokumen final untuk mendeteksi perubahan file.
+
+Bedakan dengan jelas antara:
+1. Persetujuan internal organisasi.
+2. Tanda tangan elektronik internal SATU DPBI.
+3. Tanda Tangan Elektronik Tersertifikasi melalui PSrE.
+
+Jangan menyebut tanda tangan internal sebagai tanda tangan elektronik tersertifikasi apabila belum terintegrasi dengan PSrE yang sesuai.
+
+Jika suatu saat dibutuhkan tanda tangan elektronik tersertifikasi, siapkan arsitektur integrasi provider tanpa merusak alur yang sudah berjalan.
+
+---
+
+# 6. QR CODE RESMI DPBI
+
+Setiap dokumen yang telah diterbitkan wajib memiliki QR Code verifikasi.
+
+QR Code harus mengarah ke:
+
+`https://satu.dutapelajarberbudaya.web.id/verify/{verification-id}`
+
+Boleh menggunakan format URL yang lebih sesuai setelah audit arsitektur routing, tetapi harus tetap berada di domain resmi SATU DPBI.
+
+## 6.1. Logo di tengah QR
+
+QR Code wajib memiliki logo SATU DPBI atau DPBI tepat di bagian tengah.
+
+Ketentuan:
+- Gunakan aset logo resmi yang tersedia di repository.
+- Jangan menggambar ulang logo secara asal.
+- Logo harus proporsional.
+- Tidak boleh menutupi finder pattern QR.
+- Sisakan ruang putih di sekitar logo.
+- Gunakan error correction level tinggi, misalnya H.
+- Uji pemindaian pada berbagai perangkat.
+- Uji hasil cetak dengan ukuran yang realistis.
+- Pastikan QR tetap dapat dipindai setelah masuk ke PDF.
+- Sediakan fallback URL dan nomor dokumen yang dapat dibaca manusia.
+
+Jangan membuat QR dekoratif yang gagal dipindai.
+
+## 6.2. Informasi QR
+
+QR hanya berisi URL verifikasi resmi atau token identifikasi yang aman.
+
+Jangan menaruh NIK, NISN, alamat, nomor telepon pribadi, atau data sensitif ke dalam payload QR.
+
+QR tidak boleh menjadi pengganti autentikasi untuk membuka dokumen privat.
+
+---
+
+# 7. HALAMAN VERIFIKASI PUBLIK
+
+Halaman:
+
+`/verify`
+
+menjadi halaman utama untuk pencarian dan pemeriksaan dokumen.
+
+Pengguna dapat:
+- Memindai QR.
+- Memasukkan nomor dokumen.
+- Memasukkan ID verifikasi.
+- Melihat status dokumen.
+
+Hasil verifikasi menampilkan informasi sesuai kebijakan publikasi:
+
+- Logo DPBI.
+- Status validitas.
+- Nama atau judul dokumen.
+- Nomor dokumen.
+- Jenis dokumen.
+- Tanggal penerbitan.
+- Nama penandatangan yang memang boleh dipublikasikan.
+- Jabatan.
+- Organisasi penerbit.
+- Waktu persetujuan.
+- Waktu penerbitan.
+- Waktu tanda tangan.
+- Identitas verifikasi.
+- Status dokumen.
+- Hash atau indikator integritas dokumen yang dapat diperiksa.
+
+Jika diizinkan, sediakan preview PDF resmi.
+
+Jangan menampilkan:
+- Data pribadi yang tidak diperlukan.
+- NIK/NISN.
+- Kontak pribadi.
+- Dokumen identitas.
+- Informasi internal.
+- Catatan audit rahasia.
+- Alasan internal penolakan.
+- Data pengaju yang tidak perlu dipublikasikan.
+
+Status yang harus dikenali:
+
+- Valid.
+- Menunggu persetujuan.
+- Belum diterbitkan.
+- Tidak ditemukan.
+- Dicabut.
+- Kedaluwarsa.
+- Tidak valid karena integritas dokumen tidak cocok.
+
+Jika file yang diunggah untuk pemeriksaan berbeda hash-nya dari dokumen final, sistem harus menyatakan bahwa file tersebut tidak cocok dengan dokumen terdaftar.
+
+Jangan menyatakan dokumen valid hanya karena nomor dokumen ditemukan.
+
+---
+
+# 8. FOOTER WAJIB DOKUMEN RESMI
+
+Setiap dokumen resmi yang diterbitkan melalui sistem harus memiliki footer verifikasi.
+
+Gunakan teks dasar berikut:
+
+"Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia dengan memindai QR Code yang tersedia atau memasukkan nomor dokumen sesuai yang tertera. Dokumen yang terdaftar dan berstatus valid akan ditampilkan pada sistem verifikasi resmi DPBI. Segala bentuk pemalsuan, pengubahan data, maupun penggunaan tanpa izin di luar ketentuan organisasi bukan merupakan tanggung jawab Duta Pelajar Berbudaya Indonesia."
+
+Teks dapat dirapikan secara editorial tanpa mengubah maksud kebijakan.
+
+Ketentuan:
+- Footer berada di bagian bawah dokumen.
+- QR Code diletakkan pada area yang konsisten.
+- Nomor dokumen terlihat jelas.
+- Tautan verifikasi dapat dibaca.
+- Tidak mengganggu konten utama.
+- Tetap terbaca ketika dicetak.
+- Gunakan tipografi yang sesuai.
+- Pastikan footer tidak menutupi tanda tangan atau isi surat.
+
+Jika dokumen berasal dari template sistem, footer dapat disisipkan otomatis.
+
+Jika dokumen diunggah dari luar sistem, berikan preview dan pemeriksaan. Jangan mengubah isi PDF tanpa persetujuan pengguna.
+
+---
+
+# 9. GENERATOR DOKUMEN DAN SERTIFIKAT MASSAL
+
+Ini merupakan fitur penting.
+
+Jangan mengharuskan pengguna mengunggah atau mengisi satu sertifikat setiap kali.
+
+Buat fitur **Bulk Document & Certificate Generator**.
+
+Contoh penggunaan:
+Pengguna ingin menerbitkan 100 sertifikat. Pengguna cukup mengunggah template sertifikat dan data peserta dalam CSV/XLSX, kemudian sistem membuat 100 dokumen secara otomatis.
+
+## 9.1. Alur generator massal
+
+1. Pilih jenis dokumen.
+2. Pilih template.
+3. Unggah CSV/XLSX.
+4. Sistem membaca kolom.
+5. Pengguna memetakan kolom data.
+6. Sistem memeriksa data kosong dan duplikat.
+7. Pengguna melihat preview beberapa dokumen.
+8. Sistem membuat batch dokumen.
+9. Sistem melakukan pemeriksaan.
+10. Pengguna mengajukan satu batch untuk persetujuan.
+11. Super Admin meninjau batch dan sampel dokumen.
+12. Super Admin dapat memeriksa seluruh daftar atau dokumen yang ditandai bermasalah.
+13. Setelah disetujui, sistem menerbitkan setiap dokumen dengan nomor unik.
+14. Sistem membuat QR masing-masing dokumen.
+15. Sistem menggabungkan file ZIP atau menyediakan unduhan massal.
+16. Sistem mencatat hasil setiap dokumen.
+
+## 9.2. Kolom sertifikat
+
+Contoh:
+- Nama penerima.
+- Jenis sertifikat.
+- Batch.
+- Tahun.
+- Kegiatan.
+- Tanggal.
+- Jabatan penandatangan.
+- Keterangan tambahan.
+
+Kolom harus dapat disesuaikan dengan template.
+
+## 9.3. Hasil batch
+
+Tampilkan:
+- Total data.
+- Berhasil diproses.
+- Gagal.
+- Duplikat.
+- Perlu perbaikan.
+- Menunggu persetujuan.
+- Diterbitkan.
+
+Jika 100 dokumen diproses dan 3 gagal, jangan menggagalkan seluruh batch tanpa alasan. Berikan mekanisme pemrosesan parsial yang aman dan tampilkan 3 data yang bermasalah.
+
+Setiap sertifikat harus memiliki nomor, QR, ID verifikasi, hash, dan halaman verifikasi sendiri.
+
+## 9.4. Keamanan generator massal
+
+- Validasi file CSV/XLSX.
+- Batasi ukuran dan jumlah baris.
+- Sanitasi seluruh nilai.
+- Cegah formula injection saat ekspor spreadsheet.
+- Cegah duplikasi penerima dan nomor dokumen.
+- Gunakan job queue persisten untuk pemrosesan besar.
+- Jangan memproses ratusan PDF secara sinkron dalam satu request HTTP.
+- Sediakan progress.
+- Sediakan retry untuk item yang gagal.
+- Jangan membuat nomor baru ketika proses retry untuk dokumen yang sama.
+- Gunakan idempotency key.
+- Batasi akses unduhan ZIP.
+- Simpan file hasil secara privat.
+
+---
+
+# 10. FORMAT PENOMORAN DOKUMEN RESMI
+
+Implementasikan sistem penomoran terpusat dan konsisten.
+
+Semua nomor harus dihasilkan oleh backend, bukan diketik bebas oleh pengguna.
+
+## 10.1. Format nomor surat
+
+Format:
+
+`[Nomor Urut]/DPBI/[Kode Jenis Dokumen]-[Kode Kegiatan]/[Bulan Romawi]/[Tahun]`
+
+Contoh:
+- `001/DPBI/PM-SOS/VIII/2026`
+- `002/DPBI/SK/VIII/2026`
+- `003/DPBI/UND/VIII/2026`
+- `004/DPBI/KS/VIII/2026`
+
+Jika jenis dokumen tidak memerlukan kode kegiatan, gunakan kode jenis dokumen secara langsung.
+
+Contoh:
+- `002/DPBI/SK/VIII/2026`
+- `003/DPBI/UND/VIII/2026`
+
+## 10.2. Format nomor proposal
+
+Format:
+
+`[Nomor Urut]/DPBI/PRO-[Kode Kegiatan]/[Bulan Romawi]/[Tahun]`
+
+Contoh:
+- `001/DPBI/PRO-SOS/VIII/2026`
+- `002/DPBI/PRO-PPKD/VIII/2026`
+- `003/DPBI/PRO-FPBI/V/2027`
+
+## 10.3. Format nomor sertifikat
+
+Format:
+
+`DPBI/SERT/[Jenis Sertifikat]/[Batch]/[Tahun]/[Nomor]`
+
+Contoh:
+- `DPBI/SERT/PK/A1/2026/001`
+- `DPBI/SERT/PK/A1/2026/002`
+- `DPBI/SERT/PK/A1/2026/003`
+
+Keterangan:
+- DPBI = Duta Pelajar Berbudaya Indonesia.
+- SERT = Sertifikat.
+- PK = Pengukuhan/Penghargaan.
+- A1 = Batch atau angkatan.
+- 2026 = Tahun penerbitan.
+- 001 = Nomor urut.
+
+## 10.4. Kode bulan Romawi
+
+| Bulan | Kode |
+|---|---|
+| Januari | I |
+| Februari | II |
+| Maret | III |
+| April | IV |
+| Mei | V |
+| Juni | VI |
+| Juli | VII |
+| Agustus | VIII |
+| September | IX |
+| Oktober | X |
+| November | XI |
+| Desember | XII |
+
+Bulan harus dihasilkan otomatis dari tanggal penerbitan yang sah dan menggunakan zona waktu `Asia/Jakarta`.
+
+## 10.5. Kode jenis surat
+
+| Kode | Jenis |
+|---|---|
+| SK | Surat Keputusan |
+| UND | Surat Undangan |
+| KS | Surat Kerja Sama |
+| KET | Surat Keterangan |
+| SP | Surat Sponsorship |
+| PM | Surat Permohonan |
+| PNG | Surat Pengumuman |
+| ST | Surat Tugas |
+| BA | Berita Acara |
+| MEMO | Memorandum |
+| EDR | Surat Edaran |
+| INT | Surat Internal |
+
+## 10.6. Kode kegiatan surat permohonan
+
+| Kode | Keterangan |
+|---|---|
+| PM-SOS | Surat Permohonan Sosialisasi |
+| PM-KER | Surat Permohonan Kerja Sama |
+| PM-NAS | Surat Permohonan Narasumber |
+| PM-DOK | Surat Permohonan Dokumen |
+| PM-IZN | Surat Permohonan Izin |
+
+Contoh:
+- `001/DPBI/PM-SOS/VIII/2026`
+- `005/DPBI/PM-KER/IX/2026`
+
+## 10.7. Kode kegiatan proposal
+
+| Kode | Keterangan |
+|---|---|
+| PRO-SOS | Proposal Sosialisasi |
+| PRO-PPKD | Proposal Program Pengembangan Kompetensi Duta |
+| PRO-FPBI | Proposal Festival Pelajar Berbudaya Indonesia |
+| PRO-HUT | Proposal Hari Ulang Tahun DPBI |
+| PRO-KER | Proposal Kerja Sama |
+| PRO-PEL | Proposal Pelatihan |
+| PRO-SEM | Proposal Seminar/Webinar |
+| PRO-WRK | Proposal Workshop |
+| PRO-LOM | Proposal Lomba |
+| PRO-BAK | Proposal Bakti Sosial |
+| PRO-KUN | Proposal Kunjungan |
+| PRO-RIS | Proposal Riset/Penelitian |
+| PRO-DOK | Proposal Dokumentasi |
+| PRO-MED | Proposal Media/Kampanye Digital |
+| PRO-DON | Proposal Donasi/Penggalangan Dana |
+| PRO-EKS | Proposal Ekshibisi/Pameran |
+
+## 10.8. Ketentuan penomoran
+
+- Nomor harus unik.
+- Nomor yang sudah diterbitkan tidak boleh digunakan kembali.
+- Nomor urut dimulai dari 001 sesuai periode administrasi.
+- Urutan surat, proposal, dan sertifikat terpisah.
+- Nomor tidak boleh bertabrakan akibat request bersamaan.
+- Gunakan transaksi database dan mekanisme sequence yang aman.
+- Jangan menggunakan `SELECT MAX(number) + 1` tanpa penguncian/transaksi yang menjamin konsistensi.
+- Nomor draft belum dianggap nomor resmi.
+- Nomor yang sudah diterbitkan dan kemudian dicabut tetap tercatat.
+- Nomor yang dibatalkan tidak boleh dipakai ulang.
+- Pengaturan periode dan kode harus dapat dikelola oleh Super Admin.
+- Perubahan format tidak boleh mengubah nomor dokumen lama.
+
+Sediakan pengaturan nomor urut dan pemeriksaan benturan.
+
+---
+
+# 11. TEMPLATE SURAT DAN DOKUMEN
+
+Buat template resmi yang dapat dikelola.
+
+Jenis template awal:
+- Surat Keputusan.
+- Surat Undangan.
+- Surat Kerja Sama.
+- Surat Keterangan.
+- Surat Permohonan.
+- Surat Tugas.
+- Berita Acara.
+- Surat Edaran.
+- Proposal.
+- Sertifikat Pengukuhan.
+- Sertifikat Penghargaan.
+- Sertifikat Partisipasi.
+
+Setiap template memiliki:
+- Identitas organisasi.
+- Logo.
+- Kop surat.
+- Area isi.
+- Footer verifikasi.
+- Area tanda tangan.
+- Placeholder.
+- Aturan nomor.
+- Versi template.
+
+Jangan mengubah template yang sudah digunakan tanpa membuat versi baru.
+
+Template yang digunakan untuk dokumen terbit harus tetap tersimpan sebagai referensi versi.
+
+Sediakan preview sebelum dokumen dihasilkan.
+
+---
+
+# 12. EMAIL NOTIFICATION CENTER TERINTEGRASI
+
+Perluas sistem notifikasi email SATU DPBI.
+
+Saya ingin aktivitas penting maupun informasi operasional yang relevan dapat dikirim melalui email, tetapi bukan email promosi.
+
+Buat klasifikasi notifikasi:
+
+## 12.1. Notifikasi transaksional
+
+Contoh:
+- Pengajuan dokumen diterima.
+- Dokumen membutuhkan revisi.
+- Dokumen disetujui.
+- Dokumen ditolak.
+- Dokumen diterbitkan.
+- Sertifikat tersedia.
+- Persetujuan menunggu tindakan.
+- Tiket helpdesk mendapatkan balasan.
+- Perubahan profil disetujui.
+- Perubahan profil ditolak.
+- Undangan akun.
+- Reset password.
+- Peringatan keamanan.
+- Perubahan perangkat tepercaya.
+- Perubahan role.
+- Pemberitahuan aktivitas penting.
+
+## 12.2. Notifikasi operasional
+
+Contoh:
+- Tenggat tugas mendekat.
+- Laporan belum diselesaikan.
+- Jadwal kegiatan berubah.
+- Pengumuman organisasi.
+- Dokumen mendekati masa berlaku jika relevan.
+- Aktivitas membutuhkan tindak lanjut.
+- Informasi pembaruan sistem.
+
+## 12.3. Preferensi email
+
+Sediakan pengaturan notifikasi per pengguna.
+
+Pengguna dapat mengatur email untuk informasi nonkritis.
+
+Namun:
+- Notifikasi keamanan dan pemulihan akun tidak boleh dimatikan melalui preferensi umum.
+- Notifikasi yang diwajibkan oleh proses organisasi harus tetap berjalan.
+- Jangan mengirim email yang tidak relevan kepada semua role.
+- Tentukan penerima berdasarkan kepemilikan data dan kewenangan.
+- Jangan mengirim data sensitif yang tidak diperlukan dalam isi email.
+
+Setiap email harus memiliki log dan status pengiriman yang benar.
+
+Jangan mencampur email transaksi dengan email promosi.
+
+---
+
+# 13. EMAIL PENGINGAT PENGGUNA TIDAK AKTIF
+
+Buat fitur pengingat otomatis bagi akun yang sudah lama tidak login.
+
+Tujuan:
+Mengajak pengguna kembali menggunakan SATU DPBI dan membaca informasi terbaru.
+
+Interval yang diminta:
+
+1. Tidak aktif 7 hari.
+2. Tidak aktif 14 hari.
+3. Tidak aktif 30 hari.
+
+Contoh isi:
+
+"Hai, apa kabar? Sudah beberapa waktu sejak terakhir kali Anda mengakses SATU DPBI. Yuk, kembali cek informasi terbaru, tugas, pengumuman, dan aktivitas organisasi yang mungkin membutuhkan perhatian Anda."
+
+Gunakan bahasa profesional, hangat, dan tidak memaksa.
+
+Ketentuan teknis:
+
+- Hitung berdasarkan aktivitas login terakhir yang valid.
+- Gunakan zona waktu `Asia/Jakarta`.
+- Jangan menghitung akun yang belum pernah aktif secara keliru.
+- Jangan mengirim email berulang setiap hari.
+- Catat pengiriman pada setiap tahap.
+- Jika pengguna login kembali, hentikan rangkaian pengingat yang belum relevan.
+- Jika akun dinonaktifkan atau diarsipkan, hentikan pengingat.
+- Jika email tidak valid atau gagal, catat statusnya.
+- Terapkan batas pengiriman.
+- Gunakan scheduler persisten.
+- Jangan mengandalkan browser terbuka.
+- Pastikan worker tidak mengirim email ganda setelah restart.
+
+Buat pengaturan Super Admin untuk:
+- Mengaktifkan atau menonaktifkan pengingat.
+- Mengatur template.
+- Melihat jumlah pengguna yang memenuhi kriteria.
+- Melihat email yang sudah dikirim.
+- Melihat kegagalan.
+- Menentukan pengecualian akun tertentu.
+
+Jangan memasukkan pengguna yang sedang menjalani proses khusus atau akun yang tidak seharusnya menerima pengingat.
+
+Pengingat ini bukan promosi. Namun, tetap harus mengikuti preferensi komunikasi yang berlaku dan kebijakan organisasi.
+
+---
+
+# 14. DATABASE DAN ARSITEKTUR
+
+Audit database sebelum membuat tabel.
+
+Rancang skema yang normal, terindeks, dan mendukung pertumbuhan.
+
+Entitas yang mungkin diperlukan setelah audit:
+
+- `official_documents`
+- `document_versions`
+- `document_templates`
+- `document_number_sequences`
+- `document_submissions`
+- `document_approvals`
+- `document_signatures`
+- `document_verifications`
+- `document_batches`
+- `document_batch_items`
+- `document_audit_logs`
+- `document_attachments`
+- `notification_preferences`
+- `inactive_reminder_logs`
+
+Nama tabel bukan kewajiban. Gunakan pola penamaan dan arsitektur yang sudah berlaku di repository.
+
+Pastikan hubungan antar tabel jelas.
+
+Simpan:
+- Nomor dokumen.
+- ID verifikasi.
+- Versi.
+- Hash dokumen.
+- Status.
+- Identitas penerbit.
+- Identitas penyetuju.
+- Identitas penandatangan.
+- Timestamp.
+- Riwayat.
+- Relasi batch.
+- Relasi template.
+
+Jangan menyimpan PDF besar sebagai blob SQLite tanpa alasan teknis yang kuat. Utamakan file privat dan metadata database sesuai pola penyimpanan aplikasi yang sudah ada.
+
+Gunakan migrasi idempoten dan uji pada salinan database.
+
+Jangan pernah menjalankan migrasi destruktif langsung ke database produksi tanpa backup dan persetujuan.
+
+---
+
+# 15. KEAMANAN DAN INTEGRITAS DOKUMEN
+
+Wajib menerapkan:
+
+1. Otorisasi backend.
+2. Validasi input.
+3. Validasi PDF.
+4. Validasi upload.
+5. Penyimpanan file privat.
+6. Proteksi IDOR.
+7. Proteksi brute-force pada pencarian.
+8. Rate limiting.
+9. Audit log.
+10. Hash SHA-256 dokumen final.
+11. Versioning.
+12. Idempotency.
+13. Atomic approval.
+14. Proteksi QR.
+15. Validasi akses unduhan.
+16. Pencegahan penggantian file setelah diterbitkan.
+17. Pencatatan pencabutan.
+18. Perlindungan informasi pribadi.
+
+Hash digunakan untuk memeriksa integritas file, bukan sebagai pengganti tanda tangan elektronik tersertifikasi.
+
+Jangan menganggap QR yang valid otomatis membuktikan file yang sedang diperiksa tidak pernah diubah. Periksa hash file terhadap catatan dokumen final apabila file diperiksa.
+
+Jika dokumen dicabut:
+- Halaman verifikasi tetap tersedia.
+- Status berubah menjadi Dicabut.
+- Waktu pencabutan tercatat.
+- Alasan publik ditampilkan hanya jika memang layak dipublikasikan.
+- Nomor dokumen tidak digunakan kembali.
+
+---
+
+# 16. AUDIT, RIWAYAT, DAN PENCARIAN
+
+Sediakan pencarian berdasarkan:
+- Nomor dokumen.
+- Judul.
+- Jenis dokumen.
+- ID verifikasi.
+- Tahun.
+- Batch.
+- Penerbit.
+- Status.
+- Tanggal penerbitan.
+
+Sediakan filter yang sesuai dengan hak akses.
+
+Riwayat harus menunjukkan:
+- Siapa membuat dokumen.
+- Siapa mengunggah PDF.
+- Siapa mengajukan.
+- Siapa memeriksa.
+- Siapa menyetujui.
+- Siapa menandatangani.
+- Kapan diterbitkan.
+- Kapan dicabut.
+- Versi dokumen yang digunakan.
+
+Audit log tidak boleh dapat diubah oleh pengguna biasa.
+
+---
+
+# 17. PENGUJIAN WAJIB
+
+Buat test untuk seluruh alur.
+
+## 17.1. Penomoran
+- Nomor surat benar.
+- Nomor proposal benar.
+- Nomor sertifikat benar.
+- Bulan Romawi benar.
+- Tahun benar.
+- Nomor tidak duplikat.
+- Request bersamaan tidak menghasilkan nomor sama.
+- Nomor yang dicabut tidak digunakan kembali.
+
+## 17.2. Approval
+- Pengajuan masuk antrean.
+- Super Admin menerima notifikasi.
+- Role lain tidak dapat menyetujui.
+- Persetujuan ganda tidak terjadi.
+- Pengajuan revisi dapat diproses ulang.
+- Dokumen tidak diterbitkan sebelum persetujuan final.
+
+## 17.3. QR dan verifikasi
+- QR dapat dipindai.
+- Logo di tengah tidak merusak QR.
+- URL mengarah ke domain resmi.
+- Dokumen valid muncul.
+- Dokumen tidak ditemukan memberikan status yang benar.
+- Dokumen dicabut tampil sebagai dicabut.
+- Hash yang berbeda terdeteksi.
+- Data pribadi tidak bocor.
+
+## 17.4. PDF
+- PDF valid dapat diproses.
+- File rusak ditolak.
+- File non-PDF ditolak.
+- Kop surat diperiksa.
+- Footer diperiksa.
+- Posisi QR benar.
+- Posisi tanda tangan benar.
+- File final tidak berubah setelah diterbitkan.
+
+## 17.5. Bulk
+- 100 sertifikat dapat diproses secara batch.
+- Data duplikat terdeteksi.
+- Baris gagal dapat diperbaiki.
+- Retry tidak membuat nomor ganda.
+- ZIP hanya dapat diakses pihak berwenang.
+- Semua sertifikat memiliki QR sendiri.
+
+## 17.6. Email
+- Email pengajuan.
+- Email persetujuan.
+- Email revisi.
+- Email penolakan.
+- Email penerbitan.
+- Email pengingat 7 hari.
+- Email pengingat 14 hari.
+- Email pengingat 30 hari.
+- Tidak ada email ganda setelah restart.
+- Pengguna yang sudah login kembali tidak menerima pengingat lama yang tidak relevan.
+
+## 17.7. Keamanan
+- IDOR.
+- Privilege escalation.
+- Manipulasi nomor.
+- Manipulasi status.
+- Manipulasi file.
+- Akses dokumen privat.
+- Brute-force pencarian.
+- Pemalsuan identitas penandatangan.
+- Penyalahgunaan endpoint persetujuan.
+
+---
+
+# 18. TAHAP IMPLEMENTASI
+
+Jangan mengimplementasikan seluruh modul ini sekaligus tanpa tahapan.
+
+Prioritas:
+
+**P0 — Fondasi dan keamanan**
+1. Audit sistem verifikasi lama.
+2. Audit data dokumen lama.
+3. Rancang model data.
+4. Integrasikan routing `/verify`.
+5. Buat RBAC.
+6. Buat penomoran.
+7. Buat registrasi dokumen.
+8. Buat approval Super Admin.
+9. Buat QR dan halaman verifikasi.
+10. Buat audit log.
+
+**P1 — Penerbitan dan operasional**
+1. Pembubuhan tanda tangan elektronik internal.
+2. Pemeriksaan PDF.
+3. Footer otomatis.
+4. Template surat.
+5. Bulk certificate generator.
+6. Email notifikasi.
+7. Pengingat akun tidak aktif.
+8. Arsip dan pencarian.
+9. Monitoring dan dashboard.
+
+**P2 — Pengembangan lanjutan**
+1. Integrasi PSrE apabila dibutuhkan.
+2. Template dokumen lanjutan.
+3. Tanda tangan multi-pejabat.
+4. Peningkatan workflow dokumen.
+5. Analitik penerbitan dan verifikasi.
+
+Fitur yang sudah selesai tidak perlu dibuat ulang. Pertahankan dan integrasikan dengan benar.
+
+---
+
+# 19. KETENTUAN PENUTUP
+
+Pusat Dokumen & Verifikasi Digital harus menjadi salah satu fitur inti SATU DPBI.
+
+Saya ingin sistem yang memungkinkan organisasi:
+
+- Membuat surat resmi.
+- Menghasilkan nomor dokumen otomatis.
+- Membuat proposal.
+- Menerbitkan sertifikat massal.
+- Mengajukan verifikasi.
+- Mendapatkan persetujuan Super Admin.
+- Membubuhkan tanda tangan elektronik internal.
+- Menghasilkan QR Code berlogo DPBI di tengah.
+- Menampilkan informasi dokumen saat QR dipindai.
+- Memeriksa integritas dokumen.
+- Melacak riwayat penerbitan.
+- Mengarsipkan dokumen secara terstruktur.
+- Mengirim notifikasi email sesuai proses.
+
+Semua harus berada dalam SATU DPBI, bukan aplikasi yang berdiri sendiri.
+
+Jangan membuat status valid hanya berdasarkan keberadaan nomor. Jangan menyebut tanda tangan internal sebagai sertifikasi elektronik tersertifikasi. Jangan mengizinkan penerbitan tanpa persetujuan yang diwajibkan.
+
+Pastikan setiap proses memiliki status, pemilik, waktu, riwayat, dan hasil yang dapat dibuktikan.
+
+**Target akhir: satu sistem administrasi dan verifikasi dokumen resmi DPBI yang terintegrasi, profesional, aman, dapat ditelusuri, dan mampu menangani penerbitan dokumen individual maupun massal.**

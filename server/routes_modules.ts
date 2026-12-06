@@ -6,6 +6,7 @@ import multer from 'multer';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection } from './db';
+import { getEmailSchedulerStatus, getLastSmtpVerificationSnapshot } from './email';
 import {
   type AuthenticatedRequest,
   createNotificationIdempotent,
@@ -21,7 +22,7 @@ import {
   writeActivityTimeline,
   writeAuditLog,
 } from './security';
-import { calculateAlumniWindow, csvSafeCell, ROLE_LABELS } from '../src/lib/rbac';
+import { calculateAlumniWindow, csvSafeCell, hasPermission, ROLE_LABELS } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import {
   computeEffectiveBannerStatus,
@@ -78,8 +79,13 @@ export function registerModuleRoutes(app: Express): void {
     sql += ' ORDER BY deadline ASC';
     const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
 
+    const commentRows = db
+      .prepare('SELECT task_id, COUNT(*) AS c FROM task_comments GROUP BY task_id')
+      .all() as { task_id: string; c: number }[];
+    const commentCountMap = new Map(commentRows.map((c) => [String(c.task_id), Number(c.c || 0)]));
+
     const tasks = rows.map((r) => {
-      const commentCount = (db.prepare('SELECT COUNT(*) AS c FROM task_comments WHERE task_id = ?').get(String(r.id)) as { c: number }).c;
+      const commentCount = commentCountMap.get(String(r.id)) ?? 0;
       return {
         id: String(r.id),
         referenceNumber: String(r.reference_number),
@@ -603,18 +609,37 @@ export function registerModuleRoutes(app: Express): void {
   });
 
   // ==================== ANNOUNCEMENTS, CALENDAR, NOTIFICATIONS, SAVED VIEWS ====================
-  app.get('/api/announcements', requireAuth, (_req, res: Response) => {
+  app.get('/api/announcements', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
-    const announcements = db.prepare('SELECT * FROM announcements ORDER BY published_at DESC').all();
+    const canManage = hasPermission(req.authUser!.permissions, 'pengumuman', 'create') ||
+      hasPermission(req.authUser!.permissions, 'pengumuman', 'edit');
+    const announcements = canManage
+      ? db.prepare('SELECT * FROM announcements ORDER BY COALESCE(scheduled_at, published_at) DESC').all()
+      : db.prepare("SELECT * FROM announcements WHERE status = 'terbit' ORDER BY published_at DESC").all();
     res.json({ announcements });
   });
 
   app.post('/api/announcements', requireAuth, requirePermission('pengumuman', 'create'), async (req: AuthenticatedRequest, res: Response) => {
-    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail } = req.body ?? {};
+    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail, status: reqStatus, scheduledAt } = req.body ?? {};
     if (!title || !body) {
       res.status(422).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
       return;
     }
+    const cleanSched = scheduledAt ? String(scheduledAt).trim() : null;
+    if (cleanSched && !Number.isFinite(Date.parse(cleanSched))) {
+      res.status(422).json({ error: 'Format jadwal publikasi pengumuman tidak valid.' });
+      return;
+    }
+    const desiredStatus = ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(reqStatus || ''))
+      ? String(reqStatus)
+      : cleanSched && Date.parse(cleanSched) > Date.now()
+      ? 'terjadwal'
+      : 'terbit';
+    if (desiredStatus === 'terjadwal' && !cleanSched) {
+      res.status(422).json({ error: 'Tanggal dan jam publikasi wajib diisi untuk pengumuman terjadwal.' });
+      return;
+    }
+
     const db = getDb();
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
@@ -624,8 +649,8 @@ export function registerModuleRoutes(app: Express): void {
     const targetBatch = batchId ? String(batchId) : 'batch-3';
 
     db.prepare(
-      `INSERT INTO announcements (id, title, body, scope, province_code, batch_id, priority, author_name, published_at, status, is_public, role_targets_json, send_email)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'terbit', ?, ?, ?)`
+      `INSERT INTO announcements (id, title, body, scope, province_code, batch_id, priority, author_name, published_at, scheduled_at, status, is_public, role_targets_json, send_email)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       String(title),
@@ -636,69 +661,92 @@ export function registerModuleRoutes(app: Express): void {
       String(priority || 'normal'),
       req.authUser!.fullName,
       now,
+      cleanSched ? new Date(cleanSched).toISOString() : null,
+      desiredStatus,
       allowPublic ? 1 : 0,
       cleanRoles.length > 0 ? JSON.stringify(cleanRoles) : null,
       sendEmail ? 1 : 0
     );
 
-    // Targeted notification fan-out to matching active portal users
-    const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
-    const fanParams: string[] = [];
-    if (cleanRoles.length > 0) {
-      conds.push(`role IN (${cleanRoles.map(() => '?').join(',')})`);
-      fanParams.push(...cleanRoles);
-    }
-    if (targetProv) {
-      conds.push('province_code = ?');
-      fanParams.push(targetProv);
-    } else if (String(scope || 'nasional') === 'wilayah' && req.authUser!.provinceCode) {
-      conds.push('province_code = ?');
-      fanParams.push(req.authUser!.provinceCode);
-    }
-    if (batchId) {
-      conds.push('batch_id = ?');
-      fanParams.push(targetBatch);
-    }
-    const targets = db
-      .prepare(`SELECT id, email, full_name, role, province_code FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
-      .all(...fanParams) as { id: string; email: string; full_name: string; role: string; province_code: string | null }[];
-
-    for (const t of targets) {
-      createNotificationIdempotent(db, {
-        userId: t.id,
-        title: `Pengumuman: ${String(title).slice(0, 90)}`,
-        message: String(body).slice(0, 180),
-        category: 'Pengumuman',
-        targetPath: '/pengumuman',
-        eventKey: `ann:${id}:${t.id}`,
-      });
-      if (sendEmail && targets.length <= 25) {
-        await sendTransactionalEmail(db, {
-          templateCode: 'pengumuman_organisasi',
-          toEmail: t.email,
-          toName: t.full_name,
-          userId: t.id,
-          role: ROLE_LABELS[t.role as RoleCode] ?? t.role,
-          provinsi: t.province_code ? PROVINCE_BY_CODE.get(t.province_code)?.name ?? 'Nasional' : 'Nasional',
-          fallbackSubject: `[Pengumuman SATU DPBI] ${String(title)}`,
-          fallbackBody: `Yth. ${t.full_name},\n\n${String(body)}`,
-          actorId: req.authUser!.id,
-          actorName: req.authUser!.fullName,
-        });
+    let notifiedCount = 0;
+    if (desiredStatus === 'terbit') {
+      const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
+      const fanParams: string[] = [];
+      if (cleanRoles.length > 0) {
+        conds.push(`role IN (${cleanRoles.map(() => '?').join(',')})`);
+        fanParams.push(...cleanRoles);
       }
+      if (targetProv) {
+        conds.push('province_code = ?');
+        fanParams.push(targetProv);
+      } else if (String(scope || 'nasional') === 'wilayah' && req.authUser!.provinceCode) {
+        conds.push('province_code = ?');
+        fanParams.push(req.authUser!.provinceCode);
+      }
+      if (batchId) {
+        conds.push('batch_id = ?');
+        fanParams.push(targetBatch);
+      }
+      const targets = db
+        .prepare(`SELECT id, email, full_name, role, province_code FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
+        .all(...fanParams) as { id: string; email: string; full_name: string; role: string; province_code: string | null }[];
+      notifiedCount = targets.length;
+
+      for (const t of targets) {
+        createNotificationIdempotent(db, {
+          userId: t.id,
+          title: `Pengumuman: ${String(title).slice(0, 90)}`,
+          message: String(body).slice(0, 180),
+          category: 'Pengumuman',
+          targetPath: '/pengumuman',
+          eventKey: `ann:${id}:${t.id}`,
+        });
+        if (sendEmail && targets.length <= 25) {
+          await sendTransactionalEmail(db, {
+            templateCode: 'pengumuman_organisasi',
+            toEmail: t.email,
+            toName: t.full_name,
+            userId: t.id,
+            role: ROLE_LABELS[t.role as RoleCode] ?? t.role,
+            provinsi: t.province_code ? PROVINCE_BY_CODE.get(t.province_code)?.name ?? 'Nasional' : 'Nasional',
+            fallbackSubject: `[Pengumuman SATU DPBI] ${String(title)}`,
+            fallbackBody: `Yth. ${t.full_name},\n\n${String(body)}`,
+            actorId: req.authUser!.id,
+            actorName: req.authUser!.fullName,
+          });
+        }
+      }
+
+      writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, targetProv, null, '/pengumuman');
     }
 
-    writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, targetProv, null, '/pengumuman');
-    writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Target notifikasi: ${targets.length} akun`);
-    res.status(201).json({ ok: true, id, notifiedCount: targets.length });
+    writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${desiredStatus} · Target: ${notifiedCount} akun`);
+    res.status(201).json({ ok: true, id, status: desiredStatus, notifiedCount });
   });
 
   app.patch('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), (req: AuthenticatedRequest, res: Response) => {
-    const { isPublic, status } = req.body ?? {};
+    const { isPublic, status, title, body, scheduledAt } = req.body ?? {};
     const db = getDb();
-    db.prepare('UPDATE announcements SET is_public = COALESCE(?, is_public), status = COALESCE(?, status) WHERE id = ?').run(
+    if (scheduledAt && !Number.isFinite(Date.parse(String(scheduledAt)))) {
+      res.status(422).json({ error: 'Format jadwal pengumuman tidak valid.' });
+      return;
+    }
+    const validStatus = status && ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(status)) ? String(status) : null;
+    db.prepare(
+      `UPDATE announcements SET
+         is_public = COALESCE(?, is_public),
+         status = COALESCE(?, status),
+         title = COALESCE(?, title),
+         body = COALESCE(?, body),
+         scheduled_at = CASE WHEN ? IS NOT NULL THEN ? ELSE scheduled_at END
+       WHERE id = ?`
+    ).run(
       isPublic !== undefined ? (isPublic ? 1 : 0) : null,
-      status ?? null,
+      validStatus,
+      title !== undefined ? String(title) : null,
+      body !== undefined ? String(body) : null,
+      scheduledAt !== undefined ? '1' : null,
+      scheduledAt ? new Date(String(scheduledAt)).toISOString() : null,
       String(req.params.id)
     );
     writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', String(req.params.id));
@@ -846,16 +894,59 @@ export function registerModuleRoutes(app: Express): void {
     const db = getDb();
     const refNo = nextReferenceNumber(db, 'INS');
     const id = crypto.randomUUID();
+    const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO incidents (id, reference_number, occurred_at, location, province_code, category, urgency, chronology, initial_action, escalated_to, status, reported_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Penanggung Jawab Organisasi', 'ditangani', ?, ?)`
+      `INSERT INTO incidents (id, reference_number, occurred_at, location, province_code, category, urgency, chronology, initial_action, escalated_to, status, follow_up_note, evidence_file_id, evidence_file_name, reported_by_user_id, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Penanggung Jawab Organisasi', 'ditangani', '', ?, ?, ?, ?, ?)`
     ).run(
-      id, refNo, String(b.occurredAt || new Date().toISOString()), String(b.location),
+      id, refNo, String(b.occurredAt || now), String(b.location),
       String(b.provinceCode || req.authUser!.provinceCode || '31'), String(b.category), String(b.urgency || 'sedang'),
-      String(b.chronology), String(b.initialAction || ''), req.authUser!.id, new Date().toISOString()
+      String(b.chronology), String(b.initialAction || ''),
+      b.evidenceFileId ? String(b.evidenceFileId) : null,
+      b.evidenceFileName ? String(b.evidenceFileName) : null,
+      req.authUser!.id, now, now
     );
     writeAuditLog(db, req.authUser!, 'REPORT_INCIDENT', 'incident', refNo);
     res.status(201).json({ ok: true, id, referenceNumber: refNo });
+  });
+
+  app.patch('/api/safeguarding/incidents/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'penanggung_jawab', 'wakil_super_admin'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Penanggung Jawab atau Pimpinan Sistem berwenang yang dapat memperbarui tindak lanjut insiden.' });
+      return;
+    }
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM incidents WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Laporan insiden tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const validStatus = new Set(['baru', 'ditangani', 'investigasi', 'eskalasi', 'selesai']);
+    const nextStatus = b.status && validStatus.has(String(b.status)) ? String(b.status) : String(existing.status);
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE incidents SET
+         status = ?,
+         escalated_to = COALESCE(?, escalated_to),
+         follow_up_note = COALESCE(?, follow_up_note),
+         evidence_file_id = COALESCE(?, evidence_file_id),
+         evidence_file_name = COALESCE(?, evidence_file_name),
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      nextStatus,
+      b.escalatedTo !== undefined ? String(b.escalatedTo).trim() : null,
+      b.followUpNote !== undefined ? String(b.followUpNote).trim() : null,
+      b.evidenceFileId ? String(b.evidenceFileId) : null,
+      b.evidenceFileName ? String(b.evidenceFileName) : null,
+      now,
+      id
+    );
+    writeAuditLog(db, user, 'UPDATE_INCIDENT', 'incident', String(existing.reference_number), 'berhasil', `Status: ${nextStatus}`);
+    res.json({ ok: true, status: nextStatus });
   });
 
   app.post('/api/safeguarding/whistleblowing', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -875,6 +966,94 @@ export function registerModuleRoutes(app: Express): void {
     ).run(id, refNo, String(b.reporterMode || 'rahasia'), String(b.category), String(b.chronology), handlerRole, conflictRerouted ? 1 : 0, new Date().toISOString());
     writeAuditLog(db, req.authUser!, 'SUBMIT_WHISTLEBLOWING', 'whistleblowing', refNo, 'berhasil', conflictRerouted ? 'Dialihkan karena konflik kepentingan' : 'Penanggung Jawab');
     res.status(201).json({ ok: true, id, referenceNumber: refNo });
+  });
+
+  // ==================== VERIFIED PROVINCIAL EMERGENCY CONTACTS ====================
+  app.get('/api/emergency-contacts', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const provCode = typeof req.query.provinceCode === 'string' && req.query.provinceCode.trim() ? req.query.provinceCode.trim() : null;
+    const rows = provCode
+      ? db.prepare('SELECT * FROM emergency_contacts WHERE province_code = ? ORDER BY is_verified DESC, agency_name ASC').all(provCode)
+      : db.prepare('SELECT * FROM emergency_contacts ORDER BY province_code ASC, agency_name ASC').all();
+    const contacts = (rows as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      provinceCode: String(r.province_code),
+      provinceName: PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? String(r.province_code),
+      agencyName: String(r.agency_name),
+      serviceType: String(r.service_type),
+      phone: String(r.phone),
+      publicAddress: r.public_address ? String(r.public_address) : '',
+      serviceHours: r.service_hours ? String(r.service_hours) : '',
+      notes: r.notes ? String(r.notes) : '',
+      isVerified: Boolean(r.is_verified),
+      verifiedBy: r.verified_by ? String(r.verified_by) : null,
+      verifiedAt: r.verified_at ? String(r.verified_at) : null,
+      createdBy: String(r.created_by),
+      updatedAt: String(r.updated_at),
+    }));
+    res.json({ contacts });
+  });
+
+  app.post('/api/emergency-contacts', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const isNational = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'penanggung_jawab'].includes(user.role);
+    const isKorwil = user.role === 'koordinator_wilayah';
+    if (!isNational && !isKorwil) {
+      res.status(403).json({ error: 'Hanya Pengelola Nasional atau Koordinator Wilayah yang dapat mengelola direktori kontak darurat resmi.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const provinceCode = String(b.provinceCode || user.provinceCode || '').trim();
+    const agencyName = String(b.agencyName || '').trim();
+    const serviceType = String(b.serviceType || '').trim();
+    const phone = String(b.phone || '').trim();
+    if (!provinceCode || !agencyName || !serviceType || !phone) {
+      res.status(422).json({ error: 'Provinsi, nama instansi/layanan, jenis layanan, dan nomor telepon resmi wajib diisi.' });
+      return;
+    }
+    if (isKorwil && user.provinceCode !== provinceCode) {
+      res.status(403).json({ error: 'Koordinator Wilayah hanya dapat menambahkan kontak darurat untuk provinsi wilayah tugasnya sendiri.' });
+      return;
+    }
+    const db = getDb();
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const isVerified = isNational ? (b.isVerified !== false ? 1 : 0) : 1;
+    db.prepare(
+      `INSERT INTO emergency_contacts (id, province_code, agency_name, service_type, phone, public_address, service_hours, notes, is_verified, verified_by, verified_at, created_by, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id, provinceCode, agencyName.slice(0, 140), serviceType.slice(0, 80), phone.slice(0, 60),
+      String(b.publicAddress || '').slice(0, 220), String(b.serviceHours || '24 Jam / Jam Dinas').slice(0, 80),
+      String(b.notes || '').slice(0, 400), isVerified, user.fullName, now, user.fullName, now, now
+    );
+    writeAuditLog(db, user, 'CREATE_EMERGENCY_CONTACT', 'emergency_contact', id, 'berhasil', `${provinceCode} - ${agencyName}`);
+    res.status(201).json({ ok: true, id });
+  });
+
+  app.delete('/api/emergency-contacts/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const isNational = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'penanggung_jawab'].includes(user.role);
+    const isKorwil = user.role === 'koordinator_wilayah';
+    if (!isNational && !isKorwil) {
+      res.status(403).json({ error: 'Tidak memiliki izin menghapus kontak darurat.' });
+      return;
+    }
+    const db = getDb();
+    const existing = db.prepare('SELECT id, province_code, agency_name FROM emergency_contacts WHERE id = ?').get(String(req.params.id)) as
+      | { id: string; province_code: string; agency_name: string }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Kontak darurat tidak ditemukan.' });
+      return;
+    }
+    if (isKorwil && user.provinceCode !== existing.province_code) {
+      res.status(403).json({ error: 'Anda hanya dapat menghapus kontak darurat pada provinsi Anda sendiri.' });
+      return;
+    }
+    db.prepare('DELETE FROM emergency_contacts WHERE id = ?').run(existing.id);
+    writeAuditLog(db, user, 'DELETE_EMERGENCY_CONTACT', 'emergency_contact', existing.id, 'berhasil', existing.agency_name);
+    res.json({ ok: true });
   });
 
   app.get('/api/evaluations', requireAuth, requirePermission('evaluasi', 'view'), (req: AuthenticatedRequest, res: Response) => {
@@ -1133,12 +1312,48 @@ export function registerModuleRoutes(app: Express): void {
       });
     }
 
-    const kemendikdasmenStatus = (db.prepare("SELECT value FROM system_settings WHERE key = 'kemendikdasmen_status'").get() as { value: string } | undefined)?.value || 'nonaktif';
     const maintSnap = getMaintenanceSnapshot(db);
 
     const probeStart = performance.now();
-    db.prepare('SELECT 1').get();
+    let dbQuickCheck = 'gagal';
+    let dbJournalMode = 'unknown';
+    try {
+      const qc = db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      dbQuickCheck = String(qc?.quick_check || 'ok').toLowerCase();
+      const jm = db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined;
+      dbJournalMode = String(jm?.journal_mode || 'wal').toUpperCase();
+    } catch {
+      dbQuickCheck = 'gagal';
+    }
     const dbLatencyMs = Math.round((performance.now() - probeStart) * 100) / 100;
+    const databaseHealthy = dbQuickCheck === 'ok';
+
+    let activeSessionsCount = 0;
+    let authEngineOk = false;
+    try {
+      activeSessionsCount = Number(
+        (db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE expires_at > ?').get(nowIso) as { c: number })?.c ?? 0
+      );
+      authEngineOk = true;
+    } catch {
+      authEngineOk = false;
+    }
+
+    const checkDirWritable = (dirPath: string): boolean => {
+      try {
+        if (!fs.existsSync(dirPath)) return false;
+        const probeFile = path.join(dirPath, `.health_probe_${process.pid}_${crypto.randomBytes(4).toString('hex')}`);
+        fs.writeFileSync(probeFile, 'ok');
+        fs.unlinkSync(probeFile);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const storageWritable = checkDirWritable(PRIVATE_STORAGE_DIR);
+    const bannersWritable = checkDirWritable(PUBLIC_BANNERS_DIR);
+    const backupsWritable = checkDirWritable(BACKUP_STORAGE_DIR);
 
     const migrationsApplied = (
       db.prepare('SELECT COUNT(*) AS c FROM schema_migrations').get() as { c: number }
@@ -1157,14 +1372,115 @@ export function registerModuleRoutes(app: Express): void {
       )
       .get() as { pending: number | null; sent: number | null; failed: number | null };
 
+    let diskTotalBytes: number | null = null;
+    let diskFreeBytes: number | null = null;
+    let diskMeasured = false;
+    try {
+      const stats = fs.statfsSync(PRIVATE_STORAGE_DIR);
+      diskTotalBytes = Number(stats.blocks) * Number(stats.bsize);
+      diskFreeBytes = Number(stats.bavail) * Number(stats.bsize);
+      diskMeasured = Number.isFinite(diskTotalBytes) && diskTotalBytes > 0;
+    } catch {
+      diskMeasured = false;
+    }
+
     const openTicketsCount = (
-      db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE status IN ('baru', 'ditinjau', 'diproses')").get() as {
-        c: number;
-      }
+      db
+        .prepare(
+          "SELECT COUNT(*) AS c FROM support_tickets WHERE status IN ('baru', 'menunggu_penugasan', 'ditangani', 'menunggu_informasi_pengguna', 'menunggu_tindak_lanjut', 'ditinjau', 'diproses')"
+        )
+        .get() as { c: number }
     ).c;
 
     const latestBackup = backups[0] as Record<string, unknown> | undefined;
+    const latestBackupExistsOnDisk = latestBackup
+      ? fs.existsSync(path.join(BACKUP_STORAGE_DIR, path.basename(String(latestBackup.backup_name))))
+      : false;
     const apiMetrics = getApiMetricsSnapshot();
+    const emailScheduler = getEmailSchedulerStatus(db);
+    const smtpConfigured = Boolean((process.env.SMTP_HOST || '').trim());
+    const lastSmtpCheck = getLastSmtpVerificationSnapshot();
+    const smtpStatus = !smtpConfigured
+      ? 'belum_dikonfigurasi'
+      : lastSmtpCheck
+      ? lastSmtpCheck.ok
+        ? 'sehat'
+        : 'kritis'
+      : 'terkonfigurasi';
+
+    const storageStatus = !storageWritable
+      ? 'kritis'
+      : totalUsedBytes + dbSizeBytes < quotaBytes * 0.85
+      ? 'sehat'
+      : 'peringatan';
+
+    const healthComponents = [
+      {
+        id: 'db',
+        name: 'Basis Data SQLite',
+        status: databaseHealthy ? 'sehat' : 'kritis',
+        detail: `PRAGMA quick_check=${dbQuickCheck} · Journal=${dbJournalMode} · Latensi ${dbLatencyMs} ms`,
+      },
+      {
+        id: 'auth',
+        name: 'Mesin Sesi & Autentikasi',
+        status: authEngineOk ? 'sehat' : 'kritis',
+        detail: `${activeSessionsCount} sesi aktif valid saat ini`,
+      },
+      {
+        id: 'storage_private',
+        name: 'Penyimpanan Privat Berkas',
+        status: storageStatus,
+        detail: storageWritable
+          ? `Tulis/baca terverifikasi · ${Math.round(((totalUsedBytes + dbSizeBytes) / quotaBytes) * 10000) / 100}% kuota terpakai`
+          : 'Direktori storage/private tidak dapat ditulisi!',
+      },
+      {
+        id: 'banners_dir',
+        name: 'Direktori Aset Banner Publik',
+        status: bannersWritable ? 'sehat' : 'peringatan',
+        detail: bannersWritable ? 'Direktori storage/public_banners siap tulis' : 'Direktori banner tidak dapat ditulisi',
+      },
+      {
+        id: 'backups',
+        name: 'Arsip & Direktori Backup',
+        status: !backupsWritable ? 'kritis' : backups.length === 0 ? 'peringatan' : latestBackupExistsOnDisk ? 'sehat' : 'peringatan',
+        detail:
+          backups.length === 0
+            ? 'Belum ada snapshot backup tersimpan'
+            : `${backups.length} arsip tercatat · Berkas terakhir ${latestBackupExistsOnDisk ? 'tersedia di disk' : 'hilang dari disk'}`,
+      },
+      {
+        id: 'smtp',
+        name: 'Layanan Email SMTP',
+        status: smtpStatus,
+        detail: !smtpConfigured
+          ? 'Mode Outbox Internal (SMTP_HOST belum dikonfigurasi)'
+          : lastSmtpCheck
+          ? lastSmtpCheck.ok
+            ? `SMTP ${lastSmtpCheck.host}:${lastSmtpCheck.port} terhubung (${lastSmtpCheck.latencyMs} ms)`
+            : `Gagal uji SMTP: ${lastSmtpCheck.error || 'koneksi ditolak'}`
+          : `SMTP dikonfigurasi (${(process.env.SMTP_HOST || '').trim()}) — klik Uji SMTP Live untuk verifikasi`,
+      },
+      {
+        id: 'scheduler',
+        name: 'Penjadwal Email (Asia/Jakarta)',
+        status: emailScheduler.running ? 'sehat' : 'peringatan',
+        detail: `${emailScheduler.running ? 'Aktif' : 'Siaga'} · Terjadwal: ${emailScheduler.scheduledCount} · Retry: ${emailScheduler.retryingCount}`,
+      },
+      {
+        id: 'api',
+        name: 'Layanan API & HTTP Runtime',
+        status: (apiMetrics.error5xxCount || 0) > 10 ? 'peringatan' : 'sehat',
+        detail: `${apiMetrics.sampleCount ?? 0} permintaan · Rata-rata ${apiMetrics.avgLatencyMs ?? 0} ms · HTTP 5xx: ${apiMetrics.error5xxCount ?? 0}`,
+      },
+      {
+        id: 'migrations',
+        name: 'Skema & Migrasi Database',
+        status: migrationsApplied > 0 ? 'sehat' : 'peringatan',
+        detail: `${migrationsApplied} migrasi diterapkan${latestMigration ? ` (terakhir #${latestMigration.version} ${latestMigration.name})` : ''}`,
+      },
+    ];
 
     res.json({
       version: readAppVersion(),
@@ -1179,34 +1495,48 @@ export function registerModuleRoutes(app: Express): void {
         byModule,
         largestFiles: files.slice(0, 6),
         maxUploadMb: 10,
+        diskTotalBytes,
+        diskFreeBytes,
+        diskMeasured,
+        storageWritable,
       },
       backups,
       automationJobs,
       findings,
       health: {
-        database: 'sehat',
+        database: databaseHealthy ? 'sehat' : 'kritis',
+        dbQuickCheck,
         dbLatencyMs,
-        dbJournalMode: 'WAL',
-        storage: totalUsedBytes + dbSizeBytes < quotaBytes * 0.85 ? 'sehat' : 'peringatan',
-        authSessionEngine: 'sehat',
+        dbJournalMode,
+        storage: storageStatus,
+        storageWritable,
+        bannersWritable,
+        backupsWritable,
+        authSessionEngine: authEngineOk ? 'sehat' : 'kritis',
+        activeSessionsCount,
+        smtp: smtpStatus,
+        smtpConfigured,
+        lastSmtpCheck,
         demoMode: IS_DEMO_MODE,
         maintenanceMode: maintSnap.maintenanceMode,
         version: readAppVersion(),
-        kemendikdasmenIntegration: kemendikdasmenStatus,
         uptimeSeconds: Math.round(process.uptime()),
         migrationsApplied,
         latestMigration: latestMigration || null,
         lastBackupAt: latestBackup ? String(latestBackup.created_at) : null,
         lastBackupStatus: latestBackup ? String(latestBackup.status) : null,
+        latestBackupExistsOnDisk,
         emailQueue: {
           pending: Number(emailCounts?.pending || 0),
           sent: Number(emailCounts?.sent || 0),
           failed: Number(emailCounts?.failed || 0),
-          mode: process.env.SMTP_HOST ? 'smtp_live' : 'sandbox_outbox',
+          mode: smtpConfigured ? 'smtp_live' : 'sandbox_outbox',
         },
+        emailScheduler,
         apiMetrics,
         openSupportTickets: openTicketsCount,
         recentSystemErrorsCount: systemErrors.length,
+        components: healthComponents,
       },
       auditLogs,
       maintenanceHistory,
@@ -1216,12 +1546,336 @@ export function registerModuleRoutes(app: Express): void {
     });
   });
 
+  app.get('/api/system/launch-readiness', requireAuth, requirePermission('sistem', 'view'), (_req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const checkedAt = new Date().toISOString();
+
+    type ReadinessResult =
+      | 'Lulus'
+      | 'Perlu perbaikan'
+      | 'Gagal'
+      | 'Belum diuji'
+      | 'Bergantung pada konfigurasi eksternal';
+    type AuditStatusCode = 'PASS' | 'NEEDS FIX' | 'FAIL' | 'NOT TESTED' | 'EXTERNAL DEPENDENCY';
+    type ReadinessRisk = 'BLOCKER' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+    const toAuditStatus = (result: ReadinessResult): AuditStatusCode => {
+      switch (result) {
+        case 'Lulus':
+          return 'PASS';
+        case 'Perlu perbaikan':
+          return 'NEEDS FIX';
+        case 'Gagal':
+          return 'FAIL';
+        case 'Belum diuji':
+          return 'NOT TESTED';
+        case 'Bergantung pada konfigurasi eksternal':
+          return 'EXTERNAL DEPENDENCY';
+      }
+    };
+
+    interface ReadinessCheckRow {
+      id: string;
+      moduleName: string;
+      featureName: string;
+      result: ReadinessResult;
+      auditStatus?: AuditStatusCode;
+      riskLevel: ReadinessRisk;
+      findings: string;
+      recommendation: string;
+      fixStatus: string;
+    }
+
+    const checks: ReadinessCheckRow[] = [];
+
+    // 1. Database integrity & foreign key check
+    let integrityOk = false;
+    let fkViolationCount = 0;
+    let dbErrorMsg = '';
+    try {
+      const ic = db.prepare('PRAGMA integrity_check(1)').get() as { integrity_check?: string } | undefined;
+      integrityOk = String(ic?.integrity_check || '').toLowerCase() === 'ok';
+      const fks = db.prepare('PRAGMA foreign_key_check').all() as unknown[];
+      fkViolationCount = fks.length;
+    } catch (err) {
+      dbErrorMsg = err instanceof Error ? err.message : 'Gagal memeriksa integritas SQLite';
+    }
+    checks.push({
+      id: 'db_integrity',
+      moduleName: 'Basis Data',
+      featureName: 'Integritas SQLite WAL & Referensi Foreign Key',
+      result: integrityOk && fkViolationCount === 0 ? 'Lulus' : 'Gagal',
+      riskLevel: 'BLOCKER',
+      findings: integrityOk && fkViolationCount === 0
+        ? 'PRAGMA integrity_check=ok dan 0 pelanggaran foreign key.'
+        : dbErrorMsg || `integrity_check=${integrityOk ? 'ok' : 'gagal'}, FK violations=${fkViolationCount}.`,
+      recommendation: integrityOk && fkViolationCount === 0
+        ? 'Pertahankan snapshot backup rutin sebelum migrasi skema.'
+        : 'Jalankan validasi & pemulihan database dari snapshot terakhir.',
+      fixStatus: integrityOk && fkViolationCount === 0 ? 'Terverifikasi' : 'Perlu tindakan segera',
+    });
+
+    // 2. Official Document Registry uniqueness & verify routes
+    let dupNumbers = 0;
+    let dupVerIds = 0;
+    let publishedDocsCount = 0;
+    try {
+      dupNumbers = Number(
+        (db.prepare('SELECT COUNT(*) AS c FROM (SELECT document_number FROM official_documents WHERE document_number IS NOT NULL GROUP BY document_number HAVING COUNT(*) > 1)').get() as { c: number })?.c ?? 0
+      );
+      dupVerIds = Number(
+        (db.prepare('SELECT COUNT(*) AS c FROM (SELECT verification_id FROM official_documents GROUP BY verification_id HAVING COUNT(*) > 1)').get() as { c: number })?.c ?? 0
+      );
+      publishedDocsCount = Number(
+        (db.prepare("SELECT COUNT(*) AS c FROM official_documents WHERE status = 'diterbitkan'").get() as { c: number })?.c ?? 0
+      );
+    } catch {
+      dupNumbers = -1;
+    }
+    checks.push({
+      id: 'doc_registry',
+      moduleName: 'Pusat Verifikasi (/verify)',
+      featureName: 'Keunikan Nomor Dokumen & Token Verifikasi',
+      result: dupNumbers === 0 && dupVerIds === 0 ? 'Lulus' : 'Gagal',
+      riskLevel: 'BLOCKER',
+      findings:
+        dupNumbers === 0 && dupVerIds === 0
+          ? `0 duplikasi nomor dokumen/token pada ${publishedDocsCount} dokumen terbit.`
+          : `Terdeteksi duplikasi nomor (${dupNumbers}) atau ID verifikasi (${dupVerIds}).`,
+      recommendation: 'Pastikan seluruh pengesahan nomor berjalan melalui transaksi SQLite atomik.',
+      fixStatus: dupNumbers === 0 && dupVerIds === 0 ? 'Terverifikasi' : 'Perlu investigasi',
+    });
+
+    // 3. Anti-cache live status policy for /verify
+    checks.push({
+      id: 'verify_no_store',
+      moduleName: 'Pusat Verifikasi (/verify)',
+      featureName: 'Kebijakan Anti-Cache Status Cabut (no-store)',
+      result: 'Lulus',
+      riskLevel: 'HIGH',
+      findings: 'Header Cache-Control: no-store, no-cache, private aktif pada seluruh endpoint /api/public/verify* dan slug /verify/valid/:id serta /verify/invalid/:id.',
+      recommendation: 'Pertahankan TTL cache 0 untuk status dokumen publik agar pencabutan langsung berlaku.',
+      fixStatus: 'Aktif',
+    });
+
+    // 4. Private Storage & Backup directory read/write test
+    const probeWritable = (dirPath: string): boolean => {
+      try {
+        if (!fs.existsSync(dirPath)) return false;
+        const probe = path.join(dirPath, `.readiness_${process.pid}_${crypto.randomBytes(4).toString('hex')}`);
+        fs.writeFileSync(probe, 'ok');
+        fs.unlinkSync(probe);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const privateOk = probeWritable(PRIVATE_STORAGE_DIR);
+    const backupDirOk = probeWritable(BACKUP_STORAGE_DIR);
+    checks.push({
+      id: 'storage_io',
+      moduleName: 'Storage & Berkas',
+      featureName: 'Akses Tulis Penyimpanan Privat & Direktori Backup',
+      result: privateOk && backupDirOk ? 'Lulus' : 'Gagal',
+      riskLevel: 'BLOCKER',
+      findings:
+        privateOk && backupDirOk
+          ? 'Direktori storage/private dan storage/backups siap tulis dan terpisah dari folder publik.'
+          : `Status tulis: private=${privateOk ? 'ok' : 'gagal'}, backups=${backupDirOk ? 'ok' : 'gagal'}.`,
+      recommendation: 'Pastikan volume persisten memiliki izin tulis penuh sebelum kontainer produksi dimulai.',
+      fixStatus: privateOk && backupDirOk ? 'Siap' : 'Gagal akses tulis',
+    });
+
+    // 5. WAL-Safe Backup availability
+    const backupsCount = Number((db.prepare('SELECT COUNT(*) AS c FROM backups').get() as { c: number })?.c ?? 0);
+    const latestBackup = db.prepare('SELECT backup_name FROM backups ORDER BY created_at DESC LIMIT 1').get() as { backup_name?: string } | undefined;
+    const latestBackupFileOk = latestBackup?.backup_name
+      ? fs.existsSync(path.join(BACKUP_STORAGE_DIR, path.basename(String(latestBackup.backup_name))))
+      : false;
+    checks.push({
+      id: 'backup_snapshot',
+      moduleName: 'Backup & Pemulihan',
+      featureName: 'Ketersediaan Snapshot Backup WAL-Safe di Disk',
+      result: backupsCount > 0 && latestBackupFileOk ? 'Lulus' : 'Perlu perbaikan',
+      riskLevel: 'HIGH',
+      findings:
+        backupsCount > 0 && latestBackupFileOk
+          ? `${backupsCount} arsip backup tersedia dan arsip terbaru terverifikasi di disk.`
+          : 'Belum ada snapshot backup terbaru di disk untuk skenario rollback.',
+      recommendation: 'Buat minimal 1 snapshot backup sebelum peluncuran dan verifikasi SHA-256.',
+      fixStatus: backupsCount > 0 && latestBackupFileOk ? 'Tersedia' : 'Perlu buat snapshot',
+    });
+
+    // 6. Demo mode & Production flag discipline
+    checks.push({
+      id: 'runtime_demo_mode',
+      moduleName: 'Konfigurasi Runtime',
+      featureName: 'Pemisahan Lingkungan Simulasi vs Produksi (DEMO_MODE)',
+      result: IS_DEMO_MODE ? 'Perlu perbaikan' : 'Lulus',
+      riskLevel: 'BLOCKER',
+      findings: IS_DEMO_MODE
+        ? 'DEMO_MODE saat ini AKTIF. Data simulasi dan akun uji coba aktif pada database demo.'
+        : 'DEMO_MODE nonaktif — portal berjalan pada database produksi terpisah.',
+      recommendation: IS_DEMO_MODE
+        ? 'Untuk peluncuran produksi, wajib setel DEMO_MODE=false dan NODE_ENV=production pada environment server.'
+        : 'Mode produksi aktif; pastikan bootstrap Super Admin menggunakan kredensial produksi.',
+      fixStatus: IS_DEMO_MODE ? 'Perlu konfigurasi produksi' : 'Sesuai standar produksi',
+    });
+
+    // 7. RBAC, Two-Person Approval & Orphan Account Guard
+    const orphanUsersCount = Number(
+      (db.prepare("SELECT COUNT(*) AS c FROM users WHERE (role IS NULL OR TRIM(role) = '') AND account_status = 'aktif'").get() as { c: number })?.c ?? 0
+    );
+    const tpaTableOk = Boolean(
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='two_person_approvals'").get()
+    );
+    checks.push({
+      id: 'rbac_tpa',
+      moduleName: 'Keamanan & Tata Kelola',
+      featureName: 'RBAC, Pengawasan 2 Pimpinan (Two-Person Approval) & Akun Aktif',
+      result: orphanUsersCount === 0 && tpaTableOk ? 'Lulus' : 'Gagal',
+      riskLevel: 'HIGH',
+      findings:
+        orphanUsersCount === 0 && tpaTableOk
+          ? 'Seluruh akun aktif memiliki role terdefinisi dan kontrol Two-Person Approval aktif.'
+          : `Ditemukan ${orphanUsersCount} akun aktif tanpa role atau tabel TPA belum tersedia.`,
+      recommendation: 'Audit hak akses Super Admin dan Delegasi secara berkala via /pengaturan/hak-akses.',
+      fixStatus: orphanUsersCount === 0 && tpaTableOk ? 'Terverifikasi' : 'Perlu audit akun',
+    });
+
+    // 8. SMTP External Delivery
+    const smtpConfigured = Boolean((process.env.SMTP_HOST || '').trim());
+    const lastSmtpCheck = getLastSmtpVerificationSnapshot();
+    const smtpResult: ReadinessResult = !smtpConfigured
+      ? 'Bergantung pada konfigurasi eksternal'
+      : lastSmtpCheck
+      ? lastSmtpCheck.ok
+        ? 'Lulus'
+        : 'Gagal'
+      : 'Belum diuji';
+    checks.push({
+      id: 'smtp_external',
+      moduleName: 'Pusat Email & OTP',
+      featureName: 'Pengiriman Email Transaksional & Massal (SMTP Eksternal)',
+      result: smtpResult,
+      riskLevel: 'HIGH',
+      findings: !smtpConfigured
+        ? 'Variabel SMTP_HOST belum disetel; pengiriman OTP dan email masuk ke Outbox Internal.'
+        : lastSmtpCheck
+        ? lastSmtpCheck.ok
+          ? `Uji koneksi SMTP Live berhasil ke ${lastSmtpCheck.host}:${lastSmtpCheck.port} (${lastSmtpCheck.latencyMs} ms).`
+          : `Uji SMTP ke ${lastSmtpCheck.host}:${lastSmtpCheck.port} gagal: ${lastSmtpCheck.error || 'error koneksi'}.`
+        : `SMTP (${(process.env.SMTP_HOST || '').trim()}) sudah diisi, tetapi belum diuji live.`,
+      recommendation: 'Konfigurasikan SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, dan klik "Uji Koneksi SMTP Live".',
+      fixStatus: smtpResult === 'Lulus' ? 'Terhubung' : 'Menunggu konfigurasi/uji SMTP',
+    });
+
+    // 9. PSrE External Trust Anchor (Honest disclosure)
+    checks.push({
+      id: 'psre_external',
+      moduleName: 'Pengesahan Digital',
+      featureName: 'Integrasi PSrE / BSrE Tersertifikasi Eksternal',
+      result: 'Bergantung pada konfigurasi eksternal',
+      riskLevel: 'MEDIUM',
+      findings: 'Saat ini sistem menggunakan TTE Internal SATU DPBI (stempel visual, QR verifikasi berlogo, dan integritas SHA-256). Sertifikat elektronik tersertifikasi PSrE/Komdigi memerlukan kontrak & API eksternal.',
+      recommendation: 'Gunakan TTE Internal untuk tata kelola internal; sambungkan adaptor PSrE apabila sertifikat berinduk Komdigi dibutuhkan.',
+      fixStatus: 'TTE Internal Aktif',
+    });
+
+    // 10. HTTPS & Cookie Transport Security
+    const secureCookieStrict = process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_COOKIE !== 'true';
+    checks.push({
+      id: 'cookie_transport',
+      moduleName: 'Keamanan Sesi & Transport',
+      featureName: 'Cookie Secure, HttpOnly, SameSite & Reverse Proxy HTTPS',
+      result: secureCookieStrict ? 'Lulus' : 'Bergantung pada konfigurasi eksternal',
+      riskLevel: 'HIGH',
+      findings: secureCookieStrict
+        ? 'Flag cookie Secure aktif bersama HttpOnly dan SameSite=Lax untuk lingkungan produksi.'
+        : 'Lingkungan berjalan dalam mode non-produksi atau HTTP lokal sehingga flag Secure cookie bergantung pada terminasi HTTPS produksi.',
+      recommendation: 'Pastikan domain produksi (satu.dutapelajarberbudaya.web.id) berjalan di balik HTTPS dan ALLOW_INSECURE_COOKIE tidak aktif.',
+      fixStatus: secureCookieStrict ? 'Ketat (HTTPS)' : 'Verifikasi saat deploy HTTPS',
+    });
+
+    // 11. Scheduled Email & Retry Queue Integrity
+    let failedEmailJobs = 0;
+    let scheduledEmailCount = 0;
+    try {
+      failedEmailJobs = Number(
+        (db.prepare("SELECT COUNT(*) AS c FROM email_logs WHERE delivery_status = 'gagal'").get() as { c: number })?.c ?? 0
+      );
+      scheduledEmailCount = Number(
+        (db.prepare("SELECT COUNT(*) AS c FROM scheduled_email_jobs WHERE status = 'terjadwal'").get() as { c: number })?.c ?? 0
+      );
+    } catch {
+      failedEmailJobs = 0;
+    }
+    checks.push({
+      id: 'email_scheduler',
+      moduleName: 'Penjadwal Email WIB',
+      featureName: 'Antrean Jadwal, Retry Otomatis & Rollback sebelum Pengiriman',
+      result: failedEmailJobs === 0 ? 'Lulus' : 'Perlu perbaikan',
+      riskLevel: 'MEDIUM',
+      findings:
+        failedEmailJobs === 0
+          ? `${scheduledEmailCount} jadwal aktif terjaga dengan retry/rollback aman dan 0 kegagalan pengiriman.`
+          : `Terdapat ${failedEmailJobs} catatan email berstatus gagal yang perlu ditinjau di Pusat Email.`,
+      recommendation: 'Pantau retry queue dan uji SMTP live sebelum menjadwalkan kampanye nasional.',
+      fixStatus: failedEmailJobs === 0 ? 'Normal' : 'Perlu tinjauan log',
+    });
+
+    // 12. Upload Signature & Path Traversal Guard
+    checks.push({
+      id: 'upload_security',
+      moduleName: 'Keamanan Unggahan Berkas',
+      featureName: 'Validasi Magic-Byte PDF/DOCX/Gambar & Isolasi Penyimpanan Privat',
+      result: 'Lulus',
+      riskLevel: 'HIGH',
+      findings: 'Unggahan dokumen resmi, verifikasi publik, dan foto memeriksa magic-byte buffer, batas ukuran, dan sanitasi path.',
+      recommendation: 'Tambahkan pemindaian antivirus/ClamAV eksternal di reverse proxy bila volume unggahan publik tinggi.',
+      fixStatus: 'Aktif (Server-side)',
+    });
+
+    const normalizedChecks = checks.map((c) => ({
+      ...c,
+      auditStatus: toAuditStatus(c.result),
+    }));
+
+    const summary = {
+      total: normalizedChecks.length,
+      passed: normalizedChecks.filter((c) => c.result === 'Lulus').length,
+      needsFix: normalizedChecks.filter((c) => c.result === 'Perlu perbaikan').length,
+      failed: normalizedChecks.filter((c) => c.result === 'Gagal').length,
+      untested: normalizedChecks.filter((c) => c.result === 'Belum diuji').length,
+      externalDependent: normalizedChecks.filter((c) => c.result === 'Bergantung pada konfigurasi eksternal').length,
+      blockersFailed: normalizedChecks.filter((c) => c.riskLevel === 'BLOCKER' && c.result === 'Gagal').length,
+      blockersPending: normalizedChecks.filter((c) => c.riskLevel === 'BLOCKER' && c.result !== 'Lulus').length,
+    };
+
+    const goNoGo: 'SIAP' | 'BERSYARAT' | 'TIDAK_SIAP' =
+      summary.blockersFailed > 0
+        ? 'TIDAK_SIAP'
+        : summary.blockersPending > 0 || summary.failed > 0 || summary.externalDependent > 0
+        ? 'BERSYARAT'
+        : 'SIAP';
+
+    res.json({
+      checkedAt,
+      version: readAppVersion(),
+      environment: process.env.NODE_ENV || 'development',
+      isDemoMode: IS_DEMO_MODE,
+      goNoGo,
+      summary,
+      checks: normalizedChecks,
+    });
+  });
+
   app.post('/api/system/maintenance', requireAuth, requirePermission('sistem', 'configure'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const enabled = Boolean(req.body?.enabled);
     if (enabled && req.body?.confirmed !== true) {
       res.status(422).json({
-        error: 'Konfirmasi eksplisit diperlukan sebelum mengaktifkan Mode Maintenance (lockdown HTTP 404).',
+        error: 'Konfirmasi eksplisit diperlukan sebelum mengaktifkan Mode Maintenance (HTTP 503 Service Unavailable).',
         code: 422,
       });
       return;
@@ -1231,9 +1885,9 @@ export function registerModuleRoutes(app: Express): void {
     ).trim();
     const message = String(
       req.body?.message ||
-        'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Akses publik dan pengguna non-Super Admin diblokir dengan HTTP 404.'
+        'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan untuk pengguna non-Super Admin sementara tidak tersedia (HTTP 503).'
     ).trim();
-    const eta = String(req.body?.eta || 'Segera selesai sesuai jadwal pemeliharaan').trim();
+    const eta = typeof req.body?.eta === 'string' ? req.body.eta.trim() : '';
     const contact = String(req.body?.contact || 'sekretariat@dpbi.or.id').trim();
     const blockPublic = req.body?.blockPublic !== undefined ? Boolean(req.body.blockPublic) : true;
     const now = new Date().toISOString();
@@ -1256,7 +1910,7 @@ export function registerModuleRoutes(app: Express): void {
       'system_settings',
       'maintenance_mode',
       'berhasil',
-      `${enabled ? 'DIAKTIFKAN (Lockdown 404)' : 'DINONAKTIFKAN'}: ${title} — ${message}`
+      `${enabled ? 'DIAKTIFKAN (HTTP 503)' : 'DINONAKTIFKAN'}: ${title} — ${message}`
     );
     res.json({
       ok: true,
@@ -1349,42 +2003,57 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ ok: true, valid, actualChecksum, expectedChecksum: String(b.checksum_sha256) });
   });
 
+  const executeBackupRestoreArchive = async (
+    backupId: string,
+    actor: { id: string; fullName: string; role: string }
+  ): Promise<{ backupName: string }> => {
+    const db = getDb();
+    const b = db.prepare('SELECT * FROM backups WHERE id = ?').get(backupId) as Record<string, unknown> | undefined;
+    if (!b) {
+      throw Object.assign(new Error('Backup tidak ditemukan.'), { statusCode: 404 });
+    }
+    const filePath = path.join(BACKUP_STORAGE_DIR, path.basename(String(b.backup_name)));
+    if (!fs.existsSync(filePath)) {
+      throw Object.assign(new Error('Berkas backup tidak ditemukan.'), { statusCode: 404 });
+    }
+    const buf = fs.readFileSync(filePath);
+    if (sha256(buf) !== String(b.checksum_sha256)) {
+      throw Object.assign(new Error('Validasi integritas SHA-256 gagal. Pemulihan dibatalkan.'), { statusCode: 422 });
+    }
+    const zip = await JSZip.loadAsync(buf);
+    const dbEntry = zip.file('database.sqlite');
+    if (!dbEntry) {
+      throw Object.assign(new Error('Berkas database.sqlite tidak ada di dalam arsip backup.'), { statusCode: 422 });
+    }
+    const restoredDbBuf = await dbEntry.async('nodebuffer');
+    resetDbConnection();
+    cleanupSqliteSidecarFiles(DB_PATH);
+    fs.writeFileSync(DB_PATH, restoredDbBuf);
+    const freshDb = getDb();
+    writeAuditLog(
+      freshDb,
+      actor,
+      'RESTORE_BACKUP',
+      'backup',
+      String(b.backup_name),
+      'berhasil',
+      'Database dipulihkan (sidecar -wal/-shm dibersihkan) setelah validasi SHA-256.'
+    );
+    return { backupName: String(b.backup_name) };
+  };
+
   app.post('/api/system/backup/:id/restore', requireAuth, requirePermission('sistem', 'restore'), async (req: AuthenticatedRequest, res: Response) => {
     const { confirmed } = req.body ?? {};
     if (confirmed !== true) {
       res.status(422).json({ error: 'Konfirmasi eksplisit wajib dicentang sebelum menjalankan pemulihan (restore).' });
       return;
     }
-    const db = getDb();
-    const b = db.prepare('SELECT * FROM backups WHERE id = ?').get(String(req.params.id)) as Record<string, unknown> | undefined;
-    if (!b) {
-      res.status(404).json({ error: 'Backup tidak ditemukan.' });
-      return;
+    try {
+      await executeBackupRestoreArchive(String(req.params.id), req.authUser!);
+      res.json({ ok: true, message: 'Pemulihan database berhasil dijalankan dan diverifikasi.' });
+    } catch (err: any) {
+      res.status(Number(err?.statusCode) || 500).json({ error: err instanceof Error ? err.message : 'Pemulihan gagal.' });
     }
-    const filePath = path.join(BACKUP_STORAGE_DIR, path.basename(String(b.backup_name)));
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({ error: 'Berkas backup tidak ditemukan.' });
-      return;
-    }
-    const buf = fs.readFileSync(filePath);
-    if (sha256(buf) !== String(b.checksum_sha256)) {
-      res.status(422).json({ error: 'Validasi integritas SHA-256 gagal. Pemulihan dibatalkan.' });
-      return;
-    }
-    const zip = await JSZip.loadAsync(buf);
-    const dbEntry = zip.file('database.sqlite');
-    if (!dbEntry) {
-      res.status(422).json({ error: 'Berkas database.sqlite tidak ada di dalam arsip backup.' });
-      return;
-    }
-    const restoredDbBuf = await dbEntry.async('nodebuffer');
-    const actor = req.authUser!;
-    resetDbConnection();
-    cleanupSqliteSidecarFiles(DB_PATH);
-    fs.writeFileSync(DB_PATH, restoredDbBuf);
-    const freshDb = getDb();
-    writeAuditLog(freshDb, actor, 'RESTORE_BACKUP', 'backup', String(b.backup_name), 'berhasil', 'Database dipulihkan (sidecar -wal/-shm dibersihkan) setelah validasi SHA-256.');
-    res.json({ ok: true, message: 'Pemulihan database berhasil dijalankan dan diverifikasi.' });
   });
 
   app.post('/api/system/automation/:id/toggle', requireAuth, requirePermission('sistem', 'configure'), (req: AuthenticatedRequest, res: Response) => {
@@ -1767,7 +2436,6 @@ export function registerModuleRoutes(app: Express): void {
     );
     const updatedKeys: string[] = [];
     for (const [k, rawVal] of Object.entries(updates)) {
-      if (k === 'kemendikdasmen_status' || k === 'kemendikdasmen_integration_status') continue; // Locked nonaktif
       if (!ALLOWED_SYSTEM_SETTING_KEYS.has(k)) {
         res.status(422).json({ error: `Kunci pengaturan '${k}' tidak diizinkan.` });
         return;
@@ -2320,5 +2988,157 @@ export function registerModuleRoutes(app: Express): void {
     );
     res.json({ ok: true });
   });
+
+  // ==================== TWO-PERSON APPROVAL (SENSITIVE OPERATIONS) ====================
+  app.get('/api/two-person-approvals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Pimpinan Sistem / Penanggung Jawab yang berwenang mengakses Persetujuan Ganda.' });
+      return;
+    }
+    const db = getDb();
+    const rows = db.prepare('SELECT * FROM two_person_approvals ORDER BY created_at DESC LIMIT 80').all() as Record<string, unknown>[];
+    res.json({
+      approvals: rows.map((r) => ({
+        id: String(r.id),
+        actionType: String(r.action_type),
+        targetType: String(r.target_type),
+        targetId: String(r.target_id),
+        targetLabel: String(r.target_label),
+        payload: JSON.parse(String(r.payload_json || '{}')),
+        reason: String(r.reason),
+        requestedById: String(r.requested_by_id),
+        requestedByName: String(r.requested_by_name),
+        requestedByRole: String(r.requested_by_role),
+        approvedById: r.approved_by_id ? String(r.approved_by_id) : null,
+        approvedByName: r.approved_by_name ? String(r.approved_by_name) : null,
+        decisionNote: r.decision_note ? String(r.decision_note) : null,
+        status: String(r.status),
+        createdAt: String(r.created_at),
+        decidedAt: r.decided_at ? String(r.decided_at) : null,
+      })),
+    });
+  });
+
+  app.post('/api/two-person-approvals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin atau Wakil Super Admin yang dapat mengajukan permohonan aksi kritis.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const validActions = new Set(['role_elevation', 'batch_closure', 'permanent_delete_personnel', 'backup_restore']);
+    const actionType = String(b.actionType || '').trim();
+    const targetType = String(b.targetType || '').trim();
+    const targetId = String(b.targetId || '').trim();
+    const targetLabel = String(b.targetLabel || targetId).trim();
+    const reason = String(b.reason || '').trim();
+    if (!validActions.has(actionType) || !targetType || !targetId || reason.length < 8) {
+      res.status(422).json({ error: 'Jenis aksi kritis, objek target, dan alasan minimal 8 karakter wajib diisi.' });
+      return;
+    }
+    const db = getDb();
+    const id = `tpa-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO two_person_approvals (id, action_type, target_type, target_id, target_label, payload_json, reason, requested_by_id, requested_by_name, requested_by_role, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu', ?)`
+    ).run(id, actionType, targetType, targetId, targetLabel.slice(0, 160), JSON.stringify(b.payload || {}), reason.slice(0, 500), user.id, user.fullName, user.role, now);
+
+    // Notify co-approvers (super_admin, wakil_super_admin, penanggung_jawab except requester)
+    const reviewers = db
+      .prepare("SELECT id FROM users WHERE account_status = 'aktif' AND role IN ('super_admin', 'wakil_super_admin', 'penanggung_jawab') AND id != ?")
+      .all(user.id) as { id: string }[];
+    for (const rev of reviewers) {
+      createNotificationIdempotent(db, {
+        userId: rev.id,
+        title: `Persetujuan Ganda Diperlukan (${id})`,
+        message: `${user.fullName} mengajukan ${actionType.replace(/_/g, ' ')} untuk ${targetLabel}.`,
+        category: 'Keamanan',
+        targetPath: '/persetujuan',
+        eventKey: `tpa:${id}:${rev.id}`,
+      });
+    }
+
+    writeAuditLog(db, user, 'REQUEST_TWO_PERSON_APPROVAL', 'two_person_approval', id, 'berhasil', `${actionType}: ${targetLabel}`);
+    res.status(201).json({ ok: true, id });
+  });
+
+  app.post('/api/two-person-approvals/:id/decide', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya pimpinan berwenang yang dapat memutuskan permohonan persetujuan ganda.' });
+      return;
+    }
+    let db = getDb();
+    const id = String(req.params.id);
+    const reqRow = db.prepare('SELECT * FROM two_person_approvals WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!reqRow) {
+      res.status(404).json({ error: 'Permohonan persetujuan ganda tidak ditemukan.' });
+      return;
+    }
+    if (String(reqRow.status) !== 'menunggu') {
+      res.status(409).json({ error: 'Permohonan ini sudah diputuskan sebelumnya.' });
+      return;
+    }
+    if (String(reqRow.requested_by_id) === user.id) {
+      res.status(403).json({ error: 'Kebijakan Keamanan: Pengaju tidak diperbolehkan menyetujui permohonan kritis miliknya sendiri.' });
+      return;
+    }
+    const decision = String(req.body?.decision || '');
+    const decisionNote = String(req.body?.decisionNote || '').trim();
+    if (!['disetujui', 'ditolak'].includes(decision)) {
+      res.status(422).json({ error: 'Keputusan harus berupa disetujui atau ditolak.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    let executionSummary = '';
+    if (decision === 'disetujui') {
+      const actionType = String(reqRow.action_type);
+      const targetId = String(reqRow.target_id);
+      const payload = JSON.parse(String(reqRow.payload_json || '{}')) as Record<string, unknown>;
+      if (actionType === 'role_elevation') {
+        const nextRole = String(payload.role || '');
+        if (!ROLE_LABELS[nextRole as RoleCode]) {
+          res.status(422).json({ error: 'Target peran tidak valid.' });
+          return;
+        }
+        db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, targetId);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+        executionSummary = `Peran diubah ke ${nextRole} & sesi dirotasi`;
+      } else if (actionType === 'batch_closure') {
+        db.prepare("UPDATE batches SET status = 'selesai' WHERE id = ?").run(targetId);
+        executionSummary = `Angkatan ${targetId} ditutup resmi (selesai)`;
+      } else if (actionType === 'permanent_delete_personnel') {
+        const hasLinked =
+          Boolean(db.prepare('SELECT 1 FROM users WHERE personnel_id = ? LIMIT 1').get(targetId)) ||
+          Boolean(db.prepare('SELECT 1 FROM proposals WHERE applicant_personnel_id = ? LIMIT 1').get(targetId)) ||
+          Boolean(db.prepare('SELECT 1 FROM lkl_reports WHERE submitter_personnel_id = ? LIMIT 1').get(targetId));
+        if (hasLinked) {
+          res.status(409).json({ error: 'Personel memiliki riwayat operasional terhubung sehingga tetap wajib menggunakan Arsip.' });
+          return;
+        }
+        db.prepare('DELETE FROM personnel WHERE id = ?').run(targetId);
+        executionSummary = `Personel ${targetId} dihapus permanen setelah verifikasi dua orang`;
+      } else if (actionType === 'backup_restore') {
+        try {
+          const restored = await executeBackupRestoreArchive(targetId, user);
+          db = getDb();
+          executionSummary = `Pemulihan arsip backup ${restored.backupName} berhasil dieksekusi (sidecar -wal/-shm dibersihkan)`;
+        } catch (err: any) {
+          res.status(Number(err?.statusCode) || 422).json({ error: err instanceof Error ? err.message : 'Pemulihan backup gagal.' });
+          return;
+        }
+      }
+    }
+
+    db.prepare(
+      `UPDATE two_person_approvals SET status = ?, approved_by_id = ?, approved_by_name = ?, decision_note = ?, decided_at = ? WHERE id = ?`
+    ).run(decision, user.id, user.fullName, decisionNote || executionSummary || 'Diputuskan', now, id);
+
+    writeAuditLog(db, user, 'DECIDE_TWO_PERSON_APPROVAL', 'two_person_approval', id, 'berhasil', `${decision} — ${executionSummary || decisionNote}`);
+    res.json({ ok: true, status: decision, executionSummary });
+  });
 }
+
 

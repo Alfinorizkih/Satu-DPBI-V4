@@ -16,17 +16,27 @@ import {
 } from './security';
 import { computeObjectDiff, onLklApproved, onProposalApproved, recordApprovalHistory } from './workflow';
 import {
+  deleteEmailCampaign,
   executeEmailCampaign,
   exportCampaignLogsCsv,
   getEmailRuntimeStatus,
+  getEmailSchedulerStatus,
+  getInactiveReminderOverview,
   processQueuedCampaignChunk,
+  rescheduleEmailCampaign,
   resolveEmailAttachmentsForOwner,
   resolveEmailAudience,
   retryCampaignFailedLogs,
+  runEmailSchedulerTick,
+  runInactiveLoginReminderSweep,
+  sanitizeEmailHtmlFragment,
   scheduleCampaignQueueTick,
   sendTransactionalEmail,
+  updateScheduledCampaign,
+  verifySmtpConnection,
 } from './email';
 import { buildCsvErrorReport, parseEmailRecipientsCsv } from '../src/lib/csvParser';
+import { MANDATORY_SECURITY_EMAIL_CODES } from '../src/lib/documentVerify';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { ROLE_LABELS, validateEmailTemplatePlaceholders } from '../src/lib/rbac';
 import type { ApprovalQueueItem, RoleCode } from '../src/lib/types';
@@ -763,7 +773,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
             now
           );
 
-          const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+          const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
           await sendTransactionalEmail(db, {
             templateCode: 'undangan_akun',
             toEmail: cleanEmail,
@@ -862,13 +872,24 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
 
     res.json({
       runtime: getEmailRuntimeStatus(),
+      scheduler: getEmailSchedulerStatus(db),
       templates: templates.map((t) => {
         const id = String(t.id);
+        const code = String(t.code);
+        const notificationClassification = MANDATORY_SECURITY_EMAIL_CODES.has(code)
+          ? 'security_mandatory'
+          : code.startsWith('dokumen_') ||
+            code.startsWith('sertifikat_') ||
+            code.includes('proposal') ||
+            code.includes('laporan')
+          ? 'transactional'
+          : 'operational';
         return {
           id,
-          code: String(t.code),
+          code,
           name: String(t.name),
           category: String(t.category),
+          notificationClassification,
           subject: String(t.subject),
           bodyText: String(t.body_text),
           bodyHtml: t.body_html ? String(t.body_html) : null,
@@ -900,6 +921,11 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
           sentCount: Number(c.sent_count || 0),
           failedCount: Number(c.failed_count || 0),
           queuedCount: Number(c.queued_count || 0),
+          attempts: Number(c.attempts || 0),
+          maxAttempts: Number(c.max_attempts || 3),
+          nextRetryAt: c.next_retry_at ? String(c.next_retry_at) : null,
+          lastError: c.last_error ? String(c.last_error) : null,
+          timezone: c.timezone ? String(c.timezone) : 'Asia/Jakarta',
           processingDurationMs: c.processing_duration_ms !== null && c.processing_duration_ms !== undefined ? Number(c.processing_duration_ms) : null,
           paused: Boolean(c.paused),
           scheduledAt: c.scheduled_at ? String(c.scheduled_at) : null,
@@ -924,6 +950,57 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
         createdAt: String(l.created_at),
       })),
     });
+  });
+
+  app.get('/api/email/scheduler/status', requireAuth, requirePermission('email', 'view'), (_req, res) => {
+    const db = getDb();
+    res.json({ ok: true, scheduler: getEmailSchedulerStatus(db) });
+  });
+
+  app.post('/api/email/scheduler/tick', requireAuth, requirePermission('email', 'create'), async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const summary = await runEmailSchedulerTick(db, { workerId: `manual-${user.id.slice(0, 8)}` });
+    writeAuditLog(
+      db,
+      user,
+      'EMAIL_SCHEDULER_TICK',
+      'email_scheduler',
+      'manual_tick',
+      'berhasil',
+      `Diperiksa: ${summary.checked}, Dimulai: ${summary.started}, Diproses: ${summary.processed}`
+    );
+    res.json({ ok: true, summary, scheduler: getEmailSchedulerStatus(db) });
+  });
+
+  app.post('/api/email/smtp/verify', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    if (!hasScopedUserPermission(user, 'email', 'view') && !hasScopedUserPermission(user, 'sistem', 'view')) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin untuk menguji koneksi SMTP.', code: 403 });
+      return;
+    }
+    const throttle = checkGenericThrottle(`smtp-verify:${user.id}`, 10, 60_000);
+    if (!throttle.allowed) {
+      res.status(429).json({
+        error: `Batas uji koneksi SMTP tercapai. Tunggu ${throttle.retryAfterSec} detik.`,
+        code: 429,
+      });
+      return;
+    }
+    const db = getDb();
+    const verification = await verifySmtpConnection();
+    writeAuditLog(
+      db,
+      user,
+      'EMAIL_SMTP_VERIFY',
+      'email_smtp',
+      verification.host || 'unconfigured',
+      verification.ok ? 'berhasil' : 'gagal',
+      verification.ok
+        ? `SMTP ${verification.host}:${verification.port} terhubung (${verification.latencyMs}ms)`
+        : verification.error || 'SMTP belum terhubung'
+    );
+    res.json({ ok: verification.ok, verification });
   });
 
   app.get('/api/email/campaigns/:id/progress', requireAuth, requirePermission('email', 'view'), (req: AuthenticatedRequest, res) => {
@@ -977,7 +1054,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     const category = String(req.body?.category || 'Umum').trim();
     const subject = String(req.body?.subject || '').trim();
     const bodyText = String(req.body?.bodyText || '').trim();
-    const bodyHtml = req.body?.bodyHtml ? String(req.body.bodyHtml).trim() : null;
+    const bodyHtml = req.body?.bodyHtml ? sanitizeEmailHtmlFragment(String(req.body.bodyHtml)) : null;
 
     if (!name || !subject || !bodyText) {
       res.status(400).json({ error: 'Nama templat, subjek, dan isi email wajib diisi.', code: 400 });
@@ -1023,7 +1100,14 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     }
     const subject = String(req.body?.subject ?? existing.subject).trim();
     const bodyText = String(req.body?.bodyText ?? existing.body_text).trim();
-    const bodyHtml = req.body?.bodyHtml !== undefined ? (req.body.bodyHtml ? String(req.body.bodyHtml) : null) : (existing.body_html ? String(existing.body_html) : null);
+    const bodyHtml =
+      req.body?.bodyHtml !== undefined
+        ? req.body.bodyHtml
+          ? sanitizeEmailHtmlFragment(String(req.body.bodyHtml))
+          : null
+        : existing.body_html
+        ? String(existing.body_html)
+        : null;
     const name = String(req.body?.name ?? existing.name).trim();
     const category = String(req.body?.category ?? existing.category).trim();
 
@@ -1329,7 +1413,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
       }
 
       try {
-        const bodyHtml = req.body?.bodyHtml ? String(req.body.bodyHtml) : null;
+        const bodyHtml = req.body?.bodyHtml ? sanitizeEmailHtmlFragment(String(req.body.bodyHtml)) : null;
         const result = await executeEmailCampaign(db, {
           title: title || (actionMode === 'test_self' ? `[Uji Diri] ${subject}` : subject),
           templateId,
@@ -1389,13 +1473,16 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
         res.status(404).json({ error: 'Kampanye email tidak ditemukan.', code: 404 });
         return;
       }
-      if (!['sedang_dikirim', 'dalam_antrean'].includes(cmp.status)) {
-        res.status(409).json({ error: 'Hanya kampanye yang sedang dikirim atau mengantre yang dapat dijeda.', code: 409 });
+      if (!['terjadwal', 'sedang_dikirim', 'dalam_antrean', 'menunggu_percobaan_ulang'].includes(cmp.status)) {
+        res.status(409).json({
+          error: 'Hanya kampanye terjadwal atau yang sedang mengantre yang dapat ditunda/dijeda.',
+          code: 409,
+        });
         return;
       }
       db.prepare('UPDATE email_campaigns SET paused = 1 WHERE id = ?').run(id);
-      writeAuditLog(db, user, 'EMAIL_CAMPAIGN_PAUSE', 'email_campaign', id, 'berhasil', 'Antrean kampanye dijeda');
-      res.json({ ok: true, paused: true });
+      writeAuditLog(db, user, 'EMAIL_CAMPAIGN_PAUSE', 'email_campaign', id, 'berhasil', `Jadwal/antrean ditunda (${cmp.status})`);
+      res.json({ ok: true, paused: true, status: cmp.status });
     }
   );
 
@@ -1414,6 +1501,12 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
       }
       if (cmp.cancelled_at || cmp.status === 'dibatalkan') {
         res.status(409).json({ error: 'Kampanye yang sudah dibatalkan tidak dapat dilanjutkan.', code: 409 });
+        return;
+      }
+      if (cmp.status === 'terjadwal') {
+        db.prepare('UPDATE email_campaigns SET paused = 0 WHERE id = ?').run(id);
+        writeAuditLog(db, user, 'EMAIL_CAMPAIGN_RESUME', 'email_campaign', id, 'berhasil', 'Penjadwalan diaktifkan kembali');
+        res.json({ ok: true, paused: false, status: 'terjadwal', processed: 0, remaining: 0 });
         return;
       }
       db.prepare("UPDATE email_campaigns SET paused = 0, status = 'sedang_dikirim' WHERE id = ?").run(id);
@@ -1438,6 +1531,190 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     }
   );
 
+  app.patch(
+    '/api/email/campaigns/:id/schedule',
+    requireAuth,
+    requirePermission('email', 'create'),
+    (req: AuthenticatedRequest, res) => {
+      const db = getDb();
+      const user = req.authUser!;
+      const id = String(req.params.id);
+      const scheduledAt = String(req.body?.scheduledAt || '').trim();
+      const timezone = String(req.body?.timezone || 'Asia/Jakarta').trim();
+      if (!scheduledAt) {
+        res.status(400).json({ error: 'Waktu penjadwalan baru wajib diisi.', code: 400 });
+        return;
+      }
+      try {
+        const result = rescheduleEmailCampaign(db, id, scheduledAt, timezone);
+        writeAuditLog(
+          db,
+          user,
+          'EMAIL_CAMPAIGN_RESCHEDULE',
+          'email_campaign',
+          id,
+          'berhasil',
+          `Jadwal diperbarui ke ${result.scheduledAt} (${result.timezone})`
+        );
+        res.json(result);
+      } catch (err) {
+        res.status(409).json({
+          error: err instanceof Error ? err.message : 'Gagal memperbarui jadwal kampanye.',
+          code: 409,
+        });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/email/campaigns/:id',
+    requireAuth,
+    requirePermission('email', 'create'),
+    (req: AuthenticatedRequest, res) => {
+      const db = getDb();
+      const user = req.authUser!;
+      const id = String(req.params.id);
+
+      let nextAudienceFilter:
+        | {
+            mode: 'single' | 'bulk';
+            allActive?: boolean;
+            roles?: string[];
+            bidang?: string;
+            provinceCode?: string;
+            batchId?: string;
+            manualEmails?: string[];
+          }
+        | undefined;
+      let resolvedRecipientCount: number | undefined;
+      if (req.body?.audienceFilter !== undefined && typeof req.body.audienceFilter === 'object' && req.body.audienceFilter !== null) {
+        const rawFilter = req.body.audienceFilter as Record<string, unknown>;
+        nextAudienceFilter = {
+          mode: rawFilter.mode === 'bulk' ? 'bulk' : 'single',
+          allActive: Boolean(rawFilter.allActive),
+          roles: Array.isArray(rawFilter.roles) ? rawFilter.roles.map(String) : undefined,
+          bidang: rawFilter.bidang ? String(rawFilter.bidang) : undefined,
+          provinceCode: rawFilter.provinceCode ? String(rawFilter.provinceCode) : undefined,
+          batchId: rawFilter.batchId ? String(rawFilter.batchId) : undefined,
+          manualEmails: Array.isArray(rawFilter.manualEmails) ? rawFilter.manualEmails.map(String) : undefined,
+        };
+        const resolved = resolveEmailAudience(db, nextAudienceFilter);
+        resolvedRecipientCount = resolved.recipients.length;
+        if (resolvedRecipientCount === 0) {
+          res.status(400).json({ error: 'Tidak ada alamat email penerima yang valid dari kriteria audiens tersebut.', code: 400 });
+          return;
+        }
+      }
+
+      let nextTemplateId: string | null | undefined = undefined;
+      if (req.body?.templateId !== undefined) {
+        nextTemplateId = req.body.templateId ? String(req.body.templateId).trim() : null;
+        if (nextTemplateId) {
+          const tplRow = db.prepare('SELECT is_active FROM email_templates WHERE id = ?').get(nextTemplateId) as
+            | { is_active: number }
+            | undefined;
+          if (!tplRow) {
+            res.status(404).json({ error: 'Templat yang dipilih tidak ditemukan.', code: 404 });
+            return;
+          }
+          if (Number(tplRow.is_active) === 0) {
+            res.status(409).json({ error: 'Templat yang dipilih berstatus nonaktif.', code: 409 });
+            return;
+          }
+        }
+      }
+
+      let nextAttachmentFiles: { fileId: string; fileName: string; mimeType: string; sizeBytes: number }[] | undefined = undefined;
+      if (req.body?.attachmentFileIds !== undefined) {
+        const ids = Array.isArray(req.body.attachmentFileIds) ? req.body.attachmentFileIds.map(String).filter(Boolean) : [];
+        nextAttachmentFiles = [];
+        for (const fid of ids) {
+          const fRow = db.prepare('SELECT * FROM stored_files WHERE id = ?').get(fid) as Record<string, unknown> | undefined;
+          if (!fRow || Number(fRow.is_archived || 0) === 1) {
+            res.status(404).json({ error: `Berkas lampiran ${fid} tidak ditemukan atau sudah diarsipkan.`, code: 404 });
+            return;
+          }
+          if (!canAccessStoredFile(db, user, fid).allowed) {
+            res.status(403).json({ error: `Tidak ada izin akses untuk berkas lampiran ${String(fRow.original_name || fid)}.`, code: 403 });
+            return;
+          }
+          const fName = String(fRow.original_name || 'lampiran');
+          if (BLOCKED_ATTACHMENT_EXTS.has(path.extname(fName).toLowerCase())) {
+            res.status(422).json({ error: `Lampiran ${fName} memiliki ekstensi terlarang.`, code: 422 });
+            return;
+          }
+          nextAttachmentFiles.push({
+            fileId: String(fRow.id),
+            fileName: fName,
+            mimeType: String(fRow.mime_type || 'application/octet-stream'),
+            sizeBytes: Number(fRow.size_bytes || 0),
+          });
+        }
+      }
+
+      try {
+        const result = updateScheduledCampaign(db, id, {
+          title: req.body?.title !== undefined ? String(req.body.title) : undefined,
+          templateId: nextTemplateId,
+          subject: req.body?.subject !== undefined ? String(req.body.subject) : undefined,
+          bodyText: req.body?.bodyText !== undefined ? String(req.body.bodyText) : undefined,
+          bodyHtml:
+            req.body?.bodyHtml !== undefined
+              ? req.body.bodyHtml
+                ? sanitizeEmailHtmlFragment(String(req.body.bodyHtml))
+                : null
+              : undefined,
+          audienceFilter: nextAudienceFilter,
+          resolvedRecipientCount,
+          attachmentFiles: nextAttachmentFiles,
+          updatedBy: user.id,
+          paused: req.body?.paused !== undefined ? Boolean(req.body.paused) : undefined,
+          scheduledAt:
+            req.body?.scheduledAt !== undefined
+              ? req.body.scheduledAt
+                ? String(req.body.scheduledAt)
+                : null
+              : undefined,
+          timezone: req.body?.timezone ? String(req.body.timezone) : 'Asia/Jakarta',
+        });
+        writeAuditLog(
+          db,
+          user,
+          'EMAIL_CAMPAIGN_EDIT',
+          'email_campaign',
+          id,
+          'berhasil',
+          `Status: ${result.status} | Penerima: ${result.totalRecipients}${result.scheduledAt ? ` | Jadwal: ${result.scheduledAt}` : ''}`
+        );
+        res.json(result);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memperbarui kampanye email.';
+        const statusCode = msg.includes('tidak ditemukan') ? 404 : msg.includes('sudah terkirim') ? 409 : 400;
+        res.status(statusCode).json({ error: msg, code: statusCode });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/email/campaigns/:id',
+    requireAuth,
+    requirePermission('email', 'create'),
+    (req: AuthenticatedRequest, res) => {
+      const db = getDb();
+      const user = req.authUser!;
+      const id = String(req.params.id);
+      try {
+        const result = deleteEmailCampaign(db, id);
+        writeAuditLog(db, user, 'EMAIL_CAMPAIGN_DELETE', 'email_campaign', id, 'berhasil', `Dihapus: ${result.title}`);
+        res.json({ ok: true });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menghapus kampanye email.';
+        const statusCode = msg.includes('tidak ditemukan') ? 404 : 409;
+        res.status(statusCode).json({ error: msg, code: statusCode });
+      }
+    }
+  );
+
   app.post(
     '/api/email/campaigns/:id/cancel',
     requireAuth,
@@ -1451,13 +1728,17 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
         res.status(404).json({ error: 'Kampanye email tidak ditemukan.', code: 404 });
         return;
       }
-      if (!['draft', 'terjadwal', 'dalam_antrean', 'sedang_dikirim'].includes(cmp.status)) {
+      if (!['draft', 'terjadwal', 'dalam_antrean', 'sedang_dikirim', 'menunggu_percobaan_ulang'].includes(cmp.status)) {
         res.status(409).json({ error: 'Hanya draf, terjadwal, atau kampanye yang sedang mengantre yang dapat dibatalkan.', code: 409 });
         return;
       }
       const now = new Date().toISOString();
-      db.prepare("UPDATE email_campaigns SET status = 'dibatalkan', paused = 1, cancelled_at = ?, queued_count = 0 WHERE id = ?").run(now, id);
-      db.prepare("UPDATE email_queue SET queue_status = 'dibatalkan', processed_at = ? WHERE campaign_id = ? AND queue_status = 'dalam_antrean'").run(now, id);
+      db.prepare(
+        "UPDATE email_campaigns SET status = 'dibatalkan', paused = 1, cancelled_at = ?, queued_count = 0, locked_by = NULL, locked_at = NULL, next_retry_at = NULL WHERE id = ?"
+      ).run(now, id);
+      db.prepare(
+        "UPDATE email_queue SET queue_status = 'dibatalkan', cancelled_at = ?, processed_at = ? WHERE campaign_id = ? AND queue_status IN ('dalam_antrean', 'menunggu_percobaan_ulang')"
+      ).run(now, now, id);
       writeAuditLog(db, user, 'EMAIL_CAMPAIGN_CANCEL', 'email_campaign', id, 'berhasil', 'Dibatalkan oleh operator.');
       res.json({ ok: true });
     }
@@ -1486,6 +1767,110 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="satu-dpbi-email-logs.csv"');
     res.send(csv);
+  });
+
+  // ---------------------------------------------------------------------------
+  // PENGINGAT AKUN TIDAK AKTIF (7 / 14 / 30 HARI) — SUPER ADMIN
+  // ---------------------------------------------------------------------------
+  app.get('/api/email/inactive-reminders', requireAuth, requirePermission('email', 'view'), (req: AuthenticatedRequest, res) => {
+    if (!['super_admin', 'wakil_super_admin'].includes(req.authUser!.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin atau Wakil Super Admin yang dapat mengelola pengingat akun tidak aktif.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    res.json({ ok: true, ...getInactiveReminderOverview(db) });
+  });
+
+  app.patch('/api/email/inactive-reminders/config', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang dapat mengubah konfigurasi pengingat tidak aktif.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const enabled = Boolean(req.body?.enabled);
+    const dailyLimit = Math.max(1, Math.min(500, Math.round(Number(req.body?.dailyLimit ?? 50) || 50)));
+    const now = new Date().toISOString();
+    const stmt = db.prepare(
+      `INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    );
+    stmt.run('inactive_reminder_enabled', enabled ? 'true' : 'false', now);
+    stmt.run('inactive_reminder_daily_limit', String(dailyLimit), now);
+    writeAuditLog(
+      db,
+      user,
+      'UPDATE_INACTIVE_REMINDER_CONFIG',
+      'system_settings',
+      'inactive_reminder',
+      'berhasil',
+      `Aktif=${enabled} | Batas harian=${dailyLimit}`
+    );
+    res.json({ ok: true, config: { enabled, dailyLimit } });
+  });
+
+  app.post('/api/email/inactive-reminders/run', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang dapat menjalankan sapuan pengingat tidak aktif.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const summary = await runInactiveLoginReminderSweep(db, {
+      actorId: user.id,
+      actorName: user.fullName,
+      forceEvenIfDisabled: Boolean(req.body?.forceEvenIfDisabled),
+    });
+    writeAuditLog(
+      db,
+      user,
+      'RUN_INACTIVE_REMINDER_SWEEP',
+      'inactive_reminder',
+      'manual_run',
+      'berhasil',
+      `Diperiksa: ${summary.checkedUsers} | Terkirim: ${summary.sentCount} | Ditahan limit: ${summary.skippedLimitCount}`
+    );
+    res.json({ ok: true, summary, overview: getInactiveReminderOverview(db) });
+  });
+
+  app.post('/api/email/inactive-reminders/exclusions', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang dapat mengecualikan akun dari pengingat.', code: 403 });
+      return;
+    }
+    const userId = String(req.body?.userId || '').trim();
+    const reason = String(req.body?.reason || 'Dikecualikan oleh Super Admin').trim().slice(0, 200);
+    if (!userId) {
+      res.status(400).json({ error: 'ID pengguna wajib disertakan.', code: 400 });
+      return;
+    }
+    const db = getDb();
+    const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(userId) as { id: string; email: string } | undefined;
+    if (!target) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan.', code: 404 });
+      return;
+    }
+    db.prepare(
+      `INSERT INTO inactive_reminder_exclusions (user_id, reason, excluded_by_id, excluded_by_name, created_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason, excluded_by_id = excluded.excluded_by_id, excluded_by_name = excluded.excluded_by_name, created_at = excluded.created_at`
+    ).run(userId, reason, user.id, user.fullName, new Date().toISOString());
+    writeAuditLog(db, user, 'EXCLUDE_INACTIVE_REMINDER_USER', 'user', userId, 'berhasil', `${target.email}: ${reason}`);
+    res.status(201).json({ ok: true, overview: getInactiveReminderOverview(db) });
+  });
+
+  app.delete('/api/email/inactive-reminders/exclusions/:userId', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang dapat mencabut pengecualian akun.', code: 403 });
+      return;
+    }
+    const userId = String(req.params.userId || '').trim();
+    const db = getDb();
+    db.prepare('DELETE FROM inactive_reminder_exclusions WHERE user_id = ?').run(userId);
+    writeAuditLog(db, user, 'UNEXCLUDE_INACTIVE_REMINDER_USER', 'user', userId, 'berhasil', 'Pengecualian pengingat dicabut');
+    res.json({ ok: true, overview: getInactiveReminderOverview(db) });
   });
 }
 

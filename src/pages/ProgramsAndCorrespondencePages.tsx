@@ -238,7 +238,7 @@ export function ProgramsPage({
                 setDetailSlug(null);
                 navigate('/program');
               }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9]"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Semua Program Unggulan
             </button>
@@ -246,7 +246,7 @@ export function ProgramsPage({
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               Masuk Portal Internal <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -314,7 +314,7 @@ export function ProgramsPage({
                   setBatchId('');
                   setRegency('');
                 }}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
               >
                 Reset Filter
               </button>
@@ -329,7 +329,7 @@ export function ProgramsPage({
         <GlassCard className="p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
-              <p className="text-xs font-semibold text-[#0EA5E9] uppercase tracking-wider">
+              <p className="text-xs font-semibold text-[#0284C7] uppercase tracking-wider">
                 {selectedPublicProgram.bidang} · {selectedPublicProgram.periodLabel}
               </p>
               <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1">
@@ -342,7 +342,7 @@ export function ProgramsPage({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
               <p className="text-[11px] text-slate-500">Provinsi Terjangkau</p>
-              <p className="font-mono text-xl font-bold text-[#0EA5E9] tabular-nums mt-0.5">
+              <p className="font-mono text-xl font-bold text-[#0284C7] tabular-nums mt-0.5">
                 {selectedPublicProgram.metrics?.provincesReached ?? 0}/{selectedPublicProgram.targetProvinces}
               </p>
             </div>
@@ -381,7 +381,7 @@ export function ProgramsPage({
           <GlassCard className="p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
               <div>
-                <p className="text-xs font-semibold text-[#0EA5E9] uppercase tracking-wider">
+                <p className="text-xs font-semibold text-[#0284C7] uppercase tracking-wider">
                   {detail.program.bidang} · Periode {detail.program.periodLabel}
                 </p>
                 <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1">
@@ -395,7 +395,7 @@ export function ProgramsPage({
                   <button
                     type="button"
                     onClick={() => openEdit(detail.program)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9]"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit Program
                   </button>
@@ -436,7 +436,7 @@ export function ProgramsPage({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800">
               {[
                 { id: 'overview', label: 'Ringkasan & Target' },
                 { id: 'proposals', label: `Proposal (${detail.proposals.length})` },
@@ -449,10 +449,10 @@ export function ProgramsPage({
                   key={t.id}
                   type="button"
                   onClick={() => setDetailTab(t.id as typeof detailTab)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                  className={`px-3.5 py-2.5 border-b-2 -mb-px text-xs font-semibold transition-colors cursor-pointer ${
                     detailTab === t.id
-                      ? 'bg-[#0EA5E9] text-white'
-                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {t.label}
@@ -489,7 +489,7 @@ export function ProgramsPage({
                   {detail.proposals.map((p) => (
                     <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-mono text-[11px] text-[#0EA5E9]">{p.reference_number}</p>
+                        <p className="font-mono text-[11px] text-[#0284C7]">{p.reference_number}</p>
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">{p.title}</p>
                         <p className="text-xs text-slate-500">{p.applicant_name} · {p.provinceName} · {formatTanggalIndonesia(p.event_date)}</p>
                       </div>
@@ -508,7 +508,7 @@ export function ProgramsPage({
                   {detail.lklReports.map((l) => (
                     <div key={l.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-mono text-[11px] text-[#0EA5E9]">{l.reference_number}</p>
+                        <p className="font-mono text-[11px] text-[#0284C7]">{l.reference_number}</p>
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">{l.activity_name}</p>
                         <p className="text-xs text-slate-500">
                           {l.submitter_name} · {l.regency}, {l.provinceName} · {l.participant_count} peserta
@@ -529,7 +529,7 @@ export function ProgramsPage({
                   {detail.tasks.map((t) => (
                     <div key={t.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="font-mono text-[11px] text-[#0EA5E9]">{t.reference_number}</p>
+                        <p className="font-mono text-[11px] text-[#0284C7]">{t.reference_number}</p>
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">{t.title}</p>
                         <p className="text-xs text-slate-500">PJ: {t.assignee_name} · Tenggat {formatTanggalIndonesia(t.deadline)}</p>
                       </div>
@@ -550,7 +550,7 @@ export function ProgramsPage({
                     detail.documents.map((d) => (
                       <div key={d.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-[11px] text-[#0EA5E9]">{d.document_number} · v{d.version}</p>
+                          <p className="font-mono text-[11px] text-[#0284C7]">{d.document_number} · v{d.version}</p>
                           <p className="text-xs font-semibold truncate">{d.title}</p>
                         </div>
                         <StatusIndicator status={d.status} />
@@ -566,7 +566,7 @@ export function ProgramsPage({
                     detail.correspondence.map((c) => (
                       <div key={c.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-[11px] text-[#0EA5E9]">{c.reference_number} · {c.direction.toUpperCase()}</p>
+                          <p className="font-mono text-[11px] text-[#0284C7]">{c.reference_number} · {c.direction.toUpperCase()}</p>
                           <p className="text-xs font-semibold truncate">{c.subject}</p>
                         </div>
                         <StatusIndicator status={c.status} />
@@ -591,7 +591,7 @@ export function ProgramsPage({
                         </p>
                         <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{ev.coaching_recommendation}</p>
                       </div>
-                      <span className="font-mono text-lg font-bold text-[#0EA5E9] tabular-nums">{ev.total_score}/100</span>
+                      <span className="font-mono text-lg font-bold text-[#0284C7] tabular-nums">{ev.total_score}/100</span>
                     </div>
                   ))}
                 </div>
@@ -612,7 +612,7 @@ export function ProgramsPage({
               <GlassCard key={prog.id} className="p-6 flex flex-col justify-between gap-4 motion-card">
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0EA5E9]">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0284C7]">
                       <Sparkles className="w-3.5 h-3.5" /> {prog.bidang}
                     </span>
                     <StatusIndicator status={prog.status} />
@@ -633,7 +633,7 @@ export function ProgramsPage({
                       </span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div className="h-full bg-[#0EA5E9] rounded-full" style={{ width: `${pctProv}%` }} />
+                      <div className="h-full bg-[#0284C7] rounded-full" style={{ width: `${pctProv}%` }} />
                     </div>
                   </div>
 
@@ -660,7 +660,7 @@ export function ProgramsPage({
                       <button
                         type="button"
                         onClick={() => openEdit(prog)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0EA5E9]"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
                       >
                         Ubah
                       </button>
@@ -671,7 +671,7 @@ export function ProgramsPage({
                         setDetailSlug(prog.slug);
                         navigate(`/program/${prog.slug}`);
                       }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-sky-600 text-white text-[11px] font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold"
                     >
                       {user ? 'Buka Command Center' : 'Lihat Detail Program'} <ArrowRight className="w-3 h-3" />
                     </button>
@@ -788,7 +788,7 @@ export function ProgramsPage({
             <button type="button" onClick={() => setEditModal(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
               Batal
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
               {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
           </div>
@@ -799,7 +799,7 @@ export function ProgramsPage({
 
   if (isPublicMode || !user) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 motion-page-enter">{content}</main>
         <PublicFooter />
@@ -829,7 +829,7 @@ interface CorrespondenceListItem extends CorrespondenceRecord {
 }
 
 export function CorrespondencePage() {
-  const { can, notify } = useAuth();
+  const { can, notify, navigate } = useAuth();
   const [letters, setLetters] = useState<CorrespondenceListItem[]>([]);
   const [recipients, setRecipients] = useState<{ id: string; fullName: string; role: string; provinceCode: string | null }[]>([]);
   const [programs, setPrograms] = useState<{ id: string; name: string; slug: string }[]>([]);
@@ -970,7 +970,7 @@ export function CorrespondencePage() {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold shadow-sm"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shadow-sm"
             >
               <Plus className="w-4 h-4" /> Catat Surat Resmi
             </button>
@@ -978,7 +978,37 @@ export function CorrespondencePage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
+      <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3 border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/60 dark:bg-sky-950/20">
+        <div className="flex items-start gap-3">
+          <FileCheck2 className="w-5 h-5 text-[#0284C7] shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <p className="font-bold text-slate-900 dark:text-white">
+              Butuh Surat Resmi dengan Nomor Terpusat & QR Verifikasi Digital?
+            </p>
+            <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+              Terbitkan Surat Keputusan, Surat Tugas, Surat Undangan, dan Nota Dinas dengan pratinjau PDF + persetujuan TTE Super Admin di Pusat Dokumen Resmi.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/verify')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7] cursor-pointer"
+          >
+            Verifikasi Publik
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/pusat-dokumen')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer"
+          >
+            Buka Pusat Dokumen Resmi
+          </button>
+        </div>
+      </GlassCard>
+
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800">
         {[
           { id: '', label: 'Semua Agenda Surat' },
           { id: 'masuk', label: 'Surat Masuk' },
@@ -988,10 +1018,10 @@ export function CorrespondencePage() {
             key={tab.id || 'all'}
             type="button"
             onClick={() => setDirFilter(tab.id as '' | 'masuk' | 'keluar')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            className={`px-3.5 py-2.5 border-b-2 -mb-px text-xs font-semibold transition-colors cursor-pointer ${
               dirFilter === tab.id
-                ? 'bg-[#0EA5E9] text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {tab.label}
@@ -1013,7 +1043,7 @@ export function CorrespondencePage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="font-mono font-bold text-[#0EA5E9]">{letter.referenceNumber}</span>
+                    <span className="font-mono font-bold text-[#0284C7]">{letter.referenceNumber}</span>
                     <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-semibold uppercase">
                       {letter.direction === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'}
                     </span>
@@ -1046,16 +1076,16 @@ export function CorrespondencePage() {
                   <button
                     type="button"
                     onClick={() => setTrackerTarget(letter)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0EA5E9]"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
                   >
-                    <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" /> Lacak Proses
+                    <Clock className="w-3.5 h-3.5 text-[#0284C7]" /> Lacak Proses
                   </button>
                   {letter.fileId && (
                     <a
                       href={`/api/files/${letter.fileId}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0EA5E9]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
                     >
                       <FileText className="w-3.5 h-3.5" /> Lampiran
                     </a>
@@ -1067,7 +1097,7 @@ export function CorrespondencePage() {
                         setDispTarget(letter);
                         setDispForm({ toUserId: '', toUserName: '', instruction: '', dueDate: '' });
                       }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-sky-600 text-white text-[11px] font-semibold"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold"
                     >
                       <Send className="w-3 h-3" /> Disposisi
                     </button>
@@ -1113,7 +1143,7 @@ export function CorrespondencePage() {
                               <button
                                 type="button"
                                 onClick={() => handleDispositionStatus(d.id, 'ditindaklanjuti')}
-                                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0EA5E9]"
+                                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
                               >
                                 Proses
                               </button>
@@ -1286,7 +1316,7 @@ export function CorrespondencePage() {
                 }}
                 className="text-xs"
               />
-              {uploading && <span className="text-xs text-[#0EA5E9]">Mengunggah...</span>}
+              {uploading && <span className="text-xs text-[#0284C7]">Mengunggah...</span>}
               {form.fileName && <span className="text-xs text-emerald-600">{form.fileName}</span>}
             </div>
           </div>
@@ -1295,7 +1325,7 @@ export function CorrespondencePage() {
             <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
               Batal
             </button>
-            <button type="submit" disabled={saving || uploading} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+            <button type="submit" disabled={saving || uploading} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
               {saving ? 'Menyimpan...' : 'Simpan Surat'}
             </button>
           </div>
@@ -1363,7 +1393,7 @@ export function CorrespondencePage() {
             <button type="button" onClick={() => setDispTarget(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
               Batal
             </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
               {saving ? 'Mengirim...' : 'Kirim Disposisi'}
             </button>
           </div>

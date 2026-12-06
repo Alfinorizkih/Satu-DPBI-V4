@@ -62,14 +62,16 @@ Sekretariat Nasional dan pengelola dokumen dapat:
 
 ---
 
-## 6. Pusat Kontrol Sistem, Kuota Penyimpanan & Kesehatan (`/sistem`, `/audit-log`, `/status-sistem`)
+## 6. Pusat Kontrol Sistem, Pemeliharaan (`HTTP 503`), Kuota & Kesehatan (`/sistem`, `/audit-log`, `/status-sistem`)
 
 - **Storage & Backup (`/sistem`)**: Memantau pemakaian kuota penyimpanan (bawaan `10240 MB` / konfigurasi `STORAGE_QUOTA_MB`), membuat snapshot cadangan terkompresi, memvalidasi checksum SHA-256, serta memulihkan database bila diperlukan.
+- **Mode Pemeliharaan (`HTTP 503`)**: Super Admin dapat mengaktifkan layar pemeliharaan khusus **HTTP 503** dengan pesan pengumuman serta ETA opsional (dibiarkan kosong tanpa nilai palsu bila tidak diisi). Rute `/admin-access`, `/superadmin-access`, dan `/pemeliharaan` tetap tersedia untuk pemulihan akses Super Admin.
 - **Audit Log Keamanan (`/audit-log`)**: Mencatat login berhasil/gagal, rotasi sesi, pengubahan hak akses, ekspor CSV, pengajuan proposal/LKL, serta perubahan konfigurasi sistem beserta IP dan waktu kejadian.
-- **Kesehatan & Error Sistem (`/status-sistem`)**: Menampilkan mode berjalan (`PRODUKSI` vs `DEMO_SIMULASI`), waktu aktif server, jadwal otomasi internal, serta daftar catatan error HTTP 500 terbaru (`system_errors`) tanpa membocorkan stack trace ke pengguna akhir.
+- **Kesehatan & Error Sistem (`/status-sistem`)**: Menampilkan mode berjalan (`PRODUKSI` vs `DEMO_SIMULASI`), waktu aktif server, kesiapan `/api/ready`, status penjadwal email persisten (`Asia/Jakarta`), jadwal otomasi internal, serta daftar catatan error HTTP 500 terbaru (`system_errors`) tanpa membocorkan stack trace ke pengguna akhir.
 
 ---
 
-## 7. Kebijakan Integrasi Eksternal
+## 7. Kebijakan Kemandirian Organisasi
 
-Pada halaman konfigurasi organisasi (`/sistem` dan `/pengaturan`), status integrasi **Kemendikdasmen** dikunci pada status **`nonaktif`** oleh kebijakan arsitektur sistem sampai tersedia perjanjian kerja sama (MoU) resmi dan kredensial API dari pihak terkait.
+DPBI beroperasi secara independen sebagai organisasi pelajar nasional tanpa keterikatan integrasi eksternal pemerintah. Seluruh alur administrasi, persuratan, dan komunikasi resmi dijalankan langsung di dalam SATU DPBI (`v4.2.0`).
+

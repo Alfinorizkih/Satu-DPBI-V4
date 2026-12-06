@@ -1,9 +1,9 @@
-# MASTER IMPLEMENTATION PLAN — TRANSFORMASI TOTAL SATU DPBI (v4.1.0)
+# MASTER IMPLEMENTATION PLAN — TRANSFORMASI TOTAL SATU DPBI (v4.2.0)
 
 **Proyek:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
 **Identitas Gerakan:** *Berbudaya, Bergerak, dan Berdampak Untuk Negeri.*  
 **Slogan Sistem:** *Satu Sistem, Satu Data, Satu Koordinasi.*  
-**Baseline Audit:** Versi codebase awal (`package.json` `0.0.0` / baseline skema v3.0) → Target **v4.1.0**  
+**Baseline Audit:** Versi codebase awal (`package.json` `0.0.0` / baseline skema v3.0) → Target **v4.2.0**  
 
 ---
 
@@ -52,16 +52,17 @@ Seluruh perubahan skema dijalankan secara sekuensial melalui `schema_migrations`
 
 ---
 
-## 3. Status Pelaksanaan Seluruh Fase (v4.1.0 — SELESAI)
+## 3. Status Pelaksanaan Seluruh Fase (v4.2.0 — SELESAI)
 
 | Fase | Ruang Lingkup Utama | Modul Terkait | Status |
 |---|---|---|---|
 | **Fase 0** | Audit repositori, database, RBAC, halaman, API & matriks kesenjangan | `/docs/MASTER-IMPLEMENTATION-PLAN.md`, `/docs/FEATURE-IMPLEMENTATION-MATRIX.md` | **Selesai** |
-| **Fase 1** | Migrasi 4–10, `schema_mysql.sql`, Semantic Versioning `4.1.0`, `/api/system/version`, Mode Pemeliharaan write-lock, backup SQLite `VACUUM INTO` + restore aman, masking & audit PII | `server/db.ts`, `server.ts`, `server/security.ts`, `database/schema_mysql.sql`, `package.json`, `src/lib/rbac.ts`, `src/lib/types.ts` | **Selesai** |
+| **Fase 1** | Migrasi 4–10, `schema_mysql.sql`, Semantic Versioning `4.2.0`, `/api/system/version`, `/api/ready`, Mode Pemeliharaan `HTTP 503` dedikasi, backup SQLite `VACUUM INTO` + restore aman, masking & audit PII | `server/db.ts`, `server.ts`, `server/security.ts`, `database/schema_mysql.sql`, `package.json`, `src/lib/rbac.ts`, `src/lib/types.ts` | **Selesai** |
 | **Fase 2** | Direktori personel terpadu, 3 mode pembuatan akun (tautkan personel / buat keduanya / operasional), impor CSV berpeta kolom + preview + rollback batch, siklus penuh undangan & `org_position_history` | `server/routes.ts`, `server/routes_modules.ts`, `src/pages/PersonnelPage.tsx`, `src/pages/SystemAndSettingsPages.tsx` | **Selesai** |
 | **Fase 3** | Bagan organisasi hierarkis dinamis + posisi kosong + A4 cetak + publik aman; Approval History + SLA + anti-self-approval + **Pusat Revisi Terpusat**; Handover paket penuh + rotasi sesi | `server/workflow.ts`, `server/routes_workflow_email.ts`, `src/pages/OrganizationAndBatchesPages.tsx`, `src/pages/ApprovalCenterPage.tsx`, `src/pages/ProposalsPage.tsx`, `src/pages/RegionsPage.tsx` | **Selesai** |
-| **Fase 4** | **Flagship Program Command Center** (`Behind The Culture`, `Sedapnya Warisanku`, `Budaya Masuk Sekolah`), keterkaitan siklus penuh Program→Arsip, Tugas (ketergantungan `409` + Tugas Saya), Evaluasi 6 tipe penilai & analitik tren | `server/seed.ts`, `server/routes_programs_correspondence.ts`, `src/pages/ProgramsAndCorrespondencePages.tsx`, `src/pages/TasksAndDocsPages.tsx`, `src/pages/SafetyEvalArchivePages.tsx` | **Selesai** |
-| **Fase 5** | **18 Templat Email Resmi DPBI** + HTML/Text preview + riwayat edit + impor penerima CSV; **Persuratan Digital & Disposisi**; Repositori Dokumen dengan penanda versi usang (`replaced_by_id`) | `server/email.ts`, `src/pages/EmailCenterPage.tsx`, `src/pages/ProgramsAndCorrespondencePages.tsx`, `src/pages/TasksAndDocsPages.tsx` | **Selesai** |
-| **Fase 6 & 7** | Data Quality Center lengkap (7 aturan pemeriksaan), Draft & Antrean Unggah Lapangan (`offlineDraft.ts`, `LocationVerifyModal.tsx`), Showcase Program & Struktur Publik di Website Publik, konsistensi Light/Dark & responsivitas `390px–1440px` | `src/lib/offlineDraft.ts`, `src/components/LocationVerifyModal.tsx`, `src/pages/PublicPortalPage.tsx`, `src/pages/PublicAboutPage.md`, `src/components/AppShell.tsx` | **Selesai** |
-| **Fase 8** | Pengujian unit + keamanan + API (`26/26` lulus), `tsc --noEmit` (`0` galat), `vite build` + `esbuild`, `bun audit` (`0` kerentanan), verifikasi browser Playwright (`1440x900` Light/Dark, `768x1024`, `390x844`), pembaruan panduan lengkap 7 peran, changelog, laporan pengujian & arsip ZIP rilis | `src/lib/domain.test.ts`, `server/api.security.test.ts`, `docs/USER-GUIDE-COMPLETE.md`, `docs/RELEASE-NOTES.md`, `CHANGELOG.md`, `LAPORAN_PENGUJIAN.md`, `walkthrough.md` | **Selesai** |
+| **Fase 4** | **Flagship Program Command Center** (`Behind The Culture`, `Sedapnya Warisanku`, `Budaya Masuk Sekolah`), keterkaitan siklus penuh Program→Arsip, Tugas (ketergantungan `409` + Tugas Saya + perbaikan N+1), Evaluasi 6 tipe penilai & analitik tren | `server/seed.ts`, `server/routes_programs_correspondence.ts`, `src/pages/ProgramsAndCorrespondencePages.tsx`, `src/pages/TasksAndDocsPages.tsx`, `src/pages/SafetyEvalArchivePages.tsx` | **Selesai** |
+| **Fase 5** | **50 Templat Email Resmi Bermerek** (*Dark Hero + Dual Logos + Floating White Card + Dark Footer*, **25 Variabel Aman**, Migrasi 18 penjadwal `Asia/Jakarta` + retry backoff); **Persuratan Digital & Disposisi**; Repositori Dokumen versi | `server/email.ts`, `src/pages/EmailCenterPage.tsx`, `src/pages/ProgramsAndCorrespondencePages.tsx`, `src/pages/TasksAndDocsPages.tsx` | **Selesai** |
+| **Fase 6 & 7** | Data Quality Center lengkap, Draft Lokal Jujur (`offlineDraft.ts`, `GuidedStepperForm.tsx`), Banner Publik clickable tanpa pause, pembersihan modul Kemendikdasmen, aksesibilitas `Overlay.tsx` (`Focus Trap` + `Escape`) & tabel peta, Showcase Publik & *Code Splitting* Vite/React.lazy | `src/lib/offlineDraft.ts`, `src/components/ui/Overlay.tsx`, `src/components/IndonesiaMap.tsx`, `src/pages/PublicPortalPage.tsx`, `src/App.tsx`, `vite.config.ts` | **Selesai** |
+| **Fase 8** | Pengujian unit + keamanan + penjadwal + migrasi (`42/42` lulus), `tsc --noEmit` (`0` galat), `vite build` (`manualChunks`) + `esbuild`, verifikasi browser Playwright (`1440x900` Light/Dark & `390x844`), pembaruan dokumentasi v4.2.0 | `src/lib/domain.test.ts`, `server/api.security.test.ts`, `server/email.scheduler.test.ts`, `server/migration.verify.test.ts`, `docs/`, `CHANGELOG.md`, `LAPORAN_PENGUJIAN.md` | **Selesai** |
+
 

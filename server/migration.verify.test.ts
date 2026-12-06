@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+
+test('v4.2.0 Migration 18 is idempotent, passes integrity_check & foreign_key_check, and omits legacy Kemendikdasmen/fake-ETA seeds', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dpbi-mig-'));
+  const runnerPath = path.join(tempRoot, 'run_mig.ts');
+
+  try {
+    const repoDbModule = path.resolve(process.cwd(), 'server', 'db.ts');
+    const repoSeedModule = path.resolve(process.cwd(), 'server', 'seed.ts');
+    fs.writeFileSync(
+      runnerPath,
+      `
+import { getDb, resetDbConnection, DB_PATH } from ${JSON.stringify(repoDbModule)};
+import { ensureSeeded } from ${JSON.stringify(repoSeedModule)};
+
+const db1 = getDb();
+ensureSeeded(db1);
+const migs1 = db1.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get();
+resetDbConnection();
+
+const db2 = getDb();
+ensureSeeded(db2);
+const migs2 = db2.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get();
+const integ = db2.prepare('PRAGMA integrity_check').get();
+const fk = db2.prepare('PRAGMA foreign_key_check').all();
+const eta = db2.prepare("SELECT value FROM system_settings WHERE key = 'maintenance_eta'").get();
+const kem = db2.prepare("SELECT value FROM system_settings WHERE key = 'kemendikdasmen_status'").get();
+resetDbConnection();
+
+console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.length, eta, kem }));
+`,
+      'utf8'
+    );
+
+    const out = execFileSync('npx', ['--yes', 'tsx', runnerPath], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        SATU_DPBI_DATA_ROOT: tempRoot,
+        DEMO_MODE: 'true',
+        NODE_ENV: 'test',
+      },
+      encoding: 'utf8',
+    });
+
+    const jsonLine = out
+      .trim()
+      .split('\n')
+      .reverse()
+      .find((line) => line.startsWith('{'));
+    assert.ok(jsonLine, `Expected JSON output from migration runner, got: ${out}`);
+    const parsed = JSON.parse(jsonLine) as {
+      dbPath: string;
+      migs1: { maxVer: number };
+      migs2: { maxVer: number };
+      integ: { integrity_check: string };
+      fkLen: number;
+      eta: { value: string } | undefined;
+      kem: { value: string } | undefined;
+    };
+
+    assert.equal(parsed.migs1.maxVer, 21);
+    assert.equal(parsed.migs2.maxVer, 21);
+    assert.equal(parsed.integ.integrity_check, 'ok');
+    assert.equal(parsed.fkLen, 0);
+    assert.equal(parsed.eta?.value ?? '', '');
+    assert.equal(parsed.kem, undefined);
+
+    const directDb = new DatabaseSync(parsed.dbPath);
+    const campCols = directDb.prepare('PRAGMA table_info(email_campaigns)').all() as { name: string }[];
+    const colNames = new Set(campCols.map((c) => c.name));
+    for (const reqCol of ['locked_by', 'locked_at', 'attempts', 'max_attempts', 'next_retry_at', 'last_error', 'timezone']) {
+      assert.ok(colNames.has(reqCol), `Expected Migration column '${reqCol}' on email_campaigns`);
+    }
+    const tblRows = directDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all() as { name: string }[];
+    const tblNames = new Set(tblRows.map((t) => t.name));
+    for (const reqTbl of [
+      'ticket_messages',
+      'support_ticket_routing',
+      'emergency_contacts',
+      'two_person_approvals',
+      'official_documents',
+      'document_templates',
+      'document_verifications',
+      'document_batches',
+      'document_batch_items',
+      'document_audit_logs',
+      'document_certificate_types',
+      'document_number_sequences',
+      'notification_preferences',
+      'inactive_reminder_logs',
+      'inactive_reminder_exclusions',
+    ]) {
+      assert.ok(tblNames.has(reqTbl), `Expected Migration 19/20/21 table '${reqTbl}'`);
+    }
+    const certTypeCodes = (
+      directDb.prepare('SELECT code FROM document_certificate_types WHERE is_active = 1 ORDER BY code ASC').all() as {
+        code: string;
+      }[]
+    ).map((r) => r.code);
+    for (const defCode of ['KP', 'PG', 'PK', 'PT']) {
+      assert.ok(certTypeCodes.includes(defCode), `Expected default certificate type '${defCode}'`);
+    }
+    const idxRows = directDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all() as { name: string }[];
+    const idxNames = new Set(idxRows.map((i) => i.name));
+    for (const reqIdx of [
+      'idx_email_campaigns_schedule',
+      'idx_email_queue_campaign_status',
+      'idx_tasks_status_deadline',
+      'idx_task_comments_task_id',
+      'idx_ticket_messages_ticket',
+      'idx_emergency_contacts_prov',
+      'idx_two_person_status',
+      'idx_official_docs_status',
+      'idx_doc_verifications_num',
+      'idx_doc_batches_status',
+      'idx_inactive_rem_user',
+    ]) {
+      assert.ok(idxNames.has(reqIdx), `Expected Migration index '${reqIdx}'`);
+    }
+
+    const legacyDocsCount = (
+      directDb.prepare('SELECT COUNT(*) AS c FROM documents').get() as { c: number }
+    ).c;
+    const bridgedCount = (
+      directDb.prepare('SELECT COUNT(*) AS c FROM official_documents WHERE legacy_document_id IS NOT NULL').get() as {
+        c: number;
+      }
+    ).c;
+    assert.ok(legacyDocsCount > 0, 'Expected legacy seeded documents');
+    assert.ok(bridgedCount >= legacyDocsCount, `Expected bridged official_documents (${bridgedCount}) >= legacy documents (${legacyDocsCount})`);
+
+    directDb.close();
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});

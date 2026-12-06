@@ -11,7 +11,7 @@ Daftar masalah umum saat instalasi lokal, pengoperasian harian, maupun deploymen
 - **Solusi**: Periksa versi Node dengan `node -v`. Tingkatkan ke **Node.js 22 LTS** atau lebih baru (disarankan via `nvm install 22 && nvm use 22`).
 
 ### B. `npm run build` gagal atau `tsc --noEmit` memunculkan error impor
-- **Solusi**: Jalankan `npm ci` untuk menyinkronkan `node_modules` sesuai `package-lock.json` / `bun.lock`, lalu ulangi `npm run lint && npm run build`.
+- **Solusi**: Jalankan `npm ci` untuk menyinkronkan `node_modules` sesuai `package-lock.json`, lalu ulangi `npm run lint && npm run build`.
 
 ---
 
@@ -21,8 +21,8 @@ Daftar masalah umum saat instalasi lokal, pengoperasian harian, maupun deploymen
 - **Penyebab**: Cookie sesi `satu_dpbi_sid` tidak tersimpan atau tidak terkirim lintas domain antara Vercel (`frontend`) dan server API (`backend`).
 - **Solusi**:
   1. Pastikan kedua URL menggunakan **HTTPS** (browser modern memblokir cookie `SameSite=None` di HTTP biasa).
-  2. Di `.env` backend, atur `CORS_ALLOWED_ORIGINS="https://domain-frontend-anda.vercel.app"` (atau `https://satu.dpbi.or.id`) **tanpa garis miring di akhir**.
-  3. Atur `COOKIE_SAMESITE="none"` jika domain frontend dan backend berbeda root domain (mis. `*.vercel.app` dan `api.dpbi.or.id`). Jika satu root domain (`satu.dpbi.or.id` & `api.dpbi.or.id`), gunakan `COOKIE_SAMESITE="lax"` dan `COOKIE_DOMAIN=".dpbi.or.id"`.
+  2. Di `.env` backend, atur `CORS_ALLOWED_ORIGINS="https://domain-frontend-anda.vercel.app"` (atau `https://satu.dutapelajarberbudaya.web.id`) **tanpa garis miring di akhir**.
+  3. Atur `COOKIE_SAMESITE="none"` jika domain frontend dan backend berbeda root domain (mis. `*.vercel.app` dan `api.dutapelajarberbudaya.web.id`). Jika satu root domain (`satu.dutapelajarberbudaya.web.id` & `api.dutapelajarberbudaya.web.id`), gunakan `COOKIE_SAMESITE="lax"` dan `COOKIE_DOMAIN=".dutapelajarberbudaya.web.id"`.
   4. Di Vercel, pastikan `VITE_API_BASE_URL` diisi URL backend tanpa garis miring penutup, lalu lakukan *Redeploy*.
 
 ### B. Muncul error `403 Origin tidak diizinkan` saat mengirim form / login

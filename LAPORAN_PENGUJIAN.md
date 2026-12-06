@@ -1,71 +1,60 @@
-# Laporan Pengujian & Audit Kualitas — SATU DPBI
+# Laporan Pengujian & Audit Kesiapan Sistem — SATU DPBI v4.4.0
 
-Dokumen ini mencatat hasil verifikasi teknis, audit keamanan, pengujian fungsional, dan verifikasi visual terbaru pada platform **SATU DPBI** (*Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia*). Seluruh status dilaporkan secara objektif menggunakan label **LULUS**, **GAGAL**, atau **BELUM DIUJI**.
+Dokumen ini mencatat hasil verifikasi teknis, penyempurnaan UI/UX (*Improve, Don't Replace*), pengujian otomatis, verifikasi browser nyata, serta audit kesiapan peluncuran (*System Readiness Audit*) secara objektif menggunakan label status standar: **PASS**, **NEEDS FIX**, **FAIL**, **NOT TESTED**, dan **EXTERNAL DEPENDENCY**.
 
 ---
 
-## 1. Ringkasan Eksekutif
+## 1. Ringkasan Eksekutif Pengujian Teknis
 
 | Kategori Pengujian | Metode | Status | Keterangan |
 |---|---|---|---|
-| Pemeriksaan Tipe TypeScript (`npm run lint`) | `tsc --noEmit` | **LULUS** | `0` galat tipe di seluruh `src/` dan `server/`. |
-| Build Produksi (`npm run build`) | Vite 8 + esbuild (`compile_applet`) | **LULUS** | Berhasil mengompilasi bundel klien `dist/` dan server produksi `server.js`. |
-| Pengujian Unit & Integrasi Keamanan | `npx --yes tsx --test src/lib/domain.test.ts server/api.security.test.ts` | **LULUS** | **31 dari 31** sub-tes lulus (`21` unit domain/RBAC/CSV/guidance + `10` integrasi keamanan API & Zero-Confusion UX). |
-| Uji Kesehatan & Versi API | `GET /api/health` & `GET /api/system/version` | **LULUS** | Mengembalikan HTTP `200` JSON dengan `maintenanceMode: false`. |
-| Uji Browser Nyata, Dark Mode & Responsivitas | Chromium Headless (`playwright-cli`) | **LULUS** | Putaran 1 & 2 pada Desktop (`1440x900` Terang & Gelap) dan Mobile (`390x844`): **0** galat konsol, **0** luapan horizontal, seluruh aset logo resmi termuat (`naturalWidth > 0`), seluruh API mengembalikan HTTP `200`. |
-| Pengiriman Email SMTP Produksi & Deployment Eksternal | Infrastruktur Eksternal | **BELUM DIUJI** | Pusat Email beroperasi dalam mode **Sandbox Outbox (SQLite)** hingga `SMTP_HOST` dikonfigurasi; deployment eksternal membutuhkan kredensial hosting & domain organisasi. |
+| Pemeriksaan Tipe TypeScript (`npm run lint`) | `tsc --noEmit` | **PASS** | `0` galat tipe di seluruh `src/` dan `server/`. |
+| Build Produksi & Bundel Server (`npm run build`) | Vite 8 + esbuild (`compile_applet`) | **PASS** | Seluruh modul klien (`dist/`) dan server (`server.js`) terkompilasi bersih untuk `v4.4.0`. |
+| Audit Dependensi Produksi (`npm audit --omit=dev --audit-level=high`) | npm lockfile audit | **PASS** | **0** kerentanan tingkat *critical* atau *high* (exit code `0`). Tujuh temuan tingkat *moderate* berada pada dependensi transitif arsip `exceljs`. |
+| Pengujian Unit, Keamanan API, Verify & Scheduler (`npm test`) | `tsx --test src/lib/domain.test.ts src/lib/documentVerify.test.ts server/*.test.ts` | **PASS** | **67 dari 67** sub-tes lulus (`fail 0`): `domain.test.ts`, `documentVerify.test.ts`, `api.security.test.ts`, `doc_verify.security.test.ts`, `email.scheduler.test.ts`, `migration.verify.test.ts`. |
+| Audit Kesiapan Peluncuran Server Live (`/api/system/launch-readiness` & `/kesiapan-peluncuran`) | Live Server Probe (12 Pemeriksaan) | **NEEDS FIX / BERSYARAT** | `7 PASS`, `2 NEEDS FIX` (`DEMO_MODE=true` pada lingkungan simulasi & tinjauan log/snapshot produksi), `0 FAIL` (`0 Blocker` gagal), `3 EXTERNAL DEPENDENCY`. |
+| Uji Browser Nyata, UI/UX & Responsivitas | Chromium Headless (`playwright-cli`) Desktop (`1440x900`), Tablet (`1024x768`), Mobile (`390x844`) | **PASS** | Verifikasi rute publik, `/verify/valid|invalid/:id`, login email+sandi+OTP, `/beranda`, `/dashboard`, `/pusat-dokumen/penomoran`, `/pusat-dokumen/buat`, `/email`, dan `/kesiapan-peluncuran`: `0` galat aplikasi, `0` HTTP `>=400`, `0` luapan horizontal (`scrollWidth === innerWidth`). |
+| Pengiriman Email SMTP Produksi, PSrE & Deployment Eksternal | Infrastruktur Eksternal | **EXTERNAL DEPENDENCY** | Pengiriman SMTP nyata (`SMTP_HOST`), sertifikat PSrE/BSrE berinduk Komdigi, terminasi HTTPS reverse proxy, serta deployment produksi menunggu kredensial & infrastruktur organisasi. |
 
 ---
 
-## 2. Rincian Pengujian Otomatis (`31/31 LULUS`)
+## 2. Matriks Audit Kesiapan Peluncuran (`/api/system/launch-readiness`)
 
-### A. Pengujian Unit Domain, RBAC, CSV, Router & Panduan (`src/lib/domain.test.ts` — 21 sub-tes)
-1. Dukungan penuh 38 provinsi resmi Indonesia — **LULUS**
-2. Definisi 6 Bidang resmi Pengurus Nasional & pencocokan proposal — **LULUS**
-3. Pembedaan jujur Duta domisili vs penugasan vs koordinator/kegiatan kabupaten/kota — **LULUS**
-4. Sanitasi statistik publik sesuai flag persetujuan privasi — **LULUS**
-5. Proyeksi bounding box & jalur SVG GeoJSON — **LULUS**
-6. Isolasi RBAC Duta & Alumni dari akses sistem/eksekutif nasional — **LULUS**
-7. Pembatasan delegasi sementara pada rentang tanggal aktif — **LULUS**
-8. Perutean matriks persetujuan proposal tanpa membebani Super Admin — **LULUS**
-9. Verifikasi koordinat batas provinsi koordinator — **LULUS**
-10. Perhitungan jendela transisi arsip Alumni 30 hari — **LULUS**
-11. Kelengkapan profil & generator nomor referensi institusional — **LULUS**
-12. Router berparameter bersih (rute publik, CMS, deep link, dan active nav base) — **LULUS**
-13. `hasScopedPermission` memblokir aksi Korwil lintas provinsi & menegakkan delegasi bercakupan provinsi — **LULUS**
-14. `csvSafeCell` menetralkan prefiks formula spreadsheet dan tanda kutip ganda — **LULUS**
-15. Validator & renderer placeholder templat email hanya menerima variabel yang diizinkan — **LULUS**
-16. Rute Approval Center & Email Center serta batas peran `BASE_ROLE_PERMISSIONS` — **LULUS**
-17. Dukungan **20** variabel templat email, rute & RBAC Program Unggulan (`/program`) & Persuratan (`/persuratan`), serta penomoran `SURAT`/`PROG` — **LULUS**
-18. `offlineDraft.ts` mengisolasi draft lapangan per akun pengguna dan membersihkan penyimpanan dengan aman — **LULUS**
-19. `escapeHtml` dan `renderEmailTemplate(..., { htmlEscape: true })` mencegah injeksi XSS pada badan HTML — **LULUS**
-20. Parser CSV RFC-4180 (`parseRfc4180Csv`, `parseCsvObjects`, `parseEmailRecipientsCsv`, `buildCsvErrorReport`) menangani pemisah `;`, koma di dalam tanda kutip, deduplikasi, baris tidak valid, dan perlindungan formula ekspor galat — **LULUS**
-21. Helper panduan Zero-Confusion (`resolvePageHelp`, `normalizeDisplayScale`, `sanitizeFavoritePaths`, `calculateChecklistCompleteness`) — **LULUS**
+| ID Pemeriksaan | Modul & Fitur | Risiko | Status Audit | Temuan Fakta & Catatan |
+|---|---|---|---|---|
+| `db_integrity` | Basis Data (SQLite WAL & Foreign Key) | BLOCKER | **PASS** | `PRAGMA integrity_check=ok` dan `0` pelanggaran *foreign key*. |
+| `doc_registry` | Pusat Verifikasi (`/verify`) — Keunikan Nomor & Token | BLOCKER | **PASS** | `0` duplikasi nomor dokumen maupun token verifikasi melalui transaksi atomik. |
+| `verify_no_store` | Pusat Verifikasi (`/verify`) — Kebijakan Anti-Cache | HIGH | **PASS** | Header `Cache-Control: no-store, no-cache, private` aktif di endpoint verifikasi & status `/verify/valid|invalid/:id` langsung berubah saat dokumen dicabut. |
+| `storage_io` | Storage & Berkas — Akses Tulis Privat & Direktori Backup | BLOCKER | **PASS** | Direktori `storage/private` dan `storage/backups` terpisah dari folder publik dan siap tulis. |
+| `rbac_tpa` | Keamanan & Tata Kelola — RBAC, Two-Person Approval & Akun | HIGH | **PASS** | `0` akun aktif tanpa role terdefinisi; pengawasan 2 pimpinan (`two_person_approvals`) aktif. |
+| `email_scheduler` | Penjadwal Email WIB — Antrean, Retry & Rollback | MEDIUM | **PASS** | Jadwal WIB, *stale lock recovery*, dan pembatalan/rollback berjalan normal. |
+| `upload_security` | Keamanan Unggahan Berkas — Magic-Byte & Isolasi Privat | HIGH | **PASS** | Validasi magic-byte PDF/DOCX/Gambar, proteksi makro `.docx`, batas ukuran, serta sanitasi jalur berkas aktif. |
+| `backup_snapshot` | Backup & Pemulihan — Snapshot WAL-Safe di Disk | HIGH | **PASS / NEEDS FIX** | Bergantung ketersediaan arsip ZIP `VACUUM INTO` terbaru pada disk target sebelum *cutover*. |
+| `runtime_demo_mode` | Konfigurasi Runtime — Pemisahan Lingkungan (`DEMO_MODE`) | BLOCKER | **NEEDS FIX** | Saat ini lingkungan uji berjalan dengan `DEMO_MODE=true`. **Wajib** menyetel `DEMO_MODE=false` & `NODE_ENV=production` saat peluncuran resmi. |
+| `smtp_external` | Pusat Email & OTP — Pengiriman SMTP Eksternal | HIGH | **EXTERNAL DEPENDENCY** | `SMTP_HOST` belum dikonfigurasi pada sandbox; OTP & email masuk Outbox Internal hingga kredensial SMTP organisasi diisikan dan diuji via tombol *Uji Koneksi SMTP Live*. |
+| `psre_external` | Pengesahan Digital — Integrasi PSrE / BSrE | MEDIUM | **EXTERNAL DEPENDENCY** | TTE Internal SATU DPBI aktif secara penuh; tanda tangan elektronik tersertifikasi Komdigi memerlukan kontrak & adaptor API PSrE eksternal. |
+| `cookie_transport` | Keamanan Sesi & Transport — Cookie `Secure` & HTTPS | HIGH | **EXTERNAL DEPENDENCY** | Flag `HttpOnly` & `SameSite=Lax` aktif; flag `Secure` ketat di produksi bergantung pada terminasi HTTPS di domain `satu.dutapelajarberbudaya.web.id`. |
 
-### B. Pengujian Keamanan & Integrasi API (`server/api.security.test.ts` — 10 sub-tes)
-1. Keamanan sesi (TTL maksimal `<= 24 jam`), inspeksi/pencabutan paksa sesi admin (`419`), dan penguncian kegagalan login (`429`) — **LULUS**
-2. Isolasi IDOR lintas pengguna & batas provinsi Korwil (`403`) — **LULUS**
-3. Alur kerja terhubung end-to-end (cek duplikasi -> persetujuan proposal -> kalender + 4 tugas -> revisi & penerimaan LKL -> revisi koordinator -> Approval Center undangan -> analitik) — **LULUS**
-4. Pusat Email: deduplikasi audiens, validasi placeholder, pengiriman `sandbox_outbox`, pembatalan jadwal, retry log, dan perlindungan formula CSV — **LULUS**
-5. Pusat Email Lanjutan: **50** templat resmi tersemai, toggle aktif/nonaktif templat, riwayat versi sunting templat, pengiriman HTML, dan parser penerima CSV — **LULUS**
-6. Siklus Personel, Impor & 3 Mode Akun: impor CSV dengan deteksi duplikasi, rollback batch tanpa menghapus baris terikat akun aktif, siklus undangan + cooldown resend `429` + penolakan token ulang, serta 3 `linkMode` akun pengguna — **LULUS**
-7. Approval, Tugas, Dokumen & Evaluasi: pencatatan `approval_history`, blokir *self-approval* (`403`), `advance_stage`, kunci penyelesaian tugas prasyarat (`409`), rantai penggantian versi dokumen (`replaced_by_id`), dan 6 perspektif `evaluatorType` — **LULUS**
-8. Program, Persuratan, Handover, Backup WAL & Maintenance: CRUD Program Unggulan & Persuratan/Disposisi beserta RBAC, paket Handover dengan pencabutan otomatis sesi koordinator lama, backup `VACUUM INTO`/validasi/restore aman, serta penguncian tulis Mode Pemeliharaan (`503`) dan pemulihannya — **LULUS**
-9. Siklus Personel & Keamanan Lanjutan: pengarsipan/pemulihan/penghapusan personel, pembatasan peran impor CSV, blokir penghapusan `super_admin` terakhir (`409`), pengajuan Duta 2 jalur + `perlu_revisi`/`resubmit`/auto-approve, serta kontrol jeda & lanjut antrean email 12 penerima — **LULUS**
-10. Addendum Zero-Confusion UX: `/api/beranda` terisolasi per peran, `/api/process-tracker` berlini masa, `/api/support-tickets` beserta isolasi triase, `/api/auth/preferences`, dan *optimistic locking* (`409`) pada pembaruan tugas — **LULUS**
+**Catatan Arsitektur Rate-Limiter**: Pembatasan laju permintaan pada `/api/public/verify*` dan endpoint autentikasi (`429 Retry-After`) saat ini disimpan di memori proses Node.js. Pada skenario *single-node* produksi hal ini bekerja penuh; bila organisasi menskalakan aplikasi ke multi-instans di balik *load balancer*, gunakan *store* bersama (mis. Redis) agar kuota laju tersinkron lintas instans.
 
 ---
 
-## 3. Rincian Verifikasi Browser Nyata (`playwright-cli`)
+## 3. Rincian Pengujian Otomatis (`67/67 PASS`)
 
-- **Putaran 1**: Pemeriksaan halaman publik (`/`), halaman masuk (`/login`), `/beranda`, `/proposal/baru` (form 4 tahap bertahap), serta tampilan mobile (`390x844`) pada mode Terang dan Gelap. Ditemukan bahwa pengalihan pasca-login di `PublicPortalPage.tsx` masih mengarahkan ke `/dashboard` alih-alih `preferences.startPage || '/beranda'`.
-- **Putaran 2 (Pasca-Perbaikan)**:
-  - Login sebagai Duta (`duta.jabar@simulasi.dpbi.or.id`) dan Super Admin (`superadmin@simulasi.dpbi.or.id`) langsung mendarat di `/beranda` sesuai preferensi awal.
-  - Seluruh aset logo resmi (`icon-utama`, `logotp`, `icon-app-sd` termasuk favicon) termuat dengan `naturalWidth > 0`.
-  - Halaman `/email` (`Templat Resmi (50)` & 20 variabel), `/personalia`, `/kendala`, `/status-sistem` (telemetri SQLite WAL, penyimpanan, antrean email, API health, mode pemeliharaan nonaktif), dan `/pengaturan` (tab *Tampilan*) diverifikasi pada Desktop (`1440x900` Terang/Gelap) dan Mobile (`390x844`) dengan **0** galat konsol, **0** luapan horizontal, dan seluruh permintaan API berstatus `200 OK`.
+1. **`src/lib/domain.test.ts`**: 38 provinsi Indonesia, 6 Bidang Pengurus Nasional, klasifikasi jujur Duta domisili vs penugasan, sanitasi statistik publik, proyeksi GeoJSON, isolasi RBAC lintas peran/provinsi, `csvSafeCell`, templat 25 variabel anti-XSS, router bersih, sanitasi XSS banner, tab mobile `<= 4`, dan status *offline draft*.
+2. **`src/lib/documentVerify.test.ts`**: Penomoran resmi surat/proposal/sertifikat & pengajuan `PGJ-`, zona waktu `Asia/Jakarta`, normalisasi slug aman (`toSafeDocumentSlug`, `isValidVerifySlug`), resolusi rute kanonik `/verify/valid/:id` & `/verify/invalid/:id`, validasi domain QR (`validateVerifyQrContent`), redaksi PII, pencocokan SHA-256, dan impor massal sertifikat.
+3. **`server/api.security.test.ts`**: Sesi `HttpOnly`, RBAC & IDOR lintas provinsi (`403`), autentikasi 2 langkah OTP, penolakan `Origin` lintas-asal mendahului `X-Requested-With`, sanitasi HTML email, penegakan `locked_until` pada sesi & login, proteksi SSRF Google Drive, mode pemeliharaan `HTTP 503` (tanpa header `Retry-After` palsu bila ETA kosong), inspeksi `.docx`, eksekusi *tick* penjadwal email, serta telemetri `v4.4.0`.
+4. **`server/doc_verify.security.test.ts`**: Penomoran atomik, konfigurasi dinamis jenis sertifikat (`document_certificate_types` CRUD, RBAC, blokir hapus kode sistem/terpakai), pencabutan resmi tanpa daur ulang nomor, lookup slug garis miring/tanda hubung (`001-DPBI-SK-VIII-2026`), `Cache-Control: no-store`, validasi `?source=qr`, unggah PDF *FlateDecode* otomatis pada `/api/public/verify/check-hash`, pembatasan laju (`HTTP 429`), RBAC `/api/system/launch-readiness` (`403`/`200` dengan `auditStatus`), serta isolasi persetujuan Korwil per provinsi.
+5. **`server/email.scheduler.test.ts` & `server/migration.verify.test.ts`**: Renderer HTML email bermerek & sanitasi fragment HTML, penjadwal persisten `Asia/Jakarta` (`retry` + pemulihan *stale lock*), serta idempotensi migrasi SQLite WAL hingga Migrasi 21.
 
 ---
 
-## 4. Daftar Item Belum Diuji (Lingkungan Produksi Eksternal)
-- Pengiriman email keluar sungguhan melalui `SMTP_HOST` produksi — **BELUM DIUJI** (membutuhkan kredensial SMTP organisasi).
-- Deployment ke infrastruktur hosting eksternal serta migrasi MySQL produksi — **BELUM DIUJI** (membutuhkan kredensial server dan domain produksi).
+## 4. Rincian Penyempurnaan & Verifikasi Live Browser (`playwright-cli`)
+
+- **Pertahanan Identitas Desain ("Improve, Don't Replace")**: Floating Cards (`glass-surface`), Glassmorphism, ilustrasi karakter (`CharacterHeroCard`, panel masuk & OTP, perisai `ErrorView`), struktur grup menu Sidebar, Topbar, Breadcrumb, dan navigasi bawah seluler tetap dipertahankan utuh sambil menyelaraskan palet Civic Blue (`#0284C7` / `#0369A1`).
+- **Perbaikan yang Diterapkan & Diverifikasi**:
+  - Penghapusan duplikasi label zona waktu `WIB WIB` pada hasil verifikasi `/verify/invalid/:id` serta pemulihan `jakartaNow.dateIso` pada `/api/doc-center/numbering`.
+  - Penyempurnaan aksesibilitas `DropdownMenu`, popover `AppShell`, dan pengaitan `<label htmlFor>` otomatis via `React.useId()` pada `Input`, `Textarea`, `Select`, `Combobox`, dan `Checkbox` (`FormControls.tsx`).
+  - Penambahan antarmuka pengelolaan **Kode Jenis Sertifikat & Piagam** di `/pusat-dokumen/penomoran` yang tersinkron langsung ke formulir pembuatan dokumen tunggal dan batch sertifikat massal.
+- **Hasil Uji Visual Lintas Perangkat**:
+  - Desktop `1440x900` dan Mobile `390x844` pada `/`, `/verify/valid/...`, `/login` (alur penuh email + kata sandi + OTP 6 digit), `/beranda`, `/dashboard`, `/pusat-dokumen/penomoran`, `/pusat-dokumen/buat`, `/email`, dan `/kesiapan-peluncuran`: `scrollWidth === innerWidth` di semua ukuran layar, nol error JavaScript aplikasi, nol HTTP `>= 400`.

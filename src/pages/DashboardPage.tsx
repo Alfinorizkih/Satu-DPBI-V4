@@ -76,6 +76,7 @@ interface DashboardData {
     scopedPendingProposals: number;
   } | null;
   attentionItems: { id: string; level: 'kritis' | 'perhatian' | 'info'; title: string; detail: string; path: string }[];
+  earlySignals?: { id: string; level: 'kritis' | 'perhatian' | 'info'; ruleLabel: string; count: number; detail: string; path: string }[];
   charts: {
     personnelPerBatch: { name: string; jumlah: number }[];
     provinceStatusChart: { status: string; total: number }[];
@@ -220,7 +221,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/persetujuan')}
-                className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+                className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-[#0369A1] dark:text-sky-300 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
                 <Inbox className="w-3.5 h-3.5" /> Pusat Persetujuan
               </button>
@@ -229,7 +230,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/proposal')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap"
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Ajukan Proposal
               </button>
@@ -238,7 +239,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/laporan-kegiatan')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
                 Kirim LKL
               </button>
@@ -247,7 +248,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/tugas')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] whitespace-nowrap"
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
                 Buat Tugas
               </button>
@@ -256,7 +257,7 @@ export function DashboardPage() {
               type="button"
               onClick={() => window.print()}
               aria-label="Cetak ringkasan dashboard"
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0284C7]"
             >
               <Printer className="w-3.5 h-3.5" /> Cetak
             </button>
@@ -270,7 +271,7 @@ export function DashboardPage() {
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-3 flex-1">
               <div>
-                <p className="text-xs font-semibold text-[#0EA5E9]">Panduan Memulai Portal SATU DPBI</p>
+                <p className="text-xs font-semibold text-[#0284C7]">Panduan Memulai Portal SATU DPBI</p>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
                   Tiga Langkah Cepat untuk Peran {user.roleLabel}
                 </h2>
@@ -324,7 +325,7 @@ export function DashboardPage() {
       {recentlyViewed.length > 1 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
           <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" /> Terakhir dibuka:
+            <Clock className="w-3.5 h-3.5 text-[#0284C7]" /> Terakhir dibuka:
           </span>
           {recentlyViewed.slice(0, 4).map((item, idx) => (
             <React.Fragment key={item.path}>
@@ -332,13 +333,47 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate(item.path)}
-                className="hover:text-[#0EA5E9] font-medium transition-colors"
+                className="hover:text-[#0284C7] font-medium transition-colors"
               >
                 {item.title}
               </button>
             </React.Fragment>
           ))}
         </div>
+      )}
+
+      {data.earlySignals && data.earlySignals.length > 0 && (
+        <GlassCard className="p-4 space-y-2.5 border border-amber-200/80 dark:border-amber-800/70">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+              Sinyal Monitoring Otomatis (Berbasis Aturan — Memerlukan Verifikasi Pengurus)
+            </h2>
+            <span className="text-[11px] text-slate-500">Agregat non-PII</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            {data.earlySignals.map((sig) => (
+              <div
+                key={sig.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 p-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {sig.ruleLabel} <span className="font-mono text-[#0284C7]">({sig.count})</span>
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300 mt-0.5">{sig.detail}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(sig.path)}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold shrink-0"
+                >
+                  Periksa
+                </button>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
       )}
 
       {/* 4 Clickable KPI Cards */}
@@ -348,11 +383,11 @@ export function DashboardPage() {
             key={kpi.label}
             type="button"
             onClick={() => navigate(kpi.path)}
-            className="motion-card text-left glass-surface rounded-2xl p-5 hover:border-[#0EA5E9] group"
+            className="motion-card text-left glass-surface rounded-xl p-5 hover:border-[#0284C7] group"
           >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{kpi.label}</p>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0EA5E9] transition-colors" />
+              <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0284C7] transition-colors" />
             </div>
             <p className="font-mono text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
               {kpi.value}
@@ -367,9 +402,9 @@ export function DashboardPage() {
         <GlassCard className="p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ListTodo className="w-4 h-4 text-[#0EA5E9]" /> Tugas Saya
+              <ListTodo className="w-4 h-4 text-[#0284C7]" /> Tugas Saya
             </h2>
-            <button type="button" onClick={() => navigate('/tugas-saya')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+            <button type="button" onClick={() => navigate('/tugas-saya')} className="text-xs font-semibold text-[#0284C7] hover:underline">
               Buka Tugas Saya
             </button>
           </div>
@@ -403,7 +438,7 @@ export function DashboardPage() {
               <Inbox className="w-4 h-4 text-amber-500" /> Perlu Tindakan Cepat
             </h2>
             {can('persetujuan', 'view') && (
-              <button type="button" onClick={() => navigate('/persetujuan')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+              <button type="button" onClick={() => navigate('/persetujuan')} className="text-xs font-semibold text-[#0284C7] hover:underline">
                 Pusat Persetujuan
               </button>
             )}
@@ -412,29 +447,29 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/proposal')}
-              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0EA5E9]"
+              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0284C7]"
             >
               <p className="text-[11px] text-slate-500">Proposal Berjalan</p>
               <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">{data.summary.pendingProposals}</p>
-              <span className="text-[11px] text-[#0EA5E9] font-semibold">Tinjau Proposal →</span>
+              <span className="text-[11px] text-[#0284C7] font-semibold">Tinjau Proposal →</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('/laporan-kegiatan')}
-              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0EA5E9]"
+              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0284C7]"
             >
               <p className="text-[11px] text-slate-500">LKL Menunggu</p>
               <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">{data.summary.pendingLkl}</p>
-              <span className="text-[11px] text-[#0EA5E9] font-semibold">Periksa LKL →</span>
+              <span className="text-[11px] text-[#0284C7] font-semibold">Periksa LKL →</span>
             </button>
             <button
               type="button"
               onClick={() => navigate(can('program', 'view') ? '/program' : '/tugas')}
-              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0EA5E9]"
+              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-left hover:border-[#0284C7]"
             >
               <p className="text-[11px] text-slate-500">Tugas Terlambat</p>
               <p className="font-mono text-lg font-bold text-amber-600 tabular-nums">{data.summary.overdueTasks}</p>
-              <span className="text-[11px] text-[#0EA5E9] font-semibold">Selesaikan →</span>
+              <span className="text-[11px] text-[#0284C7] font-semibold">Selesaikan →</span>
             </button>
           </div>
         </GlassCard>
@@ -446,21 +481,21 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Award className="w-4 h-4 text-[#0EA5E9]" /> Analitik Kecepatan Layanan &amp; Jejak Kontribusi Terverifikasi
+                <Award className="w-4 h-4 text-[#0284C7]" /> Analitik Kecepatan Layanan &amp; Jejak Kontribusi Terverifikasi
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Indikator kinerja operasional dalam rentang {data.analytics.daysWindow} hari terakhir berdasarkan rekam data sah.
               </p>
             </div>
-            <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5 gap-0.5">
               {([7, 30, 90] as const).map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => setDaysWindow(w)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition-colors ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold tabular-nums transition-colors ${
                     daysWindow === w
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      ? 'bg-[#0284C7] text-white'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -502,7 +537,7 @@ export function DashboardPage() {
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {can('persetujuan', 'view') ? (
-                  <button type="button" onClick={() => navigate('/persetujuan')} className="text-[#0EA5E9] font-semibold hover:underline">
+                  <button type="button" onClick={() => navigate('/persetujuan')} className="text-[#0284C7] font-semibold hover:underline">
                     Pantau di Pusat Persetujuan
                   </button>
                 ) : (
@@ -521,7 +556,7 @@ export function DashboardPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-900 dark:text-white">{b.label}</span>
-                    <span className="font-mono text-[11px] font-bold text-[#0EA5E9] tabular-nums">{b.metric}</span>
+                    <span className="font-mono text-[11px] font-bold text-[#0284C7] tabular-nums">{b.metric}</span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">{b.detail}</p>
                 </div>
@@ -536,7 +571,7 @@ export function DashboardPage() {
         <GlassCard className="p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1 max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <Briefcase className="w-4 h-4 shrink-0" />
                 <span>Fokus Bidang Saya · Pengurus Nasional</span>
               </div>
@@ -550,7 +585,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/proposal')}
-              className="text-left rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 hover:border-[#0EA5E9] px-4 py-3 transition-colors shrink-0"
+              className="text-left rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 hover:border-[#0284C7] px-4 py-3 transition-colors shrink-0"
             >
               <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 Proposal Relevan Menunggu
@@ -558,7 +593,7 @@ export function DashboardPage() {
               <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
                 {data.bidangScope.scopedPendingProposals}
               </p>
-              <p className="text-[11px] font-semibold text-[#0EA5E9] mt-0.5">Buka daftar proposal</p>
+              <p className="text-[11px] font-semibold text-[#0284C7] mt-0.5">Buka daftar proposal</p>
             </button>
           </div>
           <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center gap-2">
@@ -573,7 +608,7 @@ export function DashboardPage() {
                   key={mod}
                   type="button"
                   onClick={() => navigate(target.path)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9] hover:text-[#0EA5E9] transition-colors whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap shrink-0"
                 >
                   {target.label}
                 </button>
@@ -612,7 +647,7 @@ export function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => navigate(item.path)}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-xs font-semibold shrink-0 transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white text-xs font-semibold shrink-0 transition-colors"
                   >
                     Buka
                   </button>
@@ -625,10 +660,10 @@ export function DashboardPage() {
         <GlassCard className="lg:col-span-4 p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
             <div className="flex items-center gap-2">
-              <ListTodo className="w-4 h-4 text-[#0EA5E9]" />
+              <ListTodo className="w-4 h-4 text-[#0284C7]" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">Tugas & Tenggat Waktu</h2>
             </div>
-            <button type="button" onClick={() => navigate('/tugas')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+            <button type="button" onClick={() => navigate('/tugas')} className="text-xs font-semibold text-[#0284C7] hover:underline">
               Semua Tugas
             </button>
           </div>
@@ -662,10 +697,10 @@ export function DashboardPage() {
         <GlassCard className="lg:col-span-3 p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#0EA5E9]" />
+              <Calendar className="w-4 h-4 text-[#0284C7]" />
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">Agenda Mendatang</h2>
             </div>
-            <button type="button" onClick={() => navigate('/kalender')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+            <button type="button" onClick={() => navigate('/kalender')} className="text-xs font-semibold text-[#0284C7] hover:underline">
               Kalender
             </button>
           </div>
@@ -701,9 +736,9 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/wilayah')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#0EA5E9]" /> Kelola Daftar Wilayah
+              <MapPin className="w-3.5 h-3.5 text-[#0284C7]" /> Kelola Daftar Wilayah
             </button>
           </div>
 
@@ -724,8 +759,8 @@ export function DashboardPage() {
                 </p>
               </div>
               <div className="flex items-center gap-4 tabular-nums font-medium">
-                <span><Users className="w-3.5 h-3.5 inline mr-1 text-[#0EA5E9]" />{selectedProv.activeDutaCount} Duta</span>
-                <span><FileCheck2 className="w-3.5 h-3.5 inline mr-1 text-[#0EA5E9]" />{selectedProv.proposalCount} Proposal</span>
+                <span><Users className="w-3.5 h-3.5 inline mr-1 text-[#0284C7]" />{selectedProv.activeDutaCount} Duta</span>
+                <span><FileCheck2 className="w-3.5 h-3.5 inline mr-1 text-[#0284C7]" />{selectedProv.proposalCount} Proposal</span>
                 <span>{selectedProv.lklCount} LKL</span>
               </div>
             </div>
@@ -747,8 +782,8 @@ export function DashboardPage() {
                 <XAxis dataKey="provinceName" tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="proposalCount" name="Proposal" fill="#0EA5E9" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="lklCount" name="LKL" fill="#38BDF8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="proposalCount" name="Proposal" fill="#0284C7" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="lklCount" name="LKL" fill="#38BDF8" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -774,7 +809,7 @@ export function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => navigate(act.relatedPath)}
-                  className="text-xs font-semibold text-[#0EA5E9] hover:underline shrink-0"
+                  className="text-xs font-semibold text-[#0284C7] hover:underline shrink-0"
                 >
                   Buka
                 </button>

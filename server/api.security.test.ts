@@ -38,6 +38,7 @@ async function requestApi(
   text: string;
   setCookie: string | null;
   cookies: string[];
+  retryAfter: string | null;
 }> {
   const headers: Record<string, string> = {
     ...(options.headers || {}),
@@ -70,7 +71,7 @@ async function requestApi(
       : [];
   const cookies = rawSetCookies.map((c) => c.split(';')[0]).filter(Boolean);
   const cookiePair = cookies[0] || null;
-  return { status: res.status, json, text, setCookie: cookiePair, cookies };
+  return { status: res.status, json, text, setCookie: cookiePair, cookies, retryAfter: res.headers.get('retry-after') };
 }
 
 async function loginAs(email: string, password = 'Simulasi2026!'): Promise<string> {
@@ -1151,25 +1152,26 @@ test('v4.1.0 Flagship Programs, Persuratan & Disposisi Digital, Handover Session
   });
   assert.equal(restoreRes.status, 200);
 
-  // 5. Maintenance Mode blocks public & non-Super-Admin requests with HTTP 404 while leaving Super Admin working
+  // 5. Maintenance Mode blocks public & non-Super-Admin requests with HTTP 503 while leaving Super Admin working
   try {
     const maintOn = await requestApi('/api/system/maintenance', {
       method: 'POST',
       cookie: superCookie,
-      body: { enabled: true, confirmed: true, message: 'Pemeliharaan uji keamanan v4.1.0' },
+      body: { enabled: true, confirmed: true, message: 'Pemeliharaan uji keamanan v4.2.0' },
     });
     assert.equal(maintOn.status, 200);
     assert.equal(maintOn.json?.maintenanceMode, true);
+    assert.equal(maintOn.json?.maintenanceEta, '');
 
     const blockedPublic = await requestApi('/api/public/overview');
-    assert.equal(blockedPublic.status, 404);
+    assert.equal(blockedPublic.status, 503);
 
     const blockedWrite = await requestApi('/api/tasks', {
       method: 'POST',
       cookie: dutaJabarCookie,
       body: { title: 'Tidak boleh lolos saat maintenance', deadline: '2026-12-30' },
     });
-    assert.equal(blockedWrite.status, 404);
+    assert.equal(blockedWrite.status, 503);
 
     const superAllowedWrite = await requestApi('/api/tasks', {
       method: 'POST',
@@ -1504,7 +1506,7 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const dutaJabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
 
-  // 1. Structured Maintenance Mode fields & Super Admin bypass vs non-Super-Admin HTTP 404 lockdown
+  // 1. Structured Maintenance Mode fields & Super Admin bypass vs non-Super-Admin HTTP 503
   try {
     const maintOn = await requestApi('/api/system/maintenance', {
       method: 'POST',
@@ -1528,9 +1530,12 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
 
     const sysOverview = await requestApi('/api/system/overview', { cookie: superCookie });
     assert.equal(sysOverview.status, 200);
+    assert.equal(sysOverview.json?.version, '4.4.0');
     assert.equal(sysOverview.json?.maintenanceMode, true);
     assert.equal(sysOverview.json?.maintenanceBlockPublic, true);
     assert.equal(sysOverview.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
+    assert.equal((sysOverview.json?.health as Record<string, unknown>)?.kemendikdasmenIntegration, undefined);
+    assert.equal(sysOverview.json?.kemendikdasmenStatus, undefined);
 
     const blockedDuta = await requestApi('/api/lkl', {
       method: 'POST',
@@ -1541,10 +1546,10 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
         provinceCode: '32',
       },
     });
-    assert.equal(blockedDuta.status, 404);
-    assert.equal(blockedDuta.json?.code, 404);
-    assert.equal(blockedDuta.json?.maintenanceMode, undefined);
-    assert.equal(blockedDuta.json?.maintenanceEta, undefined);
+    assert.equal(blockedDuta.status, 503);
+    assert.equal(blockedDuta.json?.code, 503);
+    assert.equal(blockedDuta.json?.maintenanceMode, true);
+    assert.equal(blockedDuta.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
 
     const allowedSuper = await requestApi('/api/tasks', {
       method: 'POST',
@@ -2191,16 +2196,40 @@ test('v4.6.0 Branded Dual-Logo Email, Full Forgot/Reset Password Flow, Strict 40
     assert.ok(enableMaint.json?.maintenanceStartedAt);
     assert.ok(enableMaint.json?.maintenanceStartedBy);
 
-    // Public endpoints return 404 during maintenance
+    // Public endpoints return 503 WITHOUT fabricated Retry-After when eta is omitted
     const pubOverview = await requestApi('/api/public/overview');
-    assert.equal(pubOverview.status, 404);
+    assert.equal(pubOverview.status, 503);
+    assert.equal(pubOverview.retryAfter, null, 'Retry-After must be omitted when no maintenance ETA is configured');
 
-    // Non-Super Admin login blocked with 404 during maintenance
+    // Enabling maintenance with an explicit future ETA emits numeric Retry-After >= 60
+    const futureEta = new Date(Date.now() + 300_000).toISOString();
+    const enableWithEta = await requestApi('/api/system/maintenance', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        enabled: true,
+        confirmed: true,
+        title: 'Pemeliharaan Terjadwal',
+        message: 'Lockdown dengan ETA terukur.',
+        eta: futureEta,
+      },
+    });
+    assert.equal(enableWithEta.status, 200);
+    const pubWithEta = await requestApi('/api/public/overview');
+    assert.equal(pubWithEta.status, 503);
+    assert.ok(pubWithEta.retryAfter && Number(pubWithEta.retryAfter) >= 60, 'Expected numeric Retry-After header when future ETA is set');
+
+    // Super Admin routes stay accessible during maintenance (including email scheduler status & tick)
+    const schedStatusRes = await requestApi('/api/email/scheduler/status', { cookie: superCookie });
+    assert.equal(schedStatusRes.status, 200);
+    assert.equal((schedStatusRes.json?.scheduler as Record<string, unknown>)?.timezone, 'Asia/Jakarta');
+
+    // Non-Super Admin login blocked with 503 during maintenance
     const nonSuperLogin = await requestApi('/api/auth/login', {
       method: 'POST',
       body: { email: 'duta.jabar@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
     });
-    assert.equal(nonSuperLogin.status, 404);
+    assert.equal(nonSuperLogin.status, 503);
 
     // Non-Super Admin on /admin-access portal rejected with 403
     const nonSuperAdminAccess = await requestApi('/api/auth/login', {
@@ -2231,7 +2260,7 @@ test('v4.6.0 Branded Dual-Logo Email, Full Forgot/Reset Password Flow, Strict 40
     assert.equal(saVerify.status, 200);
     assert.equal(saVerify.json?.trustedDeviceRegistered, true);
     const tdCookie = saVerify.cookies.find((c) => c.startsWith('satu_dpbi_demo_td='));
-    const saSession1 = saVerify.cookies.find((c) => c.startsWith('satu_dpbi_demo_session='));
+    const saSession1 = saVerify.cookies.find((c) => c.startsWith('satu_dpbi_demo_sid='));
     assert.ok(tdCookie, 'Expected trusted device cookie on Super Admin OTP verification');
     assert.ok(saSession1, 'Expected session cookie on Super Admin OTP verification');
 
@@ -2244,7 +2273,7 @@ test('v4.6.0 Branded Dual-Logo Email, Full Forgot/Reset Password Flow, Strict 40
     assert.equal(saTrustedLogin.status, 200);
     assert.equal(saTrustedLogin.json?.requiresOtp, false);
     assert.equal(saTrustedLogin.json?.trustedDeviceUsed, true);
-    const saSession2 = saTrustedLogin.cookies.find((c) => c.startsWith('satu_dpbi_demo_session='));
+    const saSession2 = saTrustedLogin.cookies.find((c) => c.startsWith('satu_dpbi_demo_sid='));
     assert.ok(saSession2);
 
     // Inspect and revoke trusted device
@@ -2285,4 +2314,279 @@ test('v4.6.0 Branded Dual-Logo Email, Full Forgot/Reset Password Flow, Strict 40
   assert.equal(pubRestored.status, 200);
 });
 
+test('v4.2.0 QA: SMTP health honesty, Helpdesk 2-way + video magic bytes, Emergency Contacts RBAC, & Two-Person Approval', async () => {
+  const { inspectFileMagicBytes } = await import('./security');
 
+  // 1. MP4 & WebM magic bytes validation
+  const validMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  const validWebm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
+  const fakeMp4 = Buffer.from('NOT_A_VIDEO_PAYLOAD_XYZ');
+  assert.equal(inspectFileMagicBytes(validMp4, 'video/mp4', 'demo.mp4', { allowVideo: true }).valid, true);
+  assert.equal(inspectFileMagicBytes(validWebm, 'video/webm', 'demo.webm', { allowVideo: true }).valid, true);
+  assert.equal(inspectFileMagicBytes(validMp4, 'video/mp4', 'demo.mp4', { allowVideo: false }).valid, false);
+  assert.equal(inspectFileMagicBytes(fakeMp4, 'video/mp4', 'demo.mp4', { allowVideo: true }).valid, false);
+
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+  const wakilCookie = await loginAs('wakil@simulasi.dpbi.or.id');
+  const korwilJabarCookie = await loginAs('korwil.jabar@simulasi.dpbi.or.id');
+  const dutaJabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  // 2. Honest SMTP health status & storage measurement
+  const sysRes = await requestApi('/api/system/overview', { cookie: superCookie });
+  assert.equal(sysRes.status, 200);
+  const sysHealth = sysRes.json?.health as Record<string, unknown>;
+  assert.equal(sysHealth.smtpConfigured, false);
+  assert.equal(sysHealth.smtp, 'belum_dikonfigurasi');
+  assert.equal(typeof sysHealth.openSupportTickets, 'number');
+
+  // 3. Helpdesk 2-way conversation + resolutionNote >= 5 chars + owner PATCH forbidden
+  const createTicket = await requestApi('/api/support-tickets', {
+    method: 'POST',
+    cookie: dutaJabarCookie,
+    body: {
+      title: 'Kendala ekspor PDF lampiran uji QA',
+      category: 'bug_fungsional',
+      priority: 'sedang',
+      pagePath: '/proposal',
+      description: 'Tombol unduh PDF tidak merespons setelah klik dua kali di browser.',
+    },
+  });
+  assert.equal(createTicket.status, 201);
+  const ticketId = String(createTicket.json?.id);
+
+  // Outsider user cannot read another user's ticket conversation
+  const outsiderRead = await requestApi(`/api/support-tickets/${ticketId}/messages`, { cookie: korwilJabarCookie });
+  assert.equal(outsiderRead.status, 403);
+
+  // Admin replies -> transitions to menunggu_informasi_pengguna
+  const adminReply = await requestApi(`/api/support-tickets/${ticketId}/messages`, {
+    method: 'POST',
+    cookie: superCookie,
+    body: { message: 'Mohon informasi versi browser yang digunakan.' },
+  });
+  assert.equal(adminReply.status, 201);
+  assert.equal(adminReply.json?.status, 'menunggu_informasi_pengguna');
+
+  // Reporter replies -> transitions back to menunggu_tindak_lanjut
+  const ownerReply = await requestApi(`/api/support-tickets/${ticketId}/messages`, {
+    method: 'POST',
+    cookie: dutaJabarCookie,
+    body: { message: 'Saya menggunakan Chromium terbaru di desktop.' },
+  });
+  assert.equal(ownerReply.status, 201);
+  assert.equal(ownerReply.json?.status, 'menunggu_tindak_lanjut');
+
+  // Owner cannot PATCH triage status
+  const ownerPatch = await requestApi(`/api/support-tickets/${ticketId}`, {
+    method: 'PATCH',
+    cookie: dutaJabarCookie,
+    body: { status: 'selesai', resolutionNote: 'Tutup sendiri' },
+  });
+  assert.equal(ownerPatch.status, 403);
+
+  // Admin completing ticket without resolutionNote >= 5 chars returns 422
+  const emptyResPatch = await requestApi(`/api/support-tickets/${ticketId}`, {
+    method: 'PATCH',
+    cookie: superCookie,
+    body: { status: 'selesai', resolutionNote: 'ok' },
+  });
+  assert.equal(emptyResPatch.status, 422);
+
+  // Admin completing ticket with valid resolutionNote succeeds
+  const validResPatch = await requestApi(`/api/support-tickets/${ticketId}`, {
+    method: 'PATCH',
+    cookie: superCookie,
+    body: { status: 'selesai', resolutionNote: 'Cache generator PDF telah diperbaiki.' },
+  });
+  assert.equal(validResPatch.status, 200);
+  assert.equal(validResPatch.json?.status, 'selesai');
+
+  // 4. Emergency contacts Korwil RBAC (32 Jabar allowed, 51 Bali rejected with 403)
+  const ecOwn = await requestApi('/api/emergency-contacts', {
+    method: 'POST',
+    cookie: korwilJabarCookie,
+    body: {
+      provinceCode: '32',
+      agencyName: 'UPTD PPA Jawa Barat Uji',
+      serviceType: 'Perlindungan Anak',
+      phone: '112',
+    },
+  });
+  assert.equal(ecOwn.status, 201);
+  const ecOther = await requestApi('/api/emergency-contacts', {
+    method: 'POST',
+    cookie: korwilJabarCookie,
+    body: {
+      provinceCode: '51',
+      agencyName: 'Instansi Bali Ilegal',
+      serviceType: 'Medis',
+      phone: '119',
+    },
+  });
+  assert.equal(ecOther.status, 403);
+  const ecDel = await requestApi(`/api/emergency-contacts/${String(ecOwn.json?.id)}`, {
+    method: 'DELETE',
+    cookie: korwilJabarCookie,
+  });
+  assert.equal(ecDel.status, 200);
+
+  // 5. Two-Person Approval Rule (self-approval blocked with 403, second pimpinan succeeds)
+  const tpaCreate = await requestApi('/api/two-person-approvals', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      actionType: 'role_elevation',
+      targetType: 'user',
+      targetId: 'usr-duta-jateng',
+      targetLabel: 'Sekar Arum Sari',
+      payload: { role: 'duta' },
+      reason: 'Verifikasi konsistensi dua pimpinan untuk uji QA.',
+    },
+  });
+  assert.equal(tpaCreate.status, 201);
+  const tpaId = String(tpaCreate.json?.id);
+
+  const selfApprove = await requestApi(`/api/two-person-approvals/${tpaId}/decide`, {
+    method: 'POST',
+    cookie: superCookie,
+    body: { decision: 'disetujui', decisionNote: 'Self try' },
+  });
+  assert.equal(selfApprove.status, 403);
+
+  const secondApprove = await requestApi(`/api/two-person-approvals/${tpaId}/decide`, {
+    method: 'POST',
+    cookie: wakilCookie,
+    body: { decision: 'disetujui', decisionNote: 'Diverifikasi pimpinan kedua' },
+  });
+  assert.equal(secondApprove.status, 200);
+  assert.equal(secondApprove.json?.status, 'disetujui');
+});
+
+test('v4.4.0 Finalization: DOCX Inspection & Macro Blocking, Health Disk Stats v4.4.0 & Scheduled Email Dispatch', async () => {
+  const { inspectUploadedDocx } = await import('./docPdfService');
+  const JSZip = (await import('jszip')).default;
+
+  // 1. Unit-level DOCX inspector: valid DOCX vs macro-bearing DOCX vs corrupt payload
+  const validZip = new JSZip();
+  validZip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>');
+  validZip.file(
+    'word/document.xml',
+    '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Duta Pelajar Berbudaya Indonesia</w:t></w:r></w:p><w:p><w:r><w:t>Nomor 099/DPBI/SK/XII/2026 ID DPBI-VRF-2026-SK0001</w:t></w:r></w:p></w:body></w:document>'
+  );
+  const validDocxBuf = await validZip.generateAsync({ type: 'nodebuffer' });
+  const docxOk = await inspectUploadedDocx(validDocxBuf, { documentKind: 'surat_keputusan' });
+  assert.equal(docxOk.validFile, true);
+  assert.ok(docxOk.detectedNumbers.includes('099/DPBI/SK/XII/2026'));
+  assert.ok(docxOk.detectedVerificationIds.includes('DPBI-VRF-2026-SK0001'));
+
+  const macroZip = new JSZip();
+  macroZip.file('[Content_Types].xml', '<Types/>');
+  macroZip.file('word/document.xml', '<w:document/>');
+  macroZip.file('word/vbaProject.bin', Buffer.from([0xd0, 0xcf, 0x11, 0xe0]));
+  const macroDocxBuf = await macroZip.generateAsync({ type: 'nodebuffer' });
+  const docxMacro = await inspectUploadedDocx(macroDocxBuf, { documentKind: 'surat_resmi' });
+  assert.equal(docxMacro.validFile, false);
+  assert.ok(docxMacro.reasons.some((r) => r.toLowerCase().includes('makro')));
+
+  const corruptDocx = await inspectUploadedDocx(Buffer.from('NOT_A_ZIP_FILE_AT_ALL_1234567890'), {
+    documentKind: 'surat_resmi',
+  });
+  assert.equal(corruptDocx.validFile, false);
+
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+
+  // 2. System Health reports real disk bytes and version 4.4.0
+  const healthRes = await requestApi('/api/system/overview', { cookie: superCookie });
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.json?.version, '4.4.0');
+  const storageObj = healthRes.json?.storage as Record<string, unknown>;
+  assert.equal(typeof storageObj.diskFreeBytes, 'number');
+  assert.equal(typeof storageObj.diskTotalBytes, 'number');
+  assert.ok(Number(storageObj.diskTotalBytes) > 0);
+
+  // 3. Scheduled Email leaves scheduled state and enters sent logs after scheduler tick
+  const pastDueIso = new Date(Date.now() - 60_000).toISOString();
+  const schedCreate = await requestApi('/api/email/send', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Pengingat Uji Scheduler v4.4.0',
+      subject: 'Uji Penjadwalan Email v4.4.0',
+      bodyText: 'Konten uji otomatis penjadwalan email SATU DPBI v4.4.0.',
+      audienceFilter: { mode: 'single', manualEmails: ['duta.jabar@simulasi.dpbi.or.id'] },
+      actionMode: 'schedule',
+      scheduledAt: pastDueIso,
+    },
+  });
+  assert.equal(schedCreate.status, 201);
+  const schedCmpId = String(schedCreate.json?.campaignId);
+
+  const tickRes = await requestApi('/api/email/scheduler/tick', {
+    method: 'POST',
+    cookie: superCookie,
+  });
+  assert.equal(tickRes.status, 200);
+
+  const emailOv = await requestApi('/api/email/overview', { cookie: superCookie });
+  assert.equal(emailOv.status, 200);
+  const campaigns = (emailOv.json?.campaigns as Array<{ id: string; status: string }>) || [];
+  const logs = (emailOv.json?.logs as Array<{ campaignId: string }>) || [];
+  const processedCmp = campaigns.find((c) => c.id === schedCmpId);
+  assert.ok(processedCmp, 'Scheduled campaign record must remain in history');
+  assert.equal(processedCmp.status, 'terkirim');
+  assert.ok(logs.some((l) => l.campaignId === schedCmpId), 'Sent log entry must be recorded cleanly');
+});
+
+test('v4.4.0 Security Fixes: Cross-site Origin overrides X-Requested-With, Email HTML sanitization, and locked_until enforcement', async () => {
+  const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
+  const dutaCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
+
+  // 1. Forged cross-site Origin MUST be rejected with 403 even with X-Requested-With: SATU-DPBI
+  const csrfCrossSite = await requestApi('/api/system/overview', {
+    method: 'POST',
+    cookie: superCookie,
+    headers: {
+      origin: 'https://evil-attacker.example',
+      'x-requested-with': 'SATU-DPBI',
+    },
+    body: {},
+  });
+  assert.equal(csrfCrossSite.status, 403);
+
+  // 2. Email send sanitizes XSS vectors from bodyHtml before storing in email_campaigns
+  const xssSendRes = await requestApi('/api/email/send', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      title: 'Uji Sanitasi HTML Email',
+      subject: 'Subjek Uji Sanitasi',
+      bodyText: 'Versi teks aman.',
+      bodyHtml: '<p>Salam <strong>Budaya</strong></p><script>alert(99)</script><img src=x onerror=alert(1)><a href="javascript:void(0)">Link</a>',
+      audienceFilter: { mode: 'single', manualEmails: ['duta.jabar@simulasi.dpbi.or.id'] },
+      actionMode: 'schedule',
+      scheduledAt: '2099-08-01T08:00:00.000Z',
+    },
+  });
+  assert.equal(xssSendRes.status, 201, xssSendRes.text);
+  const cmpId = String(xssSendRes.json?.campaignId);
+  const db = getDb();
+  const cmpRow = db.prepare('SELECT body_html FROM email_campaigns WHERE id = ?').get(cmpId) as { body_html: string };
+  assert.equal(/<script|onerror=|javascript:/i.test(cmpRow.body_html || ''), false);
+  assert.ok((cmpRow.body_html || '').includes('<strong>Budaya</strong>'));
+
+  // 3. Account locked_until blocks both active sessions and new logins immediately
+  const lockUntil = new Date(Date.now() + 600_000).toISOString();
+  db.prepare('UPDATE users SET locked_until = ? WHERE email = ?').run(lockUntil, 'duta.jabar@simulasi.dpbi.or.id');
+  try {
+    const lockedSessionRes = await requestApi('/api/auth/me', { cookie: dutaCookie });
+    assert.ok([401, 403].includes(lockedSessionRes.status), `Expected 401 or 403, got ${lockedSessionRes.status}`);
+
+    const lockedLoginRes = await requestApi('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'duta.jabar@simulasi.dpbi.or.id', password: 'Simulasi2026!' },
+    });
+    assert.equal(lockedLoginRes.status, 403);
+  } finally {
+    db.prepare('UPDATE users SET locked_until = NULL WHERE email = ?').run('duta.jabar@simulasi.dpbi.or.id');
+  }
+});

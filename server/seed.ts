@@ -5,6 +5,14 @@ import type { DatabaseSync } from 'node:sqlite';
 import { INDONESIA_PROVINCES } from '../src/lib/provinces';
 import { IS_DEMO_MODE, PRIVATE_STORAGE_DIR } from './db';
 import { hashPassword, sha256 } from './security';
+import {
+  buildVerificationUrl,
+  DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE,
+  DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT,
+  OFFICIAL_ORG_NAME,
+  OFFICIAL_VERIFICATION_FOOTER_TEXT,
+} from '../src/lib/documentVerify';
+import { generateOfficialTemplatePdf, stampSignatureAndQrOnPdf } from './docPdfService';
 
 function createMinimalPdfBuffer(title: string, refNo: string, bodyLine: string): Buffer {
   const safeText = (t: string) => t.replace(/[()\\]/g, '');
@@ -165,7 +173,6 @@ export function ensureSeeded(db: DatabaseSync): void {
     ['storage_quota_mb', process.env.STORAGE_QUOTA_MB || '10240'],
     ['max_pdf_upload_mb', '15'],
     ['max_photo_upload_mb', '5'],
-    ['kemendikdasmen_status', 'nonaktif'],
     ['safeguarding_min_chaperones_u18', '2'],
     ['eval_weight_task', '30'],
     ['eval_weight_timeliness', '25'],
@@ -356,10 +363,12 @@ export function ensureSeeded(db: DatabaseSync): void {
     for (const j of jobs) jStmt.run(...j);
   }
 
-  // Always ensure flagship programs, public header banner, & official email templates exist in both Prod & Demo
+  // Always ensure flagship programs, public header banner, document templates, & official email templates exist in both Prod & Demo
   seedFlagshipPrograms(db, now);
   seedDefaultEmailTemplates(db, now);
   seedDefaultBanners(db, now);
+  seedDocumentTemplates(db, now);
+  bridgeLegacyDocuments(db, now);
 
   // Stop here if NOT in Demo Mode — production starts clean with zero demo accounts!
   if (!IS_DEMO_MODE) return;
@@ -389,6 +398,7 @@ export function ensureSeeded(db: DatabaseSync): void {
     db.prepare("UPDATE lkl_reports SET program_id = 'prog-btc' WHERE id = 'lkl-1' AND program_id IS NULL").run();
     db.prepare("UPDATE lkl_reports SET program_id = 'prog-bms' WHERE id = 'lkl-2' AND program_id IS NULL").run();
     db.prepare("UPDATE tasks SET program_id = 'prog-btc' WHERE id = 'tgs-4' AND program_id IS NULL").run();
+    seedDemoOfficialDocumentsSync(db, now);
     return;
   }
 
@@ -943,6 +953,8 @@ export function ensureSeeded(db: DatabaseSync): void {
   db.prepare("UPDATE lkl_reports SET program_id = 'prog-bms' WHERE id = 'lkl-2'").run();
   db.prepare("UPDATE tasks SET program_id = 'prog-btc' WHERE id = 'tgs-4'").run();
   seedDefaultEmailTemplates(db, now);
+  bridgeLegacyDocuments(db, now);
+  seedDemoOfficialDocumentsSync(db, now);
 }
 
 function seedFlagshipPrograms(db: DatabaseSync, now: string) {
@@ -1028,13 +1040,22 @@ function seedOrgHierarchyPositions(db: DatabaseSync, now: string) {
 }
 
 function wrapOfficialEmailHtml(heading: string, bodyParagraphs: string): string {
-  const appUrl = (process.env.APP_URL || 'https://satu.dpbi.or.id').replace(/\/$/, '');
+  const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
   const logoSatuUrl = `${appUrl}/assets/aistudio/icon-utama_7bb14cc7.png`;
   const logoDpbiUrl = `${appUrl}/assets/aistudio/logotp_bf31c116.png`;
-  const htmlBody = bodyParagraphs
+  const year = new Date().getFullYear();
+  const paragraphs = bodyParagraphs
     .split('\n\n')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const firstParagraph = paragraphs[0]
+    ? `<p style="margin:0 0 12px 0;line-height:1.65;color:#334155;font-size:14px;">${paragraphs[0].replace(/\n/g, '<br/>')}</p>`
+    : '';
+  const remainingHtml = paragraphs
+    .slice(1)
     .map((p) => `<p style="margin:0 0 14px 0;line-height:1.65;color:#334155;font-size:14px;">${p.replace(/\n/g, '<br/>')}</p>`)
     .join('');
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -1042,62 +1063,91 @@ function wrapOfficialEmailHtml(heading: string, bodyParagraphs: string): string 
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${heading}</title>
 </head>
-<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:Inter,'Segoe UI',Arial,sans-serif;">
+<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:'Segoe UI',Inter,Arial,sans-serif;color:#1E293B;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${heading} — Informasi resmi SATU DPBI.</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
     <tr>
-      <td style="background-color:#0F172A;color:#FFFFFF;padding:20px 24px;border-bottom:3px solid #0EA5E9;">
+      <td style="background-color:#0F172A;color:#FFFFFF;padding:22px 24px 18px 24px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="vertical-align:middle;padding-bottom:14px;">
+            <td style="vertical-align:middle;padding-bottom:16px;">
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="40" style="display:block;height:40px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
+                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
                   </td>
                   <td style="vertical-align:middle;">
-                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
+                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="36" style="display:block;height:36px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
                   </td>
                 </tr>
               </table>
             </td>
-            <td style="text-align:right;vertical-align:middle;padding-bottom:14px;">
-              <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
+            <td style="text-align:right;vertical-align:middle;padding-bottom:16px;">
+              <span style="display:inline-block;padding:4px 10px;border-radius:6px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
             </td>
           </tr>
           <tr>
             <td colspan="2" style="vertical-align:top;">
-              <h1 style="margin:0;font-size:18px;line-height:1.35;font-weight:700;color:#FFFFFF;">${heading}</h1>
+              <h1 style="margin:0 0 6px 0;font-size:20px;line-height:1.3;font-weight:700;color:#FFFFFF;">${heading}</h1>
+              <p style="margin:0;font-size:12px;line-height:1.5;color:#94A3B8;">Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia</p>
             </td>
           </tr>
         </table>
       </td>
     </tr>
     <tr>
-      <td style="padding:24px;color:#334155;font-size:14px;line-height:1.65;">${htmlBody}</td>
+      <td style="background-color:#0F172A;padding:0 20px 0 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-top-left-radius:14px;border-top-right-radius:14px;border:1px solid #E2E8F0;border-bottom:none;">
+          <tr>
+            <td style="padding:22px 22px 6px 22px;color:#334155;font-size:14px;line-height:1.65;">
+              ${firstParagraph || '<p style="margin:0;font-size:14px;color:#334155;">Informasi resmi dari sistem SATU DPBI:</p>'}
+            </td>
+          </tr>
+        </table>
+      </td>
     </tr>
     <tr>
-      <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 24px;">
+      <td style="background-color:#F8FAFC;padding:0 20px 22px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-bottom-left-radius:14px;border-bottom-right-radius:14px;border:1px solid #E2E8F0;border-top:none;">
+          <tr>
+            <td style="padding:4px 22px 22px 22px;color:#334155;font-size:14px;line-height:1.65;">
+              ${remainingHtml}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
+                <tr>
+                  <td style="padding:12px 14px;font-size:12px;color:#475569;line-height:1.55;">
+                    <strong style="color:#0F172A;">Referensi:</strong> {{referensi}} &nbsp;·&nbsp; <strong style="color:#0F172A;">Organisasi:</strong> {{nama_organisasi}}
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:14px 0 0 0;font-size:12px;color:#64748B;line-height:1.5;">Jika memerlukan bantuan lebih lanjut, silakan buka portal resmi SATU DPBI melalui tautan berikut: <a href="{{tautan}}" style="color:#0284C7;text-decoration:underline;">{{tautan}}</a></p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color:#0F172A;color:#CBD5E1;padding:20px 24px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="padding-bottom:10px;">
-              <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748B;">Didukung oleh</p>
+            <td style="padding-bottom:12px;">
+              <p style="margin:0 0 8px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;">Didukung oleh</p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:2px;" />
+                    <img src="${logoDpbiUrl}" alt="Logo DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:2px;" />
                   </td>
                   <td style="vertical-align:middle;">
-                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="32" style="display:block;height:32px;width:auto;border-radius:8px;background-color:#FFFFFF;border:1px solid #E2E8F0;padding:3px 7px;" />
+                    <img src="${logoSatuUrl}" alt="Logo SATU DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:3px 7px;" />
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="font-size:11px;color:#64748B;line-height:1.55;">
-              <strong style="color:#0F172A;">SATU DPBI</strong> — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia<br/>
-              Satu Sistem, Satu Data, Satu Koordinasi · <a href="${appUrl}" style="color:#0EA5E9;text-decoration:none;">${appUrl}</a>
+            <td style="font-size:11px;color:#94A3B8;line-height:1.6;">
+              <strong style="color:#FFFFFF;">SATU DPBI</strong> — Duta Pelajar Berbudaya Indonesia<br/>
+              Berbudaya, Bergerak, dan Berdampak Untuk Negeri · &copy; ${year} Duta Pelajar Berbudaya Indonesia.<br/>
+              <span style="color:#64748B;">Email ini dikirim otomatis oleh sistem SATU DPBI. Demi keamanan akun, jangan pernah membagikan kata sandi, kode OTP, atau tautan aktivasi pribadi kepada siapa pun.</span>
             </td>
           </tr>
         </table>
@@ -1386,6 +1436,63 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
       '[SATU DPBI] Pembaruan Status Pemeliharaan Sistem ({{tanggal}})',
       'Yth. {{nama}},\n\nStatus Mode Pemeliharaan portal SATU DPBI telah diperbarui pada {{tanggal}} oleh {{nama_pemeriksa}}.\nCatatan: {{catatan_pemeriksa}}\n\nAkses kendali pengelola melalui: {{tautan}}',
     ],
+
+    // 7. Pusat Dokumen Resmi, Verifikasi & Pengingat Akun Tidak Aktif (11)
+    [
+      'etpl-doc-1', 'dokumen_pengajuan_diterima', 'Konfirmasi Pengajuan Verifikasi Dokumen Diterima', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Pengajuan Verifikasi Dokumen {{referensi}} Diterima',
+      'Yth. {{nama}},\n\nPengajuan dokumen resmi ({{referensi}}) atas nama unit {{provinsi}} telah diterima oleh sistem pada {{tanggal}} dan kini menunggu pemeriksaan Super Admin.\nPantau status pengajuan pada:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-2', 'dokumen_perlu_revisi', 'Permintaan Revisi Dokumen Resmi', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Dokumen {{referensi}} Memerlukan Perbaikan',
+      'Yth. {{nama}},\n\nPemeriksaan atas pengajuan dokumen {{referensi}} oleh {{nama_pemeriksa}} pada {{tanggal}} memerlukan revisi sebelum dapat diterbitkan.\nCatatan pemeriksa: {{catatan_pemeriksa}}\n\nSilakan perbarui dokumen melalui:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-3', 'dokumen_disetujui_resmi', 'Pemberitahuan Dokumen Resmi Disetujui & Ditandatangani', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Dokumen {{nomor_dokumen}} Resmi Disetujui (TTE Internal)',
+      'Yth. {{nama}},\n\nDokumen bernomor {{nomor_dokumen}} telah disetujui oleh Super Admin ({{nama_pemeriksa}}) dan ditandai dengan Tanda Tangan Elektronik Internal SATU DPBI pada {{tanggal}}.\nTautan verifikasi publik: {{tautan}}\nAkses berkas resmi: {{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-4', 'dokumen_ditolak', 'Pemberitahuan Penolakan Pengajuan Dokumen', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Pengajuan Dokumen {{referensi}} Ditolak',
+      'Yth. {{nama}},\n\nPengajuan dokumen {{referensi}} belum dapat disetujui untuk diterbitkan pada {{tanggal}}.\nAlasan keputusan {{nama_pemeriksa}}: {{catatan_pemeriksa}}\n\nLihat detail catatan di:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-5', 'dokumen_diterbitkan', 'Pemberitahuan Penerbitan & Aktivasi Verifikasi Publik Dokumen', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Dokumen {{nomor_dokumen}} Terbit & Aktif di Portal Verifikasi',
+      'Yth. {{nama}},\n\nDokumen resmi bernomor {{nomor_dokumen}} kini berstatus DITERBITKAN pada {{tanggal}} dengan QR Code tersemat.\nPortal Verifikasi Digital DPBI: {{tautan}}\nUnduh dokumen di Pusat Dokumen:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-6', 'dokumen_dicabut_resmi', 'Pemberitahuan Pencabutan Dokumen Resmi Organisasi', 'Dokumen & Verifikasi',
+      '[PENTING SATU DPBI] Dokumen {{nomor_dokumen}} Resmi Dicabut',
+      'Yth. {{nama}},\n\nDokumen bernomor {{nomor_dokumen}} telah DICABUT secara resmi oleh Super Admin ({{nama_pemeriksa}}) pada {{tanggal}} dan tidak lagi berlaku.\nKeterangan resmi: {{catatan_pemeriksa}}\n\nPeriksa status pada halaman verifikasi:\n{{tautan}}',
+    ],
+    [
+      'etpl-doc-7', 'sertifikat_tersedia', 'Pemberitahuan Sertifikat Resmi DPBI Tersedia', 'Dokumen & Verifikasi',
+      '[SATU DPBI] Sertifikat Resmi {{nomor_dokumen}} Sudah Tersedia',
+      'Selamat {{nama}},\n\nSertifikat resmi DPBI Anda bernomor {{nomor_dokumen}} untuk program {{nama_program}} telah diterbitkan pada {{tanggal}}.\nAnda dapat memverifikasi keasliannya di {{tautan}} atau mengunduhnya melalui:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-doc-8', 'persetujuan_menunggu_tindakan', 'Antrean Persetujuan Dokumen Menunggu Tindakan Super Admin', 'Dokumen & Verifikasi',
+      '[Tindakan Diperlukan] Dokumen {{referensi}} Menunggu Persetujuan Super Admin',
+      'Yth. {{nama}},\n\nTerdapat pengajuan dokumen baru ({{referensi}}) yang menunggu peninjauan penuh, persetujuan, dan penandaan TTE Internal oleh Super Admin pada {{tanggal}}.\nBuka antrean persetujuan:\n{{tautan_dokumen}}',
+    ],
+    [
+      'etpl-inact-7', 'pengingat_tidak_aktif_7', 'Pengingat Hangat Akun Tidak Aktif (7 Hari)', 'Pengingat Aktivitas',
+      '[SATU DPBI] Tetap Terhubung Bersama Gerakan Pelajar Berbudaya',
+      'Halo {{nama}},\n\nSudah 7 hari sejak Anda terakhir masuk ke portal {{nama_organisasi}} ({{jabatan}} — {{provinsi}}).\nSaat ini terdapat agenda koordinasi wilayah serta dokumen resmi terbaru yang dapat Anda tinjau bersama tim.\n\nMasuk kembali ke SATU DPBI melalui tautan aman berikut:\n{{tautan}}\n\nAnda dapat mengatur preferensi notifikasi pengingat berkala di menu Pengaturan Akun.',
+    ],
+    [
+      'etpl-inact-14', 'pengingat_tidak_aktif_14', 'Pengingat Agenda & Pembaruan Tugas (14 Hari Tidak Aktif)', 'Pengingat Aktivitas',
+      '[SATU DPBI] Pembaruan Agenda & Tugas Wilayah Menunggu Anda — {{nama}}',
+      'Yth. {{nama}} ({{jabatan}} — {{provinsi}}),\n\nKami mencatat Anda belum mengakses portal SATU DPBI selama 14 hari terakhir.\nMohon luangkan waktu sejenak untuk memeriksa penugasan, pengumuman organisasi, maupun laporan kegiatan terbaru pada portal.\n\nAkses SATU DPBI sekarang:\n{{tautan}}\n\nJika mengalami kendala masuk akun, silakan hubungi Sekretariat Nasional.',
+    ],
+    [
+      'etpl-inact-30', 'pengingat_tidak_aktif_30', 'Pengingat Aktivitas Bulanan & Kesiapan Akses Akun (30 Hari)', 'Pengingat Aktivitas',
+      '[SATU DPBI] Kami Merindukan Kontribusi Anda — Periksa Status Akun {{nama}}',
+      'Yth. {{nama}} ({{jabatan}} — {{provinsi}}, {{angkatan}}),\n\nSelama 30 hari terakhir akun Anda belum tercatat melakukan login di portal SATU DPBI.\nPastikan koordinasi wilayah, berkas keanggotaan, dan dokumen penting Anda tetap terpantau dengan baik.\n\nSilakan masuk kembali melalui portal resmi:\n{{tautan}}\n\nAtur preferensi email Anda kapan saja di menu Pengaturan Akun.',
+    ],
   ];
 
   const insStmt = db.prepare(
@@ -1452,4 +1559,683 @@ function seedDefaultBanners(db: DatabaseSync, now: string) {
     now
   );
 }
+
+function seedDocumentTemplates(db: DatabaseSync, now: string) {
+  const portraitPlacement = JSON.stringify(DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT);
+  const landscapePlacement = JSON.stringify(DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE);
+
+  const items: [
+    string,
+    string,
+    string,
+    string,
+    'portrait' | 'landscape',
+    string,
+    string,
+    string[],
+    string
+  ][] = [
+    [
+      'dtpl-sk-1',
+      'TPL-SK',
+      'surat_keputusan',
+      'Surat Keputusan (SK) Pengangkatan & Penetapan',
+      'portrait',
+      'SURAT KEPUTUSAN PENGURUS NASIONAL',
+      'Menimbang:\na. Bahwa dalam rangka kelancaran tata kelola organisasi {{nama_organisasi}}, dipandang perlu menetapkan keputusan resmi.\n\nMemutuskan & Menetapkan:\nPertama: Menetapkan {{penerima}} ({{unit_wilayah}}) sesuai ketentuan masa bakti {{angkatan}}.\nKedua: Keputusan ini berlaku sejak tanggal ditetapkan hingga {{masa_berlaku}}.',
+      ['penerima', 'unit_wilayah', 'angkatan', 'masa_berlaku', 'nama_organisasi'],
+      '[NNN]/DPBI/SK/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-und-1',
+      'TPL-UND',
+      'surat_undangan',
+      'Surat Undangan Rapat / Kegiatan Resmi',
+      'portrait',
+      'SURAT UNDANGAN RESMI',
+      'Dengan hormat,\nSehubungan dengan agenda {{perihal}} yang diselenggarakan oleh {{unit_wilayah}}, kami mengundang {{penerima}} untuk berkenan hadir dalam kegiatan tersebut.\n\nDemikian surat undangan ini disampaikan. Atas perhatian dan kehadirannya kami ucapkan terima kasih.',
+      ['perihal', 'unit_wilayah', 'penerima'],
+      '[NNN]/DPBI/UND/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-ks-1',
+      'TPL-KS',
+      'surat_kerja_sama',
+      'Surat Kerja Sama & Kemitraan Lembaga',
+      'portrait',
+      'SURAT KERJA SAMA LEMBAGA',
+      'Yang bertanda tangan di bawah ini mewakili {{nama_organisasi}} ({{unit_wilayah}}) menyampaikan kesepakatan kerja sama dengan {{penerima}} perihal {{perihal}} hingga {{masa_berlaku}} berdasarkan prinsip saling mendukung dan perlindungan pelajar.',
+      ['nama_organisasi', 'unit_wilayah', 'penerima', 'perihal', 'masa_berlaku'],
+      '[NNN]/DPBI/KS/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-ket-1',
+      'TPL-KET',
+      'surat_keterangan',
+      'Surat Keterangan Aktif / Keanggotaan DPBI',
+      'portrait',
+      'SURAT KETERANGAN RESMI',
+      'Sekretariat Nasional {{nama_organisasi}} menerangkan dengan sebenarnya bahwa {{penerima}} tercatat sebagai anggota/pengurus aktif pada {{unit_wilayah}} periode {{angkatan}} dan memiliki rekam administratif yang sah hingga {{masa_berlaku}}.',
+      ['nama_organisasi', 'penerima', 'unit_wilayah', 'angkatan', 'masa_berlaku'],
+      '[NNN]/DPBI/KET/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-pm-1',
+      'TPL-PM',
+      'surat_permohonan',
+      'Surat Permohonan Izin / Narasumber / Sosialisasi',
+      'portrait',
+      'SURAT PERMOHONAN RESMI',
+      'Kepada Yth. {{penerima}},\n\nMelalui surat ini, {{unit_wilayah}} {{nama_organisasi}} mengajukan permohonan terkait {{perihal}} demi mendukung program pembinaan pelajar berbudaya di Indonesia.',
+      ['penerima', 'unit_wilayah', 'nama_organisasi', 'perihal'],
+      '[NNN]/DPBI/PM-[SUBKODE]/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-st-1',
+      'TPL-ST',
+      'surat_tugas',
+      'Surat Tugas Delegasi / Pendampingan Resmi',
+      'portrait',
+      'SURAT TUGAS RESMI',
+      'Pimpinan {{nama_organisasi}} menugaskan {{penerima}} pada unit {{unit_wilayah}} ({{angkatan}}) untuk melaksanakan tugas organisasi secara penuh tanggung jawab hingga {{masa_berlaku}} dan menyampaikan laporan pelaksanaan.',
+      ['nama_organisasi', 'penerima', 'unit_wilayah', 'angkatan', 'masa_berlaku'],
+      '[NNN]/DPBI/ST/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-ba-1',
+      'TPL-BA',
+      'berita_acara',
+      'Berita Acara Kegiatan / Serah Terima Jabatan',
+      'portrait',
+      'BERITA ACARA RESMI',
+      'Pada hari ini telah dilangsungkan pencatatan resmi mengenai {{perihal}} di lingkungan {{unit_wilayah}} ({{angkatan}}). Berita acara ini disahkan sebagai dokumen autentik organisasi {{nama_organisasi}}.',
+      ['perihal', 'unit_wilayah', 'angkatan', 'nama_organisasi'],
+      '[NNN]/DPBI/BA/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-edr-1',
+      'TPL-EDR',
+      'surat_edaran',
+      'Surat Edaran Kebijakan Nasional / Wilayah',
+      'portrait',
+      'SURAT EDARAN RESMI',
+      'Kepada seluruh personel {{unit_wilayah}} ({{angkatan}}),\nSehubungan dengan {{perihal}}, seluruh jajaran diminta mematuhi pedoman operasional resmi {{nama_organisasi}} terhitung sejak tanggal penetapan hingga {{masa_berlaku}}.',
+      ['unit_wilayah', 'angkatan', 'perihal', 'nama_organisasi', 'masa_berlaku'],
+      '[NNN]/DPBI/EDR/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-pro-1',
+      'TPL-PRO',
+      'proposal',
+      'Proposal Program / Kegiatan Resmi DPBI',
+      'portrait',
+      'LEMBAR PENGESAHAN PROPOSAL KEGIATAN',
+      'Judul Kegiatan / Perihal: {{perihal}}\nPengusul / Unit: {{unit_wilayah}} ({{angkatan}})\n\nProposal ini memuat latar belakang, tujuan terukur, rencana keselamatan peserta (safeguarding), serta rancangan pelaporan kegiatan lapangan sesuai standar {{nama_organisasi}}.',
+      ['perihal', 'unit_wilayah', 'angkatan', 'nama_organisasi'],
+      '[NNN]/DPBI/PRO-[KEGIATAN]/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-sert-pk',
+      'TPL-SERT-PK',
+      'sertifikat',
+      'Sertifikat Pengukuhan & Kelulusan Duta (PK)',
+      'landscape',
+      'SERTIFIKAT PENGUKUHAN DUTA PELAJAR BERBUDAYA',
+      'Telah menyelesaikan rangkaian pembekalan, pengabdian, dan pelaporan kegiatan Duta Pelajar Berbudaya Indonesia pada {{unit_wilayah}} periode {{angkatan}} dengan dedikasi tinggi.',
+      ['penerima', 'unit_wilayah', 'angkatan'],
+      'DPBI/SERT/PK/[BATCH]/[TAHUN]/[NNN]',
+    ],
+    [
+      'dtpl-sert-pg',
+      'TPL-SERT-PG',
+      'sertifikat',
+      'Sertifikat Penghargaan Khusus / Narasumber (PG)',
+      'landscape',
+      'SERTIFIKAT PENGHARGAAN KHUSUS',
+      'Atas kontribusi, dukungan, dan kepeloporan inspiratif dalam pengembangan budaya pelajar Nusantara bersama {{nama_organisasi}} ({{unit_wilayah}} — {{angkatan}}).',
+      ['penerima', 'nama_organisasi', 'unit_wilayah', 'angkatan'],
+      'DPBI/SERT/PG/[BATCH]/[TAHUN]/[NNN]',
+    ],
+    [
+      'dtpl-sert-pt',
+      'TPL-SERT-PT',
+      'sertifikat',
+      'Sertifikat Partisipasi / Peserta Kegiatan (PT)',
+      'landscape',
+      'SERTIFIKAT PARTISIPASI RESMI',
+      'Telah berpartisipasi aktif dalam kegiatan resmi {{nama_organisasi}} wilayah {{unit_wilayah}} ({{angkatan}}) sebagai wujud komitmen pelajar berbudaya.',
+      ['penerima', 'nama_organisasi', 'unit_wilayah', 'angkatan'],
+      'DPBI/SERT/PT/[BATCH]/[TAHUN]/[NNN]',
+    ],
+  ];
+
+  const stmt = db.prepare(
+    `INSERT OR IGNORE INTO document_templates
+     (id, code, document_kind, name, version, orientation, page_size, letterhead_title, letterhead_subtitle, body_template, footer_text, placeholders_json, default_placement_json, numbering_rule, is_active, created_by, created_at)
+     VALUES (?, ?, ?, ?, 1, ?, 'A4', ?, 'DUTA PELAJAR BERBUDAYA INDONESIA (DPBI)', ?, ?, ?, ?, ?, 1, 'Sekretariat Nasional', ?)`
+  );
+
+  for (const [id, code, kind, name, ori, lh, body, phs, rule] of items) {
+    stmt.run(
+      id,
+      code,
+      kind,
+      name,
+      ori,
+      lh,
+      body,
+      OFFICIAL_VERIFICATION_FOOTER_TEXT,
+      JSON.stringify(phs),
+      ori === 'landscape' ? landscapePlacement : portraitPlacement,
+      rule,
+      now
+    );
+  }
+}
+
+function bridgeLegacyDocuments(db: DatabaseSync, now: string) {
+  const legacyDocs = db
+    .prepare('SELECT * FROM documents WHERE soft_deleted_at IS NULL')
+    .all() as Record<string, unknown>[];
+
+  for (const d of legacyDocs) {
+    const legId = String(d.id);
+    const exists = db
+      .prepare('SELECT id FROM official_documents WHERE legacy_document_id = ? OR document_number = ? LIMIT 1')
+      .get(legId, String(d.document_number));
+    if (exists) continue;
+
+    const verId = `DPBI-VRF-LEG-${legId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}`;
+    const docId = `odoc-leg-${legId}`;
+    const cat = String(d.category || '').toUpperCase();
+    const kind = cat === 'SK' ? 'surat_keputusan' : cat === 'SERTIFIKAT' ? 'sertifikat' : 'surat_resmi';
+    const typeCode = cat === 'SK' ? 'SK' : cat === 'SERTIFIKAT' ? 'PK' : 'INT';
+
+    let fileHash: string | null = null;
+    const fileId = d.file_id ? String(d.file_id) : null;
+    if (fileId) {
+      const sf = db.prepare('SELECT checksum_sha256 FROM stored_files WHERE id = ?').get(fileId) as
+        | { checksum_sha256: string }
+        | undefined;
+      fileHash = sf?.checksum_sha256 ?? null;
+    }
+
+    const isIssued = String(d.status) === 'berlaku';
+    const isRevoked = String(d.status) === 'dicabut';
+    const lifecycle = isRevoked ? 'dicabut' : isIssued ? 'diterbitkan' : 'kedaluwarsa';
+
+    db.prepare(
+      `INSERT OR IGNORE INTO official_documents (
+        id, verification_id, document_number, legacy_document_id, document_kind, type_code, activity_code,
+        title, subject, description, issued_date, expires_at, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
+        unit_or_region, province_code, recipient_name, batch_code, template_id, template_version, status, current_version,
+        active_file_id, active_file_name, active_file_sha256, final_file_id, final_file_name, final_pdf_sha256,
+        signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
+        public_preview_allowed, private_scope, issued_at, approved_at, signed_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'usr-sekretariat', ?, 'usr-super', ?, 'Sekretariat Nasional / Pimpinan', 'Nasional', NULL, ?, 'A3', NULL, 1, ?, 1, ?, ?, ?, ?, ?, ?, 'internal_approval', ?, 'Lolos pemeriksaan otomatis', ?, 1, 'organisasi', ?, ?, ?, ?, ?)`
+    ).run(
+      docId,
+      verId,
+      String(d.document_number),
+      legId,
+      kind,
+      typeCode,
+      String(d.title),
+      String(d.category || ''),
+      String(d.notes || ''),
+      String(d.issued_date || now.slice(0, 10)),
+      d.expires_at ? String(d.expires_at) : null,
+      String(d.issuer_name || 'Sekretariat Nasional'),
+      String(d.issuer_name || 'Sekretariat Nasional'),
+      String(d.owner_name || ''),
+      lifecycle,
+      fileId,
+      d.file_name ? String(d.file_name) : null,
+      fileHash,
+      isIssued ? fileId : null,
+      isIssued && d.file_name ? String(d.file_name) : null,
+      isIssued ? fileHash : null,
+      JSON.stringify(DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT),
+      JSON.stringify({ validFile: true, status: 'Lolos pemeriksaan otomatis', isIndicatorOnly: true, reasons: [] }),
+      isIssued ? now : null,
+      isIssued ? now : null,
+      isIssued ? now : null,
+      String(d.created_at || now),
+      now
+    );
+
+    db.prepare(
+      `INSERT OR IGNORE INTO document_verifications
+       (id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, check_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      `dv-${docId}`,
+      docId,
+      verId,
+      String(d.document_number),
+      buildVerificationUrl(verId),
+      fileHash,
+      lifecycle === 'diterbitkan' || lifecycle === 'dicabut' ? 1 : 0,
+      now,
+      now
+    );
+  }
+}
+
+function seedDemoOfficialDocumentsSync(db: DatabaseSync, now: string) {
+  const existingCount = (
+    db.prepare("SELECT COUNT(*) AS c FROM official_documents WHERE id LIKE 'odoc-demo-%'").get() as { c: number }
+  ).c;
+  if (existingCount > 0) return;
+
+  const year = 2026;
+  db.prepare(
+    `INSERT OR IGNORE INTO document_number_sequences (category_key, period_key, last_seq, updated_at) VALUES (?, ?, ?, ?)`
+  ).run('SURAT', String(year), 2, now);
+  db.prepare(
+    `INSERT OR IGNORE INTO document_number_sequences (category_key, period_key, last_seq, updated_at) VALUES (?, ?, ?, ?)`
+  ).run('PROPOSAL', String(year), 1, now);
+  db.prepare(
+    `INSERT OR IGNORE INTO document_number_sequences (category_key, period_key, last_seq, updated_at) VALUES (?, ?, ?, ?)`
+  ).run('SERT-PK-A1', String(year), 1, now);
+
+  const docsSpec = [
+    {
+      id: 'odoc-demo-sk1',
+      verId: 'DPBI-VRF-2026-SK0001',
+      num: '001/DPBI/SK/VIII/2026',
+      kind: 'surat_keputusan',
+      typeCode: 'SK',
+      actCode: null,
+      title: 'SK Pengukuhan Duta & Pengurus Wilayah Angkatan III Tahun 2026',
+      subject: 'Pengukuhan Resmi Angkatan III',
+      desc: 'Surat Keputusan resmi pengangkatan dan penetapan Duta Pelajar Berbudaya Indonesia Angkatan III.',
+      issuedDate: '2026-08-17',
+      expiresAt: '2027-08-17',
+      issuerId: 'usr-sekretariat',
+      issuerName: 'Fajar Ramadhan (Simulasi)',
+      signerId: 'usr-super',
+      signerName: 'Raden Bagus Prasetyo (Simulasi)',
+      signerTitle: 'Ketua Umum / Super Admin SATU DPBI',
+      unit: 'Sekretariat Nasional',
+      prov: '31',
+      recipient: 'Pengurus Nasional, Koordinator Wilayah & Duta Angkatan III',
+      batchCode: 'A3',
+      tplId: 'dtpl-sk-1',
+      status: 'diterbitkan',
+      revPublic: null,
+      revInternal: null,
+    },
+    {
+      id: 'odoc-demo-cert1',
+      verId: 'DPBI-VRF-2026-CRT001',
+      num: 'DPBI/SERT/PK/A1/2026/001',
+      kind: 'sertifikat',
+      typeCode: 'PK',
+      actCode: null,
+      title: 'Sertifikat Pengukuhan Duta — Raka Pratama (Jawa Barat)',
+      subject: 'Penghargaan Pengukuhan Angkatan III',
+      desc: 'Sertifikat pengukuhan resmi Duta Pelajar Berbudaya Indonesia Provinsi Jawa Barat.',
+      issuedDate: '2026-08-20',
+      expiresAt: null,
+      issuerId: 'usr-sekretariat',
+      issuerName: 'Fajar Ramadhan (Simulasi)',
+      signerId: 'usr-super',
+      signerName: 'Raden Bagus Prasetyo (Simulasi)',
+      signerTitle: 'Ketua Umum DPBI',
+      unit: 'Jawa Barat',
+      prov: '32',
+      recipient: 'Raka Pratama (Simulasi)',
+      batchCode: 'A1',
+      tplId: 'dtpl-sert-pk',
+      status: 'diterbitkan',
+      revPublic: null,
+      revInternal: null,
+    },
+    {
+      id: 'odoc-demo-pro1',
+      verId: 'DPBI-VRF-2026-PRO001',
+      num: '001/DPBI/PRO-FPBI/VIII/2026',
+      kind: 'proposal',
+      typeCode: 'PRO',
+      actCode: 'PRO-FPBI',
+      title: 'Proposal Festival Pelajar Berbudaya Indonesia (FPBI) Nusantara',
+      subject: 'Festival Pelajar Berbudaya Indonesia 2026',
+      desc: 'Proposal resmi penyelenggaraan puncak Festival Pelajar Berbudaya Indonesia.',
+      issuedDate: '2026-08-22',
+      expiresAt: null,
+      issuerId: 'usr-pengurus',
+      issuerName: 'Niken Larasati (Simulasi)',
+      signerId: 'usr-super',
+      signerName: 'Raden Bagus Prasetyo (Simulasi)',
+      signerTitle: 'Super Admin SATU DPBI',
+      unit: 'Bidang Pendidikan & Kebudayaan',
+      prov: '34',
+      recipient: 'Panitia Nasional FPBI 2026',
+      batchCode: 'A3',
+      tplId: 'dtpl-pro-1',
+      status: 'diterbitkan',
+      revPublic: null,
+      revInternal: null,
+    },
+    {
+      id: 'odoc-demo-pending1',
+      verId: 'DPBI-VRF-2026-PND001',
+      num: null,
+      kind: 'surat_tugas',
+      typeCode: 'ST',
+      actCode: null,
+      title: 'Surat Tugas Delegasi Kunjungan Sekolah Jawa Barat',
+      subject: 'Penugasan Sosialisasi Budaya Masuk Sekolah',
+      desc: 'Pengajuan surat tugas resmi delegasi tim Jawa Barat menunggu persetujuan Super Admin.',
+      issuedDate: '2026-09-05',
+      expiresAt: '2026-12-30',
+      issuerId: 'usr-korwil-jabar',
+      issuerName: 'Siti Nurhaliza Putri (Simulasi)',
+      signerId: 'usr-super',
+      signerName: 'Raden Bagus Prasetyo (Simulasi)',
+      signerTitle: 'Super Admin SATU DPBI',
+      unit: 'Koordinator Wilayah Jawa Barat',
+      prov: '32',
+      recipient: 'Raka Pratama & Tim Jawa Barat',
+      batchCode: 'A3',
+      tplId: 'dtpl-st-1',
+      status: 'menunggu_persetujuan_super_admin',
+      revPublic: null,
+      revInternal: null,
+    },
+    {
+      id: 'odoc-demo-revoked1',
+      verId: 'DPBI-VRF-2026-REV001',
+      num: '002/DPBI/SK/VIII/2026',
+      kind: 'surat_keputusan',
+      typeCode: 'SK',
+      actCode: null,
+      title: 'SK Penunjukan Panitia Sementara (Telah Diganti SK Baru)',
+      subject: 'SK Panitia Sementara',
+      desc: 'Dokumen ini telah dicabut secara resmi dan digantikan oleh keputusan terbaru.',
+      issuedDate: '2026-08-18',
+      expiresAt: null,
+      issuerId: 'usr-sekretariat',
+      issuerName: 'Fajar Ramadhan (Simulasi)',
+      signerId: 'usr-super',
+      signerName: 'Raden Bagus Prasetyo (Simulasi)',
+      signerTitle: 'Super Admin SATU DPBI',
+      unit: 'Sekretariat Nasional',
+      prov: '31',
+      recipient: 'Tim Panitia Ad-Hoc',
+      batchCode: 'A3',
+      tplId: 'dtpl-sk-1',
+      status: 'dicabut',
+      revPublic: 'Dicabut secara administratif karena pembaruan susunan panitia resmi.',
+      revInternal: 'Diganti melalui restrukturisasi tim per 25 Agustus 2026.',
+    },
+  ];
+
+  for (const spec of docsSpec) {
+    const pdf = saveSeedPdf(
+      db,
+      spec.title,
+      spec.num || spec.verId,
+      spec.desc,
+      'dokumen_resmi',
+      spec.issuerId
+    );
+    const pdfHashRow = db
+      .prepare('SELECT checksum_sha256 FROM stored_files WHERE id = ?')
+      .get(pdf.fileId) as { checksum_sha256: string };
+    const isIssuedOrRevoked = spec.status === 'diterbitkan' || spec.status === 'dicabut';
+    const placement =
+      spec.kind === 'sertifikat'
+        ? DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE
+        : DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT;
+
+    db.prepare(
+      `INSERT OR IGNORE INTO official_documents (
+        id, verification_id, document_number, legacy_document_id, document_kind, type_code, activity_code,
+        title, subject, description, issued_date, expires_at, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
+        unit_or_region, province_code, recipient_name, batch_code, template_id, template_version, status, current_version,
+        active_file_id, active_file_name, active_file_sha256, final_file_id, final_file_name, final_pdf_sha256,
+        signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
+        public_preview_allowed, private_scope, owner_user_id, submitted_at, approved_by_id, approved_by_name, approved_at, signed_at, issued_at,
+        revoked_by_id, revoked_by_name, revoked_at, revocation_reason_public, revocation_reason_internal, created_at, updated_at
+      ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, ?, ?, ?, ?, 'satu_dpbi_internal_tte', ?, 'Lolos pemeriksaan otomatis', ?, 1, 'organisasi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      spec.id,
+      spec.verId,
+      spec.num,
+      spec.kind,
+      spec.typeCode,
+      spec.actCode,
+      spec.title,
+      spec.subject,
+      spec.desc,
+      spec.issuedDate,
+      spec.expiresAt,
+      spec.issuerId,
+      spec.issuerName,
+      spec.signerId,
+      spec.signerName,
+      spec.signerTitle,
+      spec.unit,
+      spec.prov,
+      spec.recipient,
+      spec.batchCode,
+      spec.tplId,
+      spec.status,
+      pdf.fileId,
+      pdf.fileName,
+      pdfHashRow.checksum_sha256,
+      isIssuedOrRevoked ? pdf.fileId : null,
+      isIssuedOrRevoked ? pdf.fileName : null,
+      isIssuedOrRevoked ? pdfHashRow.checksum_sha256 : null,
+      JSON.stringify(placement),
+      JSON.stringify({
+        validFile: true,
+        status: 'Lolos pemeriksaan otomatis',
+        isIndicatorOnly: true,
+        pageCount: 1,
+        orientation: spec.kind === 'sertifikat' ? 'landscape' : 'portrait',
+        reasons: [],
+      }),
+      spec.issuerId,
+      now,
+      isIssuedOrRevoked ? 'usr-super' : null,
+      isIssuedOrRevoked ? 'Raden Bagus Prasetyo (Simulasi)' : null,
+      isIssuedOrRevoked ? now : null,
+      isIssuedOrRevoked ? now : null,
+      isIssuedOrRevoked ? now : null,
+      spec.status === 'dicabut' ? 'usr-super' : null,
+      spec.status === 'dicabut' ? 'Raden Bagus Prasetyo (Simulasi)' : null,
+      spec.status === 'dicabut' ? now : null,
+      spec.revPublic,
+      spec.revInternal,
+      now,
+      now
+    );
+
+    db.prepare(
+      `INSERT OR IGNORE INTO document_versions
+       (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
+       VALUES (?, ?, 1, ?, ?, ?, ?, 'Lolos pemeriksaan otomatis', '{}', 'Versi awal resmi', ?, ?, ?)`
+    ).run(
+      `dver-${spec.id}`,
+      spec.id,
+      pdf.fileId,
+      pdf.fileName,
+      pdfHashRow.checksum_sha256,
+      isIssuedOrRevoked ? 1 : 0,
+      spec.issuerId,
+      spec.issuerName,
+      now
+    );
+
+    db.prepare(
+      `INSERT OR IGNORE INTO document_verifications
+       (id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, check_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      `dverif-${spec.id}`,
+      spec.id,
+      spec.verId,
+      spec.num,
+      buildVerificationUrl(spec.verId),
+      isIssuedOrRevoked ? pdfHashRow.checksum_sha256 : null,
+      isIssuedOrRevoked ? 1 : 0,
+      now,
+      now
+    );
+
+    if (isIssuedOrRevoked) {
+      db.prepare(
+        `INSERT OR IGNORE INTO document_signatures
+         (id, document_id, version_number, signer_user_id, signer_name, signer_title, trust_level, provider_code, provider_ref, placement_json, document_hash_sha256, reauth_verified, signed_at, created_at)
+         VALUES (?, ?, 1, 'usr-super', ?, ?, 'satu_dpbi_internal_tte', 'satu_dpbi_internal', ?, ?, ?, 1, ?, ?)`
+      ).run(
+        `dsig-${spec.id}`,
+        spec.id,
+        spec.signerName,
+        spec.signerTitle,
+        `SATU-TTE-${spec.verId}`,
+        JSON.stringify(placement),
+        pdfHashRow.checksum_sha256,
+        now,
+        now
+      );
+    }
+
+    db.prepare(
+      `INSERT OR IGNORE INTO document_audit_logs
+       (id, document_id, batch_id, action, from_status, to_status, version_number, actor_user_id, actor_name, actor_role, note, metadata_json, created_at)
+       VALUES (?, ?, NULL, ?, NULL, ?, 1, ?, ?, 'super_admin', ?, '{}', ?)`
+    ).run(
+      `daud-${spec.id}`,
+      spec.id,
+      spec.status === 'dicabut'
+        ? 'REVOKE_OFFICIAL_DOCUMENT'
+        : isIssuedOrRevoked
+        ? 'ISSUE_AND_SIGN_DOCUMENT'
+        : 'SUBMIT_FOR_APPROVAL',
+      spec.status,
+      spec.issuerId,
+      spec.issuerName,
+      spec.desc,
+      now
+    );
+  }
+
+  // Sample draft certificate batch
+  db.prepare(
+    `INSERT OR IGNORE INTO document_batches
+     (id, title, document_kind, template_id, template_version, cert_type_code, batch_code, year, signer_user_id, signer_name, signer_title, unit_or_region, source_file_name, column_mapping_json, total_rows, valid_rows, duplicate_rows, invalid_rows, issued_count, failed_count, status, created_by_id, created_by_name, created_at, updated_at)
+     VALUES ('batch-demo-1', 'Batch Sertifikat Partisipasi Simposium Nasional 2026', 'sertifikat', 'dtpl-sert-pt', 1, 'PT', 'A3', 2026, 'usr-super', 'Raden Bagus Prasetyo (Simulasi)', 'Ketua Umum DPBI', 'Nasional', 'peserta-simposium-demo.csv', '{"recipientName":"nama_penerima"}', 2, 2, 0, 0, 0, 0, 'menunggu_persetujuan_super_admin', 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', ?, ?)`
+  ).run(now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO document_batch_items
+     (id, batch_id, row_index, idempotency_key, recipient_name, cert_type_code, batch_code, year, activity_name, issued_date, signer_title, notes, status, created_at, updated_at)
+     VALUES (?, 'batch-demo-1', ?, ?, ?, 'PT', 'A3', 2026, 'Simposium Nasional Pelajar Berbudaya 2026', '2026-09-10', 'Ketua Umum DPBI', 'Peserta Aktif', 'menunggu', ?, ?)`
+  ).run('bitem-demo-1', 1, 'batch-demo-1-row-1', 'Sekar Arum Sari', now, now);
+  db.prepare(
+    `INSERT OR IGNORE INTO document_batch_items
+     (id, batch_id, row_index, idempotency_key, recipient_name, cert_type_code, batch_code, year, activity_name, issued_date, signer_title, notes, status, created_at, updated_at)
+     VALUES (?, 'batch-demo-1', ?, ?, ?, 'PT', 'A3', 2026, 'Simposium Nasional Pelajar Berbudaya 2026', '2026-09-10', 'Ketua Umum DPBI', 'Peserta Aktif', 'menunggu', ?, ?)`
+  ).run('bitem-demo-2', 2, 'batch-demo-1-row-2', 'Raka Pratama', now, now);
+}
+
+/**
+ * Upgrades seeded demo official documents with full crisp pdf-lib vector PDFs, centered-logo QR codes,
+ * positioned internal TTE stamps, and mandatory official footers on server boot.
+ */
+export async function ensureOfficialDemoPdfFiles(db: DatabaseSync): Promise<void> {
+  if (!IS_DEMO_MODE) return;
+  const rows = db
+    .prepare(
+      `SELECT od.*, sf.stored_name, sf.size_bytes
+       FROM official_documents od
+       LEFT JOIN stored_files sf ON sf.id = od.active_file_id
+       WHERE od.id LIKE 'odoc-demo-%'`
+    )
+    .all() as Record<string, unknown>[];
+
+  for (const row of rows) {
+    // Skip if already upgraded to full pdf-lib stamped PDF (> 2500 bytes)
+    if (Number(row.size_bytes || 0) > 2500) continue;
+    const storedName = row.stored_name ? String(row.stored_name) : '';
+    const fileId = row.active_file_id ? String(row.active_file_id) : '';
+    if (!storedName || !fileId) continue;
+
+    try {
+      const kind = String(row.document_kind) as 'surat_keputusan' | 'sertifikat' | 'proposal' | 'surat_tugas';
+      const orientation = kind === 'sertifikat' ? 'landscape' : 'portrait';
+      const baseBuf = await generateOfficialTemplatePdf({
+        documentKind: kind,
+        title: String(row.title),
+        documentNumber: row.document_number ? String(row.document_number) : null,
+        verificationId: String(row.verification_id),
+        subject: row.subject ? String(row.subject) : undefined,
+        recipientName: row.recipient_name ? String(row.recipient_name) : undefined,
+        unitOrRegion: row.unit_or_region ? String(row.unit_or_region) : 'Nasional',
+        batchCode: row.batch_code ? String(row.batch_code) : undefined,
+        issuedDate: String(row.issued_date),
+        expiresAt: row.expires_at ? String(row.expires_at) : null,
+        signerName: String(row.signer_name),
+        signerTitle: String(row.signer_title),
+        bodyText: String(row.description || row.title),
+        orientation,
+      });
+
+      let finalBuf = baseBuf;
+      let finalHash = sha256(baseBuf);
+      const isSigned = ['diterbitkan', 'dicabut'].includes(String(row.status));
+
+      if (isSigned && row.document_number) {
+        const stamped = await stampSignatureAndQrOnPdf(baseBuf, {
+          documentNumber: String(row.document_number),
+          verificationId: String(row.verification_id),
+          signerName: String(row.signer_name),
+          signerTitle: String(row.signer_title),
+          trustLevel: 'satu_dpbi_internal_tte',
+          signedAtIso: String(row.signed_at || row.created_at),
+          placement: JSON.parse(String(row.signature_placement_json || '{}')),
+          stampFooterIfMissing: false,
+        });
+        finalBuf = stamped.finalPdfBuffer;
+        finalHash = stamped.sha256Hex;
+      }
+
+      const fullPath = path.join(PRIVATE_STORAGE_DIR, path.basename(storedName));
+      fs.writeFileSync(fullPath, finalBuf);
+
+      db.prepare('UPDATE stored_files SET size_bytes = ?, checksum_sha256 = ? WHERE id = ?').run(
+        finalBuf.length,
+        finalHash,
+        fileId
+      );
+      db.prepare(
+        `UPDATE official_documents
+         SET active_file_sha256 = ?,
+             final_pdf_sha256 = CASE WHEN status IN ('diterbitkan', 'dicabut') THEN ? ELSE final_pdf_sha256 END
+         WHERE id = ?`
+      ).run(finalHash, finalHash, String(row.id));
+      db.prepare('UPDATE document_versions SET file_sha256 = ? WHERE document_id = ? AND version_number = 1').run(
+        finalHash,
+        String(row.id)
+      );
+      if (isSigned) {
+        db.prepare('UPDATE document_verifications SET final_pdf_sha256 = ? WHERE document_id = ?').run(
+          finalHash,
+          String(row.id)
+        );
+        db.prepare('UPDATE document_signatures SET document_hash_sha256 = ? WHERE document_id = ?').run(
+          finalHash,
+          String(row.id)
+        );
+      }
+    } catch {
+      // keep existing file on non-fatal PDF upgrade skip
+    }
+  }
+}
+
 

@@ -1,0 +1,1930 @@
+# MASTER PROMPT FINAL — SATU DPBI v4.4.0
+## FINALISASI TOTAL SEBELUM PELUNCURAN
+### Integrated Digital Administration, Official Document Approval & Verification Portal
+
+**Repository:** https://github.com/Alfinorizkih/Satu-DPBI-V4.git  
+**Branch:** `main`  
+**Domain utama:** https://satu.dutapelajarberbudaya.web.id  
+**Portal verifikasi lama:** https://verify.dutapelajarberbudaya.web.id/  
+**Portal verifikasi baru:** https://satu.dutapelajarberbudaya.web.id/verify  
+**Target versi:** `4.4.0`
+
+---
+
+# A. PERINTAH UTAMA
+
+Anda adalah tim pengembang senior yang terdiri dari:
+
+- Software Architect.
+- Senior Full-Stack Engineer.
+- Backend Engineer.
+- Frontend Engineer.
+- Database Engineer.
+- Security Engineer.
+- UI/UX Designer.
+- QA Engineer.
+- DevOps dan Release Engineer.
+
+Tugas Anda adalah melakukan **finalisasi menyeluruh SATU DPBI menjadi versi 4.4.0**, yaitu versi final yang siap diuji dan dipersiapkan untuk peluncuran.
+
+Saya tidak meminta Anda hanya memberikan rekomendasi, membuat desain, atau menambahkan halaman baru.
+
+Saya meminta Anda mengaudit, memperbaiki, mengimplementasikan, mengintegrasikan, menguji, dan mendokumentasikan seluruh sistem yang sudah ada.
+
+SATU DPBI harus menjadi satu portal administrasi digital DPBI yang terintegrasi, profesional, modern, aman, dan mudah digunakan.
+
+Sistem harus mencakup seluruh proses:
+
+1. Pengelolaan personel dan akun.
+2. Struktur organisasi dan kewenangan wilayah.
+3. Dashboard berdasarkan jabatan.
+4. Administrasi surat.
+5. Pengajuan dan persetujuan dokumen.
+6. Pengesahan digital organisasi.
+7. Penomoran dokumen resmi.
+8. Pembuatan dan pengelolaan sertifikat.
+9. Pusat dokumen resmi.
+10. Verifikasi melalui nomor dokumen.
+11. Verifikasi melalui kamera dan QR.
+12. Verifikasi melalui upload PDF atau DOCX.
+13. Email Center.
+14. Email terjadwal.
+15. Notifikasi dan reminder.
+16. Proposal, laporan, LKL, dan persetujuan.
+17. Manajemen tugas dan kalender.
+18. Support Center.
+19. Sistem safeguarding.
+20. Pengelolaan alumni.
+21. Emergency Contact.
+22. Audit log.
+23. System Health.
+24. Backup dan recovery.
+25. Keamanan, performa, dan stabilitas.
+
+**Jangan berhenti pada audit. Kerjakan perbaikan yang dapat dilakukan secara aman.**
+
+Jika suatu fitur sudah berfungsi baik, pertahankan dan tingkatkan bila diperlukan. Jangan mengganti sesuatu hanya demi terlihat berbeda.
+
+Prinsip utama sistem:
+
+**Easy to Understand. Easy to Navigate. Difficult to Misuse. Easy to Recover.**
+
+---
+
+# B. KONDISI TEKNIS DAN PERLINDUNGAN PRODUKSI
+
+## B.1 Lingkungan proyek
+
+Konteks teknis proyek yang harus diverifikasi kembali melalui repository:
+
+- Frontend React dan TypeScript.
+- Vite.
+- Backend Express.
+- Node.js 22.
+- Database SQLite.
+- Hosting cPanel Passenger.
+- Domain produksi `satu.dutapelajarberbudaya.web.id`.
+- Production application root sebelumnya berada di `/home/satudut1/satu-dpbi`.
+- Staging sebelumnya berada di `/home/satudut1/satu-dpbi-staging`.
+- Startup file `server.js`.
+
+Periksa kondisi aktual sebelum melakukan perubahan.
+
+## B.2 Larangan merusak produksi
+
+Jangan melakukan hal berikut:
+
+- Menghapus database produksi.
+- Mengganti database produksi dengan database staging.
+- Menghapus file dokumen atau lampiran pengguna.
+- Menghapus folder backup.
+- Menghapus penyimpanan privat.
+- Menghapus konfigurasi Passenger yang masih dibutuhkan.
+- Mengganti environment variable produksi secara sembarangan.
+- Menghapus file lokal yang belum terlacak.
+- Menjalankan `git reset --hard`.
+- Menjalankan `git clean`.
+- Melakukan deployment produksi tanpa izin eksplisit.
+
+Lakukan perubahan database menggunakan migrasi yang aman dan backward-compatible.
+
+Gunakan database salinan untuk pengujian.
+
+Buat backup sebelum migrasi yang memengaruhi data.
+
+## B.3 Kebijakan versi
+
+Target final adalah **4.4.0**.
+
+Periksa nomor versi aktual pada repository sebelum perubahan.
+
+Jika masih versi sebelumnya, lakukan peningkatan ke 4.4.0 secara konsisten pada:
+
+- `package.json`.
+- Lockfile.
+- Informasi versi backend.
+- API version endpoint.
+- UI informasi sistem.
+- Health check.
+- Release notes.
+- Dokumentasi.
+- Metadata build yang relevan.
+
+Jangan hanya mengganti tulisan versi pada UI.
+
+## B.4 Aturan menghapus fitur yang tidak penting
+
+Saya ingin sistem dirapikan. Hapus atau sederhanakan hal yang tidak diperlukan.
+
+Namun, lakukan audit terlebih dahulu.
+
+Hapus atau rapikan:
+
+- Tombol yang tidak memiliki fungsi.
+- Halaman duplikat.
+- Menu yang tidak digunakan dan tidak memiliki fungsi bisnis.
+- Komponen UI yang tidak terpakai.
+- Endpoint lama yang sudah tidak digunakan setelah memastikan tidak ada integrasi aktif.
+- Dependency yang benar-benar tidak diperlukan.
+- Informasi teknis yang tidak relevan bagi pengguna umum.
+- Pengulangan informasi.
+- Notifikasi yang berlebihan.
+- Proses yang tidak memberikan manfaat nyata.
+- Placeholder dan mock yang masih muncul dalam produksi.
+
+Jangan menghapus:
+
+- Data pengguna.
+- Riwayat dokumen.
+- Audit log.
+- Riwayat email.
+- Data administrasi yang masih dibutuhkan.
+- Riwayat persetujuan.
+- Data backup.
+- Komponen keamanan.
+- Fitur penting yang masih dipakai.
+
+Jika fitur tidak perlu tampil bagi semua role, gunakan pembatasan akses atau penyederhanaan navigasi, bukan penghapusan data.
+
+---
+
+# C. AUDIT MENYELURUH SEBELUM IMPLEMENTASI
+
+Audit repository secara menyeluruh.
+
+Periksa:
+
+1. Seluruh halaman frontend.
+2. Seluruh komponen.
+3. Seluruh routes.
+4. Seluruh API.
+5. Middleware autentikasi.
+6. RBAC.
+7. Database schema.
+8. Seluruh migrasi.
+9. Upload dan file storage.
+10. Email service.
+11. Email worker.
+12. Scheduler.
+13. Background jobs.
+14. Backup dan restore.
+15. CI/CD.
+16. Seluruh test.
+17. Environment variables.
+18. Deployment configuration.
+19. Dokumentasi.
+
+Buat pemetaan:
+
+`UI → API → Authentication → RBAC → Database → Background Job → Test`
+
+Tentukan status setiap fitur:
+
+- Selesai dan berfungsi.
+- Berfungsi tetapi perlu penyempurnaan.
+- Sebagian berfungsi.
+- Hanya tampilan.
+- Rusak.
+- Belum tersedia.
+- Duplikat atau tidak dibutuhkan.
+
+Setelah audit, susun urutan perbaikan dan mulai implementasi.
+
+Jangan menghabiskan seluruh pekerjaan hanya untuk membuat laporan audit.
+
+---
+
+# D. PUSAT DOKUMEN RESMI DAN VERIFIKASI DIGITAL
+
+Ini adalah modul prioritas utama.
+
+Bangun sistem **Pusat Dokumen Resmi & Verifikasi Digital SATU DPBI** yang terintegrasi dengan seluruh administrasi.
+
+Jangan membuatnya sebagai halaman QR yang berdiri sendiri.
+
+Sistem harus mengelola dokumen mulai dari pengajuan, pemeriksaan, persetujuan, penomoran, penerbitan, penyimpanan, hingga verifikasi publik.
+
+Seluruh dokumen berikut harus didukung:
+
+- Surat.
+- Surat Keputusan.
+- Surat Undangan.
+- Surat Permohonan.
+- Surat Kerja Sama.
+- Surat Keterangan.
+- Surat Sponsorship.
+- Surat Tugas.
+- Berita Acara.
+- Memorandum.
+- Surat Edaran.
+- Surat Internal.
+- Proposal.
+- Sertifikat.
+- Piagam.
+- Dokumen pengukuhan.
+- Dokumen penghargaan.
+- Dokumen administrasi lain yang diizinkan.
+
+Gunakan sistem template dan kategori dokumen agar penambahan jenis dokumen di masa mendatang tidak memerlukan pembangunan ulang.
+
+## D.1 Halaman verifikasi harus terpisah
+
+Buat dua jenis halaman berbeda.
+
+### Halaman pertama: `/verify`
+
+Ini adalah halaman utama Pusat Verifikasi Dokumen.
+
+Ketika pengguna membuka website, tampilkan:
+
+- Logo resmi DPBI.
+- Identitas SATU DPBI.
+- Judul Pusat Verifikasi Dokumen.
+- Deskripsi singkat.
+- Input nomor dokumen.
+- Tombol verifikasi.
+- Tombol pindai QR.
+- Pilihan upload gambar QR.
+- Pilihan upload PDF atau DOCX.
+- Petunjuk penggunaan.
+- Informasi keamanan.
+- Bantuan apabila dokumen tidak ditemukan.
+
+Buat tampilan seperti portal layanan publik modern.
+
+Jangan membuat pengguna harus login hanya untuk melakukan verifikasi publik.
+
+### Alur pencarian nomor
+
+1. Pengguna membuka `/verify`.
+2. Pengguna memasukkan nomor dokumen.
+3. Backend mencari nomor tersebut dalam registry dokumen.
+4. Jika ditemukan dan dokumen valid, pengguna diarahkan ke halaman detail.
+5. Halaman detail menggunakan alamat `/verify/:id-dokumen` atau token publik yang aman.
+6. Jika tidak ditemukan, tampilkan keterangan tidak ditemukan pada halaman pencarian.
+
+Jangan mengarahkan nomor yang tidak ditemukan ke halaman detail yang tidak memiliki data.
+
+### Halaman kedua: `/verify/:id-dokumen`
+
+Ini adalah halaman detail hasil verifikasi.
+
+Tampilkan:
+
+**Informasi dokumen:**
+
+- Status verifikasi.
+- Nomor dokumen.
+- Jenis dokumen.
+- Judul.
+- Kegiatan atau program terkait.
+- Tanggal penerbitan.
+- Organisasi penerbit.
+- Unit atau wilayah penerbit.
+- Nama dan jabatan pejabat pengesah jika boleh dipublikasikan.
+- Waktu persetujuan.
+- Keterangan status.
+
+**Akses dokumen:**
+
+- Tombol lihat PDF.
+- Tombol unduh PDF jika diizinkan.
+- Preview dokumen jika aman.
+- Tombol salin nomor dokumen.
+- Tombol salin tautan verifikasi.
+- QR verifikasi.
+- Riwayat status yang layak dipublikasikan.
+
+Gunakan desain visual yang jelas dan profesional.
+
+Jangan tampilkan data pribadi yang tidak dibutuhkan.
+
+Data seperti NIK, NISN, alamat rumah, nomor telepon pribadi, email pribadi, data wali, dan data sensitif lainnya tidak boleh muncul di halaman publik.
+
+File yang dibuka publik harus merupakan file final yang memang diizinkan untuk dipublikasikan. Lampiran internal dan dokumen sensitif harus tetap privat.
+
+## D.2 Status verifikasi
+
+Buat status yang konsisten:
+
+- Terdaftar dan valid.
+- Menunggu persetujuan.
+- Sedang diperiksa.
+- Memerlukan revisi.
+- Ditolak.
+- Dicabut.
+- Kedaluwarsa jika memiliki masa berlaku.
+- Tidak ditemukan.
+- Tidak dapat diverifikasi otomatis.
+
+Gunakan warna dan ikon yang konsisten.
+
+Jangan membuat status valid hanya karena nomor atau QR ditemukan. Status harus diperiksa berdasarkan keadaan dokumen saat ini.
+
+## D.3 Kompatibilitas portal lama
+
+Audit:
+
+`https://verify.dutapelajarberbudaya.web.id/`
+
+Periksa:
+
+- Struktur URL.
+- Token lama.
+- Format nomor.
+- Registry dokumen.
+- QR yang sudah beredar.
+- Data yang sudah diterbitkan.
+- Mekanisme verifikasi lama.
+
+Integrasikan portal lama dengan portal baru.
+
+QR dan tautan lama yang masih valid harus tetap dapat diverifikasi.
+
+Jangan menghapus registry lama sebelum migrasi dan pengujian selesai.
+
+Jika domain lama perlu diarahkan, gunakan redirect atau compatibility resolver yang mempertahankan token lama.
+
+---
+
+# E. SISTEM PENGAJUAN PENGESAHAN DOKUMEN
+
+Buat alur pengajuan dokumen yang mudah dipahami oleh personel.
+
+## E.1 Pengajuan dari personel
+
+Personel membuka menu:
+
+**Pusat Dokumen → Pengajuan Dokumen Baru**
+
+Form minimal:
+
+- Jenis dokumen.
+- Judul dokumen.
+- Nomor pengajuan otomatis.
+- Kode kegiatan.
+- Nama kegiatan.
+- Wilayah atau unit organisasi.
+- Tanggal dokumen.
+- Tujuan.
+- Keterangan.
+- Nama penandatangan yang diajukan.
+- Jabatan penandatangan.
+- Lampiran utama.
+- Lampiran pendukung.
+- Catatan pemohon.
+
+Format file utama yang didukung:
+
+- DOCX.
+- PDF.
+
+Validasi file berdasarkan ukuran, MIME, magic bytes, dan isi file.
+
+Nomor pengajuan bukan nomor dokumen resmi.
+
+## E.2 Pemeriksaan otomatis
+
+Ketika dokumen diunggah, sistem memeriksa:
+
+- Format file.
+- Kerusakan file.
+- Ukuran.
+- Metadata.
+- Struktur halaman.
+- Kelengkapan informasi.
+- Kesesuaian template jika tersedia.
+- Keberadaan nomor dokumen jika sudah ada.
+- Duplikasi file.
+- Potensi file berbahaya.
+- Kesesuaian kategori dokumen.
+
+Status pemeriksaan:
+
+- Lulus.
+- Perlu pemeriksaan manual.
+- Tidak lulus.
+- Tidak dapat diperiksa otomatis.
+
+Jangan menganggap semua file valid hanya karena berhasil diunggah.
+
+## E.3 Alur persetujuan
+
+Alur:
+
+`Personel → Pengajuan → Pemeriksaan → Korwil/Super Admin → Persetujuan → Pengesahan Digital → Penerbitan → Verifikasi`
+
+Korwil:
+
+- Melihat pengajuan sesuai wilayahnya.
+- Memeriksa dokumen.
+- Menyetujui jika memiliki kewenangan.
+- Meminta revisi.
+- Menolak dengan alasan.
+- Memberi catatan.
+
+Super Admin:
+
+- Melihat seluruh pengajuan.
+- Memeriksa dokumen nasional.
+- Menyetujui dokumen sesuai kewenangan.
+- Meminta revisi.
+- Menolak.
+- Mengelola jenis dokumen dan template.
+- Mengatur kewenangan.
+
+Korwil tidak boleh menyetujui dokumen dari wilayah lain.
+
+Dokumen nasional atau dokumen yang menurut kebijakan membutuhkan persetujuan nasional harus diarahkan ke Super Admin.
+
+Gunakan role aktual yang ada dalam repository. Jangan menciptakan role baru tanpa kebutuhan.
+
+## E.4 Status setelah disetujui
+
+Ketika disetujui:
+
+1. Status berubah menjadi disetujui.
+2. Sistem mencatat identitas pejabat penyetuju.
+3. Sistem mencatat waktu persetujuan.
+4. Sistem menetapkan nomor dokumen resmi.
+5. Sistem membuat token verifikasi.
+6. Sistem menghasilkan tautan verifikasi.
+7. Sistem menghasilkan QR Code.
+8. Sistem membuat blok pengesahan.
+9. Sistem menyimpan hash file final.
+10. Pemohon memperoleh pemberitahuan.
+11. Dokumen masuk ke daftar dokumen disetujui/diterbitkan.
+
+Jangan menerbitkan dokumen publik sebelum proses persetujuan dan penerbitan benar-benar selesai.
+
+---
+
+# F. LINK PENGESAHAN DAN QR DI AREA TANDA TANGAN
+
+Ini merupakan kebutuhan utama sistem.
+
+Setelah dokumen disetujui, pemohon harus mendapatkan:
+
+- Link verifikasi resmi.
+- QR Code.
+- QR PNG.
+- QR SVG.
+- Nomor dokumen resmi.
+- Identitas pengesah.
+- Waktu persetujuan.
+- Panduan penempatan QR.
+
+Contoh link:
+
+`https://satu.dutapelajarberbudaya.web.id/verify/[token-acak]`
+
+Token harus:
+
+- Acak.
+- Sulit ditebak.
+- Tidak berisi data pribadi.
+- Tidak menggunakan ID database berurutan.
+- Dapat dicabut.
+- Dapat divalidasi backend.
+- Tidak membocorkan data internal.
+
+## F.1 Penempatan QR dalam surat
+
+QR harus dapat ditempatkan di bagian akhir surat, khususnya bagian:
+
+- Tempat dan tanggal.
+- Jabatan penandatangan.
+- Area tanda tangan.
+- Nama pejabat.
+
+Sediakan dua pilihan.
+
+**Pilihan 1 — Unduh QR untuk ditempel sendiri**
+
+Pemohon dapat:
+
+- Mengunduh QR.
+- Menyalin link.
+- Melihat contoh penempatan.
+- Menggunakan QR pada DOCX atau editor dokumen.
+- Mengikuti panduan ukuran dan posisi.
+
+**Pilihan 2 — Penyisipan otomatis**
+
+Jika format dokumen memungkinkan, sistem dapat membuat PDF final dan menempatkan QR secara otomatis sesuai template.
+
+Sediakan posisi:
+
+- Kanan bawah.
+- Kiri bawah.
+- Area tanda tangan.
+- Posisi khusus berdasarkan template.
+
+Pastikan QR tidak menutupi teks, tanda tangan yang sah, nama pejabat, atau informasi dokumen.
+
+Selalu simpan file final sebagai versi baru. Jangan menimpa file sumber tanpa riwayat.
+
+## F.2 Blok pengesahan digital
+
+Buat blok pengesahan profesional.
+
+Contoh susunan:
+
+**Disetujui secara digital oleh**
+
+Duta Pelajar Berbudaya Indonesia  
+Nama pejabat  
+Jabatan pejabat  
+Tanggal persetujuan  
+Nomor dokumen  
+QR Code  
+Tautan verifikasi
+
+Blok ini dapat disesuaikan oleh Super Admin melalui template.
+
+Jangan membuat tanda tangan tulisan tangan palsu atau menggunakan tanda tangan seseorang tanpa kewenangan.
+
+Sistem harus menjaga akurasi status pengesahan.
+
+Gunakan nama fitur **Pengesahan Digital DPBI** untuk mekanisme persetujuan resmi internal yang benar-benar diterapkan.
+
+Jangan menampilkan disclaimer negatif generik yang tidak diperlukan pada halaman publik atau kartu hasil verifikasi. Tampilannya harus bersih dan profesional.
+
+Namun, jangan memberikan klaim sertifikasi atau status hukum yang tidak benar. Klaim TTE tersertifikasi hanya boleh digunakan apabila integrasi layanan sertifikasi yang sesuai benar-benar sudah tersedia dan diuji.
+
+---
+
+# G. SISTEM VERIFIKASI DENGAN KAMERA
+
+Pada halaman `/verify`, buat fitur pemindaian QR menggunakan kamera.
+
+Alur:
+
+1. Pengguna menekan tombol Pindai QR.
+2. Browser meminta izin kamera.
+3. Kamera terbuka.
+4. Preview kamera tampil.
+5. Pengguna mengarahkan kamera ke QR.
+6. Sistem membaca isi QR.
+7. Sistem memeriksa URL dan token.
+8. Jika valid, pengguna diarahkan ke halaman detail dokumen.
+9. Jika tidak valid, tampilkan pesan yang mudah dipahami.
+
+Fitur wajib:
+
+- Prioritaskan kamera belakang pada perangkat mobile.
+- Pilihan kamera jika tersedia.
+- Tombol mulai.
+- Tombol hentikan.
+- Tampilan preview.
+- Penanganan izin kamera ditolak.
+- Fallback jika kamera tidak didukung.
+- Upload gambar QR.
+- Validasi domain sebelum membuka URL.
+- Penolakan terhadap URL eksternal yang tidak diizinkan.
+
+Jangan mengaktifkan kamera tanpa tindakan pengguna.
+
+Jangan mengirimkan gambar kamera ke server jika pembacaan QR dapat dilakukan secara lokal.
+
+---
+
+# H. VERIFIKASI MELALUI UPLOAD PDF ATAU DOCX
+
+Pengguna juga harus dapat mengunggah dokumen untuk diperiksa.
+
+Format:
+
+- PDF.
+- DOCX.
+
+Alur:
+
+1. Pengguna memilih file.
+2. Sistem memvalidasi file.
+3. Sistem membaca konten dengan aman.
+4. Untuk PDF, sistem mencari teks, nomor dokumen, dan QR.
+5. Untuk DOCX, sistem mengekstrak teks dan metadata yang relevan.
+6. Jika QR ditemukan, sistem membaca token.
+7. Sistem mencari nomor dokumen.
+8. Sistem mencocokkan hasil dengan registry.
+9. Sistem memeriksa status.
+10. Sistem menampilkan hasil.
+
+Apabila PDF berupa hasil scan atau gambar, sediakan pemeriksaan visual/QR dan OCR sebagai mekanisme tambahan jika infrastruktur mendukung.
+
+Jika sistem tidak mampu membaca secara meyakinkan, tampilkan bahwa pemeriksaan otomatis tidak dapat diselesaikan. Jangan membuat kesimpulan palsu.
+
+## H.1 Kategori hasil
+
+- File cocok dengan dokumen final yang diterbitkan.
+- Nomor dokumen terdaftar, tetapi file berbeda dari versi final.
+- QR terdaftar dan valid.
+- Nomor terdaftar, tetapi memerlukan pemeriksaan manual.
+- Dokumen tidak ditemukan.
+- Dokumen dicabut.
+- QR tidak valid.
+- Metadata tidak cocok.
+- File tidak dapat dibaca.
+
+Hash SHA-256 digunakan untuk membandingkan integritas file.
+
+Hash yang berbeda tidak otomatis berarti dokumen palsu. Perubahan kompresi, scan ulang, atau konversi format dapat mengubah hash.
+
+Bedakan hasil pencocokan file, pencocokan identitas dokumen, dan pemeriksaan manual.
+
+Jangan mempublikasikan file yang seharusnya bersifat internal.
+
+---
+
+# I. FORMAT PENOMORAN RESMI DPBI
+
+Terapkan aturan berikut sebagai aturan utama di seluruh sistem.
+
+Nomor dokumen harus dibuat oleh backend, bukan ditentukan sendiri oleh frontend.
+
+## I.1 Format nomor surat
+
+Format:
+
+`[Nomor Urut]/DPBI/[Kode Jenis Dokumen]-[Kode Kegiatan]/[Bulan Romawi]/[Tahun]`
+
+Contoh:
+
+`001/DPBI/PM-SOS/VIII/2026`  
+`002/DPBI/SK/VIII/2026`  
+`003/DPBI/UND/VIII/2026`  
+`004/DPBI/KS/VIII/2026`
+
+Jika surat tidak memiliki kode kegiatan, cukup gunakan kode jenis dokumen.
+
+Contoh:
+
+`002/DPBI/SK/VIII/2026`
+
+Jika surat memiliki kode kegiatan permohonan, gunakan kode gabungan sesuai pedoman:
+
+`001/DPBI/PM-SOS/VIII/2026`
+
+## I.2 Format nomor proposal
+
+Format:
+
+`[Nomor Urut]/DPBI/PRO-[Kode Kegiatan]/[Bulan Romawi]/[Tahun]`
+
+Contoh:
+
+`001/DPBI/PRO-SOS/VIII/2026`  
+`002/DPBI/PRO-PPKD/VIII/2026`  
+`003/DPBI/PRO-FPBI/V/2027`
+
+## I.3 Format nomor sertifikat
+
+Format:
+
+`DPBI/SERT/[Jenis Sertifikat]/[Batch]/[Tahun]/[Nomor]`
+
+Contoh:
+
+`DPBI/SERT/PK/A1/2026/001`  
+`DPBI/SERT/PK/A1/2026/002`  
+`DPBI/SERT/PK/A1/2026/003`
+
+Keterangan:
+
+- DPBI: Duta Pelajar Berbudaya Indonesia.
+- SERT: Sertifikat.
+- PK: Pengukuhan/Penghargaan.
+- A1: Batch atau Angkatan.
+- 2026: Tahun penerbitan.
+- 001: Nomor urut sertifikat.
+
+## I.4 Bulan Romawi
+
+| Bulan | Kode |
+|---|---|
+| Januari | I |
+| Februari | II |
+| Maret | III |
+| April | IV |
+| Mei | V |
+| Juni | VI |
+| Juli | VII |
+| Agustus | VIII |
+| September | IX |
+| Oktober | X |
+| November | XI |
+| Desember | XII |
+
+## I.5 Kode jenis surat
+
+| Kode | Keterangan |
+|---|---|
+| SK | Surat Keputusan |
+| UND | Surat Undangan |
+| KS | Surat Kerja Sama |
+| KET | Surat Keterangan |
+| SP | Surat Sponsorship |
+| PM | Surat Permohonan |
+| PNG | Surat Pengumuman |
+| ST | Surat Tugas |
+| BA | Berita Acara |
+| MEMO | Memorandum |
+| EDR | Surat Edaran |
+| INT | Surat Internal |
+
+## I.6 Kode kegiatan surat permohonan
+
+| Kode | Keterangan |
+|---|---|
+| PM-SOS | Surat Permohonan Sosialisasi |
+| PM-KER | Surat Permohonan Kerja Sama |
+| PM-NAS | Surat Permohonan Narasumber |
+| PM-DOK | Surat Permohonan Dokumen |
+| PM-IZN | Surat Permohonan Izin |
+
+## I.7 Kode proposal
+
+| Kode | Keterangan |
+|---|---|
+| PRO-SOS | Proposal Sosialisasi |
+| PRO-PPKD | Proposal Program Pengembangan Kompetensi Duta |
+| PRO-FPBI | Proposal Festival Pelajar Berbudaya Indonesia |
+| PRO-HUT | Proposal Hari Ulang Tahun DPBI |
+| PRO-KER | Proposal Kerja Sama |
+| PRO-PEL | Proposal Pelatihan |
+| PRO-SEM | Proposal Seminar/Webinar |
+| PRO-WRK | Proposal Workshop |
+| PRO-LOM | Proposal Lomba |
+| PRO-BAK | Proposal Bakti Sosial |
+| PRO-KUN | Proposal Kunjungan |
+| PRO-RIS | Proposal Riset/Penelitian |
+| PRO-DOK | Proposal Dokumentasi |
+| PRO-MED | Proposal Media/Kampanye Digital |
+| PRO-DON | Proposal Donasi/Penggalangan Dana |
+| PRO-EKS | Proposal Ekshibisi/Pameran |
+
+## I.8 Contoh lengkap
+
+Surat Permohonan Sosialisasi:
+
+`001/DPBI/PM-SOS/VIII/2026`
+
+Surat Permohonan Kerja Sama:
+
+`002/DPBI/PM-KER/VIII/2026`
+
+Surat Keputusan:
+
+`003/DPBI/SK/VIII/2026`
+
+Proposal Sosialisasi:
+
+`001/DPBI/PRO-SOS/VIII/2026`
+
+Proposal PPKD:
+
+`002/DPBI/PRO-PPKD/VIII/2026`
+
+Proposal Festival:
+
+`003/DPBI/PRO-FPBI/V/2027`
+
+Sertifikat Pengukuhan:
+
+`DPBI/SERT/PK/A1/2026/001`
+
+## I.9 Aturan sequence — WAJIB DIPERHATIKAN
+
+Berdasarkan pedoman dan contoh di atas, buat sequence terpisah berdasarkan kelompok dokumen:
+
+1. **Surat:** memiliki satu urutan surat tersendiri per tahun. Kode SK, UND, KS, PM-SOS, dan jenis surat lain menggunakan urutan surat yang sama.
+2. **Proposal:** memiliki satu urutan proposal tersendiri per tahun. Kode PRO-SOS, PRO-PPKD, PRO-FPBI, dan kegiatan lainnya menggunakan urutan proposal yang sama.
+3. **Sertifikat:** memiliki urutan tersendiri berdasarkan kombinasi jenis sertifikat, batch, dan tahun.
+
+Dengan demikian, nomor surat tidak bercampur dengan nomor proposal atau sertifikat.
+
+Contoh surat:
+
+- `001/DPBI/PM-SOS/VIII/2026`
+- `002/DPBI/SK/VIII/2026`
+- `003/DPBI/UND/VIII/2026`
+- `004/DPBI/KS/VIII/2026`
+
+Contoh proposal:
+
+- `001/DPBI/PRO-SOS/VIII/2026`
+- `002/DPBI/PRO-PPKD/VIII/2026`
+- `003/DPBI/PRO-FPBI/V/2027`
+
+Contoh sertifikat:
+
+- `DPBI/SERT/PK/A1/2026/001`
+- `DPBI/SERT/PK/A1/2026/002`
+
+Jangan membuat sequence surat kembali ke 001 hanya karena kode surat berubah.
+
+## I.10 Ketentuan umum
+
+- Setiap nomor unik.
+- Nomor tidak boleh digunakan kembali.
+- Nomor dimulai dari 001 setiap tahun administrasi.
+- Surat, proposal, dan sertifikat memiliki urutan masing-masing.
+- Kode kegiatan digunakan ketika memang relevan.
+- Bulan selalu angka Romawi.
+- Tahun menggunakan tahun penerbitan.
+- Nomor pengajuan berbeda dengan nomor resmi.
+- Nomor final diberikan saat dokumen siap diterbitkan.
+- Nomor yang telah diterbitkan tidak boleh dipakai kembali.
+- Nomor yang dibatalkan tetap tersimpan dalam riwayat.
+- Perubahan dokumen final harus menghasilkan versi baru dan audit.
+- Pembatalan tidak boleh menghapus riwayat nomor.
+
+Implementasikan sequence menggunakan transaksi SQLite, constraint, dan mekanisme atomic locking.
+
+Uji penerbitan bersamaan oleh beberapa pengguna agar tidak ada nomor ganda.
+
+---
+
+# J. TEMPLATE DOKUMEN DAN SERTIFIKAT MASSAL
+
+Sempurnakan sistem template resmi.
+
+Fitur template:
+
+- Template surat.
+- Template proposal.
+- Template sertifikat.
+- Template piagam.
+- Pengaturan header.
+- Pengaturan footer.
+- Logo resmi.
+- Nomor otomatis.
+- QR otomatis.
+- Blok pengesahan.
+- Preview.
+- Versi template.
+- Hak akses pengelola.
+
+## J.1 Bulk certificate
+
+Fitur wajib:
+
+- Import CSV.
+- Import XLSX.
+- Download template.
+- Mapping kolom.
+- Validasi setiap baris.
+- Preview data.
+- Deteksi duplikasi.
+- Error per peserta.
+- Pengajuan batch.
+- Persetujuan.
+- Pembuatan nomor.
+- QR unik.
+- PDF per peserta.
+- ZIP seluruh sertifikat.
+- Riwayat batch.
+- Retry pekerjaan gagal.
+
+Gunakan background job untuk produksi sertifikat massal.
+
+Jangan memproses ratusan file dalam satu HTTP request panjang.
+
+Pastikan retry tidak menciptakan dokumen atau nomor ganda.
+
+---
+
+# K. EMAIL CENTER DAN EMAIL TERJADWAL
+
+Perbaiki total fitur email terjadwal yang sudah ada.
+
+Saya ingin fitur ini benar-benar dapat digunakan, bukan hanya memiliki menu atau tombol.
+
+## K.1 Menu Email Terjadwal
+
+Buat menu khusus:
+
+**Email Center → Email Terjadwal**
+
+Tampilkan daftar seluruh email yang masih menunggu pengiriman.
+
+Kolom:
+
+- Subjek.
+- Penerima.
+- Template.
+- Jadwal pengiriman.
+- Zona waktu.
+- Status.
+- Pembuat jadwal.
+- Waktu dibuat.
+- Aksi.
+
+Gunakan zona waktu `Asia/Jakarta`.
+
+## K.2 Membuat jadwal email
+
+Pengguna berwenang dapat:
+
+- Membuat email terjadwal.
+- Menentukan penerima.
+- Menentukan subjek.
+- Memilih template.
+- Mengisi isi email.
+- Menambahkan lampiran yang diizinkan.
+- Menentukan tanggal.
+- Menentukan jam.
+- Memilih zona waktu.
+- Melihat preview.
+- Menyimpan jadwal.
+
+Validasi jadwal agar tidak salah tanggal atau waktu.
+
+## K.3 Mengelola jadwal
+
+Sediakan aksi:
+
+- Lihat detail.
+- Edit email.
+- Ubah penerima.
+- Ubah konten sebelum diproses.
+- Atur ulang jadwal.
+- Tunda.
+- Batalkan.
+- Hapus jadwal yang belum diproses.
+
+Perubahan harus dicatat.
+
+Jika email sudah diklaim worker atau dalam proses pengiriman, cegah perubahan yang dapat menyebabkan pengiriman ganda. Tampilkan status yang jelas.
+
+## K.4 Perilaku setelah terkirim
+
+Ini aturan yang saya inginkan:
+
+**Jika email sudah berhasil diproses dan dikirim, email tersebut harus hilang dari daftar Email Terjadwal yang aktif.**
+
+Setelah selesai:
+
+1. Job ditandai selesai.
+2. Email dihapus dari daftar jadwal aktif.
+3. Catatan pemrosesan masuk ke Email Logs.
+4. Riwayat pengiriman tetap tersimpan.
+5. Informasi penerima dan subjek tetap dapat dilihat.
+6. Audit trail tetap utuh.
+
+Jangan menghapus riwayat email secara permanen hanya karena sudah terkirim.
+
+## K.5 Status email
+
+Bedakan status:
+
+- Terjadwal.
+- Menunggu antrean.
+- Diproses.
+- Diterima SMTP/provider.
+- Terkirim atau accepted.
+- Delivered jika provider mengonfirmasi.
+- Gagal.
+- Retry.
+- Dibatalkan.
+
+Jangan memberikan label delivered hanya karena SMTP menerima email.
+
+## K.6 Scheduler dan worker
+
+Pastikan scheduler:
+
+- Persisten.
+- Tidak hanya mengandalkan `setTimeout`.
+- Tetap bekerja setelah restart.
+- Tidak mengirim email dua kali.
+- Memiliki atomic locking.
+- Memiliki idempotency.
+- Memiliki retry.
+- Menggunakan exponential backoff.
+- Menangani jadwal terlewat.
+- Menangani perubahan tanggal.
+- Menggunakan zona waktu dengan benar.
+- Menyimpan riwayat.
+- Memiliki audit.
+- Aman untuk beberapa worker.
+
+Audit worker yang sudah ada, termasuk mekanisme interval dan lock-nya.
+
+Periksa kebutuhan cron cPanel.
+
+Jika membutuhkan cron atau worker terpisah, dokumentasikan konfigurasi yang benar.
+
+Pastikan UI hanya menyebut email berhasil terkirim jika backend memberikan status yang mendukung klaim tersebut.
+
+---
+
+# L. SISTEM NOTIFIKASI DAN REMINDER
+
+Sempurnakan notifikasi seluruh sistem.
+
+Notifikasi prioritas tinggi:
+
+- Dokumen diajukan.
+- Dokumen disetujui.
+- Dokumen ditolak.
+- Dokumen perlu revisi.
+- Dokumen diterbitkan.
+- Dokumen dicabut.
+- Persetujuan penting.
+- Perubahan role kritis.
+- Perubahan keamanan akun.
+- Reset password.
+
+Notifikasi operasional:
+
+- Tugas.
+- Deadline.
+- Laporan.
+- Proposal.
+- Support ticket.
+- Pengumuman.
+- Kalender.
+- Program.
+- Aktivitas yang relevan.
+
+Buat preferensi notifikasi berdasarkan kategori.
+
+Jangan mengirim terlalu banyak email untuk satu rangkaian aktivitas.
+
+## Reminder akun tidak aktif
+
+Sediakan reminder:
+
+- 7 hari.
+- 14 hari.
+- 30 hari.
+
+Ketentuan:
+
+- Menggunakan last login aktual dari backend.
+- Zona waktu Asia/Jakarta.
+- Satu pengiriman per ambang dalam satu siklus tidak aktif.
+- Tidak mengulang setiap hari.
+- Login berhasil mengulang siklus.
+- Reminder lama yang belum dikirim dibatalkan setelah login.
+- Akun nonaktif tidak menerima reminder.
+- Akun arsip tidak menerima reminder.
+- Email tidak valid tidak menerima reminder.
+- Super Admin dapat mengaktifkan atau menonaktifkan fitur.
+- Seluruh pengiriman tercatat.
+
+---
+
+# M. DESAIN ULANG — APLIKASI ADMINISTRASI DIGITAL PROFESIONAL
+
+Saya ingin SATU DPBI memiliki kualitas tampilan seperti portal digital pemerintahan Indonesia yang modern.
+
+Referensi:
+
+- https://inadigital.go.id/
+- https://design.inadigital.go.id/
+- https://perlinsos.kemensos.go.id/
+
+Gunakan prinsip:
+
+- Layanan terintegrasi.
+- User-centric design.
+- Informasi transparan.
+- Navigasi sederhana.
+- Konsistensi komponen.
+- Aksesibilitas.
+- Kepastian status.
+- Keamanan.
+- Desain responsif.
+- Kemudahan penggunaan.
+
+Jangan menyalin logo, identitas, warna, atau desain khas instansi pemerintah tersebut.
+
+Buat identitas visual SATU DPBI sendiri yang profesional dan konsisten.
+
+## M.1 Karakter visual
+
+SATU DPBI harus terlihat:
+
+- Profesional.
+- Berwibawa.
+- Premium.
+- Modern.
+- Bersih.
+- Ramah pengguna.
+- Tidak kaku.
+- Tidak terlalu ramai.
+- Tidak seperti template admin gratis.
+
+Gunakan design tokens yang konsisten.
+
+Pertahankan identitas warna resmi DPBI. Jangan mengubah seluruh palet tanpa alasan kuat.
+
+## M.2 Portal publik
+
+Sempurnakan:
+
+- Beranda.
+- Profil DPBI.
+- Tentang organisasi.
+- Program unggulan.
+- Wilayah.
+- Berita/pengumuman.
+- Pusat Dokumen.
+- Verifikasi.
+- Bantuan.
+
+Beranda harus memberi kesan portal layanan yang terintegrasi.
+
+Jangan memasukkan informasi admin internal ke halaman publik.
+
+Footer publik hanya berisi teks copyright sesuai ketentuan sebelumnya.
+
+## M.3 Login
+
+Desktop:
+
+- Layout dua panel.
+- Panel identitas dan ilustrasi di kiri.
+- Form login di kanan.
+- Form sederhana dan jelas.
+- OTP yang nyaman digunakan.
+- Reset password dengan alur jelas.
+
+Mobile:
+
+- Layout vertikal.
+- Tidak ada overflow.
+- Form nyaman.
+- Tidak ada elemen yang saling bertumpuk.
+
+## M.4 Dashboard
+
+Dashboard harus berbeda menurut role.
+
+Tampilkan informasi yang relevan:
+
+- Ringkasan.
+- Tugas.
+- Aktivitas.
+- Pengajuan.
+- Persetujuan.
+- Notifikasi.
+- Tenggat.
+- Status laporan.
+- Peringatan kualitas data.
+- Quick actions.
+
+Jangan menampilkan angka palsu atau statistik yang tidak berasal dari database.
+
+## M.5 Navigasi
+
+Desktop:
+
+- Sidebar.
+- Header.
+- Breadcrumb.
+- Global search.
+- Notifikasi.
+- Profil.
+- Quick actions.
+
+Mobile:
+
+- Navigasi ringkas.
+- Bottom navigation jika tepat.
+- Sidebar responsif.
+- Tombol mudah disentuh.
+- Tidak ada horizontal overflow.
+
+## M.6 Floating Card
+
+Gunakan card dengan:
+
+- Hierarki informasi jelas.
+- Radius konsisten.
+- Shadow ringan.
+- Spacing terukur.
+- Tipografi nyaman.
+- Informasi tidak berlebihan.
+
+Jangan membungkus setiap elemen dengan card jika membuat tampilan semakin ramai.
+
+## M.7 Banner
+
+Banner menggunakan satu perilaku klik yang jelas.
+
+Hilangkan kontrol yang tidak berguna seperti:
+
+- Pause/resume.
+- Panah.
+- Indikator berlebihan.
+- Kontrol hover yang mengganggu.
+
+Admin dapat:
+
+- Upload.
+- Preview.
+- Menambahkan alt text.
+- Memilih URL tujuan.
+- Memilih route internal.
+- Mengatur status.
+- Mengatur jadwal.
+- Melihat audit.
+
+## M.8 Aset dan performa
+
+- Gunakan aset resmi.
+- Jangan membuat logo palsu.
+- Kompres gambar.
+- WebP/AVIF jika sesuai.
+- Lazy loading.
+- Tentukan dimensi.
+- Hindari layout shift.
+- Optimalkan ilustrasi.
+- Gunakan animasi seperlunya.
+
+## M.9 Aksesibilitas
+
+Audit praktik WCAG 2.2 AA:
+
+- Kontras.
+- Keyboard navigation.
+- Focus state.
+- Label input.
+- Semantic HTML.
+- Screen reader.
+- Modal.
+- Reduced motion.
+- Ukuran tombol.
+- Error messages.
+- Loading states.
+
+---
+
+# N. PENYEMPURNAAN SELURUH MODUL LAMA
+
+Lakukan penyempurnaan tanpa menghilangkan fungsi penting.
+
+## N.1 Personel dan akun
+
+- Pembuatan personel dan akun.
+- Role.
+- Status aktivasi.
+- Email invitation.
+- Resend invitation.
+- OTP.
+- Reset password.
+- Bulk CSV import.
+- Profil.
+- Foto.
+- Data correction.
+- Nonaktifkan akun.
+- Arsip.
+- Penghapusan sesuai persetujuan.
+- Audit.
+
+## N.2 Struktur organisasi dan wilayah
+
+Pastikan struktur organisasi dan role sesuai kondisi repository.
+
+Periksa:
+
+- Pembina.
+- Pengurus Nasional.
+- Sekretariat.
+- Korwil.
+- Duta.
+- Alumni.
+- Role lain yang memang sudah tersedia.
+
+Pastikan pembatasan wilayah berjalan di backend.
+
+Verifikasi data provinsi dan kabupaten/kota. Jangan mengarang jumlah atau data.
+
+## N.3 Dashboard dan aktivitas
+
+Sempurnakan:
+
+- Dashboard setiap role.
+- Proses tracker.
+- Global search.
+- Tasks.
+- Preferences.
+- Notifications.
+- Audit.
+- Error center.
+- System health.
+
+## N.4 Proposal, LKL, dan laporan
+
+Sempurnakan:
+
+- Pengajuan.
+- Revisi.
+- Persetujuan.
+- Riwayat.
+- Lampiran.
+- Timeline.
+- Deadline.
+- Status.
+- Notifikasi.
+
+Jaga alur organisasi yang sudah ditentukan dalam sistem.
+
+## N.5 Dokumen dan tugas
+
+Sempurnakan:
+
+- Penugasan.
+- Deadline.
+- Attachment.
+- Komentar.
+- Hak akses.
+- Status.
+- Riwayat.
+- Watermark.
+- Download.
+
+## N.6 Kalender dan pengumuman
+
+Buat publikasi terjadwal yang persisten.
+
+Jangan bergantung pada timer dalam memori.
+
+## N.7 Support Center
+
+Sempurnakan:
+
+- Tiket.
+- Pesan dua arah.
+- Penanggung jawab.
+- Prioritas.
+- Status.
+- Lampiran.
+- Video yang tervalidasi.
+- Riwayat.
+- Notifikasi.
+
+## N.8 Safeguarding dan insiden
+
+Perbaiki:
+
+- Pelaporan.
+- Status penanganan.
+- Bukti.
+- PIC.
+- Catatan.
+- Privasi.
+- Audit.
+- Notifikasi aman.
+
+Jangan membocorkan identitas pelapor.
+
+## N.9 Alumni
+
+Sempurnakan pengarsipan alumni.
+
+Prioritas pengembangan:
+
+- Alumni mentoring.
+- Mitra dan sponsor.
+- Relawan.
+- Fasilitator.
+- Juri.
+
+Jangan membuat Portal Wali.
+
+Jangan menghapus atau menganonimkan otomatis data sensitif peserta hanya karena masa arsip berakhir.
+
+## N.10 Emergency Contact
+
+Buat direktori kontak darurat yang terverifikasi.
+
+- Super Admin mengelola dan memverifikasi seluruh kontak.
+- Korwil mengajukan dan memperbarui kontak di wilayahnya.
+- Duta hanya melihat kontak terverifikasi di wilayahnya.
+
+Jangan menampilkan kontak yang belum diverifikasi sebagai kontak resmi.
+
+---
+
+# O. TWO-PERSON APPROVAL
+
+Buat persetujuan dua orang untuk tindakan kritis:
+
+- Penghapusan permanen personel.
+- Penghapusan permanen batch.
+- Peningkatan role menjadi Super Admin.
+- Pemberian kewenangan kritis.
+- Penutupan masa jabatan jika memengaruhi akses/data.
+- Restore backup yang mengganti data produksi.
+- Tindakan kritis sejenis.
+
+Aturan:
+
+1. Pemohon tidak boleh menyetujui permintaannya sendiri.
+2. Dua akun berbeda.
+3. Keduanya memiliki kewenangan.
+4. Persetujuan memiliki masa berlaku.
+5. Seluruh tindakan dicatat.
+6. Backend menegakkan aturan.
+7. Tidak boleh hanya bergantung pada UI.
+
+---
+
+# P. KEAMANAN DAN PRIVASI
+
+Audit:
+
+- RBAC.
+- IDOR.
+- Kebocoran lintas wilayah.
+- Session.
+- OTP.
+- Reset password.
+- Trusted device.
+- Rate limit.
+- CSRF jika relevan.
+- XSS.
+- SQL injection.
+- File upload.
+- MIME validation.
+- Magic bytes.
+- Private storage.
+- Download authorization.
+- Token verifikasi.
+- QR safety.
+- Public API privacy.
+- Email abuse.
+- Scheduler concurrency.
+
+Pastikan seluruh pemeriksaan otorisasi ada di backend.
+
+## Maintenance mode
+
+- Halaman maintenance profesional.
+- HTTP 503.
+- Retry-After.
+- HTML dan JSON konsisten.
+- Login publik dibatasi sesuai mode.
+- Super Admin memiliki jalur akses aman dengan autentikasi.
+- URL rahasia saja bukan pengganti autentikasi.
+
+## File upload
+
+Audit memory storage.
+
+Gunakan penyimpanan sementara atau streaming aman untuk file besar bila dibutuhkan.
+
+Validasi isi, ukuran, ekstensi, MIME, dan magic bytes.
+
+Pastikan file tidak dapat dieksekusi sebagai kode.
+
+---
+
+# Q. SYSTEM HEALTH, BACKUP, DAN RECOVERY
+
+Sempurnakan pusat kesehatan sistem.
+
+Status harus mencerminkan keadaan sebenarnya:
+
+- API.
+- Database.
+- SQLite integrity.
+- Foreign key.
+- Disk.
+- Storage.
+- SMTP.
+- Email worker.
+- Scheduler.
+- Backup.
+- Error log.
+- Versi.
+
+Gunakan statistik disk aktual, bukan angka statis.
+
+SMTP harus dibedakan:
+
+- Belum dikonfigurasi.
+- Sudah dikonfigurasi.
+- Koneksi berhasil.
+- Koneksi gagal.
+- Pengiriman diuji.
+- Provider menerima.
+- Delivered jika provider mengonfirmasi.
+
+Backup mencakup database dan file privat yang diperlukan.
+
+Lakukan uji restore di lingkungan terpisah.
+
+Jangan melakukan restore yang menimpa database produksi tanpa otorisasi dan prosedur persetujuan.
+
+---
+
+# R. PERFORMANCE DAN STABILITAS
+
+Frontend:
+
+- Code splitting.
+- Lazy routes.
+- Dynamic import.
+- Lazy images.
+- Pengurangan bundle.
+- Pengurangan dependency.
+- Skeleton.
+- Error boundary.
+- Optimasi render.
+- Pengurangan layout shift.
+
+Backend:
+
+- Query SQLite.
+- Index.
+- Pagination.
+- N+1.
+- Transaction.
+- Caching yang aman.
+- Memory use.
+- Background jobs.
+
+Targetkan performa yang baik pada desktop dan mobile.
+
+Jangan mengorbankan keamanan demi kecepatan.
+
+---
+
+# S. DATABASE DAN ARSITEKTUR
+
+Audit schema yang tersedia sebelum membuat tabel.
+
+Jangan membuat tabel duplikat.
+
+Pertimbangkan tabel berikut hanya jika belum ada dan memang diperlukan:
+
+- `official_documents`
+- `document_templates`
+- `document_number_sequences`
+- `document_approvals`
+- `document_verification_tokens`
+- `document_versions`
+- `document_batches`
+- `document_batch_items`
+- `document_audit_logs`
+- `scheduled_email_jobs` atau struktur setara
+- `email_notification_preferences`
+- `email_notification_events`
+- `inactivity_reminder_logs`
+- `ticket_messages` jika belum tersedia
+
+Gunakan pola naming dan migrasi sesuai arsitektur repository.
+
+Pastikan relasi dokumen mencakup:
+
+- Pemohon.
+- Organisasi.
+- Wilayah.
+- Jenis.
+- Template.
+- Nomor.
+- Status.
+- File sumber.
+- File final.
+- Hash.
+- QR.
+- Token.
+- Persetujuan.
+- Penerbit.
+- Versi.
+- Audit.
+
+Gunakan foreign key, index, constraint, dan transaksi.
+
+---
+
+# T. TESTING WAJIB
+
+Jangan menganggap sistem siap hanya karena build berhasil.
+
+## T.1 Dokumen
+
+Uji:
+
+- Pengajuan DOCX.
+- Pengajuan PDF.
+- Validasi.
+- Korwil approval.
+- Super Admin approval.
+- Revisi.
+- Penolakan.
+- Penerbitan.
+- Nomor.
+- QR.
+- URL.
+- Halaman `/verify`.
+- Halaman detail.
+- Kamera.
+- Upload QR.
+- Upload PDF.
+- Upload DOCX.
+- Hash.
+- Pencabutan.
+- Versi.
+- Privasi.
+
+## T.2 Penomoran
+
+Uji:
+
+- Surat.
+- Proposal.
+- Sertifikat.
+- Bulan berganti.
+- Tahun berganti.
+- Sequence terpisah.
+- Kode kegiatan.
+- Dua pengguna menerbitkan bersamaan.
+- Pembatalan.
+- Penerbitan ulang.
+- Tidak ada nomor ganda.
+
+## T.3 Email
+
+Uji:
+
+- Buat jadwal.
+- Lihat jadwal.
+- Ubah jadwal.
+- Hapus jadwal.
+- Batalkan.
+- Kirim.
+- Masuk log.
+- Hilang dari jadwal aktif setelah selesai.
+- Retry.
+- Restart.
+- Tidak terkirim ganda.
+- Zona waktu.
+- Jadwal terlewat.
+- Concurrency.
+
+## T.4 Keamanan
+
+Uji:
+
+- RBAC.
+- IDOR.
+- Akses lintas wilayah.
+- File privat.
+- Token invalid.
+- QR tidak resmi.
+- Public API leakage.
+- Rate limit.
+- Session.
+- OTP.
+- Password reset.
+- Two-Person Approval.
+- Audit log.
+
+## T.5 UI
+
+Uji:
+
+- Desktop.
+- Tablet.
+- Mobile.
+- Chrome.
+- Browser mobile.
+- Kamera.
+- Form.
+- Modal.
+- Upload.
+- Download.
+- Error.
+- Empty state.
+- Loading state.
+- Keyboard.
+
+## T.6 CI/CD
+
+Gunakan npm dan `package-lock.json` sebagai package manager resmi.
+
+Periksa `bun.lock` dan workflow sebelum melakukan perubahan.
+
+Pastikan CI menjalankan seluruh test penting. Jangan hanya mengandalkan satu test suite jika masih ada test terpisah.
+
+Jalankan build dan test pada staging.
+
+---
+
+# U. KRITERIA SISTEM SIAP DILUNCURKAN
+
+SATU DPBI v4.4.0 baru dapat dinyatakan siap setelah:
+
+1. Build berhasil.
+2. Test utama lulus.
+3. Migrasi aman.
+4. Database integrity baik.
+5. Tidak ada kebocoran data.
+6. RBAC backend berjalan.
+7. Pengajuan dokumen berfungsi.
+8. Korwil dan Super Admin dapat memeriksa sesuai kewenangan.
+9. Persetujuan berjalan.
+10. Nomor sesuai format.
+11. QR dapat dibuat.
+12. QR dapat dipindai.
+13. `/verify` berfungsi sebagai halaman pencarian.
+14. `/verify/:id-dokumen` berfungsi sebagai halaman detail.
+15. Verifikasi nomor berfungsi.
+16. Verifikasi kamera berfungsi.
+17. Upload QR berfungsi.
+18. Upload PDF/DOCX berfungsi sesuai kemampuan pemeriksaan.
+19. File final dapat dibuka sesuai izin publikasi.
+20. Email terjadwal dapat dikelola.
+21. Email yang selesai hilang dari jadwal aktif.
+22. Riwayat email tetap tersedia.
+23. Scheduler tetap aman setelah restart.
+24. UI responsif.
+25. Backup tersedia.
+26. Restore teruji di lingkungan terpisah.
+27. Dokumentasi tersedia.
+28. Tidak ada mock yang diklaim selesai.
+29. Tidak ada regresi kritis terhadap fitur lama.
+
+Jangan melakukan deploy produksi tanpa persetujuan eksplisit.
+
+---
+
+# V. URUTAN PELAKSANAAN
+
+## P0 — Wajib sebelum peluncuran
+
+- Audit seluruh repository.
+- Keamanan dan RBAC.
+- Database dan migrasi.
+- Perbaikan bug kritis.
+- Pengajuan dokumen.
+- Persetujuan Korwil/Super Admin.
+- Penomoran.
+- Pengesahan digital.
+- QR.
+- Verifikasi publik.
+- Email terjadwal.
+- Backup.
+- Testing utama.
+
+## P1 — Finalisasi kualitas
+
+- Redesign seluruh UI.
+- Portal publik.
+- Dashboard.
+- Email Center.
+- PDF/DOCX.
+- Kamera QR.
+- Bulk certificate.
+- Notifikasi.
+- Scheduler persisten.
+- Performance optimization.
+- Aksesibilitas.
+
+## P2 — Pengembangan lanjutan
+
+- Alumni mentoring.
+- Mitra/sponsor.
+- Relawan/fasilitator/juri.
+- Analitik lanjutan.
+- Integrasi layanan TTE tersertifikasi jika benar-benar dibutuhkan organisasi.
+
+Portal Wali tidak dibuat.
+
+---
+
+# W. HASIL AKHIR WAJIB
+
+Setelah pengerjaan, berikan laporan final.
+
+## 1. Ringkasan
+
+- Versi awal.
+- Versi akhir.
+- Perubahan utama.
+- Status kesiapan.
+
+## 2. Fitur
+
+- Fitur baru.
+- Fitur diperbaiki.
+- Fitur yang disederhanakan.
+- Fitur yang dihapus beserta alasannya.
+- Fitur yang belum selesai.
+
+## 3. Teknis
+
+- File yang diubah.
+- Endpoint baru/berubah.
+- Tabel baru/berubah.
+- Migration.
+- Dependency.
+- Scheduler.
+- Worker.
+- Environment variables.
+
+## 4. Pengujian
+
+- Build.
+- Unit test.
+- Integration test.
+- API test.
+- Security test.
+- E2E.
+- Mobile.
+- Performance.
+
+Cantumkan hasil nyata. Jangan mengarang hasil.
+
+## 5. Deployment
+
+- Status staging.
+- Kesiapan produksi.
+- Backup.
+- Migrasi.
+- Konfigurasi.
+- Rollback.
+
+## 6. Temuan tersisa
+
+Jika ada fitur yang belum selesai:
+
+- Jelaskan apa yang belum selesai.
+- Jelaskan penyebab.
+- Jelaskan dampaknya.
+- Jelaskan ketergantungan eksternal.
+- Berikan langkah penyelesaian.
+
+Jangan mengatakan sistem 100% siap jika masih ada fungsi kritis yang belum bekerja.
+
+---
+
+# X. INSTRUKSI PENUTUP
+
+Saya ingin SATU DPBI menjadi portal administrasi digital DPBI yang profesional, modern, terintegrasi, dan mudah digunakan.
+
+Jangan hanya membuatnya terlihat bagus.
+
+Pastikan sistemnya benar-benar bekerja.
+
+Jangan menghapus fitur penting.
+
+Jangan membuat tombol palsu.
+
+Jangan membuat data palsu.
+
+Jangan membuat status palsu.
+
+Jangan mengarang hasil pengujian.
+
+Jangan merusak database produksi.
+
+Jangan melewati kewenangan role.
+
+Jangan mengklaim kemampuan yang belum diimplementasikan.
+
+Jika menemukan bug, perbaiki akar masalahnya.
+
+Jika menemukan desain membingungkan, sederhanakan.
+
+Jika menemukan fitur duplikat, rapikan.
+
+Jika menemukan proses yang berbelit, perbaiki alurnya.
+
+Jika menemukan keamanan yang lemah, perbaiki di backend.
+
+Lakukan audit, implementasi, pengujian, perbaikan, dan dokumentasi hingga seluruh kriteria terpenuhi.
+
+**TARGET AKHIR:**
+
+# SATU DPBI v4.4.0
+## FINAL RELEASE CANDIDATE — READY FOR LAUNCH REVIEW
+
+**Satu Portal. Satu Sistem. Administrasi Terintegrasi. Dokumen Resmi. Pengesahan Digital. Verifikasi Transparan. Organisasi Profesional.**

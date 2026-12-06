@@ -27,6 +27,7 @@ const QUICK_ROUTES: { label: string; path: string; module?: ModuleCode }[] = [
   { label: 'Perlindungan Peserta & Pengaduan', path: '/perlindungan', module: 'perlindungan' },
   { label: 'Audit Log Keamanan', path: '/audit-log', module: 'sistem' },
   { label: 'Status & Kesehatan Sistem', path: '/status-sistem', module: 'sistem' },
+  { label: 'Audit Kesiapan Peluncuran (Go-Live)', path: '/kesiapan-peluncuran', module: 'sistem' },
   { label: 'Perangkat & Sesi Aktif', path: '/pengaturan/sesi', module: 'pengaturan' },
   { label: 'Hak Akses & Peran (RBAC)', path: '/pengaturan/hak-akses', module: 'pengaturan' },
   { label: 'Pengaturan & Keamanan Akun', path: '/pengaturan', module: 'pengaturan' },

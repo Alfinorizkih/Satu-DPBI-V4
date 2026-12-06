@@ -79,9 +79,15 @@ Total terdapat **38 tabel** yang terbagi ke dalam 7 domain utama:
 | Tabel | Deskripsi | Kolom Kunci |
 |---|---|---|
 | `stored_files` | Metadata berkas terunggah pada `storage/private/`, deduplikasi checksum SHA-256, MIME, dan ukuran byte. | `id` (PK), `sha256`, `storage_path`, `size_bytes` |
+| `email_templates` | 50 templat email resmi HTML bermerek beserta versi dan riwayat sunting (`email_template_history`). | `id` (PK), `template_key` (UNIQUE), `category`, `is_active` |
+| `email_campaigns` | Kampanye pengiriman email terjadwal zona `Asia/Jakarta` lengkap dengan penguncian proses dan penghitung percobaan. | `id` (PK), `status`, `scheduled_at`, `scheduler_timezone`, `locked_at`, `attempts`, `max_attempts`, `next_retry_at` |
+| `email_queue` | Antrean pengiriman per penerima beserta jeda, *exponential retry backoff*, *lastError*, dan pelacakan percobaan. | `id` (PK), `campaign_id` (FK), `status`, `attempts`, `next_retry_at`, `locked_at` |
 | `backups` | Riwayat snapshot cadangan sistem, lokasi file ZIP, dan checksum integritas. | `id` (PK), `file_path`, `sha256`, `status` |
 | `automation_jobs` | Daftar pekerjaan otomatis terjadwal (pengingat alumni H-7, pengingat tenggat laporan, pembersihan sesi kedaluwarsa). | `id` (PK), `job_key` (UNIQUE), `enabled` |
 | `audit_logs` | Jejak audit keamanan permanen (siapa, peran, aksi, modul, target, IP, metadata JSON). | `id` (PK), `actor_user_id`, `action`, `created_at` |
 | `activity_timeline` | Linimasa aktivitas organisasi yang ditayangkan pada dashboard & aktivitas terbaru. | `id` (PK), `module`, `created_at` |
-| `system_settings` | Pasangan kunci-nilai konfigurasi organisasi (kebijakan sesi, nama organisasi, flag integrasi). | `key_name` (PK), `value_text` |
+| `system_settings` | Pasangan kunci-nilai konfigurasi organisasi (kebijakan sesi, nama organisasi, mode pemeliharaan `maintenance_mode` & `maintenance_eta`). | `key_name` (PK), `value_text` |
 | `system_errors` | Catatan kesalahan internal HTTP 500 beserta kode referensi untuk investigasi administrator. | `id` (PK), `reference_id` (UNIQUE), `route`, `created_at` |
+
+> **Catatan Migrasi 18 (`v4.2.0`)**: Menambahkan kolom pelacakan penjadwalan persisten pada `email_campaigns` & `email_queue` (`scheduler_timezone`, `locked_at`, `attempts`, `max_attempts`, `next_retry_at`, `last_error`, `cancelled_at`) serta 4 indeks komposit untuk kueri tugas, kampanye, antrean email, dan notifikasi.
+

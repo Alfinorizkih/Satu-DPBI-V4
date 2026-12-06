@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Download, FileSpreadsheet, Lock, Plus, Printer } from 'lucide-react';
+import { Award, Download, FileSpreadsheet, Lock, PhoneCall, Plus, Printer, ShieldAlert, Trash2 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { apiGet, apiPost, apiUrl } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiUploadFile, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
+import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
-import type { FlagshipProgramRecord, PersonnelRecord } from '../lib/types';
+import type { EmergencyContactRecord, FlagshipProgramRecord, PersonnelRecord } from '../lib/types';
 
 export function SafeguardingPage() {
-  const { can, notify } = useAuth();
-  const [tab, setTab] = useState<'risiko' | 'persetujuan' | 'insiden' | 'pengaduan'>('risiko');
+  const { user, can, notify } = useAuth();
+  const [tab, setTab] = useState<'risiko' | 'persetujuan' | 'insiden' | 'pengaduan' | 'darurat'>('risiko');
   const [data, setData] = useState<{
     risks: Record<string, unknown>[];
     consents: Record<string, unknown>[];
@@ -18,11 +19,41 @@ export function SafeguardingPage() {
     whistleblowing: Record<string, unknown>[];
     isAuthorizedSafety: boolean;
   } | null>(null);
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContactRecord[]>([]);
+  const [contactProvFilter, setContactProvFilter] = useState<string>('');
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactForm, setContactForm] = useState({
+    provinceCode: user?.provinceCode || '31',
+    agencyName: '',
+    serviceType: 'Medis / Puskesmas & RSUD',
+    phone: '',
+    publicAddress: '',
+    serviceHours: '24 Jam',
+    notes: '',
+  });
   const [loading, setLoading] = useState(true);
   const [riskOpen, setRiskOpen] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
   const [incOpen, setIncOpen] = useState(false);
   const [aduOpen, setAduOpen] = useState(false);
+  const [editIncident, setEditIncident] = useState<Record<string, unknown> | null>(null);
+  const [incUpdateForm, setIncUpdateForm] = useState({
+    status: 'ditangani',
+    escalatedTo: 'Penanggung Jawab Organisasi',
+    followUpNote: '',
+    evidenceFileId: null as string | null,
+    evidenceFileName: null as string | null,
+  });
+  const [uploadingIncEvidence, setUploadingIncEvidence] = useState(false);
+
+  const canManageEmergencyContacts = [
+    'super_admin',
+    'wakil_super_admin',
+    'sekretariat_nasional',
+    'penanggung_jawab',
+    'koordinator_wilayah',
+  ].includes(user?.role || '');
+  const isKorwilRole = user?.role === 'koordinator_wilayah';
 
   const [riskForm, setRiskForm] = useState({
     activityTitle: '',
@@ -57,8 +88,14 @@ export function SafeguardingPage() {
 
   const load = () => {
     setLoading(true);
-    apiGet<typeof data>('/api/safeguarding')
-      .then(setData)
+    Promise.all([
+      apiGet<typeof data>('/api/safeguarding'),
+      apiGet<{ contacts: EmergencyContactRecord[] }>('/api/emergency-contacts').catch(() => ({ contacts: [] })),
+    ])
+      .then(([sf, ec]) => {
+        setData(sf);
+        setEmergencyContacts(ec.contacts || []);
+      })
       .catch((err) => notify(err instanceof Error ? err.message : 'Gagal memuat data perlindungan.', 'error'))
       .finally(() => setLoading(false));
   };
@@ -82,7 +119,7 @@ export function SafeguardingPage() {
         <div className="flex flex-wrap gap-2">
           {can('perlindungan', 'create') && (
             <>
-              <button type="button" onClick={() => setRiskOpen(true)} className="px-3 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+              <button type="button" onClick={() => setRiskOpen(true)} className="px-3 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
                 + Penilaian Risiko
               </button>
               <button type="button" onClick={() => setConsentOpen(true)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">
@@ -103,7 +140,7 @@ export function SafeguardingPage() {
         <strong>Kebijakan Internal Perlindungan Peserta DPBI:</strong> Untuk kegiatan tatap muka yang melibatkan pelajar di bawah 18 tahun, kebijakan internal DPBI menetapkan standar awal minimal <strong className="tabular-nums">2 pendamping dewasa</strong> (disesuaikan menurut tingkat risiko). Kebijakan ini merupakan standar internal organisasi.
       </div>
 
-      <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1 flex-wrap">
+      <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1 flex-wrap">
         <button type="button" onClick={() => setTab('risiko')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${tab === 'risiko' ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
           Penilaian Risiko ({data.risks.length})
         </button>
@@ -115,6 +152,9 @@ export function SafeguardingPage() {
         </button>
         <button type="button" onClick={() => setTab('pengaduan')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${tab === 'pengaduan' ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
           Whistleblowing / Pengaduan
+        </button>
+        <button type="button" onClick={() => setTab('darurat')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${tab === 'darurat' ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
+          Kontak Darurat Provinsi ({emergencyContacts.length})
         </button>
       </div>
 
@@ -193,29 +233,72 @@ export function SafeguardingPage() {
       )}
 
       {tab === 'insiden' && (
-        <GlassCard className="p-5 divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
-          {data.incidents.length === 0 ? (
-            <p className="text-slate-500 py-4">Tidak ada laporan insiden yang dapat ditampilkan pada level akses Anda.</p>
-          ) : (
-            data.incidents.map((inc) => (
-              <div key={String(inc.id)} className="py-3 space-y-1">
-                <div className="flex items-center justify-between">
-                  <p className="font-mono text-[#0EA5E9] font-semibold">{String(inc.reference_number)} · Urgensi {String(inc.urgency)}</p>
-                  <StatusIndicator status={String(inc.status)} />
+        <GlassCard className="p-5 space-y-3 text-xs">
+          <div className="flex items-center gap-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 p-3 text-amber-900 dark:text-amber-200">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Batasan Kerahasiaan Insiden:</strong> Pelapor hanya melihat laporan yang dikirimkannya sendiri, sedangkan Penanggung Jawab &amp; Pimpinan Sistem melihat seluruh antrean eskalasi untuk tindak lanjut cepat.
+            </span>
+          </div>
+          <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+            {data.incidents.length === 0 ? (
+              <p className="text-slate-500 py-4">Tidak ada laporan insiden yang dapat ditampilkan pada level akses Anda.</p>
+            ) : (
+              data.incidents.map((inc) => (
+                <div key={String(inc.id)} className="py-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-mono text-[#0284C7] font-semibold">{String(inc.reference_number)} · Urgensi {String(inc.urgency)}</p>
+                    <StatusIndicator status={String(inc.status)} />
+                  </div>
+                  <p className="font-bold text-sm text-slate-900 dark:text-white">{String(inc.category)} — {String(inc.location)}</p>
+                  <p className="text-slate-600 dark:text-slate-300">{String(inc.chronology)}</p>
+                  <p className="text-slate-500">Tindakan Awal: {String(inc.initial_action)} · Eskalasi: {String(inc.escalated_to)}</p>
+                  {Boolean(inc.follow_up_note) && (
+                    <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 p-2.5 text-emerald-900 dark:text-emerald-200">
+                      <strong>Catatan Tindak Lanjut:</strong> {String(inc.follow_up_note)}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {inc.evidence_file_id ? (
+                      <a
+                        href={apiUrl(`/api/files/${String(inc.evidence_file_id)}`)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[#0284C7] font-semibold hover:underline"
+                      >
+                        Unduh Lampiran Bukti ({String(inc.evidence_file_name || 'Lampiran')})
+                      </a>
+                    ) : <span />}
+                    {data.isAuthorizedSafety && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditIncident(inc);
+                          setIncUpdateForm({
+                            status: String(inc.status || 'ditangani'),
+                            escalatedTo: String(inc.escalated_to || 'Penanggung Jawab Organisasi'),
+                            followUpNote: String(inc.follow_up_note || ''),
+                            evidenceFileId: inc.evidence_file_id ? String(inc.evidence_file_id) : null,
+                            evidenceFileName: inc.evidence_file_name ? String(inc.evidence_file_name) : null,
+                          });
+                        }}
+                        className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Perbarui Tindak Lanjut
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p className="font-bold text-sm text-slate-900 dark:text-white">{String(inc.category)} — {String(inc.location)}</p>
-                <p className="text-slate-600 dark:text-slate-300">{String(inc.chronology)}</p>
-                <p className="text-slate-500">Tindakan Awal: {String(inc.initial_action)} · Eskalasi: {String(inc.escalated_to)}</p>
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
         </GlassCard>
       )}
 
       {tab === 'pengaduan' && (
         <GlassCard className="p-5 space-y-3 text-xs">
           <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-            <Lock className="w-4 h-4 text-[#0EA5E9]" />
+            <Lock className="w-4 h-4 text-[#0284C7]" />
             <span>Akses isi pengaduan dibatasi secara ketat hanya untuk Penanggung Jawab Organisasi & pihak berwenang tanpa konflik kepentingan.</span>
           </div>
           {!data.isAuthorizedSafety ? (
@@ -225,7 +308,7 @@ export function SafeguardingPage() {
               {data.whistleblowing.map((w) => (
                 <div key={String(w.id)} className="py-3 space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="font-mono text-[#0EA5E9] font-semibold">{String(w.reference_number)} · Mode {String(w.reporter_mode)}</p>
+                    <p className="font-mono text-[#0284C7] font-semibold">{String(w.reference_number)} · Mode {String(w.reporter_mode)}</p>
                     <StatusIndicator status={String(w.status)} />
                   </div>
                   <p className="font-bold">{String(w.category)} {w.conflict_rerouted ? '(Dialihkan karena Konflik Kepentingan)' : ''}</p>
@@ -234,6 +317,106 @@ export function SafeguardingPage() {
               ))}
             </div>
           )}
+        </GlassCard>
+      )}
+
+      {tab === 'darurat' && (
+        <GlassCard className="p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <PhoneCall className="w-4 h-4 text-[#0284C7]" /> Direktori Kontak Darurat Resmi Provinsi
+              </h2>
+              <p className="text-slate-500 mt-0.5">
+                Kontak darurat terverifikasi (Kepolisian, RSUD, Layanan Perlindungan Anak/P2TP2A, BPBD) per provinsi.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter kontak darurat provinsi"
+                value={contactProvFilter}
+                onChange={(e) => setContactProvFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5"
+              >
+                <option value="">Semua Provinsi ({emergencyContacts.length})</option>
+                {INDONESIA_PROVINCES.map((p) => (
+                  <option key={p.code} value={p.code}>{p.name}</option>
+                ))}
+              </select>
+              {canManageEmergencyContacts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContactForm((prev) => ({
+                      ...prev,
+                      provinceCode: isKorwilRole && user?.provinceCode ? user.provinceCode : (contactProvFilter || prev.provinceCode),
+                    }));
+                    setContactOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0284C7] text-white font-semibold"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Tambah Kontak
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(() => {
+            const visibleContacts = contactProvFilter
+              ? emergencyContacts.filter((c) => c.provinceCode === contactProvFilter)
+              : emergencyContacts;
+            if (visibleContacts.length === 0) {
+              return (
+                <EmptyState
+                  title="Belum ada kontak darurat untuk provinsi ini"
+                  description="Gunakan tombol Tambah Kontak untuk mendaftarkan nomor layanan darurat resmi daerah."
+                />
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {visibleContacts.map((c) => {
+                  const canDeleteThis =
+                    ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'penanggung_jawab'].includes(user?.role || '') ||
+                    (isKorwilRole && user?.provinceCode === c.provinceCode);
+                  return (
+                    <div key={c.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5 bg-white/70 dark:bg-slate-900/50">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[11px] font-semibold text-[#0284C7]">{c.provinceName} · {c.serviceType}</span>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">{c.agencyName}</h3>
+                        </div>
+                        <StatusIndicator status={c.isVerified ? 'disetujui' : 'menunggu'} customLabel={c.isVerified ? 'Terverifikasi' : 'Menunggu'} />
+                      </div>
+                      <p className="font-mono text-sm font-bold text-slate-900 dark:text-white">{c.phone}</p>
+                      <p className="text-slate-500">Jam Layanan: {c.serviceHours}{c.publicAddress ? ` · ${c.publicAddress}` : ''}</p>
+                      {c.notes && <p className="text-slate-600 dark:text-slate-300">{c.notes}</p>}
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-slate-400">
+                        <span>Diperbarui oleh {c.verifiedBy || c.createdBy}</span>
+                        {canDeleteThis && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await apiDelete(`/api/emergency-contacts/${c.id}`);
+                                notify('Kontak darurat dihapus.', 'success');
+                                load();
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'Gagal menghapus kontak darurat.', 'error');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-rose-600 hover:underline font-semibold"
+                          >
+                            <Trash2 className="w-3 h-3" /> Hapus
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </GlassCard>
       )}
 
@@ -272,7 +455,7 @@ export function SafeguardingPage() {
             <textarea rows={2} required value={riskForm.emergencyPlan} onChange={(e) => setRiskForm({ ...riskForm, emergencyPlan: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Simpan Penilaian Risiko</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Penilaian Risiko</button>
           </div>
         </form>
       </Modal>
@@ -303,7 +486,7 @@ export function SafeguardingPage() {
             <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentPublication} onChange={(e) => setConsentForm({ ...consentForm, consentPublication: e.target.checked })} /> Persetujuan Terpisah Publikasi Foto/Video</label>
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Simpan Persetujuan</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Persetujuan</button>
           </div>
         </form>
       </Modal>
@@ -379,6 +562,196 @@ export function SafeguardingPage() {
           </label>
           <div className="flex justify-end pt-2">
             <button type="submit" className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold">Kirim Pengaduan</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Incident Follow-Up Modal */}
+      <Modal open={Boolean(editIncident)} onClose={() => setEditIncident(null)} title={`Tindak Lanjut Insiden ${editIncident ? String(editIncident.reference_number) : ''}`}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editIncident) return;
+            try {
+              await apiPatch(`/api/safeguarding/incidents/${String(editIncident.id)}`, incUpdateForm);
+              notify('Tindak lanjut insiden berhasil disimpan.', 'success');
+              setEditIncident(null);
+              load();
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Gagal memperbarui tindak lanjut insiden.', 'error');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Status Penanganan</label>
+              <select
+                value={incUpdateForm.status}
+                onChange={(e) => setIncUpdateForm({ ...incUpdateForm, status: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="baru">Baru</option>
+                <option value="ditangani">Ditangani</option>
+                <option value="investigasi">Investigasi</option>
+                <option value="eskalasi">Eskalasi</option>
+                <option value="selesai">Selesai</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Tujuan Eskalasi / PIC</label>
+              <input
+                value={incUpdateForm.escalatedTo}
+                onChange={(e) => setIncUpdateForm({ ...incUpdateForm, escalatedTo: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Catatan Tindak Lanjut Resmi</label>
+            <textarea
+              rows={3}
+              required
+              value={incUpdateForm.followUpNote}
+              onChange={(e) => setIncUpdateForm({ ...incUpdateForm, followUpNote: e.target.value })}
+              placeholder="Catat langkah penanganan, koordinasi wali/instansi, dan hasil akhir..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Lampiran Berita Acara / Bukti (Opsional)</label>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setUploadingIncEvidence(true);
+                try {
+                  const up = await apiUploadFile(f, 'insiden_perlindungan');
+                  setIncUpdateForm((prev) => ({ ...prev, evidenceFileId: up.fileId, evidenceFileName: up.fileName }));
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Gagal mengunggah bukti.', 'error');
+                } finally {
+                  setUploadingIncEvidence(false);
+                }
+              }}
+              className="w-full text-xs"
+            />
+            {incUpdateForm.evidenceFileName && (
+              <p className="text-[11px] text-emerald-600 mt-1">Terlampir: {incUpdateForm.evidenceFileName}</p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditIncident(null)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+            <button type="submit" disabled={uploadingIncEvidence} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
+              {uploadingIncEvidence ? 'Mengunggah...' : 'Simpan Tindak Lanjut'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Emergency Contact Creation Modal */}
+      <Modal open={contactOpen} onClose={() => setContactOpen(false)} title="Tambah Kontak Darurat Resmi Provinsi">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await apiPost('/api/emergency-contacts', contactForm);
+              notify('Kontak darurat provinsi berhasil disimpan.', 'success');
+              setContactOpen(false);
+              setContactForm({
+                provinceCode: user?.provinceCode || '31',
+                agencyName: '',
+                serviceType: 'Medis / Puskesmas & RSUD',
+                phone: '',
+                publicAddress: '',
+                serviceHours: '24 Jam',
+                notes: '',
+              });
+              load();
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Gagal menyimpan kontak darurat.', 'error');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Provinsi *</label>
+              <select
+                disabled={isKorwilRole}
+                value={contactForm.provinceCode}
+                onChange={(e) => setContactForm({ ...contactForm, provinceCode: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-70"
+              >
+                {INDONESIA_PROVINCES.map((p) => (
+                  <option key={p.code} value={p.code}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Jenis Layanan *</label>
+              <input
+                required
+                value={contactForm.serviceType}
+                onChange={(e) => setContactForm({ ...contactForm, serviceType: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Nama Instansi / Posko *</label>
+              <input
+                required
+                value={contactForm.agencyName}
+                onChange={(e) => setContactForm({ ...contactForm, agencyName: e.target.value })}
+                placeholder="Contoh: UPTD PPA / RSUD / Call Center 112"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Nomor Telepon / Hotline *</label>
+              <input
+                required
+                value={contactForm.phone}
+                onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                placeholder="Contoh: 112 atau (021) 500-..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Jam Operasional</label>
+              <input
+                value={contactForm.serviceHours}
+                onChange={(e) => setContactForm({ ...contactForm, serviceHours: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Alamat Singkat (Publik)</label>
+              <input
+                value={contactForm.publicAddress}
+                onChange={(e) => setContactForm({ ...contactForm, publicAddress: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Catatan Koordinasi</label>
+            <textarea
+              rows={2}
+              value={contactForm.notes}
+              onChange={(e) => setContactForm({ ...contactForm, notes: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setContactOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Kontak Darurat</button>
           </div>
         </form>
       </Modal>
@@ -506,7 +879,7 @@ export function EvaluationsPage() {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               <Plus className="w-4 h-4" /> Input Evaluasi
             </button>
@@ -520,7 +893,7 @@ export function EvaluationsPage() {
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Rata-Rata Skor per Dimensi ({filteredEvaluations.length} Evaluasi)
             </h2>
-            <span className="font-mono text-xs font-semibold text-[#0EA5E9] tabular-nums">
+            <span className="font-mono text-xs font-semibold text-[#0284C7] tabular-nums">
               Rata-Rata Total: {avg('total_score')}
             </span>
           </div>
@@ -531,7 +904,7 @@ export function EvaluationsPage() {
                 <XAxis dataKey="dimensi" tick={{ fontSize: 11 }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="rataRata" name="Skor Rata-Rata" fill="#0EA5E9" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="rataRata" name="Skor Rata-Rata" fill="#0284C7" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -568,7 +941,7 @@ export function EvaluationsPage() {
                             {EVALUATOR_TYPE_LABELS[evalTypeKey] || evalTypeKey.replace(/_/g, ' ')} · {String(ev.evaluator_name)}
                           </p>
                           {progName && (
-                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-[#0EA5E9] text-[10px] font-semibold">
+                            <span className="inline-block mt-1 px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] text-[10px] font-semibold">
                               Program: {progName}
                             </span>
                           )}
@@ -577,7 +950,7 @@ export function EvaluationsPage() {
                         <td className="py-3 pr-4 text-right">{Number(ev.report_timeliness_score)}</td>
                         <td className="py-3 pr-4 text-right">{Number(ev.report_quality_score)}</td>
                         <td className="py-3 pr-4 text-right">{Number(ev.coordination_score)}</td>
-                        <td className="py-3 pr-4 text-right font-mono font-bold text-[#0EA5E9]">{Number(ev.total_score)}</td>
+                        <td className="py-3 pr-4 text-right font-mono font-bold text-[#0284C7]">{Number(ev.total_score)}</td>
                         <td className="py-3 text-slate-600 dark:text-slate-300">{String(ev.coaching_recommendation)}</td>
                       </tr>
                     );
@@ -599,10 +972,10 @@ export function EvaluationsPage() {
                           {EVALUATOR_TYPE_LABELS[evalTypeKey] || evalTypeKey} · {String(ev.evaluator_name)}
                         </p>
                       </div>
-                      <span className="font-mono font-bold text-[#0EA5E9]">Skor {Number(ev.total_score)}</span>
+                      <span className="font-mono font-bold text-[#0284C7]">Skor {Number(ev.total_score)}</span>
                     </div>
                     {progName && (
-                      <p className="text-[11px] font-semibold text-[#0EA5E9]">Program: {progName}</p>
+                      <p className="text-[11px] font-semibold text-[#0284C7]">Program: {progName}</p>
                     )}
                     <p className="text-[11px] text-slate-500">
                       Tugas {Number(ev.task_completion_score)} · Ketepatan {Number(ev.report_timeliness_score)} · Kualitas {Number(ev.report_quality_score)} · Koordinasi {Number(ev.coordination_score)}
@@ -680,7 +1053,7 @@ export function EvaluationsPage() {
             />
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Simpan Evaluasi</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Evaluasi</button>
           </div>
         </form>
       </Modal>
@@ -768,13 +1141,13 @@ export function ArchivePage() {
                 signatoryRole: user?.roleLabel || 'Pengelola Arsip DPBI',
               })
             }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
           >
-            <Printer className="w-4 h-4 text-[#0EA5E9]" /> Cetak Rekap Arsip A4
+            <Printer className="w-4 h-4 text-[#0284C7]" /> Cetak Rekap Arsip A4
           </button>
           <a
             href={apiUrl('/api/archive/export-personal')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
           >
             <Download className="w-4 h-4" /> Ekspor Arsip Pribadi (JSON)
           </a>
@@ -791,7 +1164,7 @@ export function ArchivePage() {
               Berakhir pada {formatTanggalIndonesia(data.alumniWindow.expiresAtIso, true)}. Segera unduh sertifikat dan ekspor riwayat pribadi Anda. Dokumen pertanggungjawaban organisasi tetap tersimpan sesuai kebijakan retensi.
             </p>
           </div>
-          <span className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums">
+          <span className="font-mono text-2xl font-bold text-[#0284C7] tabular-nums">
             {data.alumniWindow.daysRemaining} Hari
           </span>
         </div>
@@ -803,7 +1176,7 @@ export function ArchivePage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-                <FileSpreadsheet className="w-4 h-4 text-[#0EA5E9]" /> Pusat Ekspor Data Teraudit (CSV)
+                <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Pusat Ekspor Data Teraudit (CSV)
               </h2>
               <p className="text-xs text-slate-500">
                 Setiap unduhan CSV dicatat otomatis pada Audit Log keamanan organisasi.
@@ -813,24 +1186,24 @@ export function ArchivePage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <a
               href={apiUrl('/api/export/bundle?scope=personnel')}
-              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
+              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
             >
               <span>Data Personalia & Duta</span>
-              <Download className="w-4 h-4 text-[#0EA5E9]" />
+              <Download className="w-4 h-4 text-[#0284C7]" />
             </a>
             <a
               href={apiUrl('/api/export/bundle?scope=proposals')}
-              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
+              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
             >
               <span>Rekap Proposal Kegiatan</span>
-              <Download className="w-4 h-4 text-[#0EA5E9]" />
+              <Download className="w-4 h-4 text-[#0284C7]" />
             </a>
             <a
               href={apiUrl('/api/export/bundle?scope=lkl')}
-              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
+              className="flex items-center justify-between gap-2 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] bg-white/70 dark:bg-slate-900/60 font-semibold transition-colors"
             >
               <span>Rekap Laporan LKL</span>
-              <Download className="w-4 h-4 text-[#0EA5E9]" />
+              <Download className="w-4 h-4 text-[#0284C7]" />
             </a>
           </div>
         </GlassCard>
@@ -839,7 +1212,7 @@ export function ArchivePage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <GlassCard className="p-5 space-y-3">
           <h2 className="text-sm font-bold flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#0EA5E9]" /> Angkatan Selesai & Diarsipkan
+            <Award className="w-4 h-4 text-[#0284C7]" /> Angkatan Selesai & Diarsipkan
           </h2>
           <div className="divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
             {data.archivedBatches.map((b) => (
@@ -866,7 +1239,7 @@ export function ArchivePage() {
                   <p className="text-slate-500 font-mono text-[11px]">{String(d.document_number)}</p>
                 </div>
                 {d.file_id ? (
-                  <a href={apiUrl(`/api/files/${d.file_id}?download=1`)} target="_blank" rel="noreferrer" className="text-[#0EA5E9] font-semibold shrink-0 hover:underline">
+                  <a href={apiUrl(`/api/files/${d.file_id}?download=1`)} target="_blank" rel="noreferrer" className="text-[#0284C7] font-semibold shrink-0 hover:underline">
                     Unduh PDF
                   </a>
                 ) : null}
@@ -889,7 +1262,7 @@ export function ArchivePage() {
                 <button
                   type="button"
                   onClick={() => handleExtend(String(au.id))}
-                  className="px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold"
+                  className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
                 >
                   Perpanjang +30 Hari
                 </button>

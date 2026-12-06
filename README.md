@@ -5,20 +5,21 @@
 
 **SATU DPBI** adalah platform informasi publik, administrasi terpadu, koordinasi wilayah 38 provinsi dan kabupaten/kota, manajemen kegiatan, serta tata kelola internal resmi bagi **Duta Pelajar Berbudaya Indonesia (DPBI)**.
 
-> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Integrasi eksternal (seperti Kemendikdasmen) dikunci pada status **`nonaktif`** secara permanen hingga tersedia MoU resmi dan kredensial API yang sah.
+> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Seluruh alur administrasi, pelaporan, persuratan, dan pengesahan dokumen internal berjalan mandiri pada platform SATU DPBI (`v4.4.0`).
 
 ---
 
 ## Tiga Zona Aplikasi & Fitur Utama
 
-1. **Website Publik DPBI (`/`, `/tentang`, `/wilayah`, `/wilayah/:code`, `/bantuan`)**:
+1. **Website Publik DPBI (`/`, `/tentang`, `/program`, `/wilayah`, `/wilayah/:code`, `/verify`, `/verify/:id`, `/bantuan`)**:
    - Pengenalan organisasi, visi-misi, struktur 6 Bidang Pengurus Nasional (`OFFICIAL_BIDANGS`), serta pengumuman publik terpilih (`is_public = 1`).
+   - **Portal Verifikasi Dokumen Publik (`/verify`, `/verify/:id`)**: Cek keaslian SK/Surat/Proposal/Sertifikat melalui ID verifikasi, nomor surat, pemindai QR kamera langsung (`jsQR`), unggah gambar QR, pemeriksaan sidik jari SHA-256 berkas PDF & inspeksi sumber DOCX, serta unduhan QR PNG/SVG tanpa mengekspos PII penerima.
    - **Peta Nusantara GeoJSON Nyata**: 38 provinsi dengan *drilldown* batas poligon ~517 kabupaten/kota, pembedaan jujur Duta Domisili vs Penugasan, disertai daftar tabel & filter agar akses mudah di seluruh perangkat.
    - **Zero PII Publik**: Data pribadi pelajar (NISN, alamat rumah, nomor telepon, kontak wali) tidak pernah diekspos pada endpoint publik.
 2. **Portal Autentikasi Aman (`/login`, `/lupa-password`, `/reset-password`, `/aktivasi`, `/verifikasi-undangan`)**:
-   - Cookie `HttpOnly` + `SameSite`, rotasi ID sesi saat ganti kata sandi, deteksi sesi kedaluwarsa (`HTTP 419`), *rate limiting* anti brute-force (`HTTP 429`), token sekali pakai, serta *Demo Switcher* khusus `DEMO_MODE=true`.
+   - Cookie `HttpOnly` + `SameSite`, rotasi ID sesi saat ganti kata sandi, deteksi sesi kedaluwarsa (`HTTP 419`), *rate limiting* anti brute-force (`HTTP 429`), token sekali pakai, verifikasi OTP/perangkat tepercaya, pemulihan kata sandi, serta *Demo Switcher* khusus `DEMO_MODE=true`.
 3. **Portal Administrasi Internal (RBAC 8 Peran + 6 Bidang + Mesin Cetak A4)**:
-   - Dashboard berbasis peran & Fokus Bidang, Direktori & Verifikasi Personalia (lokasi bertingkat 4 level + deteksi duplikasi), Proposal + *Approval Matrix* + versi PDF, LKL (Daring/Luring) + foto/PDF + verifikasi koordinat *on-demand*, Laporan Bulanan & Akhir Koordinator, Task Management + lampiran + Kanban/Kalender, Pusat Dokumen + Generator Massal PDF/ZIP, Perlindungan Peserta (*Safeguarding* U18 & *Whistleblowing*), Evaluasi, Arsip & Jendela Alumni **30 Hari**, CMS Publik (`/pengaturan/cms`), Kontrol Storage, Backup ZIP + Validasi SHA-256, dan **Mesin Cetak A4** (`A4PrintEngine`).
+   - Dashboard berbasis peran & Fokus Bidang, Direktori & Verifikasi Personalia (lokasi bertingkat 4 level + deteksi duplikasi), Proposal + *Approval Matrix* + versi PDF, LKL (Daring/Luring) + foto/PDF + verifikasi koordinat *on-demand*, Laporan Bulanan & Akhir Koordinator, Task Management + lampiran + Kanban/Kalender, **Pusat Dokumen Resmi & TTE Internal** (penomoran terpusat `PGJ-...` & nomor resmi, preset segel QR, persetujuan Korwil sesuai wilayah provinsi, lampiran pendukung, generator sertifikat massal ZIP/PDF), Pusat Email HTML berpenjadwal persisten (`Asia/Jakarta`), Perlindungan Peserta (*Safeguarding* U18 & *Whistleblowing*), Evaluasi, Arsip & Jendela Alumni **30 Hari**, CMS Publik (`/pengaturan/cms`), Kontrol Storage & telemetri disk nyata, Mode Pemeliharaan `HTTP 503` (dengan bypass akses admin pemulihan), Backup ZIP + Validasi SHA-256, dan **Mesin Cetak A4** (`A4PrintEngine`).
 
 ---
 
@@ -26,11 +27,11 @@
 
 | Lapisan | Teknologi |
 | :--- | :--- |
-| **Frontend SPA** | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide React, Recharts |
+| **Frontend SPA** | React 19, TypeScript, Vite 8 (`React.lazy` code-splitting), Tailwind CSS v4, Lucide React, Recharts |
 | **Peta & Cetak** | GeoJSON lokal 38 provinsi & 517 kab/kota (`public/maps/`), SVG Projector, HTML/CSS `@page A4` Print Engine |
 | **Backend API** | Node.js (>= 22), Express 4, Multer, Cookie-Parser, jsPDF, JSZip |
 | **Basis Data** | SQLite Mode WAL (`node:sqlite` bawaan Node.js 22+); disertai skema MySQL/MariaDB di `database/schema_mysql.sql` |
-| **Pengujian** | `node:test` + `tsx` (`npm test`), TypeScript (`npm run lint`), Chromium headless verification |
+| **Pengujian** | `node:test` + `tsx` (`npm test` + suite server/migrasi/penjadwal), TypeScript (`npm run lint`), Chromium headless verification |
 
 ---
 
@@ -53,8 +54,8 @@ npm run dev
 | :--- | :--- |
 | `npm run dev` | Menjalankan server Express + middleware Vite dev server di port `3000` |
 | `npm run lint` | Memeriksa tipe TypeScript (`tsc --noEmit`) di seluruh proyek |
-| `npm test` | Menjalankan 12+ pengujian unit logika domain, RBAC, GeoJSON, & router (`tsx --test src/lib/domain.test.ts`) |
-| `npm run build` | Membangun frontend (`dist/`) dan bundel backend (`server.js`) siap produksi |
+| `npm test` | Menjalankan seluruh unit & integrasi test (`src/lib/domain.test.ts`, `src/lib/documentVerify.test.ts`, `server/*.test.ts`) |
+| `npm run build` | Membangun frontend (`dist/` dengan *manual chunks* & *code splitting*) dan bundel backend (`server.js`) siap produksi |
 | `npm start` | Menjalankan bundel produksi (`NODE_ENV=production node server.js`) |
 | `npm run package:zip` | Mengemas arsip rilis bersih `satu-dpbi-paket-final.zip` |
 

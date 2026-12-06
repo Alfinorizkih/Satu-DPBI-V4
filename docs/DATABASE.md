@@ -67,9 +67,11 @@ SATU DPBI menggunakan dua skema yang saling selaras:
 | Nama Tabel | Fungsi Utama | Kolom Kunci & Catatan |
 | :--- | :--- | :--- |
 | `stored_files` | Metadata berkas fisik di `storage/private/` | `stored_name`, `mime_type`, `size_bytes`, `checksum_sha256` (deduplikasi), `module`, `is_archived` |
+| `email_templates`, `email_campaigns`, `email_queue` | 50 templat email bermerek serta penjadwal persisten `Asia/Jakarta` (Migrasi 18) | `template_key`, `scheduled_at`, `scheduler_timezone`, `locked_at`, `attempts`, `max_attempts`, `next_retry_at`, `last_error` |
 | `backups` | Katalog arsip backup ZIP tervalidasi | `backup_name`, `size_bytes`, `checksum_sha256`, `status` |
 | `automation_jobs` | Penjadwal & pemicu manual sistem | `job_key` (unik), `schedule_label`, `enabled`, `last_run_at`, `last_status` |
 | `audit_logs` | Log audit keamanan *append-only* | `actor_user_id`, `actor_role`, `action`, `target_type`, `target_id`, `outcome` |
 | `activity_timeline` | Linimasa aktivitas operasional | `category`, `title`, `province_code`, `batch_id`, `related_path` |
-| `system_settings` | Konfigurasi kebijakan & ambang batas | `key` (PK), `value`, `updated_at` |
+| `system_settings` | Konfigurasi kebijakan, mode pemeliharaan (`maintenance_mode`, `maintenance_eta`), & ambang batas | `key` (PK), `value`, `updated_at` |
 | `system_errors` | Pencatatan error internal bernomor referensi | `reference_code` (unik `ERR-...`), `http_status`, `route`, `error_message` |
+

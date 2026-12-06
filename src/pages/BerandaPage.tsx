@@ -102,15 +102,15 @@ export function BerandaPage() {
             <button
               type="button"
               onClick={() => setTourOpen(true)}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
             >
-              <Compass className="w-3.5 h-3.5 text-[#0EA5E9]" />
+              <Compass className="w-3.5 h-3.5 text-[#0284C7]" />
               <span>Tur Panduan Peran</span>
             </button>
             <button
               type="button"
               onClick={() => setHelpDrawerOpen(true)}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
             >
               <LifeBuoy className="w-3.5 h-3.5 text-slate-500" />
               <span>Panduan Halaman</span>
@@ -138,7 +138,7 @@ export function BerandaPage() {
               <button
                 type="button"
                 onClick={() => navigate(data.quickActions[0].path)}
-                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-white text-[#0369A1] hover:bg-sky-50 text-xs font-bold shadow-xs"
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-white text-[#0369A1] hover:bg-sky-50 text-xs font-bold shadow-xs"
               >
                 <span>{data.quickActions[0].label}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -146,7 +146,7 @@ export function BerandaPage() {
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg border border-white/30 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
               >
                 <span>Buka Ringkasan Eksekutif</span>
               </button>
@@ -159,7 +159,7 @@ export function BerandaPage() {
       {!tourDone && (
         <GlassCard className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800">
           <div className="flex items-start gap-3">
-            <Compass className="w-5 h-5 text-[#0EA5E9] shrink-0 mt-0.5" aria-hidden="true" />
+            <Compass className="w-5 h-5 text-[#0284C7] shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <p className="text-xs font-bold text-slate-900 dark:text-white">
                 Baru menggunakan ruang kerja {data.identity.roleLabel}?
@@ -172,7 +172,7 @@ export function BerandaPage() {
           <button
             type="button"
             onClick={() => setTourOpen(true)}
-            className="motion-cta px-4 py-2 min-h-[40px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            className="motion-cta px-4 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap shrink-0"
           >
             Mulai Tur Sekarang
           </button>
@@ -203,7 +203,7 @@ export function BerandaPage() {
 
         <GlassCard className="p-4 motion-card">
           <p className="text-xs text-slate-500 dark:text-slate-400">Persetujuan Menunggu</p>
-          <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums mt-1">
+          <p className="font-mono text-2xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums mt-1">
             <AnimatedCounter value={data.pendingApprovals.length} />
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -228,7 +228,7 @@ export function BerandaPage() {
       <GlassCard className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-            <Sparkles className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+            <Sparkles className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
             <span>Pintasan Aksi Utama ({data.identity.roleLabel})</span>
           </div>
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -241,10 +241,10 @@ export function BerandaPage() {
               key={act.path}
               type="button"
               onClick={() => navigate(act.path)}
-              className={`motion-card text-left p-3.5 rounded-xl border transition-colors flex flex-col justify-between gap-2 ${
+              className={`motion-card text-left p-3.5 rounded-lg border transition-colors flex flex-col justify-between gap-2 ${
                 act.primary
-                  ? 'border-[#0EA5E9] bg-[#0EA5E9] text-white hover:bg-sky-600'
-                  : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 hover:border-[#0EA5E9]'
+                  ? 'border-[#0284C7] bg-[#0284C7] text-white hover:bg-[#0369A1]'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0284C7]'
               }`}
             >
               <div>
@@ -261,7 +261,7 @@ export function BerandaPage() {
               </div>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                  act.primary ? 'text-white' : 'text-[#0EA5E9]'
+                  act.primary ? 'text-white' : 'text-[#0284C7]'
                 }`}
               >
                 <span>Buka</span>
@@ -313,13 +313,13 @@ export function BerandaPage() {
             <GlassCard className="p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                  <CheckCircle2 className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-4 h-4 text-[#0284C7] shrink-0" aria-hidden="true" />
                   <h2>Persetujuan Menunggu Keputusan</h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigate('/persetujuan')}
-                  className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                  className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
                 >
                   Lihat Semua
                 </button>
@@ -343,7 +343,7 @@ export function BerandaPage() {
                     <button
                       type="button"
                       onClick={() => navigate(app.targetPath)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-sky-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
+                      className="px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
                     >
                       Tinjau
                     </button>
@@ -362,13 +362,13 @@ export function BerandaPage() {
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <CheckSquare className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <CheckSquare className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <h2>Tugas yang Harus Dikerjakan</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/tugas-saya')}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
               >
                 Buka Tugas Saya
               </button>
@@ -410,13 +410,13 @@ export function BerandaPage() {
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <FileCheck2 className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <FileCheck2 className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <h2>Pengajuan Saya yang Membutuhkan Tindakan</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/proposal')}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
               >
                 Kelola Proposal
               </button>
@@ -454,7 +454,7 @@ export function BerandaPage() {
         <div className="lg:col-span-5 space-y-5">
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <Clock className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+              <Clock className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
               <h2>Tenggat Terdekat</h2>
             </div>
             {data.nearestDeadlines.length === 0 ? (
@@ -466,7 +466,7 @@ export function BerandaPage() {
                     <button
                       type="button"
                       onClick={() => navigate(dl.targetPath)}
-                      className="w-full text-left flex items-center justify-between gap-3 hover:text-[#0EA5E9]"
+                      className="w-full text-left flex items-center justify-between gap-3 hover:text-[#0284C7]"
                     >
                       <div className="min-w-0">
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">{dl.kind}</p>
@@ -485,13 +485,13 @@ export function BerandaPage() {
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <Calendar className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <Calendar className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <h2>Jadwal Kegiatan Mendatang</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/kalender')}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
               >
                 Kalender
               </button>
@@ -515,13 +515,13 @@ export function BerandaPage() {
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <Bell className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <Bell className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <h2>Notifikasi Penting</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/notifikasi')}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
               >
                 Semua
               </button>
@@ -551,13 +551,13 @@ export function BerandaPage() {
           <GlassCard className="p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <History className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <History className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <h2>Aktivitas Terakhir Anda</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/aktivitas-saya')}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
               >
                 Riwayat
               </button>

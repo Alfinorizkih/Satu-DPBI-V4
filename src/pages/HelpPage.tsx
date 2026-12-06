@@ -106,13 +106,13 @@ export function HelpPage() {
     <div className="space-y-6 max-w-5xl mx-auto py-6 px-4 sm:px-6 w-full motion-page-enter">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
             Pusat Bantuan &amp; Dokumentasi Operasional
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
             Panduan Penggunaan SATU DPBI
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
             Panduan langkah demi langkah per peran, FAQ interaktif, glosarium istilah DPBI, dan kontak Sekretariat Nasional.
           </p>
         </div>
@@ -122,16 +122,16 @@ export function HelpPage() {
             <button
               type="button"
               onClick={() => setTourOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               <PlayCircle className="w-4 h-4" /> Mulai Tur Peran Interaktif
             </button>
             <button
               type="button"
               onClick={() => navigate('/kendala')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0EA5E9] text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0284C7] text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
             >
-              <LifeBuoy className="w-4 h-4 text-[#0EA5E9]" /> Laporkan Kendala
+              <LifeBuoy className="w-4 h-4 text-[#0284C7]" /> Laporkan Kendala
             </button>
           </div>
         )}
@@ -140,21 +140,21 @@ export function HelpPage() {
       {/* Role Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <GlassCard className="p-5 space-y-2 motion-card">
-          <BookOpen className="w-5 h-5 text-[#0EA5E9]" />
+          <BookOpen className="w-5 h-5 text-[#0284C7]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Panduan Duta</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Lengkapi profil &amp; dokumen identitas, ajukan proposal PDF 4-langkah, kirim LKL setelah kegiatan, dan pantau tugas pribadi.
           </p>
         </GlassCard>
         <GlassCard className="p-5 space-y-2 motion-card">
-          <ShieldCheck className="w-5 h-5 text-[#0EA5E9]" />
+          <ShieldCheck className="w-5 h-5 text-[#0284C7]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Panduan Koordinator Wilayah</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Kelola keterwakilan kabupaten/kota, ajukan akun Duta wilayah, periksa LKL, dan kirim laporan bulanan sebelum tanggal 5.
           </p>
         </GlassCard>
         <GlassCard className="p-5 space-y-2 motion-card">
-          <HelpCircle className="w-5 h-5 text-[#0EA5E9]" />
+          <HelpCircle className="w-5 h-5 text-[#0284C7]" />
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Sekretariat Nasional</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Email resmi: sekretariat@dpbi.or.id · Jam layanan koordinasi: Senin–Jumat 09:00–17:00 WIB.
@@ -202,7 +202,7 @@ export function HelpPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+        <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800">
           {(
             [
               ['artikel', `Artikel Panduan (${filteredArticles.length})`],
@@ -215,10 +215,10 @@ export function HelpPage() {
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              className={`px-3.5 py-2.5 border-b-2 -mb-px text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === id
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {label}
@@ -249,7 +249,7 @@ export function HelpPage() {
                     className="w-full text-left flex items-start justify-between gap-4"
                   >
                     <div>
-                      <p className="text-[11px] font-semibold text-[#0EA5E9]">
+                      <p className="text-[11px] font-semibold text-[#0284C7]">
                         {item.category} · Sasaran: {item.roleTarget.replace(/_/g, ' ')}
                       </p>
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{item.title}</p>
@@ -281,7 +281,7 @@ export function HelpPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Compass className="w-4 h-4 text-[#0EA5E9]" /> {activeTour.headline}
+                <Compass className="w-4 h-4 text-[#0284C7]" /> {activeTour.headline}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{activeTour.summary}</p>
             </div>
@@ -314,7 +314,7 @@ export function HelpPage() {
                     <button
                       type="button"
                       onClick={() => navigate(step.targetPath)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
                     >
                       {step.actionLabel} <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -346,7 +346,7 @@ export function HelpPage() {
                     className="w-full text-left flex items-start justify-between gap-4"
                   >
                     <div>
-                      <p className="text-[11px] font-semibold text-[#0EA5E9]">{faq.category}</p>
+                      <p className="text-[11px] font-semibold text-[#0284C7]">{faq.category}</p>
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{faq.question}</p>
                     </div>
                     <span className="p-1 text-slate-400 shrink-0">
@@ -360,7 +360,7 @@ export function HelpPage() {
                         <button
                           type="button"
                           onClick={() => navigate(faq.actionPath!)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
                         >
                           {faq.actionLabel} <ArrowRight className="w-3.5 h-3.5" />
                         </button>
@@ -395,14 +395,14 @@ export function HelpPage() {
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-sm font-bold text-slate-900 dark:text-white">{g.term}</p>
-                  <span className="text-[11px] font-medium text-[#0EA5E9] truncate">{g.fullName}</span>
+                  <span className="text-[11px] font-medium text-[#0284C7] truncate">{g.fullName}</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{g.definition}</p>
                 {user && g.relatedPath && (
                   <button
                     type="button"
                     onClick={() => navigate(g.relatedPath!)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0EA5E9] hover:underline pt-1"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] hover:underline pt-1"
                   >
                     Buka Modul Terkait <ArrowRight className="w-3 h-3" />
                   </button>
@@ -422,7 +422,7 @@ export function HelpPage() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
         <main className="flex-1">{body}</main>
         <PublicFooter />

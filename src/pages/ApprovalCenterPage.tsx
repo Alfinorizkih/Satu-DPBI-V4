@@ -17,7 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost } from '../lib/api';
 import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
-import type { ApprovalHistoryRecord, ApprovalQueueItem, RoleCode } from '../lib/types';
+import type { ApprovalHistoryRecord, ApprovalQueueItem, RoleCode, TwoPersonApprovalRecord } from '../lib/types';
 import {
   Button,
   Card,
@@ -107,7 +107,7 @@ function StageProgressBar({ item, compact = false }: { item: ApprovalQueueItem; 
               : isRevision && idx === activeIdx
               ? 'bg-amber-500'
               : passed
-              ? 'bg-[#0EA5E9]'
+              ? 'bg-[#0284C7]'
               : 'bg-slate-200 dark:bg-slate-700';
           return (
             <div key={lbl} className="flex-1 min-w-0">
@@ -164,6 +164,10 @@ export function ApprovalCenterPage() {
     message: string;
     danger: boolean;
   }>(null);
+  const [twoPersonList, setTwoPersonList] = useState<TwoPersonApprovalRecord[]>([]);
+  const [decidingTpaId, setDecidingTpaId] = useState<string | null>(null);
+  const [tpaNoteMap, setTpaNoteMap] = useState<Record<string, string>>({});
+  const canViewTwoPerson = ['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user?.role || '');
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -179,12 +183,18 @@ export function ApprovalCenterPage() {
       }>(`/api/approval-center?${qs.toString()}`);
       setItems(res.items || []);
       setSummary(res.summary);
+      if (canViewTwoPerson) {
+        const tpaRes = await apiGet<{ approvals: TwoPersonApprovalRecord[] }>('/api/two-person-approvals').catch(() => ({
+          approvals: [],
+        }));
+        setTwoPersonList(tpaRes.approvals || []);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat antrean persetujuan.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [filterType, filterStatus, filterProv, notify]);
+  }, [filterType, filterStatus, filterProv, canViewTwoPerson, notify]);
 
   useEffect(() => {
     loadQueue();
@@ -302,7 +312,7 @@ export function ApprovalCenterPage() {
         </Card>
         <Card className="p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Proposal &amp; LKL</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-[#0EA5E9] mt-1">
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#0284C7] mt-1">
             {summary.byType.proposal + summary.byType.lkl}
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
@@ -419,7 +429,7 @@ export function ApprovalCenterPage() {
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                     >
                       <td className="py-3 px-4 align-top">
-                        <p className="font-mono text-xs font-bold text-[#0EA5E9] tabular-nums">
+                        <p className="font-mono text-xs font-bold text-[#0284C7] tabular-nums">
                           {item.referenceNumber}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -491,7 +501,7 @@ export function ApprovalCenterPage() {
               <Card key={`${item.itemType}-${item.id}`} className="p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-mono text-xs font-bold text-[#0EA5E9] tabular-nums">
+                    <p className="font-mono text-xs font-bold text-[#0284C7] tabular-nums">
                       {item.referenceNumber} · {TYPE_LABELS[item.itemType]}
                     </p>
                     <p className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">{item.title}</p>
@@ -515,7 +525,7 @@ export function ApprovalCenterPage() {
                   <button
                     type="button"
                     onClick={() => navigate(item.targetPath)}
-                    className="text-xs font-semibold text-[#0EA5E9] inline-flex items-center gap-1 min-h-[44px]"
+                    className="text-xs font-semibold text-[#0284C7] inline-flex items-center gap-1 min-h-[44px]"
                   >
                     Buka Modul <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
@@ -571,7 +581,7 @@ export function ApprovalCenterPage() {
                   setSelected(null);
                   navigate(target);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
               >
                 Buka Halaman Detail di Modul Sumber <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
@@ -610,7 +620,7 @@ export function ApprovalCenterPage() {
                       loading={submitting}
                       onClick={() => executeAction('advance_stage')}
                     >
-                      <ArrowRight className="w-4 h-4 text-[#0EA5E9]" /> Teruskan ke Nasional
+                      <ArrowRight className="w-4 h-4 text-[#0284C7]" /> Teruskan ke Nasional
                     </Button>
                   )}
                   <Button
@@ -651,7 +661,7 @@ export function ApprovalCenterPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
                     <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                       <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <UserCog className="w-3.5 h-3.5 text-[#0EA5E9]" /> Alihkan Peninjau
+                        <UserCog className="w-3.5 h-3.5 text-[#0284C7]" /> Alihkan Peninjau
                       </p>
                       <Select
                         value={targetRole}
@@ -706,7 +716,7 @@ export function ApprovalCenterPage() {
             {/* Approval History & Diff Timeline */}
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
               <p className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <History className="w-4 h-4 text-[#0EA5E9]" /> Riwayat Tahapan &amp; Jejak Audit Keputusan
+                <History className="w-4 h-4 text-[#0284C7]" /> Riwayat Tahapan &amp; Jejak Audit Keputusan
               </p>
               {historyLoading ? (
                 <p className="text-xs text-slate-500">Memuat riwayat persetujuan...</p>
@@ -736,7 +746,7 @@ export function ApprovalCenterPage() {
                         <div className="mt-1.5 rounded-lg bg-white/80 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5 font-mono text-[11px] space-y-0.5">
                           {Object.entries(h.diff).map(([field, vals]) => (
                             <p key={field} className="text-slate-600 dark:text-slate-300">
-                              <span className="font-semibold text-[#0EA5E9]">{field}:</span>{' '}
+                              <span className="font-semibold text-[#0284C7]">{field}:</span>{' '}
                               <span className="line-through text-rose-500">{String(vals?.before ?? '—')}</span>{' '}
                               → <span className="text-emerald-600 dark:text-emerald-400">{String(vals?.after ?? '—')}</span>
                             </p>
@@ -751,6 +761,110 @@ export function ApprovalCenterPage() {
           </div>
         )}
       </Modal>
+
+      {canViewTwoPerson && (
+        <Card className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-[#0284C7]" /> Persetujuan Ganda Operasi Kritis (Two-Person Rule)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Elevasi peran, penutupan angkatan, dan penghapusan permanen wajib diverifikasi oleh pimpinan kedua (pengaju dilarang menyetujui usulan sendiri).
+              </p>
+            </div>
+          </div>
+          {twoPersonList.length === 0 ? (
+            <p className="text-xs text-slate-500 py-2">Belum ada permohonan operasi kritis yang memerlukan persetujuan ganda.</p>
+          ) : (
+            <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
+              {twoPersonList.map((req) => {
+                const isSelfRequester = req.requestedById === user?.id;
+                const isPending = req.status === 'menunggu';
+                return (
+                  <div key={req.id} className="py-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-semibold text-[#0284C7]">{req.id} · {req.actionType.replace(/_/g, ' ')}</span>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{req.targetLabel}</h3>
+                      </div>
+                      <StatusIndicator status={req.status} />
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300">Alasan: {req.reason}</p>
+                    <p className="text-[11px] text-slate-500">
+                      Pengaju: <strong>{req.requestedByName}</strong> · {formatTanggalIndonesia(req.createdAt, true)}
+                      {req.approvedByName ? ` · Diputuskan oleh ${req.approvedByName}${req.decisionNote ? ` (${req.decisionNote})` : ''}` : ''}
+                    </p>
+                    {isPending && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={tpaNoteMap[req.id] || ''}
+                          onChange={(e) => setTpaNoteMap((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                          placeholder="Catatan keputusan pimpinan kedua (opsional)..."
+                          className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                        />
+                        {isSelfRequester ? (
+                          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded-lg">
+                            Tidak dapat menyetujui permohonan Anda sendiri
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={decidingTpaId === req.id}
+                              onClick={async () => {
+                                setDecidingTpaId(req.id);
+                                try {
+                                  const res = await apiPost<{ ok: boolean; executionSummary?: string }>(
+                                    `/api/two-person-approvals/${req.id}/decide`,
+                                    { decision: 'disetujui', decisionNote: tpaNoteMap[req.id] || '' }
+                                  );
+                                  notify(res.executionSummary || 'Permohonan kritis disetujui & dijalankan.', 'success');
+                                  await loadQueue();
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Gagal menyetujui permohonan.', 'error');
+                                } finally {
+                                  setDecidingTpaId(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                            >
+                              Setujui &amp; Jalankan
+                            </button>
+                            <button
+                              type="button"
+                              disabled={decidingTpaId === req.id}
+                              onClick={async () => {
+                                setDecidingTpaId(req.id);
+                                try {
+                                  await apiPost(`/api/two-person-approvals/${req.id}/decide`, {
+                                    decision: 'ditolak',
+                                    decisionNote: tpaNoteMap[req.id] || 'Ditolak oleh peninjau kedua',
+                                  });
+                                  notify('Permohonan operasi kritis ditolak.', 'info');
+                                  await loadQueue();
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Gagal menolak permohonan.', 'error');
+                                } finally {
+                                  setDecidingTpaId(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 font-semibold disabled:opacity-50"
+                            >
+                              Tolak
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmAction)}

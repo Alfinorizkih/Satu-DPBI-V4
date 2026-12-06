@@ -32,17 +32,17 @@ export function CharacterHeroCard({
 
   return (
     <section
-      className={`relative overflow-hidden rounded-2xl border ${
+      className={`relative overflow-hidden rounded-xl border ${
         isBrand
-          ? 'border-sky-400/40 bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8] text-white shadow-sm'
-          : 'border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white via-sky-50/50 to-white dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30 text-slate-900 dark:text-white'
+          ? 'border-[#0C4A6E] bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white shadow-xs'
+          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
       } ${className}`}
     >
-      {/* Subtle geometric circle ornament */}
+      {/* Subtle geometric accent */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute -right-12 -bottom-16 w-64 h-64 rounded-full ${
-          isBrand ? 'bg-white/10' : 'bg-sky-500/8 dark:bg-sky-400/10'
+        className={`pointer-events-none absolute -right-14 -bottom-16 w-64 h-64 rounded-full ${
+          isBrand ? 'bg-sky-400/10' : 'bg-sky-500/5 dark:bg-sky-400/10'
         }`}
       />
 
@@ -53,7 +53,6 @@ export function CharacterHeroCard({
             : 'flex-col sm:flex-row sm:items-stretch justify-between gap-2 sm:gap-4'
         }`}
       >
-        {/* Left copy & actions column */}
         <div
           className={`flex-1 min-w-0 flex flex-col justify-between ${
             compactMobile ? 'p-4 sm:p-6 gap-2.5' : 'p-5 sm:p-7 gap-4'
@@ -63,7 +62,7 @@ export function CharacterHeroCard({
             {eyebrow && (
               <p
                 className={`text-[11px] font-bold uppercase tracking-[0.14em] ${
-                  isBrand ? 'text-sky-100' : 'text-[#0284C7] dark:text-[#38BDF8]'
+                  isBrand ? 'text-sky-200' : 'text-[#0284C7] dark:text-sky-400'
                 }`}
               >
                 {eyebrow}
@@ -79,7 +78,7 @@ export function CharacterHeroCard({
             {subtitle && (
               <p
                 className={`text-xs sm:text-sm leading-relaxed max-w-2xl ${
-                  isBrand ? 'text-sky-50/95' : 'text-slate-600 dark:text-slate-300'
+                  isBrand ? 'text-slate-100/95' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {subtitle}
@@ -88,7 +87,7 @@ export function CharacterHeroCard({
             {metaLine && (
               <p
                 className={`text-xs pt-0.5 leading-relaxed ${
-                  isBrand ? 'text-sky-100/90' : 'text-slate-500 dark:text-slate-400'
+                  isBrand ? 'text-sky-100/85' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 {metaLine}
@@ -99,7 +98,6 @@ export function CharacterHeroCard({
           {actions && <div className="flex flex-wrap items-center gap-2 pt-0.5">{actions}</div>}
         </div>
 
-        {/* Right bottom-flush anchored character slot (ZERO bottom padding) */}
         <div
           className={`relative shrink-0 self-end flex items-end justify-end pb-0 pointer-events-none select-none ${
             compactMobile
@@ -110,8 +108,11 @@ export function CharacterHeroCard({
           <img
             src={characterSrc}
             alt={characterAlt}
+            width={240}
+            height={224}
+            decoding="async"
             referrerPolicy="no-referrer"
-            className={`object-contain object-bottom -mb-3 sm:-mb-4 drop-shadow-md motion-char-float ${
+            className={`block object-contain object-bottom -mb-3 sm:-mb-4 drop-shadow-sm ${
               compactMobile
                 ? 'h-28 sm:h-40 w-auto max-w-[128px] sm:max-w-[180px]'
                 : 'h-40 sm:h-48 lg:h-56 w-auto max-w-[240px]'

@@ -63,7 +63,7 @@ export function ProcessTracker({
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-[#0EA5E9] uppercase tracking-wider">
+            <p className="text-[11px] font-semibold text-[#0284C7] uppercase tracking-wider">
               Pelacak Status &amp; Alur Kerja
             </p>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
@@ -133,7 +133,7 @@ export function ProcessTracker({
               step.state === 'selesai'
                 ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/30'
                 : step.state === 'aktif'
-                ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/40'
+                ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/40'
                 : step.state === 'revisi'
                 ? 'border-amber-300 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/40'
                 : step.state === 'ditolak'
@@ -143,7 +143,7 @@ export function ProcessTracker({
               step.state === 'selesai'
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : step.state === 'aktif'
-                ? 'text-[#0EA5E9]'
+                ? 'text-[#0284C7]'
                 : step.state === 'revisi'
                 ? 'text-amber-600 dark:text-amber-400'
                 : step.state === 'ditolak'
@@ -181,7 +181,7 @@ export function ProcessTracker({
               <li key={h.id} className="p-3 text-xs space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                    <UserCheck className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                    <UserCheck className="w-3.5 h-3.5 text-[#0284C7] shrink-0" aria-hidden="true" />
                     <span>{h.stageLabel}</span>
                   </div>
                   <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">

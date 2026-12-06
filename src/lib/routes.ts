@@ -13,6 +13,7 @@ export type MatchedPrivateRoute =
   | { kind: 'lkl'; module: ModuleCode; title: string; mode: 'list' | 'create' | 'detail'; id?: string }
   | { kind: 'coordinator_reports'; module: ModuleCode; title: string }
   | { kind: 'tasks'; module: ModuleCode; title: string; scope: 'all' | 'mine'; id?: string }
+  | { kind: 'official_doc_center'; module: ModuleCode; title: string; initialTab?: string }
   | { kind: 'documents'; module: ModuleCode; title: string; id?: string }
   | { kind: 'announcements'; module: ModuleCode; title: string }
   | { kind: 'calendar'; module: ModuleCode; title: string }
@@ -24,7 +25,7 @@ export type MatchedPrivateRoute =
   | { kind: 'email'; module: ModuleCode; title: string }
   | { kind: 'programs'; module: ModuleCode; title: string; slug?: string }
   | { kind: 'correspondence'; module: ModuleCode; title: string; id?: string }
-  | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'audit' | 'kesehatan' }
+  | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'audit' | 'kesehatan' | 'kesiapan' }
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms' }
   | { kind: 'help'; title: string }
   | { kind: 'support'; title: string }
@@ -62,6 +63,10 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p === '/reset-sandi' ||
     p === '/admin-access' ||
     p === '/superadmin-access' ||
+    p === '/verify' ||
+    p.startsWith('/verify/') ||
+    p === '/v' ||
+    p.startsWith('/v/') ||
     p === '/aktivasi' ||
     p === '/aktivasi-akun' ||
     p === '/aktivasi-undangan' ||
@@ -116,6 +121,7 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/sistem') return { kind: 'system', module: 'sistem', title: 'Kontrol Sistem, Storage & Backup', initialTab: 'storage' };
   if (p === '/audit-log') return { kind: 'system', module: 'sistem', title: 'Audit Log Keamanan', initialTab: 'audit' };
   if (p === '/status-sistem') return { kind: 'system', module: 'sistem', title: 'Status & Kesehatan Sistem', initialTab: 'kesehatan' };
+  if (p === '/kesiapan-peluncuran') return { kind: 'system', module: 'sistem', title: 'Audit Kesiapan Peluncuran', initialTab: 'kesiapan' };
 
   // Settings & Profile sub-routes
   if (p === '/profil' || p === '/pengaturan/profil') return { kind: 'settings', module: 'pengaturan', title: 'Profil Pribadi', initialTab: 'profil' };
@@ -179,8 +185,19 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
     return id ? { kind: 'tasks', module: 'tugas', title: 'Detail Tugas', scope: 'all', id } : null;
   }
 
-  // Dokumen
-  if (p === '/dokumen') return { kind: 'documents', module: 'dokumen', title: 'Pusat Dokumen & SOP' };
+  // Pusat Dokumen Resmi, TTE Internal & Verifikasi
+  if (p === '/pusat-dokumen') {
+    return { kind: 'official_doc_center', module: 'dokumen', title: 'Pusat Dokumen Resmi & TTE' };
+  }
+  if (p.startsWith('/pusat-dokumen/')) {
+    const tab = safeSegment(p.slice('/pusat-dokumen/'.length));
+    return tab
+      ? { kind: 'official_doc_center', module: 'dokumen', title: 'Pusat Dokumen Resmi & TTE', initialTab: tab }
+      : null;
+  }
+
+  // Dokumen (Legacy / Pustaka SOP)
+  if (p === '/dokumen') return { kind: 'documents', module: 'dokumen', title: 'Pustaka Dokumen & SOP' };
   if (p.startsWith('/dokumen/')) {
     const id = safeSegment(p.slice('/dokumen/'.length));
     return id ? { kind: 'documents', module: 'dokumen', title: 'Pratinjau Dokumen Resmi', id } : null;
@@ -201,7 +218,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/tugas-saya') return '/tugas-saya';
   if (p === '/alumni') return '/alumni';
   if (p === '/audit-log') return '/audit-log';
-  if (p === '/status-sistem') return '/status-sistem';
+  if (p === '/status-sistem' || p === '/kesiapan-peluncuran') return '/status-sistem';
   if (p === '/kendala' || p === '/lapor-error') return '/kendala';
   if (p === '/profil' || p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi') return '/pengaturan';
   if (p === '/pengaturan/pengguna') return '/pengaturan/pengguna';
@@ -215,6 +232,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p.startsWith('/tugas')) return '/tugas';
   if (p === '/pusat-bantuan') return '/bantuan';
   if (p === '/hak-cipta') return '/ketentuan';
+  if (p.startsWith('/pusat-dokumen')) return '/pusat-dokumen';
   if (p.startsWith('/dokumen')) return '/dokumen';
   if (p.startsWith('/program')) return '/program';
   if (p.startsWith('/persuratan')) return '/persuratan';

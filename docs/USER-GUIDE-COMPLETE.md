@@ -1,4 +1,4 @@
-# Panduan Pengguna Lengkap SATU DPBI (v4.1.0)
+# Panduan Pengguna Lengkap SATU DPBI (v4.2.0)
 
 **SATU DPBI** (*Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia*)  
 **Tagline Sistem:** *Satu Sistem, Satu Data, Satu Koordinasi.*  
@@ -31,7 +31,7 @@
   - Dapat melihat perangkat sesi aktif tiap pengguna, memutus paksa sesi (*Force Logout*), serta menangguhkan/mengaktifkan kembali akun.
 - **Pusat Kendali Sistem & Pemeliharaan (`/sistem` & `/status-sistem`)**:
   - **Backup & Restore WAL-Safe**: Membuat backup ZIP menggunakan `VACUUM INTO` + verifikasi SHA-256 dan pemulihan aman dengan konfirmasi eksplisit.
-  - **Mode Pemeliharaan**: Mengaktifkan penguncian baca-saja bagi peran lain (`HTTP 503`) beserta pesan pengumuman sementara, serta menonaktifkannya kembali saat pemeliharaan selesai.
+  - **Mode Pemeliharaan Dedikasi (`HTTP 503`)**: Mengaktifkan halaman pemeliharaan **HTTP 503** bagi publik dan peran non-Super Admin beserta pesan pengumuman serta ETA opsional (kosong bila tidak diisi), sementara `/admin-access`, `/superadmin-access`, dan `/pemeliharaan` tetap tersedia untuk pemulihan Super Admin.
   - **Data Quality Center**: Memantau 7 jenis temuan kualitas data (duplikasi email/NISN/nomor anggota, LKL tertunda >14 hari, dokumen kedaluwarsa, slot jabatan kosong, personel tanpa wilayah, dsb.).
 
 ### B. Sekretariat Nasional
@@ -41,8 +41,8 @@
   - Unduh templat resmi CSV, unggah atau tempel CSV dengan pemetaan kolom & pratinjau validasi per baris (duplikasi NISN/email/nomor anggota ditolak otomatis), serta batalkan (*rollback*) batch impor bila diperlukan (baris yang sudah ditautkan ke akun aktif tetap terlindungi).
 - **Persuratan Digital & Disposisi (`/persuratan`)**:
   - Mencatat Surat Masuk/Keluar dengan penomoran atomik `DPBI/SURAT/[TAHUN]/[URUTAN]`, mengunggah lampiran surat, dan menerbitkan Disposisi beserta tenggat tindak lanjut ke Bidang atau Koordinator Wilayah.
-- **Pusat Email 50 Templat Resmi (`/email`)**:
-  - Menggunakan **50 templat resmi DPBI** (dapat diaktifkan/nonaktifkan) dengan **20 variabel aman** (`{{nama}}`, `{{email}}`, `{{jabatan}}`, `{{role}}`, `{{provinsi}}`, `{{kabupaten}}`, `{{angkatan}}`, `{{nomor_anggota}}`, `{{nomor_surat}}`, `{{nomor_pengajuan}}`, `{{nama_program}}`, `{{tanggal}}`, `{{tenggat}}`, `{{tautan}}`, `{{tautan_aktivasi}}`, `{{tautan_dokumen}}`, `{{catatan_pemeriksa}}`, `{{nama_pemeriksa}}`, `{{nama_organisasi}}`, `{{referensi}}`), editor Teks & HTML anti-XSS + pratinjau langsung, lampiran berkas, impor audiens CSV (RFC-4180), serta antrean pengiriman bertahap lengkap dengan jeda/lanjut/batal.
+- **Pusat Email 50 Templat Resmi, 25 Variabel Aman & Penjadwal `Asia/Jakarta` (`/email`)**:
+  - Menggunakan **50 templat resmi DPBI** bermerek (*Dark Hero + Dual Logos + Overlapping White Card + Dark Footer*) dengan **25 variabel aman** (termasuk `{{nomor_dokumen}}`, `{{judul_kegiatan}}`, `{{tautan_aksi}}`) berproteksi *HTML-escape*, editor Teks & HTML + pratinjau langsung, lampiran berkas, impor audiens CSV (RFC-4180), penjadwalan ulang kampanye, pemulihan *stale lock*, serta pengulangan bertahap otomatis (*exponential backoff*).
 
 ### C. Pengurus Nasional (6 Bidang Resmi)
 - **Bidang Resmi DPBI**:

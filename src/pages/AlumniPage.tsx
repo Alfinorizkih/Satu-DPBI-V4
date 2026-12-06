@@ -121,7 +121,7 @@ export function AlumniPage() {
 
       {archiveData?.alumniWindow && (
         <GlassCard className="p-4 flex items-center gap-3">
-          <Clock className="w-5 h-5 text-[#0EA5E9] shrink-0" />
+          <Clock className="w-5 h-5 text-[#0284C7] shrink-0" />
           <div className="text-xs text-slate-600 dark:text-slate-300">
             <span className="font-semibold text-slate-900 dark:text-white">
               Status Akses Arsip Alumni Anda (Sisa {archiveData.alumniWindow.daysRemaining} Hari):
@@ -156,7 +156,7 @@ export function AlumniPage() {
                     <button
                       type="button"
                       onClick={() => navigate(`/personalia/${al.id}`)}
-                      className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#0EA5E9] truncate block text-left"
+                      className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#0284C7] truncate block text-left"
                     >
                       {al.fullName}
                     </button>
@@ -167,7 +167,7 @@ export function AlumniPage() {
                   <StatusIndicator status={al.personnelStatus} />
                 </div>
                 <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
                   <span>
                     {expiresAt
                       ? `Akses arsip s.d. ${formatTanggalIndonesia(expiresAt)}`
@@ -195,7 +195,7 @@ export function AlumniPage() {
       {archivedBatches.length > 0 && (
         <GlassCard className="p-5 space-y-3">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#0EA5E9]" /> Riwayat Angkatan Purna Tugas
+            <Award className="w-4 h-4 text-[#0284C7]" /> Riwayat Angkatan Purna Tugas
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {archivedBatches.map((b) => (
@@ -203,7 +203,7 @@ export function AlumniPage() {
                 key={b.id}
                 type="button"
                 onClick={() => navigate(`/angkatan/${b.id}`)}
-                className="text-left rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#0EA5E9] p-3 text-xs transition-colors"
+                className="text-left rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#0284C7] p-3 text-xs transition-colors"
               >
                 <p className="font-bold text-slate-900 dark:text-white">{b.name}</p>
                 <p className="text-slate-500 mt-0.5">

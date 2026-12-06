@@ -25,7 +25,7 @@ import {
 import { LocationVerifyModal } from '../components/LocationVerifyModal';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import { formatTanggalIndonesia } from '../lib/rbac';
-import { clearOfflineDraft, loadOfflineDraft, saveOfflineDraft } from '../lib/offlineDraft';
+import { clearOfflineDraft, getOfflineSyncLabel, loadOfflineDraft, saveOfflineDraft, type StoredDraft } from '../lib/offlineDraft';
 
 interface CoordReport {
   id: string;
@@ -106,7 +106,7 @@ export function CoordinatorReportsPage() {
 
   const [form, setForm] = useState(defaultForm);
   const [formDirty, setFormDirty] = useState(false);
-  const [offlineDraftBanner, setOfflineDraftBanner] = useState<{ savedAt: string; data: typeof defaultForm } | null>(null);
+  const [offlineDraftBanner, setOfflineDraftBanner] = useState<StoredDraft<typeof defaultForm> | null>(null);
 
   const updateCoordForm = (patch: Partial<typeof defaultForm>) => {
     setFormDirty(true);
@@ -237,7 +237,7 @@ export function CoordinatorReportsPage() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap"
           >
             <Plus className="w-4 h-4" /> Kirim Laporan Wilayah
           </button>
@@ -247,7 +247,7 @@ export function CoordinatorReportsPage() {
       {/* Deadline Policy Banner */}
       <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-start gap-2.5">
-          <Clock className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" />
+          <Clock className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <p className="font-semibold text-slate-900 dark:text-white">
               Ketentuan Tenggat & Kelengkapan Laporan Wilayah
@@ -257,7 +257,7 @@ export function CoordinatorReportsPage() {
             </p>
           </div>
         </div>
-        <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
           {[
             ['semua', `Semua (${reports.length})`],
             ['bulanan', 'Bulanan'],
@@ -298,7 +298,7 @@ export function CoordinatorReportsPage() {
               <GlassCard key={r.id} className="p-5 space-y-4 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-mono text-[#0EA5E9] font-semibold tabular-nums">
+                    <p className="font-mono text-[#0284C7] font-semibold tabular-nums">
                       {r.referenceNumber} · {r.reportType === 'akhir' ? 'Laporan Akhir Wilayah' : 'Laporan Bulanan'}
                     </p>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
@@ -341,24 +341,24 @@ export function CoordinatorReportsPage() {
                           signatoryLocation: r.provinceName,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                     >
-                      <Printer className="w-3.5 h-3.5 text-[#0EA5E9]" /> Cetak A4
+                      <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak A4
                     </button>
                     {r.pdfFileId && (
                       <>
                         <button
                           type="button"
                           onClick={() => setPreviewPdfId((prev) => (prev === r.pdfFileId ? null : r.pdfFileId))}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                         >
-                          <FileText className="w-3.5 h-3.5 text-[#0EA5E9]" /> {isPreviewOpen ? 'Tutup PDF' : 'Pratinjau PDF'}
+                          <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> {isPreviewOpen ? 'Tutup PDF' : 'Pratinjau PDF'}
                         </button>
                         <a
                           href={apiUrl(`/api/files/${r.pdfFileId}?download=1`)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold"
                         >
                           <Download className="w-3.5 h-3.5" /> Unduh
                         </a>
@@ -380,7 +380,7 @@ export function CoordinatorReportsPage() {
                           setReviewTarget(r);
                           setReviewNote(r.reviewNote || '');
                         }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold hover:bg-sky-600"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1]"
                       >
                         <FileCheck2 className="w-3.5 h-3.5" /> Periksa
                       </button>
@@ -392,7 +392,7 @@ export function CoordinatorReportsPage() {
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      Kelengkapan Berkas: <span className="font-mono tabular-nums text-[#0EA5E9]">{comp.completed}/{comp.total} ({comp.score}%)</span>
+                      Kelengkapan Berkas: <span className="font-mono tabular-nums text-[#0284C7]">{comp.completed}/{comp.total} ({comp.score}%)</span>
                     </span>
                     <span className="text-slate-400">·</span>
                     <span className="text-slate-600 dark:text-slate-400 tabular-nums">
@@ -401,7 +401,7 @@ export function CoordinatorReportsPage() {
                   </div>
                   <div className="w-36 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                     <div
-                      className={`h-full transition-all ${comp.score === 100 ? 'bg-emerald-500' : 'bg-[#0EA5E9]'}`}
+                      className={`h-full transition-all ${comp.score === 100 ? 'bg-emerald-500' : 'bg-[#0284C7]'}`}
                       style={{ width: `${comp.score}%` }}
                     />
                   </div>
@@ -463,7 +463,7 @@ export function CoordinatorReportsPage() {
           {offlineDraftBanner && (
             <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sky-900 dark:text-sky-100">
-                Draft laporan lokal tersedia ({formatTanggalIndonesia(offlineDraftBanner.savedAt, true)}).
+                {getOfflineSyncLabel(offlineDraftBanner.syncState || 'tersimpan_lokal')} ({formatTanggalIndonesia(offlineDraftBanner.savedAt, true)}) — belum dikirim ke server.
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -474,7 +474,7 @@ export function CoordinatorReportsPage() {
                     setFormDirty(true);
                     notify('Draft laporan lokal dipulihkan.', 'info');
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white font-semibold"
+                  className="px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
                 >
                   Pulihkan Draft
                 </button>
@@ -501,7 +501,7 @@ export function CoordinatorReportsPage() {
               <button
                 type="button"
                 onClick={() => setLocOpen(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold shrink-0"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold shrink-0"
               >
                 <MapPin className="w-3.5 h-3.5" /> {locVerified ? 'Terverifikasi' : 'Verifikasi Lokasi'}
               </button>
@@ -584,7 +584,7 @@ export function CoordinatorReportsPage() {
             onUploaded={(res) => updateCoordForm({ pdfFileId: res.fileId, pdfFileName: res.fileName })}
           />
           <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold">
+            <button type="submit" className="px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
               Kirim Laporan Wilayah
             </button>
           </div>
@@ -705,7 +705,7 @@ export function CoordinatorReportsPage() {
             <button type="button" onClick={() => setReviseTarget(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">
               Batal
             </button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold">
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
               Kirim Revisi Laporan
             </button>
           </div>

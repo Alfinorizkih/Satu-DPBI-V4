@@ -304,7 +304,7 @@ export function resolveOptionalAuth(
   const tokenHash = sha256(token);
   const row = db
     .prepare(
-      `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, u.*
+      `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, s.created_at, u.*
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -342,6 +342,11 @@ export function resolveOptionalAuth(
     return { user: null, expiredReason: 'inactive' };
   }
 
+  if (row.locked_until && Number.isFinite(Date.parse(String(row.locked_until))) && Date.parse(String(row.locked_until)) > nowMs) {
+    clearSessionCookie(res);
+    return { user: null, expiredReason: 'inactive' };
+  }
+
   if (row.role === 'alumni' && row.alumni_access_expires_at) {
     if (Date.parse(String(row.alumni_access_expires_at)) < nowMs) {
       return { user: null, expiredReason: 'inactive' };
@@ -372,7 +377,7 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   const tokenHash = sha256(token);
   const row = db
     .prepare(
-      `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, u.*
+      `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, s.created_at, u.*
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -418,6 +423,12 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     return;
   }
 
+  if (row.locked_until && Number.isFinite(Date.parse(String(row.locked_until))) && Date.parse(String(row.locked_until)) > nowMs) {
+    clearSessionCookie(res);
+    res.status(403).json({ error: 'Akun sedang terkunci sementara oleh administrator.', code: 403 });
+    return;
+  }
+
   if (row.role === 'alumni' && row.alumni_access_expires_at) {
     if (Date.parse(String(row.alumni_access_expires_at)) < nowMs) {
       res.status(403).json({
@@ -448,20 +459,17 @@ export function requireSafeOrigin(req: Request, res: Response, next: NextFunctio
     .map((o) => o.trim())
     .filter(Boolean);
   const origin = req.headers.origin;
-  if (origin && allowedOrigins.includes(origin)) {
-    next();
-    return;
-  }
-  const xRequestedWith = req.headers['x-requested-with'];
-  if (xRequestedWith === 'SATU-DPBI') {
-    next();
-    return;
-  }
   const referer = req.headers.referer;
   const host = req.headers.host;
-  if (origin && host) {
+
+  if (origin) {
+    if (allowedOrigins.includes(origin)) {
+      next();
+      return;
+    }
     try {
-      if (new URL(origin).host === host) {
+      const originHost = new URL(origin).host;
+      if (host && originHost === host) {
         next();
         return;
       }
@@ -472,9 +480,12 @@ export function requireSafeOrigin(req: Request, res: Response, next: NextFunctio
       return;
     }
   }
+
   if (referer && host) {
     try {
-      if (new URL(referer).host === host) {
+      const refererUrl = new URL(referer);
+      const refererOriginAllowed = allowedOrigins.includes(refererUrl.origin);
+      if (refererUrl.host === host || refererOriginAllowed) {
         next();
         return;
       }
@@ -484,6 +495,12 @@ export function requireSafeOrigin(req: Request, res: Response, next: NextFunctio
       res.status(400).json({ error: 'Header Referer tidak valid.', code: 400 });
       return;
     }
+  }
+
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (xRequestedWith === 'SATU-DPBI') {
+    next();
+    return;
   }
   next();
 }
@@ -548,8 +565,86 @@ export function canAccessStoredFile(
     return { exists: true, allowed: true, file };
   }
 
+  if (mod === 'dokumen_batch_zip') {
+    if (user.role === 'sekretariat_nasional') {
+      return { exists: true, allowed: true, file };
+    }
+    const batchOwner = db
+      .prepare('SELECT 1 FROM document_batches WHERE zip_file_id = ? AND created_by_id = ? LIMIT 1')
+      .get(fileId, user.id);
+    return { exists: true, allowed: Boolean(batchOwner), file };
+  }
+
+  if (mod === 'dokumen_resmi') {
+    const offDoc = db
+      .prepare(
+        `SELECT od.id, od.status, od.private_scope, od.province_code, od.issuer_user_id, od.owner_user_id, od.signer_user_id
+         FROM official_documents od
+         WHERE od.active_file_id = ?
+            OR od.final_file_id = ?
+            OR EXISTS (SELECT 1 FROM document_versions dv WHERE dv.document_id = od.id AND dv.file_id = ?)
+            OR EXISTS (SELECT 1 FROM document_attachments da WHERE da.document_id = od.id AND da.file_id = ?)
+         LIMIT 1`
+      )
+      .get(fileId, fileId, fileId, fileId) as
+      | {
+          id: string;
+          status: string;
+          private_scope: string;
+          province_code: string | null;
+          issuer_user_id: string;
+          owner_user_id: string | null;
+          signer_user_id: string | null;
+        }
+      | undefined;
+
+    if (offDoc) {
+      if (
+        offDoc.issuer_user_id === user.id ||
+        offDoc.owner_user_id === user.id ||
+        offDoc.signer_user_id === user.id
+      ) {
+        return { exists: true, allowed: true, file };
+      }
+      if (['pengurus_nasional', 'sekretariat_nasional'].includes(user.role) && offDoc.private_scope !== 'rahasia') {
+        return { exists: true, allowed: true, file };
+      }
+      if (
+        user.role === 'koordinator_wilayah' &&
+        user.provinceCode &&
+        offDoc.province_code === user.provinceCode &&
+        offDoc.private_scope !== 'rahasia' &&
+        offDoc.private_scope !== 'pribadi'
+      ) {
+        return { exists: true, allowed: true, file };
+      }
+      if (offDoc.status === 'diterbitkan' && offDoc.private_scope === 'organisasi') {
+        return { exists: true, allowed: true, file };
+      }
+      return { exists: true, allowed: false, file };
+    }
+    if (['pengurus_nasional', 'sekretariat_nasional'].includes(user.role)) {
+      return { exists: true, allowed: true, file };
+    }
+    return { exists: true, allowed: false, file };
+  }
+
   if (['pengurus_nasional', 'sekretariat_nasional'].includes(user.role) && mod !== 'perlindungan_rahasia') {
     return { exists: true, allowed: true, file };
+  }
+
+  if (mod === 'support_ticket') {
+    const ticketAccess = db
+      .prepare(
+        `SELECT 1 FROM support_tickets st
+         LEFT JOIN ticket_messages tm ON tm.ticket_id = st.id
+         WHERE (st.screenshot_file_id = ? OR st.video_file_id = ? OR tm.attachment_file_id = ?)
+           AND st.user_id = ? LIMIT 1`
+      )
+      .get(fileId, fileId, fileId, user.id);
+    if (ticketAccess) {
+      return { exists: true, allowed: true, file };
+    }
   }
 
   const directGrant = db
@@ -606,7 +701,8 @@ export function canAccessStoredFile(
 export function inspectFileMagicBytes(
   buffer: Buffer,
   declaredMime: string,
-  originalName: string
+  originalName: string,
+  options?: { allowVideo?: boolean }
 ): { valid: boolean; detectedMime: string; reason?: string } {
   if (buffer.length < 4) {
     return { valid: false, detectedMime: 'application/octet-stream', reason: 'Berkas terlalu kecil atau rusak.' };
@@ -649,6 +745,32 @@ export function inspectFileMagicBytes(
     return { valid: true, detectedMime: 'image/webp' };
   }
 
+  // MP4: ISO Base Media File Format (ftyp at offset 4)
+  if (
+    options?.allowVideo &&
+    buffer.length >= 12 &&
+    buffer.subarray(4, 8).toString('ascii') === 'ftyp'
+  ) {
+    if (ext !== 'mp4') {
+      return { valid: false, detectedMime: 'video/mp4', reason: 'Ekstensi tidak cocok dengan video MP4.' };
+    }
+    return { valid: true, detectedMime: 'video/mp4' };
+  }
+
+  // WebM: EBML header 1A 45 DF A3
+  if (
+    options?.allowVideo &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    if (ext !== 'webm') {
+      return { valid: false, detectedMime: 'video/webm', reason: 'Ekstensi tidak cocok dengan video WebM.' };
+    }
+    return { valid: true, detectedMime: 'video/webm' };
+  }
+
   // CSV plain text
   if (ext === 'csv' && (declaredMime === 'text/csv' || declaredMime === 'application/vnd.ms-excel' || declaredMime === 'text/plain')) {
     return { valid: true, detectedMime: 'text/csv' };
@@ -657,7 +779,9 @@ export function inspectFileMagicBytes(
   return {
     valid: false,
     detectedMime: 'unknown',
-    reason: 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, atau CSV yang lolos validasi signature MIME.',
+    reason: options?.allowVideo
+      ? 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, MP4, atau WebM yang lolos validasi keamanan.'
+      : 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, atau CSV yang lolos validasi signature MIME.',
   };
 }
 
@@ -765,15 +889,16 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.1.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.4.0';
   } catch {
-    cachedAppVersion = '4.1.0';
+    cachedAppVersion = '4.4.0';
   }
   return cachedAppVersion;
 }
 
 const MAINTENANCE_EXEMPT_EXACT_PATHS = new Set([
   '/health',
+  '/ready',
   '/system/version',
   '/auth/login',
   '/auth/verify-otp',
@@ -828,8 +953,8 @@ export function getMaintenanceSnapshot(db: DatabaseSync): MaintenanceSnapshot {
       map.get('maintenance_title') || 'Portal Sedang Dalam Pemeliharaan Terjadwal',
     maintenanceMessage:
       map.get('maintenance_message') ||
-      'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Halaman ini sementara tidak tersedia.',
-    maintenanceEta: map.get('maintenance_eta') || 'Segera selesai sesuai jadwal pemeliharaan',
+      'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan sementara tidak tersedia.',
+    maintenanceEta: (map.get('maintenance_eta') || '').trim(),
     maintenanceContact: map.get('maintenance_contact') || 'sekretariat@dpbi.or.id',
     maintenanceBlockPublic: map.get('maintenance_block_public') === 'true',
     maintenanceStartedAt: map.get('maintenance_started_at') || '',
@@ -842,18 +967,50 @@ export function isActiveSuperAdminRequest(req: Request, db: DatabaseSync): boole
   if (!token) return false;
   const actor = db
     .prepare(
-      `SELECT u.role, u.account_status, s.expires_at
+      `SELECT u.role, u.account_status, u.locked_until, s.id AS session_id, s.expires_at, s.last_seen_at, s.created_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
     )
-    .get(sha256(token)) as { role: string; account_status: string; expires_at: string } | undefined;
-  return Boolean(
-    actor &&
-      actor.role === 'super_admin' &&
-      actor.account_status === 'aktif' &&
-      Date.parse(actor.expires_at) >= Date.now()
-  );
+    .get(sha256(token)) as
+    | {
+        role: string;
+        account_status: string;
+        locked_until: string | null;
+        session_id: string;
+        expires_at: string;
+        last_seen_at: string | null;
+        created_at: string;
+      }
+    | undefined;
+  if (!actor || actor.role !== 'super_admin' || actor.account_status !== 'aktif') {
+    return false;
+  }
+  const nowMs = Date.now();
+  if (actor.locked_until && Number.isFinite(Date.parse(actor.locked_until)) && Date.parse(actor.locked_until) > nowMs) {
+    return false;
+  }
+  if (Date.parse(actor.expires_at) < nowMs) {
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(actor.session_id);
+    return false;
+  }
+  const { idleMinutes } = getSessionPolicy(db);
+  const lastSeenMs = Date.parse(actor.last_seen_at || actor.created_at);
+  if (Number.isFinite(lastSeenMs) && nowMs - lastSeenMs > idleMinutes * 60 * 1000) {
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(actor.session_id);
+    return false;
+  }
+  return true;
+}
+
+export function computeRetryAfterSeconds(eta?: string | null): number | null {
+  if (eta && String(eta).trim()) {
+    const parsed = Date.parse(String(eta).trim());
+    if (Number.isFinite(parsed) && parsed > Date.now()) {
+      return Math.max(60, Math.min(86400, Math.ceil((parsed - Date.now()) / 1000)));
+    }
+  }
+  return null;
 }
 
 export function requireNotInMaintenance(req: Request, res: Response, next: NextFunction): void {
@@ -874,10 +1031,29 @@ export function requireNotInMaintenance(req: Request, res: Response, next: NextF
         next();
         return;
       }
+      if (
+        !snap.maintenanceBlockPublic &&
+        ((req.method === 'GET' && (cleanPath === '/public' || cleanPath.startsWith('/public/'))) ||
+          (req.method === 'POST' && cleanPath === '/public/verify/check-hash'))
+      ) {
+        next();
+        return;
+      }
 
-      res.status(404).json({
-        error: 'Halaman atau layanan tidak tersedia.',
-        code: 404,
+      const retryAfterSec = computeRetryAfterSeconds(snap.maintenanceEta);
+      if (retryAfterSec !== null) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
+      res.status(503).json({
+        error:
+          snap.maintenanceMessage ||
+          'SATU DPBI sedang dalam pemeliharaan sistem terjadwal. Silakan coba kembali beberapa saat lagi.',
+        code: 503,
+        maintenanceMode: true,
+        maintenanceTitle: snap.maintenanceTitle,
+        maintenanceMessage: snap.maintenanceMessage,
+        maintenanceEta: snap.maintenanceEta || null,
+        maintenanceContact: snap.maintenanceContact || null,
       });
       return;
     }

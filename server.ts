@@ -1,25 +1,53 @@
 import 'dotenv/config';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { createServer as createViteServer } from 'vite';
-import { getDb, IS_DEMO_MODE } from './server/db';
-import { ensureSeeded } from './server/seed';
+import { createServer as createViteServer, type ViteDevServer } from 'vite';
+import { getDb, IS_DEMO_MODE, PRIVATE_STORAGE_DIR, resetDbConnection } from './server/db';
+import { ensureOfficialDemoPdfFiles, ensureSeeded } from './server/seed';
+import { startEmailScheduler, stopEmailScheduler } from './server/email';
 import { registerCoreRoutes } from './server/routes';
 import { registerModuleRoutes } from './server/routes_modules';
 import { registerWorkflowAndEmailRoutes } from './server/routes_workflow_email';
 import { registerProgramAndCorrespondenceRoutes } from './server/routes_programs_correspondence';
 import { registerAddendumRoutes } from './server/routes_addendum';
-import { getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
+import { registerDocVerifyRoutes } from './server/routes_doc_verify';
+import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
+import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT || 3000);
+  const portArgIdx = process.argv.indexOf('--port');
+  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const envPort =
+    process.env.PORT && process.env.PORT !== process.env.NGINX_PORT
+      ? Number(process.env.PORT)
+      : Number(process.env.DEFAULT_APP_PORT || 3000);
+  const PORT = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : envPort || 3000;
 
   // Initialize database & deterministic seeding
   const db = getDb();
   ensureSeeded(db);
+  await ensureOfficialDemoPdfFiles(db);
+  if (process.env.NODE_ENV !== 'test') {
+    startEmailScheduler(db, 30_000);
+  }
+
+  // Legacy verification subdomain redirect (verify.dutapelajarberbudaya.web.id -> satu.dutapelajarberbudaya.web.id/verify)
+  app.use((req, res, next) => {
+    const reqHost = String(req.headers['x-forwarded-host'] || req.hostname || '')
+      .split(':')[0]
+      .trim()
+      .toLowerCase();
+    if (reqHost === LEGACY_VERIFY_HOST) {
+      const suffix = !req.originalUrl || req.originalUrl === '/' ? '' : req.originalUrl;
+      res.redirect(301, `${OFFICIAL_VERIFY_BASE_URL}${suffix.startsWith('/') ? suffix : `/${suffix}`}`);
+      return;
+    }
+    next();
+  });
 
   // Configurable CORS for split frontend (Vercel) + backend API hosting
   const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
@@ -56,11 +84,11 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-XSS-Protection', '0');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self';"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'self';"
       );
       if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -86,6 +114,28 @@ async function startServer() {
     });
   });
 
+  app.get('/api/ready', (_req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      fs.accessSync(PRIVATE_STORAGE_DIR, fs.constants.W_OK);
+      res.json({
+        ok: true,
+        database: 'siap',
+        storage: 'siap',
+        version: readAppVersion(),
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        ok: false,
+        database: 'tidak_siap',
+        version: readAppVersion(),
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
+
   app.get('/api/system/version', (req, res) => {
     const maint = getMaintenanceSnapshot(db);
     const superActive = isActiveSuperAdminRequest(req, db);
@@ -100,7 +150,7 @@ async function startServer() {
   });
 
   app.get('/robots.txt', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dpbi.or.id'}`).replace(/\/$/, '');
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
     res.type('text/plain').send(
       [
         'User-agent: *',
@@ -108,6 +158,7 @@ async function startServer() {
         'Allow: /tentang',
         'Allow: /wilayah',
         'Allow: /program',
+        'Allow: /verify',
         'Allow: /bantuan',
         'Allow: /privasi',
         'Allow: /ketentuan',
@@ -122,8 +173,8 @@ async function startServer() {
   });
 
   app.get('/sitemap.xml', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dpbi.or.id'}`).replace(/\/$/, '');
-    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/bantuan', '/privasi', '/ketentuan'];
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
+    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     let programPaths: string[] = [];
     try {
       const progs = db.prepare("SELECT slug FROM flagship_programs WHERE status != 'arsip'").all() as { slug: string }[];
@@ -148,6 +199,7 @@ async function startServer() {
   registerWorkflowAndEmailRoutes(app);
   registerProgramAndCorrespondenceRoutes(app);
   registerAddendumRoutes(app);
+  registerDocVerifyRoutes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {
@@ -169,13 +221,26 @@ async function startServer() {
       const snap = getMaintenanceSnapshot(db);
       if (!snap.maintenanceMode) return 200;
       const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
-      if (cleanPath === '/admin-access' || cleanPath === '/superadmin-access') return 200;
+      if (cleanPath === '/admin-access' || cleanPath === '/superadmin-access' || cleanPath === '/pemeliharaan') {
+        return 200;
+      }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      return 404;
+      if (
+        !snap.maintenanceBlockPublic &&
+        ['/', '/tentang', '/wilayah', '/program', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+          (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
+        )
+      ) {
+        return 200;
+      }
+      return 503;
     } catch {
       return 200;
     }
   };
+
+  const httpServer = http.createServer(app);
+  let viteServer: ViteDevServer | null = null;
 
   // Frontend middleware (Vite in dev, static dist in production)
   if (process.env.NODE_ENV === 'production') {
@@ -183,20 +248,44 @@ async function startServer() {
     app.use(express.static(distDir, { index: false }));
     app.get('*', (req, res) => {
       const status = resolveHtmlHttpStatus(req);
+      if (status === 503) {
+        const snap = getMaintenanceSnapshot(db);
+        const retryAfterSec = computeRetryAfterSeconds(snap.maintenanceEta);
+        if (retryAfterSec !== null) {
+          res.setHeader('Retry-After', String(retryAfterSec));
+        }
+      }
       res.status(status).sendFile(path.join(distDir, 'index.html'));
     });
   } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    viteServer = await createViteServer({
+      server: {
+        middlewareMode: true,
+        ws: hmrDisabled ? false : { server: httpServer },
+        hmr: !hmrDisabled,
+        watch: hmrDisabled
+          ? null
+          : {
+              ignored: ['**/data/**', '**/storage/**', '**/.playwright-cli/**', '**/dist/**'],
+            },
+      },
       appType: 'custom',
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
     app.get('*', async (req, res, next) => {
       try {
         const htmlPath = path.resolve(process.cwd(), 'index.html');
         let html = fs.readFileSync(htmlPath, 'utf8');
-        html = await vite.transformIndexHtml(req.originalUrl, html);
+        html = await viteServer!.transformIndexHtml(req.originalUrl, html);
         const status = resolveHtmlHttpStatus(req);
+        if (status === 503) {
+          const snap = getMaintenanceSnapshot(db);
+          const retryAfterSec = computeRetryAfterSeconds(snap.maintenanceEta);
+          if (retryAfterSec !== null) {
+            res.setHeader('Retry-After', String(retryAfterSec));
+          }
+        }
         res.status(status).set({ 'Content-Type': 'text/html' }).end(html);
       } catch (err) {
         next(err);
@@ -204,10 +293,41 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
       `[SATU DPBI] Server berjalan pada port ${PORT} | Mode: ${IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI'}`
     );
+  });
+
+  let shuttingDown = false;
+  const gracefulShutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    stopEmailScheduler();
+    const forceExit = setTimeout(() => {
+      resetDbConnection();
+      process.exit(0);
+    }, 1000);
+    forceExit.unref?.();
+    try {
+      if (viteServer) {
+        await viteServer.close();
+      }
+    } catch {
+      // ignore vite close errors on shutdown
+    }
+    server.closeAllConnections?.();
+    server.close(() => {
+      clearTimeout(forceExit);
+      resetDbConnection();
+      process.exit(0);
+    });
+  };
+  process.once('SIGINT', () => {
+    void gracefulShutdown();
+  });
+  process.once('SIGTERM', () => {
+    void gracefulShutdown();
   });
 }
 

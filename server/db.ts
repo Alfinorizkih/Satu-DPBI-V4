@@ -1150,7 +1150,7 @@ function initSchema(db: DatabaseSync): void {
     "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_title', 'Portal Sedang Dalam Pemeliharaan Terjadwal', ?)"
   ).run(migNow);
   db.prepare(
-    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_eta', 'Segera selesai sesuai jadwal pemeliharaan', ?)"
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_eta', '', ?)"
   ).run(migNow);
   db.prepare(
     "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_contact', 'sekretariat@dpbi.or.id', ?)"
@@ -1270,7 +1270,447 @@ function initSchema(db: DatabaseSync): void {
     "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('maintenance_started_by', '', ?)"
   ).run(migNow);
 
-  // Record schema migration versions cleanly (1..17)
+  // Migration 18: Persistent Scheduled Email Engine & Query Indexes
+  addColumnIfMissing('email_campaigns', 'locked_by', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'locked_at', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('email_campaigns', 'max_attempts', 'INTEGER NOT NULL DEFAULT 3');
+  addColumnIfMissing('email_campaigns', 'next_retry_at', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'last_error', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'timezone', "TEXT NOT NULL DEFAULT 'Asia/Jakarta'");
+
+  addColumnIfMissing('email_queue', 'next_retry_at', 'TEXT');
+  addColumnIfMissing('email_queue', 'max_attempts', 'INTEGER NOT NULL DEFAULT 3');
+  addColumnIfMissing('email_queue', 'cancelled_at', 'TEXT');
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_email_campaigns_schedule ON email_campaigns(status, scheduled_at);
+    CREATE INDEX IF NOT EXISTS idx_email_queue_campaign_status ON email_queue(campaign_id, queue_status, next_retry_at);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status_deadline ON tasks(status, deadline);
+    CREATE INDEX IF NOT EXISTS idx_task_comments_task_id ON task_comments(task_id);
+  `);
+  db.prepare(
+    "UPDATE system_settings SET value = '', updated_at = ? WHERE key = 'maintenance_eta' AND value = 'Segera selesai sesuai jadwal pemeliharaan'"
+  ).run(migNow);
+
+  // Migration 19: Helpdesk 2-Way Thread + Routing, Emergency Contacts, Two-Person Approvals, Scheduled Announcements & Incident Follow-up
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ticket_messages (
+      id TEXT PRIMARY KEY,
+      ticket_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      is_staff INTEGER NOT NULL DEFAULT 0,
+      message TEXT NOT NULL,
+      attachment_file_id TEXT,
+      attachment_file_name TEXT,
+      attachment_mime_type TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS support_ticket_routing (
+      category TEXT PRIMARY KEY,
+      assignee_user_id TEXT,
+      assignee_name TEXT,
+      target_role TEXT NOT NULL DEFAULT 'sekretariat_nasional',
+      sla_hours INTEGER NOT NULL DEFAULT 24,
+      updated_by TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS emergency_contacts (
+      id TEXT PRIMARY KEY,
+      province_code TEXT NOT NULL,
+      agency_name TEXT NOT NULL,
+      service_type TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      public_address TEXT,
+      service_hours TEXT,
+      notes TEXT,
+      is_verified INTEGER NOT NULL DEFAULT 1,
+      verified_by TEXT,
+      verified_at TEXT,
+      created_by TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_emergency_contacts_prov ON emergency_contacts(province_code, agency_name);
+
+    CREATE TABLE IF NOT EXISTS two_person_approvals (
+      id TEXT PRIMARY KEY,
+      action_type TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_label TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      reason TEXT NOT NULL,
+      requested_by_id TEXT NOT NULL,
+      requested_by_name TEXT NOT NULL,
+      requested_by_role TEXT NOT NULL,
+      approved_by_id TEXT,
+      approved_by_name TEXT,
+      decision_note TEXT,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      created_at TEXT NOT NULL,
+      decided_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_two_person_status ON two_person_approvals(status, created_at);
+  `);
+
+  addColumnIfMissing('support_tickets', 'video_file_id', 'TEXT');
+  addColumnIfMissing('support_tickets', 'video_file_name', 'TEXT');
+  addColumnIfMissing('support_tickets', 'last_message_at', 'TEXT');
+  addColumnIfMissing('support_tickets', 'closed_reason', 'TEXT');
+
+  addColumnIfMissing('announcements', 'scheduled_at', 'TEXT');
+
+  addColumnIfMissing('incidents', 'follow_up_note', 'TEXT');
+  addColumnIfMissing('incidents', 'evidence_file_id', 'TEXT');
+  addColumnIfMissing('incidents', 'evidence_file_name', 'TEXT');
+  addColumnIfMissing('incidents', 'updated_at', 'TEXT');
+
+  const routeSeed = db.prepare(
+    `INSERT OR IGNORE INTO support_ticket_routing (category, assignee_user_id, assignee_name, target_role, sla_hours, updated_by, updated_at)
+     VALUES (?, NULL, NULL, ?, ?, 'system', ?)`
+  );
+  routeSeed.run('bug_fungsional', 'super_admin', 12, migNow);
+  routeSeed.run('kesalahan_akses', 'super_admin', 8, migNow);
+  routeSeed.run('data_tidak_sesuai', 'sekretariat_nasional', 24, migNow);
+  routeSeed.run('kendala_unggah', 'super_admin', 12, migNow);
+  routeSeed.run('kinerja_lambat', 'super_admin', 24, migNow);
+  routeSeed.run('saran_perbaikan', 'sekretariat_nasional', 72, migNow);
+
+  // Migration 20: Pusat Dokumen Resmi, Verifikasi Digital, TTE Internal, Sertifikat Massal & Pengingat Akun Tidak Aktif
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_templates (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      document_kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      orientation TEXT NOT NULL DEFAULT 'portrait',
+      page_size TEXT NOT NULL DEFAULT 'A4',
+      letterhead_title TEXT NOT NULL,
+      letterhead_subtitle TEXT NOT NULL DEFAULT 'DUTA PELAJAR BERBUDAYA INDONESIA',
+      body_template TEXT NOT NULL,
+      footer_text TEXT NOT NULL,
+      placeholders_json TEXT NOT NULL DEFAULT '[]',
+      default_placement_json TEXT NOT NULL DEFAULT '{}',
+      numbering_rule TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(code, version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_templates_kind_active ON document_templates(document_kind, is_active);
+
+    CREATE TABLE IF NOT EXISTS document_number_sequences (
+      category_key TEXT NOT NULL,
+      period_key TEXT NOT NULL,
+      last_seq INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (category_key, period_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS official_documents (
+      id TEXT PRIMARY KEY,
+      verification_id TEXT NOT NULL UNIQUE,
+      document_number TEXT UNIQUE,
+      legacy_document_id TEXT,
+      document_kind TEXT NOT NULL,
+      type_code TEXT NOT NULL,
+      activity_code TEXT,
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      issued_date TEXT NOT NULL,
+      expires_at TEXT,
+      issuer_user_id TEXT NOT NULL,
+      issuer_name TEXT NOT NULL,
+      signer_user_id TEXT,
+      signer_name TEXT NOT NULL,
+      signer_title TEXT NOT NULL,
+      unit_or_region TEXT NOT NULL DEFAULT 'Nasional',
+      province_code TEXT,
+      recipient_name TEXT NOT NULL DEFAULT '',
+      batch_code TEXT NOT NULL DEFAULT '',
+      template_id TEXT,
+      template_version INTEGER,
+      batch_id TEXT,
+      status TEXT NOT NULL DEFAULT 'draft',
+      current_version INTEGER NOT NULL DEFAULT 1,
+      active_file_id TEXT,
+      active_file_name TEXT,
+      active_file_sha256 TEXT,
+      final_file_id TEXT,
+      final_file_name TEXT,
+      final_pdf_sha256 TEXT,
+      signature_trust_level TEXT NOT NULL DEFAULT 'satu_dpbi_internal_tte',
+      signature_placement_json TEXT NOT NULL DEFAULT '{}',
+      inspection_status TEXT NOT NULL DEFAULT 'Memerlukan pemeriksaan manual',
+      inspection_report_json TEXT NOT NULL DEFAULT '{}',
+      public_preview_allowed INTEGER NOT NULL DEFAULT 1,
+      private_scope TEXT NOT NULL DEFAULT 'organisasi',
+      owner_user_id TEXT,
+      submitted_at TEXT,
+      approved_by_id TEXT,
+      approved_by_name TEXT,
+      approved_at TEXT,
+      signed_at TEXT,
+      issued_at TEXT,
+      revoked_by_id TEXT,
+      revoked_by_name TEXT,
+      revoked_at TEXT,
+      revocation_reason_public TEXT,
+      revocation_reason_internal TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_official_docs_status ON official_documents(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_official_docs_kind ON official_documents(document_kind, issued_date);
+    CREATE INDEX IF NOT EXISTS idx_official_docs_issuer ON official_documents(issuer_user_id);
+    CREATE INDEX IF NOT EXISTS idx_official_docs_batch ON official_documents(batch_id);
+    CREATE INDEX IF NOT EXISTS idx_official_docs_legacy ON official_documents(legacy_document_id);
+
+    CREATE TABLE IF NOT EXISTS document_versions (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      file_id TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      file_sha256 TEXT NOT NULL,
+      is_signed_final INTEGER NOT NULL DEFAULT 0,
+      inspection_status TEXT NOT NULL DEFAULT 'Memerlukan pemeriksaan manual',
+      inspection_report_json TEXT NOT NULL DEFAULT '{}',
+      change_note TEXT NOT NULL DEFAULT '',
+      uploaded_by_id TEXT NOT NULL,
+      uploaded_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(document_id, version_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(document_id, version_number);
+
+    CREATE TABLE IF NOT EXISTS document_submissions (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      submitted_by_id TEXT NOT NULL,
+      submitted_by_name TEXT NOT NULL,
+      submitted_by_role TEXT NOT NULL,
+      submission_note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_submissions_doc ON document_submissions(document_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS document_approvals (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      submission_id TEXT,
+      batch_id TEXT,
+      decision TEXT NOT NULL,
+      approver_user_id TEXT NOT NULL,
+      approver_name TEXT NOT NULL,
+      approver_role TEXT NOT NULL,
+      decision_note TEXT NOT NULL DEFAULT '',
+      inspected_preview INTEGER NOT NULL DEFAULT 1,
+      idempotency_key TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_approvals_doc ON document_approvals(document_id, created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_approvals_idem ON document_approvals(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS document_signatures (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      signer_user_id TEXT NOT NULL,
+      signer_name TEXT NOT NULL,
+      signer_title TEXT NOT NULL,
+      trust_level TEXT NOT NULL DEFAULT 'satu_dpbi_internal_tte',
+      provider_code TEXT NOT NULL DEFAULT 'satu_dpbi_internal',
+      provider_ref TEXT,
+      placement_json TEXT NOT NULL DEFAULT '{}',
+      document_hash_sha256 TEXT NOT NULL,
+      reauth_verified INTEGER NOT NULL DEFAULT 0,
+      signed_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_signatures_doc ON document_signatures(document_id, signed_at);
+
+    CREATE TABLE IF NOT EXISTS document_verifications (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL UNIQUE,
+      verification_id TEXT NOT NULL UNIQUE,
+      document_number TEXT,
+      verify_url TEXT NOT NULL,
+      final_pdf_sha256 TEXT,
+      is_public_active INTEGER NOT NULL DEFAULT 0,
+      last_checked_at TEXT,
+      check_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_verifications_num ON document_verifications(document_number);
+
+    CREATE TABLE IF NOT EXISTS document_batches (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      document_kind TEXT NOT NULL DEFAULT 'sertifikat',
+      template_id TEXT NOT NULL,
+      template_version INTEGER NOT NULL DEFAULT 1,
+      cert_type_code TEXT NOT NULL DEFAULT 'PK',
+      batch_code TEXT NOT NULL DEFAULT 'A1',
+      year INTEGER NOT NULL,
+      signer_user_id TEXT,
+      signer_name TEXT NOT NULL,
+      signer_title TEXT NOT NULL,
+      unit_or_region TEXT NOT NULL DEFAULT 'Nasional',
+      source_file_name TEXT NOT NULL DEFAULT '',
+      column_mapping_json TEXT NOT NULL DEFAULT '{}',
+      total_rows INTEGER NOT NULL DEFAULT 0,
+      valid_rows INTEGER NOT NULL DEFAULT 0,
+      duplicate_rows INTEGER NOT NULL DEFAULT 0,
+      invalid_rows INTEGER NOT NULL DEFAULT 0,
+      issued_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'draft',
+      zip_file_id TEXT,
+      zip_file_name TEXT,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      approved_by_id TEXT,
+      approved_by_name TEXT,
+      approved_at TEXT,
+      decision_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_batches_status ON document_batches(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS document_batch_items (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      row_index INTEGER NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      recipient_name TEXT NOT NULL,
+      cert_type_code TEXT NOT NULL,
+      batch_code TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      activity_name TEXT NOT NULL,
+      issued_date TEXT NOT NULL,
+      signer_title TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      error_message TEXT,
+      assigned_document_id TEXT,
+      assigned_document_number TEXT,
+      assigned_verification_id TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_batch_items_batch ON document_batch_items(batch_id, status);
+
+    CREATE TABLE IF NOT EXISTS document_audit_logs (
+      id TEXT PRIMARY KEY,
+      document_id TEXT,
+      batch_id TEXT,
+      action TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT,
+      version_number INTEGER,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_audit_doc ON document_audit_logs(document_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_doc_audit_batch ON document_audit_logs(batch_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS document_attachments (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      file_id TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      uploaded_by_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_attachments_doc ON document_attachments(document_id);
+
+    CREATE TABLE IF NOT EXISTS notification_preferences (
+      user_id TEXT PRIMARY KEY,
+      email_dokumen INTEGER NOT NULL DEFAULT 1,
+      email_proposal INTEGER NOT NULL DEFAULT 1,
+      email_tugas INTEGER NOT NULL DEFAULT 1,
+      email_kegiatan INTEGER NOT NULL DEFAULT 1,
+      email_pengingat_aktif INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS inactive_reminder_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      stage_days INTEGER NOT NULL,
+      login_anchor_at TEXT NOT NULL,
+      status TEXT NOT NULL,
+      delivery_mode TEXT NOT NULL DEFAULT 'sandbox_outbox',
+      error_message TEXT,
+      campaign_id TEXT,
+      sent_at TEXT NOT NULL,
+      UNIQUE(user_id, stage_days, login_anchor_at)
+    );
+    CREATE INDEX IF NOT EXISTS idx_inactive_rem_user ON inactive_reminder_logs(user_id, sent_at);
+
+    CREATE TABLE IF NOT EXISTS inactive_reminder_exclusions (
+      user_id TEXT PRIMARY KEY,
+      reason TEXT NOT NULL DEFAULT 'Dikecualikan Super Admin',
+      excluded_by_id TEXT NOT NULL,
+      excluded_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    -- Migration 21: Configurable Certificate Type Codes
+    CREATE TABLE IF NOT EXISTS document_certificate_types (
+      code TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      is_system INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_cert_types_active ON document_certificate_types(is_active, sort_order, code);
+  `);
+
+  const certTypeSeed = db.prepare(
+    `INSERT OR IGNORE INTO document_certificate_types
+     (code, label, description, is_system, is_active, sort_order, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 1, 1, ?, 'system', ?, ?)`
+  );
+  certTypeSeed.run('PK', 'Sertifikat Pengukuhan / Penghargaan', 'Penetapan pengukuhan atau penghargaan resmi Duta Pelajar Berbudaya Indonesia', 10, migNow, migNow);
+  certTypeSeed.run('PG', 'Sertifikat Penghargaan Khusus', 'Apresiasi khusus atas prestasi, kontribusi budaya, atau pengabdian unggul', 20, migNow, migNow);
+  certTypeSeed.run('PT', 'Sertifikat Partisipasi', 'Keikutsertaan aktif dalam seminar, lokakarya, festival, atau program resmi DPBI', 30, migNow, migNow);
+  certTypeSeed.run('KP', 'Sertifikat Kepanitiaan', 'Tugas dan kontribusi sebagai panitia pelaksana kegiatan resmi DPBI', 40, migNow, migNow);
+
+  db.prepare("INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('inactive_reminder_enabled', 'true', ?)").run(migNow);
+  db.prepare("INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('inactive_reminder_daily_limit', '50', ?)").run(migNow);
+  db.prepare("INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('doc_numbering_prefix', 'DPBI', ?)").run(migNow);
+  db.prepare(
+    "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('official_doc_footer_text', 'Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia dengan memindai QR Code yang tersedia kemudian masukkan nomor dokumen sesuai yang tertera. Dokumen yang terdaftar dan valid akan otomatis muncul pada sistem database resmi DPBI. Segala bentuk pemalsuan, pengubahan data, maupun penggunaan tanpa izin di luar ketentuan organisasi bukan menjadi tanggung jawab Duta Pelajar Berbudaya Indonesia.', ?)"
+  ).run(migNow);
+
+  // Record schema migration versions cleanly (1..21)
   const migStmt = db.prepare('INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)');
   migStmt.run(1, 'baseline_satu_dpbi_v4', migNow);
   migStmt.run(2, 'security_hardening_file_grants_and_24h_session_cap', migNow);
@@ -1289,6 +1729,10 @@ function initSchema(db: DatabaseSync): void {
   migStmt.run(15, 'public_promotional_banners_and_visual_overhaul', migNow);
   migStmt.run(16, 'otp_login_batch100_document_lifecycle_maintenance_lock', migNow);
   migStmt.run(17, 'trusted_devices_maintenance_404_dual_logo_email', migNow);
+  migStmt.run(18, 'persistent_email_scheduler_and_indexes', migNow);
+  migStmt.run(19, 'v42_helpdesk_2way_emergency_two_person_and_scheduling', migNow);
+  migStmt.run(20, 'v43_official_document_center_tte_qr_verify_bulk_and_inactive_reminders', migNow);
+  migStmt.run(21, 'v44_configurable_certificate_types', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

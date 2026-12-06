@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Info, RotateCcw, Save } from 'lucide-react';
 import { FormErrorSummary } from './ui';
+import { getOfflineSyncLabel, type OfflineSyncState } from '../lib/offlineDraft';
 
 export interface GuidedStepDef {
   id: string;
@@ -49,6 +50,7 @@ export function GuidedStepperForm({
   onSaveDraft,
   onSubmit,
   saveDraftLabel = 'Simpan Draft',
+  offlineSyncState = 'tersimpan_lokal',
   children,
 }: {
   steps: GuidedStepDef[];
@@ -66,6 +68,7 @@ export function GuidedStepperForm({
   onSaveDraft?: () => void;
   onSubmit: () => void;
   saveDraftLabel?: string;
+  offlineSyncState?: OfflineSyncState;
   children: React.ReactNode;
 }) {
   const completedCount = checklist.filter((c) => c.ok).length;
@@ -81,13 +84,13 @@ export function GuidedStepperForm({
           className="rounded-xl bg-sky-50/90 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
         >
           <div className="flex items-start gap-2.5 min-w-0">
-            <RotateCcw className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" aria-hidden="true" />
+            <RotateCcw className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <p className="font-semibold text-slate-900 dark:text-white">
-                Draf Lokal Tersedia untuk Dipulihkan
+                Draf Lokal Tersedia ({getOfflineSyncLabel(offlineSyncState)})
               </p>
               <p className="text-slate-600 dark:text-slate-300">
-                Terakhir tersimpan otomatis pada {draftSavedAtLabel || 'sesi sebelumnya'}.
+                Terakhir tersimpan di penyimpanan perangkat pada {draftSavedAtLabel || 'sesi sebelumnya'} (belum dikirim ke server).
               </p>
             </div>
           </div>
@@ -104,7 +107,7 @@ export function GuidedStepperForm({
             <button
               type="button"
               onClick={onRecoverDraft}
-              className="px-3.5 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold"
+              className="px-3.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
             >
               Pulihkan Draf
             </button>
@@ -117,7 +120,7 @@ export function GuidedStepperForm({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-800 dark:text-slate-100">
-              Kelengkapan Pengisian: <span className="font-mono tabular-nums text-[#0EA5E9]">{percent}%</span>
+              Kelengkapan Pengisian: <span className="font-mono tabular-nums text-[#0284C7]">{percent}%</span>
             </span>
             <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
               ({completedCount}/{checklist.length} syarat terpenuhi)
@@ -125,13 +128,13 @@ export function GuidedStepperForm({
           </div>
           {autosavedAt && (
             <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              Tersimpan otomatis pukul {autosavedAt}
+              {getOfflineSyncLabel(offlineSyncState)} · {autosavedAt}
             </span>
           )}
         </div>
         <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
           <div
-            className="h-full bg-[#0EA5E9] transition-all duration-200"
+            className="h-full bg-[#0284C7] transition-all duration-200"
             style={{ width: `${percent}%` }}
           />
         </div>
@@ -168,7 +171,7 @@ export function GuidedStepperForm({
                   aria-current={active ? 'step' : undefined}
                   className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors ${
                     active
-                      ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/40'
+                      ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/40'
                       : past
                       ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20'
                       : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -177,7 +180,7 @@ export function GuidedStepperForm({
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`font-semibold ${
-                        active ? 'text-[#0EA5E9]' : past ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
+                        active ? 'text-[#0284C7]' : past ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       {idx + 1}. {step.title}
@@ -204,7 +207,7 @@ export function GuidedStepperForm({
             type="button"
             disabled={currentStep === 0 || submitting}
             onClick={() => onStepChange(Math.max(0, currentStep - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:border-[#0EA5E9]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:border-[#0284C7]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Langkah Sebelumnya</span>
@@ -214,7 +217,7 @@ export function GuidedStepperForm({
               type="button"
               disabled={submitting}
               onClick={onSaveDraft}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7] disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{saveDraftLabel}</span>
@@ -228,7 +231,7 @@ export function GuidedStepperForm({
               type="button"
               disabled={submitting}
               onClick={() => onStepChange(Math.min(steps.length - 1, currentStep + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold disabled:opacity-50"
             >
               <span>Lanjut ke {steps[currentStep + 1]?.title}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -238,7 +241,7 @@ export function GuidedStepperForm({
               type="button"
               disabled={submitting}
               onClick={onSubmit}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold disabled:opacity-50"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{submitting ? 'Memproses...' : submitLabel}</span>

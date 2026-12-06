@@ -151,7 +151,7 @@ export function LocationVerifyModal({
       <div className="space-y-4">
         <div className="rounded-xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-4 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
           <div className="flex items-center gap-2 font-semibold text-sky-900 dark:text-sky-200">
-            <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" />
+            <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
             <span>Kebijakan Privasi Lokasi SATU DPBI</span>
           </div>
           <p>
@@ -178,7 +178,7 @@ export function LocationVerifyModal({
             type="button"
             disabled={checking}
             onClick={handleBrowserGps}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors disabled:opacity-50"
           >
             <MapPin className="w-4 h-4" />
             {checking ? 'Memeriksa Koordinat...' : 'Izinkan & Verifikasi Lokasi'}

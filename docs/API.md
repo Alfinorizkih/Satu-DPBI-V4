@@ -8,7 +8,9 @@ Semua endpoint API berada di bawah prefiks `/api/`. Permintaan pengubah status (
 
 | Metode & Path | Fungsi | Catatan Privasi / Output |
 | :--- | :--- | :--- |
-| `GET /api/health` | Probe status layanan | Mengembalikan `ok`, `service`, `mode` (`PRODUKSI`/`DEMO_SIMULASI`), `timestamp` |
+| `GET /api/health` | Probe status layanan | Mengembalikan `ok`, `service`, `version` (`4.2.0`), `mode` (`PRODUKSI`/`DEMO_SIMULASI`), `timestamp` |
+| `GET /api/ready` | Probe kesiapan server & SQLite WAL | Memeriksa konektivitas SQLite aktif dan mengembalikan HTTP `200` (`ready: true`, `version: "4.2.0"`) |
+| `GET /api/system/version` | Info versi aplikasi & runtime | Mengembalikan `version: "4.2.0"`, `mode`, `maintenanceMode` |
 | `GET /api/public/overview` | Agregat beranda & 38 provinsi publik | Mengembalikan `cms`, `publicAnnouncements` (`is_public=1`), `publicStats` (disanitasi via `sanitizePublicStatsPayload`), `provinces` agregat tanpa PII, serta `demoAccounts` **hanya** saat `DEMO_MODE=true` |
 | `GET /api/public/provinces/:code` | Detail publik 1 provinsi & kabupaten/kotanya | Mengembalikan metadata provinsi + daftar kabupaten/kota dengan `hasCoordinator` boolean (tanpa nama pribadi/kontak) |
 | `GET /api/public/help` | Daftar artikel Pusat Bantuan terbit | Hanya artikel `is_published = 1` urut `sort_order` |
@@ -99,8 +101,10 @@ Semua endpoint API berada di bawah prefiks `/api/`. Permintaan pengubah status (
 | `GET /api/safeguarding`, `POST .../risks\|consents\|incidents\|whistleblowing` | `perlindungan:view`/`create` (`whistleblowing`: `requireAuth`) | Penilaian risiko U18, persetujuan terpisah, laporan insiden, & pengaduan rahasia |
 | `GET/POST /api/evaluations` | `evaluasi:view`/`create` | Penilaian kinerja terbobot otomatis (`30/25/25/20`) |
 | `GET /api/archive`, `GET /api/archive/export-personal`, `POST /api/archive/alumni/:userId/extend` | `arsip:view`/`download`/`manage` | Arsip angkatan, ekspor JSON pribadi, & perpanjangan jendela alumni 30 hari |
-| `GET /api/system/overview`, `POST /api/system/backup*`, `.../automation*` | `sistem:view`/`manage`/`restore`/`configure` | Kontrol storage, backup ZIP + validasi/restore SHA-256, otomasi, audit log, & `systemErrors` |
+| `GET /api/system/overview`, `POST /api/system/backup*`, `.../automation*` | `sistem:view`/`manage`/`restore`/`configure` | Kontrol storage, backup ZIP + validasi/restore SHA-256, otomasi, audit log, kesehatan penjadwal email, & `systemErrors` |
+| `POST /api/system/maintenance` | `sistem:configure` (`super_admin`) | Aktifkan/matikan mode pemeliharaan `HTTP 503` (`confirmed: true`, `blockPublic`, ETA opsional tanpa nilai palsu) |
+| `GET/POST /api/email/campaigns`, `PATCH /api/email/campaigns/:id/schedule`, `GET /api/email/scheduler/status`, `POST /api/email/scheduler/tick` | `email:view`/`send`/`manage` | Kampanye HTML ber-25 variabel aman, penjadwalan ulang zona `Asia/Jakarta`, inspeksi status antrean persisten, & eksekusi tick penjadwal manual |
 | `GET/POST /api/settings/users`, `PATCH .../status` | `pengaturan:manage` | Manajemen akun & peran pengguna (cabut sesi otomatis saat status/peran diubah) |
-| `GET /api/settings/config`, `PATCH /api/system/settings` | `requireAuth` / `sistem:configure` | Baca konfigurasi & simpan kebijakan sistem (kecuali lock Kemendikdasmen) |
+| `GET /api/settings/config`, `PATCH /api/system/settings` | `requireAuth` / `sistem:configure` | Baca konfigurasi & simpan kebijakan sistem |
 | `GET /api/export/bundle?scope=proposals\|lkl\|personnel` | `arsip:export` | Ekspor CSV teraudit |
 | `GET /api/cms`, `PUT /api/cms/:key`, `POST/PATCH/DELETE /api/help-articles` | `requireCmsEditor` | Pengelolaan CMS portal publik & Pusat Bantuan |

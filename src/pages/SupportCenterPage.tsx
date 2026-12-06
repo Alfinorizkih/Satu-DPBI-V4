@@ -1,12 +1,32 @@
-import React, { useEffect, useState } from 'react';
-import { LifeBuoy, Paperclip, Send, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Film,
+  LifeBuoy,
+  MessageSquare,
+  Paperclip,
+  Route,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet, apiPatch, apiPost, apiUploadFile, generateIdempotencyKey } from '../lib/api';
+import {
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPut,
+  apiUploadFile,
+  apiUrl,
+  generateIdempotencyKey,
+} from '../lib/api';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type {
   SupportTicketCategory,
+  SupportTicketMessageRecord,
   SupportTicketPriority,
   SupportTicketRecord,
+  SupportTicketRoutingRecord,
   SupportTicketStatus,
 } from '../lib/types';
 import {
@@ -35,12 +55,41 @@ const PRIORITY_LABELS: Record<SupportTicketPriority, string> = {
   kritis: 'Kritis (Menghambat Kerja)',
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  baru: 'Baru',
+  menunggu_penugasan: 'Menunggu Penugasan',
+  ditangani: 'Sedang Ditangani',
+  menunggu_informasi_pengguna: 'Menunggu Info Pelapor',
+  menunggu_tindak_lanjut: 'Menunggu Tindak Lanjut',
+  selesai: 'Selesai',
+  ditutup: 'Ditutup',
+  ditinjau: 'Ditinjau',
+  diproses: 'Diproses',
+  ditolak: 'Ditolak',
+};
+
+const CANONICAL_STATUSES: SupportTicketStatus[] = [
+  'baru',
+  'menunggu_penugasan',
+  'ditangani',
+  'menunggu_informasi_pengguna',
+  'menunggu_tindak_lanjut',
+  'selesai',
+  'ditutup',
+];
+
 export function SupportCenterPage() {
-  const { notify } = useAuth();
+  const { user, notify } = useAuth();
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
   const [canManageAll, setCanManageAll] = useState(false);
-  const [systemErrors, setSystemErrors] = useState<{ reference_code: string; http_status: number; route: string; created_at: string }[]>([]);
+  const [systemErrors, setSystemErrors] = useState<
+    { reference_code: string; http_status: number; route: string; created_at: string }[]
+  >([]);
   const [handlers, setHandlers] = useState<{ id: string; full_name: string; role: string }[]>([]);
+  const [routingRules, setRoutingRules] = useState<SupportTicketRoutingRecord[]>([]);
+  const [routingOpen, setRoutingOpen] = useState(false);
+  const [savingRouting, setSavingRouting] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('semua');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mine'>('all');
@@ -55,20 +104,35 @@ export function SupportCenterPage() {
   const [description, setDescription] = useState('');
   const [screenshotFileId, setScreenshotFileId] = useState<string | null>(null);
   const [screenshotFileName, setScreenshotFileName] = useState<string | null>(null);
+  const [videoFileId, setVideoFileId] = useState<string | null>(null);
+  const [videoFileName, setVideoFileName] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitIdempotencyKey, setSubmitIdempotencyKey] = useState(() => generateIdempotencyKey('tiket'));
 
-  // Admin Triage Modal
+  // Unified Conversation + Triage Modal
   const [selectedTicket, setSelectedTicket] = useState<SupportTicketRecord | null>(null);
-  const [triageStatus, setTriageStatus] = useState<SupportTicketStatus>('diproses');
+  const [messages, setMessages] = useState<SupportTicketMessageRecord[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replyFile, setReplyFile] = useState<{ fileId: string; fileName: string; mimeType: string } | null>(null);
+  const [uploadingReplyFile, setUploadingReplyFile] = useState(false);
+  const [sendingReply, setSendingReply] = useState(false);
+
+  // Admin Triage Controls
+  const [triageStatus, setTriageStatus] = useState<SupportTicketStatus>('ditangani');
   const [triagePriority, setTriagePriority] = useState<SupportTicketPriority>('sedang');
   const [triagePicId, setTriagePicId] = useState<string>('');
   const [triageAdminNote, setTriageAdminNote] = useState('');
   const [triageResolution, setTriageResolution] = useState('');
   const [updatingTriage, setUpdatingTriage] = useState(false);
 
-  const loadTickets = async () => {
+  const canEditRouting = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(
+    user?.role || ''
+  );
+
+  const loadTickets = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -79,21 +143,48 @@ export function SupportCenterPage() {
         canManageAll: boolean;
         systemErrors: { reference_code: string; http_status: number; route: string; created_at: string }[];
         handlers: { id: string; full_name: string; role: string }[];
+        routingRules?: SupportTicketRoutingRecord[];
       }>(`/api/support-tickets${qs.toString() ? `?${qs.toString()}` : ''}`);
       setTickets(res.tickets);
       setCanManageAll(res.canManageAll);
       setSystemErrors(res.systemErrors || []);
       setHandlers(res.handlers || []);
+      if (res.routingRules) setRoutingRules(res.routingRules);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat tiket kendala.', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [scopeFilter, statusFilter, notify]);
 
   useEffect(() => {
     loadTickets();
-  }, [statusFilter, scopeFilter]);
+  }, [loadTickets]);
+
+  const loadTicketMessages = useCallback(async (ticketId: string, silent = false) => {
+    if (!silent) setLoadingMessages(true);
+    try {
+      const res = await apiGet<{ messages: SupportTicketMessageRecord[] }>(
+        `/api/support-tickets/${ticketId}/messages`
+      );
+      setMessages(res.messages || []);
+    } catch (err) {
+      if (!silent) {
+        notify(err instanceof Error ? err.message : 'Gagal memuat percakapan tiket.', 'error');
+      }
+    } finally {
+      if (!silent) setLoadingMessages(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    if (!selectedTicket) return;
+    loadTicketMessages(selectedTicket.id);
+    const timer = window.setInterval(() => {
+      loadTicketMessages(selectedTicket.id, true);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [selectedTicket?.id, loadTicketMessages]);
 
   const handleUploadScreenshot = async (file: File) => {
     setUploading(true);
@@ -106,6 +197,28 @@ export function SupportCenterPage() {
       notify(err instanceof Error ? err.message : 'Gagal mengunggah lampiran.', 'error');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleUploadVideo = async (file: File) => {
+    if (!['video/mp4', 'video/webm'].includes(file.type)) {
+      notify('Format video harus MP4 atau WebM.', 'error');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      notify('Ukuran video rekaman kendala maksimal 15 MB.', 'error');
+      return;
+    }
+    setUploadingVideo(true);
+    try {
+      const up = await apiUploadFile(file, 'support_ticket');
+      setVideoFileId(up.fileId);
+      setVideoFileName(up.fileName);
+      notify('Video rekaman kendala berhasil diunggah.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah video kendala.', 'error');
+    } finally {
+      setUploadingVideo(false);
     }
   };
 
@@ -129,6 +242,8 @@ export function SupportCenterPage() {
           description: description.trim(),
           screenshotFileId,
           screenshotFileName,
+          videoFileId,
+          videoFileName,
         },
         false,
         { idempotencyKey: submitIdempotencyKey }
@@ -139,6 +254,8 @@ export function SupportCenterPage() {
       setErrorRefCode('');
       setScreenshotFileId(null);
       setScreenshotFileName(null);
+      setVideoFileId(null);
+      setVideoFileName(null);
       setSubmitIdempotencyKey(generateIdempotencyKey('tiket'));
       await loadTickets();
     } catch (err) {
@@ -148,8 +265,11 @@ export function SupportCenterPage() {
     }
   };
 
-  const openTriage = (t: SupportTicketRecord) => {
+  const openTicketModal = (t: SupportTicketRecord) => {
     setSelectedTicket(t);
+    setMessages([]);
+    setReplyText('');
+    setReplyFile(null);
     setTriageStatus(t.status);
     setTriagePriority(t.priority);
     setTriagePicId(t.assignedToId || '');
@@ -157,9 +277,44 @@ export function SupportCenterPage() {
     setTriageResolution(t.resolutionNote || '');
   };
 
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket) return;
+    if (!replyText.trim() && !replyFile) {
+      notify('Tulis pesan balasan atau pilih lampiran bukti terlebih dahulu.', 'warning');
+      return;
+    }
+    setSendingReply(true);
+    try {
+      const res = await apiPost<{ ok: boolean; nextStatus: SupportTicketStatus }>(
+        `/api/support-tickets/${selectedTicket.id}/messages`,
+        {
+          message: replyText.trim(),
+          attachmentFileId: replyFile?.fileId || null,
+          attachmentFileName: replyFile?.fileName || null,
+          attachmentMimeType: replyFile?.mimeType || null,
+        }
+      );
+      setReplyText('');
+      setReplyFile(null);
+      setTriageStatus(res.nextStatus);
+      setSelectedTicket((prev) => (prev ? { ...prev, status: res.nextStatus } : prev));
+      await loadTicketMessages(selectedTicket.id, true);
+      await loadTickets();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim balasan tiket.', 'error');
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
   const handleSaveTriage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket) return;
+    if (['selesai', 'ditutup', 'ditolak'].includes(triageStatus) && triageResolution.trim().length < 5) {
+      notify('Catatan penyelesaian (min. 5 karakter) wajib diisi sebelum menutup/menyelesaikan tiket.', 'warning');
+      return;
+    }
     setUpdatingTriage(true);
     try {
       await apiPatch(`/api/support-tickets/${selectedTicket.id}`, {
@@ -179,6 +334,19 @@ export function SupportCenterPage() {
     }
   };
 
+  const handleSaveRouting = async () => {
+    setSavingRouting(true);
+    try {
+      await apiPut('/api/support-tickets/routing', { rules: routingRules });
+      notify('Aturan routing kategori -> PIC berhasil disimpan.', 'success');
+      await loadTickets();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan aturan routing.', 'error');
+    } finally {
+      setSavingRouting(false);
+    }
+  };
+
   return (
     <PageContainer>
       <PageHeader
@@ -190,7 +358,7 @@ export function SupportCenterPage() {
         {/* Form Kirim Laporan Kendala */}
         <GlassCard className="lg:col-span-5 p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <LifeBuoy className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+            <LifeBuoy className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kirim Laporan Kendala</h2>
           </div>
 
@@ -293,17 +461,17 @@ export function SupportCenterPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="tiket-file" className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                Lampiran Tangkapan Layar (Opsional)
-              </label>
-              <div className="flex items-center gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="tiket-file" className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Tangkapan Layar (Opsional)
+                </label>
                 <label
                   htmlFor="tiket-file"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-[#0EA5E9] cursor-pointer font-medium"
+                  className="inline-flex w-full items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] cursor-pointer font-medium truncate"
                 >
-                  <Paperclip className="w-3.5 h-3.5" />
-                  <span>{uploading ? 'Mengunggah...' : screenshotFileName || 'Pilih Gambar / PDF'}</span>
+                  <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{uploading ? 'Mengunggah...' : screenshotFileName || 'Pilih Gambar / PDF'}</span>
                 </label>
                 <input
                   id="tiket-file"
@@ -316,12 +484,35 @@ export function SupportCenterPage() {
                   className="sr-only"
                 />
               </div>
+
+              <div>
+                <label htmlFor="tiket-video" className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Video Rekaman (Maks. 15 MB)
+                </label>
+                <label
+                  htmlFor="tiket-video"
+                  className="inline-flex w-full items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] cursor-pointer font-medium truncate"
+                >
+                  <Film className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{uploadingVideo ? 'Mengunggah...' : videoFileName || 'Pilih MP4 / WebM'}</span>
+                </label>
+                <input
+                  id="tiket-video"
+                  type="file"
+                  accept="video/mp4,video/webm"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadVideo(f);
+                  }}
+                  className="sr-only"
+                />
+              </div>
             </div>
 
             <button
               type="submit"
-              disabled={submitting || uploading}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs sm:text-sm font-semibold disabled:opacity-50"
+              disabled={submitting || uploading || uploadingVideo}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
               <span>{submitting ? 'Mengirim Tiket...' : 'Kirim Laporan Kendala'}</span>
@@ -338,7 +529,7 @@ export function SupportCenterPage() {
                   {canManageAll ? 'Antrean Tiket Kendala Pengguna' : 'Riwayat Laporan Kendala Saya'}
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Setiap tiket dilengkapi nomor referensi dan pembaruan status penanganan.
+                  Setiap tiket memiliki percakapan dua arah dan pembaruan status penanganan resmi.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -371,10 +562,13 @@ export function SupportCenterPage() {
                   className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
                 >
                   <option value="semua">Semua Status</option>
-                  <option value="baru">Baru</option>
-                  <option value="ditinjau">Ditinjau</option>
-                  <option value="diproses">Diproses</option>
-                  <option value="selesai">Selesai</option>
+                  {CANONICAL_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_LABELS[st]}
+                    </option>
+                  ))}
+                  <option value="ditinjau">Ditinjau (Arsip Lama)</option>
+                  <option value="diproses">Diproses (Arsip Lama)</option>
                   <option value="ditolak">Ditolak</option>
                 </select>
               </div>
@@ -398,9 +592,35 @@ export function SupportCenterPage() {
                         </p>
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{t.title}</h3>
                       </div>
-                      <StatusIndicator status={t.status} />
+                      <StatusIndicator status={t.status} customLabel={STATUS_LABELS[t.status] || t.status} />
                     </div>
                     <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{t.description}</p>
+
+                    {(t.screenshotFileId || t.videoFileId) && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        {t.screenshotFileId && (
+                          <a
+                            href={apiUrl(`/api/files/${t.screenshotFileId}`)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#0284C7] font-medium hover:underline"
+                          >
+                            <Paperclip className="w-3 h-3" /> {t.screenshotFileName || 'Tangkapan Layar'}
+                          </a>
+                        )}
+                        {t.videoFileId && (
+                          <a
+                            href={apiUrl(`/api/files/${t.videoFileId}`)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#0284C7] font-medium hover:underline"
+                          >
+                            <Film className="w-3 h-3" /> {t.videoFileName || 'Video Rekaman'}
+                          </a>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                       <span>
                         Pelapor: <span className="font-medium text-slate-700 dark:text-slate-300">{t.userName}</span> · Rute{' '}
@@ -414,30 +634,109 @@ export function SupportCenterPage() {
                         <strong>Tindak Lanjut Tim:</strong> {t.resolutionNote}
                       </div>
                     )}
-                    {canManageAll && (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] text-slate-500">
-                          Penanggung jawab: <span className="font-semibold text-slate-700 dark:text-slate-200">{t.assignedToName || 'Belum ditugaskan'}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openTriage(t)}
-                          className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold text-slate-700 dark:text-slate-200"
-                        >
-                          Kelola &amp; Perbarui Status
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-slate-500">
+                        PIC: <span className="font-semibold text-slate-700 dark:text-slate-200">{t.assignedToName || 'Belum ditugaskan'}</span>
+                        {typeof t.messageCount === 'number' && ` · ${t.messageCount} pesan`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openTicketModal(t)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" />
+                        {canManageAll ? 'Kelola & Percakapan' : 'Detail & Percakapan'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </GlassCard>
 
+          {canEditRouting && routingRules.length > 0 && (
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <button
+                type="button"
+                onClick={() => setRoutingOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left font-bold text-slate-900 dark:text-white"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Route className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
+                  Routing Otomatis Kategori Kendala → PIC Penanggung Jawab
+                </span>
+                {routingOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {routingOpen && (
+                <div className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                  <div className="space-y-2">
+                    {routingRules.map((rule) => (
+                      <div key={rule.category} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <span className="sm:col-span-5 font-semibold text-slate-700 dark:text-slate-200">
+                          {CATEGORY_LABELS[rule.category] || rule.category}
+                        </span>
+                        <select
+                          aria-label={`PIC untuk ${rule.category}`}
+                          value={rule.assigneeUserId || ''}
+                          onChange={(e) => {
+                            const uid = e.target.value || null;
+                            const found = handlers.find((h) => h.id === uid);
+                            setRoutingRules((prev) =>
+                              prev.map((r) =>
+                                r.category === rule.category
+                                  ? { ...r, assigneeUserId: uid, assigneeName: found?.full_name || null }
+                                  : r
+                              )
+                            );
+                          }}
+                          className="sm:col-span-5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                          <option value="">— Antrean Umum Sekretariat —</option>
+                          {handlers.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.full_name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="sm:col-span-2 flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            max={168}
+                            aria-label={`SLA jam untuk ${rule.category}`}
+                            value={rule.slaHours}
+                            onChange={(e) => {
+                              const hrs = Number(e.target.value) || 24;
+                              setRoutingRules((prev) =>
+                                prev.map((r) => (r.category === rule.category ? { ...r, slaHours: hrs } : r))
+                              );
+                            }}
+                            className="w-16 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-center font-mono"
+                          />
+                          <span className="text-[11px] text-slate-500">j</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={savingRouting}
+                      onClick={handleSaveRouting}
+                      className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                    >
+                      {savingRouting ? 'Menyimpan...' : 'Simpan Aturan Routing'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </GlassCard>
+          )}
+
           {canManageAll && systemErrors.length > 0 && (
             <GlassCard className="p-5 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
                 <span>Log Error Sistem Terbaru (Tersanitasi untuk Triage)</span>
               </div>
               <div className="overflow-x-auto">
@@ -469,101 +768,243 @@ export function SupportCenterPage() {
         </div>
       </div>
 
+      {/* Unified Detail, 2-Way Conversation & Admin Triage Modal */}
       <Modal
         open={Boolean(selectedTicket)}
         onClose={() => setSelectedTicket(null)}
-        title={`Tindak Lanjut Tiket ${selectedTicket?.ticketNumber || ''}`}
+        title={`Tiket ${selectedTicket?.ticketNumber || ''} — ${selectedTicket?.title || ''}`}
       >
-        <form onSubmit={handleSaveTriage} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="triage-status" className="block font-semibold mb-1">Status Penanganan</label>
-              <select
-                id="triage-status"
-                value={triageStatus}
-                onChange={(e) => setTriageStatus(e.target.value as SupportTicketStatus)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="baru">Baru</option>
-                <option value="ditinjau">Ditinjau</option>
-                <option value="diproses">Diproses</option>
-                <option value="selesai">Selesai</option>
-                <option value="ditolak">Ditolak</option>
-              </select>
+        {selectedTicket && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {CATEGORY_LABELS[selectedTicket.category] || selectedTicket.category} · Rute {selectedTicket.pagePath}
+                </span>
+                <StatusIndicator
+                  status={selectedTicket.status}
+                  customLabel={STATUS_LABELS[selectedTicket.status] || selectedTicket.status}
+                />
+              </div>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedTicket.description}</p>
+              {selectedTicket.screenshotFileId && (
+                <div className="pt-1">
+                  <img
+                    src={apiUrl(`/api/files/${selectedTicket.screenshotFileId}`)}
+                    alt={selectedTicket.screenshotFileName || 'Tangkapan layar kendala'}
+                    className="max-h-48 rounded-lg border border-slate-200 dark:border-slate-700 object-contain"
+                  />
+                </div>
+              )}
+              {selectedTicket.videoFileId && (
+                <div className="pt-1">
+                  <video
+                    controls
+                    preload="metadata"
+                    src={apiUrl(`/api/files/${selectedTicket.videoFileId}`)}
+                    className="w-full max-h-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-black"
+                  />
+                </div>
+              )}
             </div>
-            <div>
-              <label htmlFor="triage-prio" className="block font-semibold mb-1">Prioritas</label>
-              <select
-                id="triage-prio"
-                value={triagePriority}
-                onChange={(e) => setTriagePriority(e.target.value as SupportTicketPriority)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="rendah">Rendah</option>
-                <option value="sedang">Sedang</option>
-                <option value="tinggi">Tinggi</option>
-                <option value="kritis">Kritis</option>
-              </select>
+
+            {/* 2-Way Thread */}
+            <div className="space-y-2.5">
+              <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Percakapan Dua Arah (Otomatis Disegarkan)
+              </p>
+              <div className="max-h-56 overflow-y-auto space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3 bg-white/70 dark:bg-slate-950/60">
+                {loadingMessages ? (
+                  <p className="text-slate-500">Memuat riwayat percakapan...</p>
+                ) : messages.length === 0 ? (
+                  <p className="text-slate-500">Belum ada balasan lanjutan. Kirim pesan di bawah untuk berkomunikasi.</p>
+                ) : (
+                  messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`rounded-xl p-2.5 ${
+                        m.isStaff
+                          ? 'bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/70'
+                          : 'bg-slate-100/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {m.senderName} <span className="font-normal text-slate-500">({m.senderRole})</span>
+                        </span>
+                        <span className="font-mono text-slate-400 tabular-nums">
+                          {formatTanggalIndonesia(m.createdAt, true)}
+                        </span>
+                      </div>
+                      {m.message && <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{m.message}</p>}
+                      {m.attachmentFileId && (
+                        <div className="mt-1.5">
+                          {m.attachmentMimeType?.startsWith('video/') ? (
+                            <video
+                              controls
+                              preload="metadata"
+                              src={apiUrl(`/api/files/${m.attachmentFileId}`)}
+                              className="w-full max-h-44 rounded-lg bg-black"
+                            />
+                          ) : (
+                            <a
+                              href={apiUrl(`/api/files/${m.attachmentFileId}`)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
+                            >
+                              <Paperclip className="w-3 h-3" /> {m.attachmentFileName || 'Unduh Lampiran'}
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleSendReply} className="space-y-2">
+                <textarea
+                  rows={2}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder="Tulis balasan atau klarifikasi tambahan..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer hover:border-[#0284C7]">
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>{uploadingReplyFile ? 'Mengunggah...' : replyFile?.fileName || 'Lampirkan Bukti'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf,video/mp4,video/webm"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploadingReplyFile(true);
+                        try {
+                          const up = await apiUploadFile(f, 'support_ticket');
+                          setReplyFile({ fileId: up.fileId, fileName: up.fileName, mimeType: up.mimeType });
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Gagal mengunggah lampiran.', 'error');
+                        } finally {
+                          setUploadingReplyFile(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={sendingReply || uploadingReplyFile}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {sendingReply ? 'Mengirim...' : 'Kirim Balasan'}
+                  </button>
+                </div>
+              </form>
             </div>
-          </div>
 
-          <div>
-            <label htmlFor="triage-pic" className="block font-semibold mb-1">Penanggung Jawab (PIC)</label>
-            <select
-              id="triage-pic"
-              value={triagePicId}
-              onChange={(e) => setTriagePicId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              <option value="">— Belum Ditugaskan —</option>
-              {handlers.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.full_name} ({h.role})
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Admin Triage Controls */}
+            {canManageAll && (
+              <form onSubmit={handleSaveTriage} className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <p className="font-bold text-slate-900 dark:text-white">Panel Triage &amp; Keputusan Pengelola</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="triage-status" className="block font-semibold mb-1">Status Penanganan</label>
+                    <select
+                      id="triage-status"
+                      value={triageStatus}
+                      onChange={(e) => setTriageStatus(e.target.value as SupportTicketStatus)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {CANONICAL_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                      <option value="ditolak">Ditolak</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="triage-prio" className="block font-semibold mb-1">Prioritas</label>
+                    <select
+                      id="triage-prio"
+                      value={triagePriority}
+                      onChange={(e) => setTriagePriority(e.target.value as SupportTicketPriority)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      <option value="rendah">Rendah</option>
+                      <option value="sedang">Sedang</option>
+                      <option value="tinggi">Tinggi</option>
+                      <option value="kritis">Kritis</option>
+                    </select>
+                  </div>
+                </div>
 
-          <div>
-            <label htmlFor="triage-admin" className="block font-semibold mb-1">Catatan Internal Pengelola</label>
-            <textarea
-              id="triage-admin"
-              rows={2}
-              value={triageAdminNote}
-              onChange={(e) => setTriageAdminNote(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
+                <div>
+                  <label htmlFor="triage-pic" className="block font-semibold mb-1">Penanggung Jawab (PIC)</label>
+                  <select
+                    id="triage-pic"
+                    value={triagePicId}
+                    onChange={(e) => setTriagePicId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="">— Belum Ditugaskan —</option>
+                    {handlers.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.full_name} ({h.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-          <div>
-            <label htmlFor="triage-res" className="block font-semibold mb-1">Catatan Penyelesaian (Tampil ke Pelapor)</label>
-            <textarea
-              id="triage-res"
-              rows={3}
-              value={triageResolution}
-              onChange={(e) => setTriageResolution(e.target.value)}
-              placeholder="Jelaskan tindakan pemulihan atau solusi bagi pelapor..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
+                <div>
+                  <label htmlFor="triage-admin" className="block font-semibold mb-1">Catatan Internal Pengelola</label>
+                  <textarea
+                    id="triage-admin"
+                    rows={2}
+                    value={triageAdminNote}
+                    onChange={(e) => setTriageAdminNote(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setSelectedTicket(null)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={updatingTriage}
-              className="px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
-            >
-              {updatingTriage ? 'Menyimpan...' : 'Simpan Pembaruan'}
-            </button>
+                <div>
+                  <label htmlFor="triage-res" className="block font-semibold mb-1">
+                    Catatan Penyelesaian (Wajib min. 5 karakter untuk status Selesai/Ditutup/Ditolak)
+                  </label>
+                  <textarea
+                    id="triage-res"
+                    rows={2}
+                    value={triageResolution}
+                    onChange={(e) => setTriageResolution(e.target.value)}
+                    placeholder="Jelaskan tindakan pemulihan atau solusi bagi pelapor..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTicket(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={updatingTriage}
+                    className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                  >
+                    {updatingTriage ? 'Menyimpan...' : 'Simpan Pembaruan Triage'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
-        </form>
+        )}
       </Modal>
     </PageContainer>
   );

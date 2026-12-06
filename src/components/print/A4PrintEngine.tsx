@@ -109,7 +109,7 @@ export function A4PrintModal({
       {/* Non-printing Toolbar */}
       <div className="no-print max-w-5xl mx-auto mb-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-[#0EA5E9] uppercase tracking-wider">
+          <p className="text-xs font-semibold text-[#0284C7] uppercase tracking-wider">
             Pratinjau Cetak A4 · {TEMPLATE_LABELS[config.template]}
           </p>
           <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{config.title}</p>
@@ -127,7 +127,7 @@ export function A4PrintModal({
               onClick={() => setOrientation('portrait')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                 effectiveOrientation === 'portrait'
-                  ? 'bg-white dark:bg-slate-900 text-[#0EA5E9] shadow-xs'
+                  ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -139,7 +139,7 @@ export function A4PrintModal({
               onClick={() => setOrientation('landscape')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                 effectiveOrientation === 'landscape'
-                  ? 'bg-white dark:bg-slate-900 text-[#0EA5E9] shadow-xs'
+                  ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -150,7 +150,7 @@ export function A4PrintModal({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold shadow-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shadow-sm"
           >
             <Printer className="w-3.5 h-3.5" />
             Cetak / Simpan PDF (A4)
@@ -183,7 +183,7 @@ export function A4PrintModal({
               className="h-14 w-auto object-contain rounded-lg bg-white px-2 py-1 border border-slate-300 shrink-0"
             />
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0EA5E9]">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0284C7]">
                 Duta Pelajar Berbudaya Indonesia
               </p>
               <h1 className="text-lg font-bold text-slate-900 tracking-tight">

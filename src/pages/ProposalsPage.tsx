@@ -418,7 +418,7 @@ export function ProposalsPage({
                 setCreateOpen(true);
                 navigate('/proposal/baru');
               }}
-              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               <Plus className="w-4 h-4" /> Ajukan Proposal Baru
             </button>
@@ -428,7 +428,7 @@ export function ProposalsPage({
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl w-fit max-w-full overflow-x-auto">
+        <div className="flex flex-wrap gap-1.5 p-1 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 rounded-lg w-fit max-w-full overflow-x-auto">
           {[
             ['', 'Semua'],
             ['draft', 'Draft'],
@@ -457,7 +457,7 @@ export function ProposalsPage({
             onClick={() => setIncludeTrash((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
               includeTrash
-                ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/40 text-[#0EA5E9]'
+                ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
             }`}
           >
@@ -465,7 +465,7 @@ export function ProposalsPage({
           </button>
 
           {user?.role === 'pengurus_nasional' && user.bidang && (
-            <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+            <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
               <button
                 type="button"
                 onClick={() => setBidangOnly(false)}
@@ -479,7 +479,7 @@ export function ProposalsPage({
                 type="button"
                 onClick={() => setBidangOnly(true)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                  bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0EA5E9]' : 'text-slate-600 dark:text-slate-400'
+                  bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Hanya Bidang Saya ({user.bidang.replace(/^Bidang\s+/i, '')})
@@ -516,7 +516,7 @@ export function ProposalsPage({
                   {paged.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-3 pr-4 font-mono tabular-nums">
-                        <p className="font-semibold text-[#0EA5E9]">{p.referenceNumber}</p>
+                        <p className="font-semibold text-[#0284C7]">{p.referenceNumber}</p>
                         <p className="text-[11px] text-slate-400">Versi {p.version}</p>
                       </td>
                       <td className="py-3 pr-4">
@@ -555,7 +555,7 @@ export function ProposalsPage({
                                 <button
                                   type="button"
                                   onClick={() => openEditDraft(p)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" /> Lanjutkan Draft
                                 </button>
@@ -572,7 +572,7 @@ export function ProposalsPage({
                             <button
                               type="button"
                               onClick={() => openDetail(p)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white font-semibold transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white font-semibold transition-colors"
                             >
                               <Eye className="w-3.5 h-3.5" /> Detail
                             </button>
@@ -591,7 +591,7 @@ export function ProposalsPage({
                 <div key={p.id} className="py-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-mono text-[11px] text-[#0EA5E9]">{p.referenceNumber} · v{p.version}</p>
+                      <p className="font-mono text-[11px] text-[#0284C7]">{p.referenceNumber} · v{p.version}</p>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">{p.title}</p>
                       <p className="text-[11px] text-slate-500">{p.applicantName} · {p.provinceName}</p>
                     </div>
@@ -933,24 +933,24 @@ export function ProposalsPage({
                       signatoryLocation: selected.provinceName,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#0EA5E9]" /> Cetak Ringkasan A4
+                  <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
                 </button>
                 {selected.pdfFileId && (
                   <>
                     <button
                       type="button"
                       onClick={() => setPreviewPdfId((prev) => (prev ? null : selected.pdfFileId))}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                     >
-                      <FileText className="w-3.5 h-3.5 text-[#0EA5E9]" /> {previewPdfId ? 'Tutup Pratinjau' : 'Pratinjau PDF'}
+                      <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> {previewPdfId ? 'Tutup Pratinjau' : 'Pratinjau PDF'}
                     </button>
                     <a
                       href={apiUrl(`/api/files/${selected.pdfFileId}`)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0EA5E9] font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold"
                     >
                       <Download className="w-3.5 h-3.5" /> Unduh ({selected.pdfFileName})
                     </a>
@@ -965,7 +965,7 @@ export function ProposalsPage({
             {/* Clear Next Action Guidance */}
             <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-2">
               <div className="flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
                 <p className="text-slate-700 dark:text-slate-200 leading-relaxed">{getNextActionSummary(selected)}</p>
               </div>
               {selected.status === 'disetujui' && (
@@ -976,7 +976,7 @@ export function ProposalsPage({
                       setSelected(null);
                       navigate('/kalender');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0EA5E9] font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
                   >
                     <Calendar className="w-3.5 h-3.5" /> Lihat Agenda di Kalender
                   </button>
@@ -986,7 +986,7 @@ export function ProposalsPage({
                       setSelected(null);
                       navigate('/tugas');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0EA5E9] font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
                   >
                     <CheckSquare className="w-3.5 h-3.5" /> Buka 4 Checklist Tugas
                   </button>
@@ -997,7 +997,7 @@ export function ProposalsPage({
                         setSelected(null);
                         navigate('/laporan-kegiatan/baru');
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white font-semibold"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
                     >
                       Buat LKL Terkait
                     </button>
@@ -1026,7 +1026,7 @@ export function ProposalsPage({
               {selected.programId && (
                 <p className="sm:col-span-2">
                   <strong>Program Unggulan:</strong>{' '}
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-[#0EA5E9] font-semibold">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] font-semibold">
                     {programs.find((pr) => pr.id === selected.programId)?.name || selected.programId}
                   </span>
                 </p>
@@ -1054,7 +1054,7 @@ export function ProposalsPage({
                     setSelected(null);
                     openEditDraft(target);
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold"
+                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
                 >
                   Lanjutkan & Kirim Draft Ini
                 </button>
@@ -1063,7 +1063,7 @@ export function ProposalsPage({
 
             {/* Version History */}
             <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <p className="font-semibold flex items-center gap-1.5"><History className="w-3.5 h-3.5 text-[#0EA5E9]" /> Riwayat Versi Dokumen</p>
+              <p className="font-semibold flex items-center gap-1.5"><History className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi Dokumen</p>
               {versions.length === 0 ? (
                 <p className="text-slate-500">Belum ada riwayat versi tambahan.</p>
               ) : (
@@ -1071,7 +1071,7 @@ export function ProposalsPage({
                   <div key={String(v.id)} className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
                     <span>Versi {Number(v.version)} · {String(v.change_note)} ({String(v.uploaded_by)})</span>
                     {v.pdf_file_id ? (
-                      <a href={apiUrl(`/api/files/${v.pdf_file_id}`)} target="_blank" rel="noreferrer" className="text-[#0EA5E9] font-semibold">PDF</a>
+                      <a href={apiUrl(`/api/files/${v.pdf_file_id}`)} target="_blank" rel="noreferrer" className="text-[#0284C7] font-semibold">PDF</a>
                     ) : null}
                   </div>
                 ))
@@ -1090,7 +1090,7 @@ export function ProposalsPage({
                   uploadedFileName={reviseFile?.fileName}
                   onUploaded={(res) => setReviseFile({ fileId: res.fileId, fileName: res.fileName })}
                 />
-                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Kirim Revisi</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Revisi</button>
               </form>
             )}
 
@@ -1130,7 +1130,7 @@ export function ProposalsPage({
             {matrixRules.map((r) => (
               <div key={String(r.id)} className="py-2.5">
                 <p className="font-bold">{String(r.bidang)} — {String(r.category)} (Risiko {String(r.risk_level)})</p>
-                <p className="text-[#0EA5E9] font-semibold mt-0.5">Penyetuju Akhir: {String(r.approver_role).replace(/_/g, ' ')}</p>
+                <p className="text-[#0284C7] font-semibold mt-0.5">Penyetuju Akhir: {String(r.approver_role).replace(/_/g, ' ')}</p>
                 <p className="text-slate-500 mt-0.5">{String(r.notes)}</p>
               </div>
             ))}

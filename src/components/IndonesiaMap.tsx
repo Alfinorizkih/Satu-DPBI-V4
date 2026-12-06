@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Maximize2, RotateCcw, Table2, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   computeCollectionBBox,
   computeFeatureSvgCenter,
@@ -24,7 +24,7 @@ interface KabFeatureProps {
 }
 
 const STATUS_FILL: Record<ProvinceStatus, string> = {
-  aktif: 'fill-[#0EA5E9] hover:fill-[#38BDF8]',
+  aktif: 'fill-[#0284C7] hover:fill-[#38BDF8]',
   dalam_pengembangan: 'fill-sky-300 dark:fill-sky-700 hover:fill-sky-400',
   dalam_pembinaan: 'fill-amber-400 dark:fill-amber-600 hover:fill-amber-300',
   belum_terbentuk: 'fill-slate-300 dark:fill-slate-700 hover:fill-slate-400',
@@ -62,6 +62,7 @@ export function IndonesiaMap({
   const [hoveredProvCode, setHoveredProvCode] = useState<string | null>(null);
   const [hoveredKabCode, setHoveredKabCode] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [showTable, setShowTable] = useState(false);
 
   const activeDrillCode = drillProvinceCode !== undefined ? drillProvinceCode : internalDrillCode;
 
@@ -178,7 +179,7 @@ export function IndonesiaMap({
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-3.5 text-slate-600 dark:text-slate-300">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-xs bg-[#0EA5E9] inline-block shrink-0" /> Aktif
+            <span className="w-3 h-3 rounded-xs bg-[#0284C7] inline-block shrink-0" /> Aktif
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-xs bg-sky-300 dark:bg-sky-700 inline-block shrink-0" /> Dalam Pengembangan
@@ -196,7 +197,7 @@ export function IndonesiaMap({
             <button
               type="button"
               onClick={() => setDrillCode(null)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-[#0EA5E9] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-[#0284C7] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Peta Indonesia
             </button>
@@ -205,7 +206,7 @@ export function IndonesiaMap({
               <button
                 type="button"
                 onClick={() => setDrillCode(selectedCode)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white font-semibold hover:bg-sky-600 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] whitespace-nowrap shrink-0"
               >
                 <Maximize2 className="w-3.5 h-3.5" /> Drilldown Kab/Kota
               </button>
@@ -242,6 +243,19 @@ export function IndonesiaMap({
               </button>
             )}
           </div>
+          <button
+            type="button"
+            aria-expanded={showTable}
+            onClick={() => setShowTable((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              showTable
+                ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7]'
+            }`}
+          >
+            <Table2 className="w-3.5 h-3.5" />
+            {showTable ? 'Sembunyikan Tabel Wilayah' : 'Tabel Wilayah (Aksesibel)'}
+          </button>
         </div>
       </div>
 
@@ -434,6 +448,88 @@ export function IndonesiaMap({
             </p>
           )}
         </div>
+
+        {showTable && (
+          <div className="mt-3 pt-3 border-t border-slate-200/80 dark:border-slate-800 overflow-x-auto max-h-72">
+            {activeDrillCode ? (
+              <table className="w-full text-left text-xs border-collapse" aria-label={`Daftar Kabupaten/Kota ${drillProvince?.name || ''}`}>
+                <thead className="sticky top-0 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300">
+                  <tr>
+                    <th className="py-2 px-2.5 font-semibold">Kabupaten / Kota</th>
+                    <th className="py-2 px-2.5 font-semibold">Kode</th>
+                    <th className="py-2 px-2.5 font-semibold">Status</th>
+                    <th className="py-2 px-2.5 font-semibold text-right">Pilih</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {regencies
+                    .filter((r) => r.provinceCode === activeDrillCode)
+                    .map((r) => (
+                      <tr key={r.code} className={selectedRegencyCode === r.code ? 'bg-sky-50/70 dark:bg-sky-950/30' : ''}>
+                        <td className="py-2 px-2.5 font-medium text-slate-900 dark:text-white">{r.name}</td>
+                        <td className="py-2 px-2.5 font-mono text-slate-500">{r.code}</td>
+                        <td className="py-2 px-2.5">
+                          <StatusIndicator status={r.status} />
+                        </td>
+                        <td className="py-2 px-2.5 text-right">
+                          {onSelectRegency && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectRegency(r)}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                            >
+                              Detail
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full text-left text-xs border-collapse" aria-label="Daftar 38 Provinsi Indonesia">
+                <thead className="sticky top-0 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300">
+                  <tr>
+                    <th className="py-2 px-2.5 font-semibold">Provinsi</th>
+                    <th className="py-2 px-2.5 font-semibold">Kepulauan</th>
+                    <th className="py-2 px-2.5 font-semibold">Status</th>
+                    <th className="py-2 px-2.5 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {provinces.map((p) => (
+                    <tr key={p.code} className={selectedCode === p.code ? 'bg-sky-50/70 dark:bg-sky-950/30' : ''}>
+                      <td className="py-2 px-2.5 font-medium text-slate-900 dark:text-white">{p.name}</td>
+                      <td className="py-2 px-2.5 text-slate-500 dark:text-slate-400">{p.island}</td>
+                      <td className="py-2 px-2.5">
+                        <StatusIndicator status={p.status} />
+                      </td>
+                      <td className="py-2 px-2.5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onSelect(p)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                        >
+                          Pilih
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelect(p);
+                            setDrillCode(p.code);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                        >
+                          Kab/Kota
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

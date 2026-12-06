@@ -11,7 +11,7 @@
 **Duta Pelajar Berbudaya Indonesia (DPBI)** adalah organisasi kepemimpinan dan penggerak literasi budaya pelajar SMA/SMK/MA/sederajat yang beroperasi secara **independen** di **38 provinsi Indonesia**.
 
 - DPBI **bukan** lembaga pemerintah ataupun unit di bawah kementerian mana pun.
-- Seluruh integrasi eksternal (termasuk `kemendikdasmen_status` pada `system_settings`) dikunci permanen dalam status **`nonaktif`** hingga terdapat nota kesepahaman (MoU) dan kredensial API resmi yang sah.
+- Seluruh layanan tata kelola, pelaporan, persuratan, dan komunikasi pada SATU DPBI (`v4.2.0`) dijalankan secara mandiri dan terintegrasi di dalam platform tanpa modul integrasi eksternal pemerintah.
 - Platform memisahkan secara tegas **Website Publik & Informasi Resmi DPBI** (tanpa data pribadi pelajar/PII) dari **Portal Administrasi Internal SATU DPBI** (dilindungi sesi `HttpOnly`, RBAC, dan isolasi wilayah).
 
 ---

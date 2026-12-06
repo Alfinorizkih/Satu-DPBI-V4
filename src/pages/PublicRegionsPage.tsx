@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { apiGet, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import type { ProvinceRecord, RegencyRecord } from '../lib/types';
 import { IndonesiaMap } from '../components/IndonesiaMap';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
 import { GlassCard, SearchBar, StatusIndicator } from '../components/ui/Primitives';
+import { getProvinceLogoUrl } from '../lib/provinces';
 
 interface PublicRegencyRow {
   code: string;
@@ -97,13 +98,13 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
               Keterbukaan Informasi Wilayah
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
@@ -120,7 +121,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
                 setDrillCode(null);
                 navigate('/wilayah');
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0EA5E9] shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Semua 38 Provinsi
             </button>
@@ -148,17 +149,18 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
             {provinceDetail ? (
               <>
                 <div className="flex items-start gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  {provinceDetail.logoFileId ? (
-                    <img
-                      src={apiUrl(`/api/public/files/${provinceDetail.logoFileId}`)}
-                      alt={`Logo Provinsi ${provinceDetail.name}`}
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-[#0EA5E9] flex items-center justify-center shrink-0">
-                      <MapPin className="w-5 h-5" />
-                    </div>
-                  )}
+                  <img
+                    src={
+                      provinceDetail.logoFileId
+                        ? apiUrl(`/api/public/files/${provinceDetail.logoFileId}`)
+                        : getProvinceLogoUrl(provinceDetail.code)
+                    }
+                    alt={`Lambang Provinsi ${provinceDetail.name}`}
+                    width={52}
+                    height={52}
+                    decoding="async"
+                    className="w-13 h-13 rounded-xl bg-white dark:bg-slate-800 object-contain p-1.5 border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-mono text-slate-500">
                       Provinsi {provinceDetail.code} · {provinceDetail.island}
@@ -197,7 +199,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
                   onClick={() =>
                     setDrillCode(drillCode === provinceDetail.code ? null : provinceDetail.code)
                   }
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   {drillCode === provinceDetail.code
                     ? 'Tutup Drilldown Kab/Kota'
@@ -254,13 +256,25 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {p.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        {p.activeRegencyCount ?? 0}/{p.regencyCount ?? 0} Kab/Kota · {p.approvedLklCount ?? 0} LKL
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={getProvinceLogoUrl(p.code, p.logoFileId)}
+                        alt=""
+                        aria-hidden="true"
+                        width={30}
+                        height={30}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-0.5 object-contain shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {p.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {p.activeRegencyCount ?? 0}/{p.regencyCount ?? 0} Kab/Kota · {p.approvedLklCount ?? 0} LKL
+                        </p>
+                      </div>
                     </div>
                     <StatusIndicator status={p.status} />
                   </button>

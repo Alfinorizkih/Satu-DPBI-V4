@@ -108,6 +108,47 @@ function readImageDimensions(file: File): Promise<{ width: number; height: numbe
   });
 }
 
+async function compressBannerImageIfNeeded(file: File, target: 'desktop' | 'mobile'): Promise<File> {
+  if (file.size <= 400 * 1024) return file;
+  const maxWidth = target === 'desktop' ? 1920 : 1080;
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(
+        (blob) => {
+          if (blob && blob.size > 0 && blob.size < file.size) {
+            const base = file.name.replace(/\.[^.]+$/, '');
+            resolve(new File([blob], `${base}.webp`, { type: 'image/webp' }));
+          } else {
+            resolve(file);
+          }
+        },
+        'image/webp',
+        0.86
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
 export function BannerManager() {
   const { notify } = useAuth();
   const [banners, setBanners] = useState<PublicBannerRecord[]>([]);
@@ -118,6 +159,15 @@ export function BannerManager() {
   const [previewMode, setPreviewMode] = useState<'desktop' | 'mobile'>('desktop');
   const [uploadingField, setUploadingField] = useState<'desktop' | 'mobile' | null>(null);
   const [dimensionWarning, setDimensionWarning] = useState<string | null>(null);
+  const [imageMeta, setImageMeta] = useState<{
+    desktopSizeBytes?: number;
+    desktopWidth?: number;
+    desktopHeight?: number;
+    mobileSizeBytes?: number;
+    mobileWidth?: number;
+    mobileHeight?: number;
+  }>({});
+  const [previewBroken, setPreviewBroken] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PublicBannerRecord | null>(null);
@@ -156,6 +206,8 @@ export function BannerManager() {
   const openCreateModal = () => {
     setEditingId(null);
     setDimensionWarning(null);
+    setImageMeta({});
+    setPreviewBroken(false);
     setPreviewMode('desktop');
     setForm({
       ...EMPTY_FORM,
@@ -167,6 +219,8 @@ export function BannerManager() {
   const openEditModal = (banner: PublicBannerRecord) => {
     setEditingId(banner.id);
     setDimensionWarning(null);
+    setImageMeta({});
+    setPreviewBroken(false);
     setPreviewMode('desktop');
     setForm({
       internalTitle: banner.internalTitle,
@@ -194,23 +248,29 @@ export function BannerManager() {
       return;
     }
 
-    if (target === 'desktop') {
-      const dims = await readImageDimensions(file);
-      if (dims && dims.height > 0) {
-        const ratio = dims.width / dims.height;
-        if (Math.abs(ratio - 4) > 0.65) {
-          setDimensionWarning(
-            `Rasio gambar ${dims.width}×${dims.height} px (${ratio.toFixed(2)}:1). Disarankan 1920×480 px (rasio 4:1) agar tidak terpotong di header.`
-          );
-        } else {
-          setDimensionWarning(null);
-        }
+    const dims = await readImageDimensions(file);
+    setImageMeta((prev) => ({
+      ...prev,
+      ...(target === 'desktop'
+        ? { desktopSizeBytes: file.size, desktopWidth: dims?.width, desktopHeight: dims?.height }
+        : { mobileSizeBytes: file.size, mobileWidth: dims?.width, mobileHeight: dims?.height }),
+    }));
+    if (target === 'desktop' && dims && dims.height > 0) {
+      const ratio = dims.width / dims.height;
+      if (Math.abs(ratio - 4) > 0.65) {
+        setDimensionWarning(
+          `Rasio gambar ${dims.width}×${dims.height} px (${ratio.toFixed(2)}:1). Disarankan 1920×480 px (rasio 4:1) agar tidak terpotong di header.`
+        );
+      } else {
+        setDimensionWarning(null);
       }
     }
 
     setUploadingField(target);
     try {
-      const uploaded = await apiUploadBannerImage(file);
+      const compressedFile = await compressBannerImageIfNeeded(file, target);
+      const uploaded = await apiUploadBannerImage(compressedFile);
+      setPreviewBroken(false);
       setForm((prev) => ({
         ...prev,
         ...(target === 'desktop'
@@ -316,26 +376,26 @@ export function BannerManager() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#0EA5E9]" /> Banner Promosi &amp; Informasi Header (1920×480 / 4:1)
+              <ImageIcon className="w-4 h-4 text-[#0284C7]" /> Banner Promosi &amp; Informasi Header (1920×480 / 4:1)
             </h2>
             <p className="text-slate-500 mt-0.5 max-w-2xl">
               Kelola spanduk visual pada bagian paling atas Beranda Publik (/). Gunakan ukuran ideal{' '}
               <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">1920×480 px (rasio 4:1)</span>{' '}
               berformat PNG, JPG, atau WebP (maks. 5 MB). Saat ini{' '}
-              <span className="font-semibold text-[#0EA5E9] tabular-nums">{activeCount} banner aktif</span>.
+              <span className="font-semibold text-[#0284C7] tabular-nums">{activeCount} banner aktif</span>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
               href="/"
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
             >
-              <Eye className="w-3.5 h-3.5 text-[#0EA5E9]" /> Lihat di Beranda
+              <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Lihat di Beranda
             </a>
             <button
               type="button"
               onClick={openCreateModal}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold"
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
             >
               <Plus className="w-4 h-4" /> Tambah Banner 4:1
             </button>
@@ -385,7 +445,7 @@ export function BannerManager() {
                       {banner.mobileImageUrl && (
                         <>
                           <span className="text-slate-300 dark:text-slate-700">·</span>
-                          <span className="text-[11px] text-[#0EA5E9] font-medium">Gambar Mobile Tersedia</span>
+                          <span className="text-[11px] text-[#0284C7] font-medium">Gambar Mobile Tersedia</span>
                         </>
                       )}
                     </div>
@@ -397,7 +457,7 @@ export function BannerManager() {
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-0.5 tabular-nums">
                       <span className="inline-flex items-center gap-1">
-                        <Link2 className="w-3 h-3 text-[#0EA5E9]" />
+                        <Link2 className="w-3 h-3 text-[#0284C7]" />
                         {resolvedLink ? resolvedLink.href : 'Tanpa tautan'}
                       </span>
                       {(banner.startsAt || banner.endsAt) && (
@@ -419,7 +479,7 @@ export function BannerManager() {
                       className={`motion-cta px-3 py-1.5 rounded-xl border font-semibold transition-colors disabled:opacity-50 ${
                         isPublishedToggleOn
                           ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#0284C7]'
                       }`}
                     >
                       {togglingId === banner.id
@@ -432,7 +492,7 @@ export function BannerManager() {
                       type="button"
                       onClick={() => openEditModal(banner)}
                       aria-label={`Ubah banner ${banner.internalTitle}`}
-                      className="motion-cta inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                      className="motion-cta inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                     >
                       <Edit3 className="w-3.5 h-3.5" /> Ubah
                     </button>
@@ -464,7 +524,7 @@ export function BannerManager() {
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#0EA5E9]" /> Pratinjau Langsung Banner
+                <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" /> Pratinjau Langsung Banner
               </span>
               <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-0.5">
                 <button
@@ -472,7 +532,7 @@ export function BannerManager() {
                   onClick={() => setPreviewMode('desktop')}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
                     previewMode === 'desktop'
-                      ? 'bg-[#0EA5E9] text-white'
+                      ? 'bg-[#0284C7] text-white'
                       : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
@@ -483,7 +543,7 @@ export function BannerManager() {
                   onClick={() => setPreviewMode('mobile')}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
                     previewMode === 'mobile'
-                      ? 'bg-[#0EA5E9] text-white'
+                      ? 'bg-[#0284C7] text-white'
                       : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
@@ -496,17 +556,57 @@ export function BannerManager() {
                 previewMode === 'mobile' ? 'max-w-[360px] aspect-[16/6]' : 'w-full aspect-[4/1]'
               }`}
             >
-              <img
-                src={
-                  previewMode === 'mobile' && form.mobileImageUrl.trim()
-                    ? form.mobileImageUrl.trim()
-                    : form.desktopImageUrl.trim() || '/assets/banners/banner-satu-dpbi-default.svg'
-                }
-                alt={form.altText || 'Pratinjau Banner Header'}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+              {previewBroken ? (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-1 p-3 text-center text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30">
+                  <p className="font-semibold">Gambar pratinjau gagal dimuat</p>
+                  <p className="text-[11px] opacity-85">Periksa kembali URL gambar atau unggah ulang berkas yang valid.</p>
+                </div>
+              ) : (
+                <img
+                  src={
+                    previewMode === 'mobile' && form.mobileImageUrl.trim()
+                      ? form.mobileImageUrl.trim()
+                      : form.desktopImageUrl.trim() || '/assets/banners/banner-satu-dpbi-default.svg'
+                  }
+                  alt={form.altText || 'Pratinjau Banner Header'}
+                  referrerPolicy="no-referrer"
+                  onLoad={(e) => {
+                    setPreviewBroken(false);
+                    const img = e.currentTarget;
+                    if (img.naturalWidth && img.naturalHeight) {
+                      setImageMeta((prev) => ({
+                        ...prev,
+                        ...(previewMode === 'mobile' && form.mobileImageUrl.trim()
+                          ? { mobileWidth: img.naturalWidth, mobileHeight: img.naturalHeight }
+                          : { desktopWidth: img.naturalWidth, desktopHeight: img.naturalHeight }),
+                      }));
+                    }
+                  }}
+                  onError={() => setPreviewBroken(true)}
+                  className="w-full h-full object-cover"
+                />
+              )}
             </div>
+            {(imageMeta.desktopWidth || imageMeta.mobileWidth || imageMeta.desktopSizeBytes) && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {imageMeta.desktopWidth && imageMeta.desktopHeight && (
+                  <span>
+                    Desktop: {imageMeta.desktopWidth}×{imageMeta.desktopHeight} px (rasio {(imageMeta.desktopWidth / imageMeta.desktopHeight).toFixed(2)}:1)
+                  </span>
+                )}
+                {imageMeta.desktopSizeBytes && (
+                  <span>Berkas Desktop: {(imageMeta.desktopSizeBytes / 1024).toFixed(1)} KB</span>
+                )}
+                {imageMeta.mobileWidth && imageMeta.mobileHeight && (
+                  <span>
+                    Mobile: {imageMeta.mobileWidth}×{imageMeta.mobileHeight} px
+                  </span>
+                )}
+                {imageMeta.mobileSizeBytes && (
+                  <span>Berkas Mobile: {(imageMeta.mobileSizeBytes / 1024).toFixed(1)} KB</span>
+                )}
+              </div>
+            )}
             {dimensionWarning && (
               <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 {dimensionWarning}
@@ -555,11 +655,11 @@ export function BannerManager() {
                       desktopImageUrl: '/assets/banners/banner-satu-dpbi-default.svg',
                     }))
                   }
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0EA5E9]"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                 >
                   Pakai Template 4:1
                 </button>
-                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
                   <Upload className="w-3.5 h-3.5" />
                   {uploadingField === 'desktop' ? 'Mengunggah...' : 'Unggah Gambar'}
                   <input
@@ -604,8 +704,8 @@ export function BannerManager() {
                     Hapus Gambar Mobile
                   </button>
                 )}
-                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold">
-                  <Upload className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold">
+                  <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
                   {uploadingField === 'mobile' ? 'Mengunggah...' : 'Unggah Mobile'}
                   <input
                     type="file"
@@ -662,7 +762,7 @@ export function BannerManager() {
                   onChange={(e) => setForm({ ...form, linkTarget: e.target.value })}
                   placeholder={
                     form.linkType === 'external'
-                      ? 'https://kemendikdasmen.go.id'
+                      ? 'https://dpbi.or.id'
                       : form.linkType === 'program'
                       ? '/program/behind-the-culture'
                       : '/program'
@@ -680,7 +780,7 @@ export function BannerManager() {
                   onClick={() =>
                     setForm((prev) => ({ ...prev, linkType: preset.type, linkTarget: preset.target }))
                   }
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:border-[#0EA5E9]"
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:border-[#0284C7]"
                 >
                   {preset.label}
                 </button>
@@ -691,7 +791,7 @@ export function BannerManager() {
             )}
             {form.linkType === 'external' && linkValidation.valid && (
               <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                <ExternalLink className="w-3 h-3 text-[#0EA5E9]" /> Tautan eksternal akan dibuka di tab baru dengan perlindungan rel=&quot;noopener noreferrer&quot;.
+                <ExternalLink className="w-3 h-3 text-[#0284C7]" /> Tautan eksternal akan dibuka di tab baru dengan perlindungan rel=&quot;noopener noreferrer&quot;.
               </p>
             )}
           </div>
@@ -752,7 +852,7 @@ export function BannerManager() {
             <button
               type="submit"
               disabled={saving || uploadingField !== null}
-              className="motion-cta px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white font-semibold disabled:opacity-50"
+              className="motion-cta px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
             >
               {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan Banner' : 'Simpan & Tambah Banner'}
             </button>

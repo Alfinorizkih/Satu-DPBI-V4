@@ -38,6 +38,7 @@ import {
 import {
   clearAllUserDrafts,
   clearOfflineDraft,
+  getOfflineSyncLabel,
   loadOfflineDraft,
   saveOfflineDraft,
 } from './offlineDraft';
@@ -503,8 +504,8 @@ test('Approval Center and Email Center routes and BASE_ROLE_PERMISSIONS enforce 
   assert.equal(BASE_ROLE_PERMISSIONS.alumni.email, undefined);
 });
 
-test('v4.1.0: supports all 22 email template variables, Flagship Program & Persuratan routes/RBAC, and SURAT/PROG numbers', () => {
-  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 22);
+test('v4.2.0: supports all 25 email template variables, Flagship Program & Persuratan routes/RBAC, and SURAT/PROG numbers', () => {
+  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 25);
   assert.deepEqual(
     [...ALLOWED_EMAIL_VARIABLES],
     [
@@ -530,12 +531,15 @@ test('v4.1.0: supports all 22 email template variables, Flagship Program & Persu
       'referensi',
       'jumlah_notifikasi',
       'kode_otp',
+      'nomor_dokumen',
+      'judul_kegiatan',
+      'tautan_aksi',
     ]
   );
   const allVarsTemplate = ALLOWED_EMAIL_VARIABLES.map((v) => `{{${v}}}`).join(' | ');
   const check = validateEmailTemplatePlaceholders(allVarsTemplate);
   assert.equal(check.valid, true);
-  assert.equal(check.variables.length, 22);
+  assert.equal(check.variables.length, 25);
 
   assert.equal(formatReferenceNumber('SURAT', 2026, 7), 'DPBI/SURAT/2026/0007');
   assert.equal(formatReferenceNumber('PROG', 2026, 3), 'DPBI/PROG/2026/0003');
@@ -834,6 +838,19 @@ test('v4.4.0: resolveMobileBottomTabs returns strictly <= 4 role-appropriate tab
     alumniTabs.some((t) => t.path === '/persetujuan'),
     false
   );
+});
+
+test('v4.2.0: offlineDraft exposes honest OfflineSyncState labels and email variables include 25 keys', () => {
+  assert.equal(getOfflineSyncLabel('tersimpan_lokal'), 'Tersimpan lokal (belum dikirim)');
+  assert.equal(getOfflineSyncLabel('menunggu_sinkronisasi'), 'Menunggu sinkronisasi ke server');
+  assert.equal(getOfflineSyncLabel('gagal_sinkronisasi'), 'Gagal sinkronisasi ke server');
+  assert.equal(getOfflineSyncLabel('tersinkronisasi_server'), 'Tersinkronisasi di server');
+  assert.equal(getOfflineSyncLabel('konflik'), 'Konflik versi lokal vs server');
+
+  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 25);
+  assert.ok(ALLOWED_EMAIL_VARIABLES.includes('nomor_dokumen'));
+  assert.ok(ALLOWED_EMAIL_VARIABLES.includes('judul_kegiatan'));
+  assert.ok(ALLOWED_EMAIL_VARIABLES.includes('tautan_aksi'));
 });
 
 

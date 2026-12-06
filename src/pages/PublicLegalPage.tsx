@@ -30,7 +30,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
     <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-6 motion-page-enter">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0EA5E9]">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
             Tata Kelola &amp; Kepastian Hukum Organisasi
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
@@ -39,14 +39,14 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
               : 'Ketentuan Penggunaan & Tata Kelola Resmi'}
           </h1>
         </div>
-        <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex items-center border-b border-slate-200 dark:border-slate-800 gap-1">
           <button
             type="button"
             onClick={() => navigate('/privasi')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+            className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
               section === 'privasi'
-                ? 'bg-white dark:bg-slate-900 text-[#0EA5E9] shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Kebijakan Privasi
@@ -54,10 +54,10 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
           <button
             type="button"
             onClick={() => navigate('/ketentuan')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+            className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
               section === 'ketentuan'
-                ? 'bg-white dark:bg-slate-900 text-[#0EA5E9] shadow-xs'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Ketentuan &amp; Tata Kelola
@@ -69,7 +69,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <GlassCard className="lg:col-span-8 p-6 space-y-5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             <section className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <ShieldCheck className="w-4 h-4" />
                 <span>01. Prinsip Minimalisasi &amp; Tujuan Penggunaan Data</span>
               </div>
@@ -82,7 +82,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
             </section>
 
             <section className="space-y-2 pt-4 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <Lock className="w-4 h-4" />
                 <span>02. Pemisahan Data Publik &amp; Berkas Privat</span>
               </div>
@@ -100,7 +100,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
             </section>
 
             <section className="space-y-2 pt-4 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <BookOpen className="w-4 h-4" />
                 <span>03. Masa Retensi, Akses Alumni 30 Hari &amp; Hak Subjek Data</span>
               </div>
@@ -112,7 +112,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
 
           <GlassCard className="lg:col-span-4 p-6 space-y-4 h-fit">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Mail className="w-4 h-4 text-[#0EA5E9]" />
+              <Mail className="w-4 h-4 text-[#0284C7]" />
               <span>Kontak Permintaan Data &amp; Privasi</span>
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
@@ -122,7 +122,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
               <button
                 type="button"
                 onClick={() => navigate(user ? '/dashboard' : '/')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{user ? 'Kembali ke Dashboard' : 'Kembali ke Beranda Publik'}</span>
@@ -134,7 +134,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <GlassCard className="lg:col-span-8 p-6 space-y-5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             <section className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <Copyright className="w-4 h-4" />
                 <span>01. Kepemilikan Identitas &amp; Tata Kelola Organisasi</span>
               </div>
@@ -150,7 +150,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
             </section>
 
             <section className="space-y-2 pt-4 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <ShieldCheck className="w-4 h-4" />
                 <span>02. Penafian Status Organisasi Independen</span>
               </div>
@@ -160,7 +160,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
             </section>
 
             <section className="space-y-2 pt-4 border-t border-slate-200/80 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                 <MapPin className="w-4 h-4" />
                 <span>03. Atribusi Data Geospasial &amp; Lisensi Terbuka</span>
               </div>
@@ -183,7 +183,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
               <button
                 type="button"
                 onClick={() => navigate(user ? '/dashboard' : '/')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{user ? 'Kembali ke Dashboard' : 'Kembali ke Beranda Publik'}</span>
@@ -200,7 +200,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
       <main className="flex-1">{content}</main>
       <PublicFooter />

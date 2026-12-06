@@ -37,7 +37,7 @@ export function ContextualHelpDrawer() {
       <div className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
-            <HelpCircle className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+            <HelpCircle className="w-4 h-4 text-[#0284C7] shrink-0" aria-hidden="true" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
               Bantuan Halaman Ini
             </h2>
@@ -54,7 +54,7 @@ export function ContextualHelpDrawer() {
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0EA5E9]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">
               Panduan Kontekstual
             </p>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">{guide.title}</h3>
@@ -107,7 +107,7 @@ export function ContextualHelpDrawer() {
                       setHelpDrawerOpen(false);
                       navigate(rp.path);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold text-slate-700 dark:text-slate-200"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold text-slate-700 dark:text-slate-200"
                   >
                     <span>{rp.label}</span>
                     <ArrowRight className="w-3 h-3" />
@@ -126,7 +126,7 @@ export function ContextualHelpDrawer() {
                 setHelpDrawerOpen(false);
                 setTourOpen(true);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               <Compass className="w-3.5 h-3.5" />
               <span>Mulai Tur Interaktif ({user.roleLabel})</span>
@@ -139,7 +139,7 @@ export function ContextualHelpDrawer() {
                 setHelpDrawerOpen(false);
                 navigate('/bantuan');
               }}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>Pusat Bantuan</span>
@@ -150,7 +150,7 @@ export function ContextualHelpDrawer() {
                 setHelpDrawerOpen(false);
                 navigate(`/kendala?from=${encodeURIComponent(currentPath)}`);
               }}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
             >
               <LifeBuoy className="w-3.5 h-3.5" />
               <span>Lapor Kendala</span>
@@ -192,7 +192,7 @@ export function RoleTourModal() {
       <div className="max-w-lg w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0EA5E9]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">
               Tur Onboarding · {user.roleLabel}
             </p>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white mt-0.5">
@@ -219,7 +219,7 @@ export function RoleTourModal() {
               aria-label={`Langkah ${idx + 1}: ${st.title}`}
               onClick={() => setStepIdx(idx)}
               className={`h-1.5 flex-1 rounded-full transition-colors ${
-                idx <= stepIdx ? 'bg-[#0EA5E9]' : 'bg-slate-200 dark:bg-slate-800'
+                idx <= stepIdx ? 'bg-[#0284C7]' : 'bg-slate-200 dark:bg-slate-800'
               }`}
             />
           ))}
@@ -240,7 +240,7 @@ export function RoleTourModal() {
                 setTourOpen(false);
                 navigate(activeStep.targetPath);
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
             >
               <span>{activeStep.actionLabel}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -263,7 +263,7 @@ export function RoleTourModal() {
             <button
               type="button"
               onClick={() => setStepIdx((i) => Math.min(tour.steps.length - 1, i + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               <span>Berikutnya</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -272,7 +272,7 @@ export function RoleTourModal() {
             <button
               type="button"
               onClick={finishTour}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Selesai &amp; Tandai Dipahami</span>

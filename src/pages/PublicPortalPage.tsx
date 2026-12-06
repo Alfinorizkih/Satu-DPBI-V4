@@ -23,6 +23,7 @@ import {
 import { ApiError, apiGet, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import { getProvinceLogoUrl } from '../lib/provinces';
 import type {
   FlagshipProgramRecord,
   ProvinceRecord,
@@ -612,24 +613,24 @@ export function PublicPortalPage({
     const stats = overview?.publicStats;
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
 
         <main className="flex-1 motion-page-enter">
-          {/* 4:1 Admin-Managed Carousel Banner */}
+          {/* Admin-Managed Top Info Banner */}
           <PublicPromoBanner
             banners={overview?.publicBanners || []}
             onNavigate={navigate}
           />
 
-          {/* Focused Rumah Pendidikan-style Single-Door Hero */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-7 pb-8 lg:pt-10 lg:pb-12">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
-              <div className="lg:col-span-6 space-y-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0EA5E9]">
+          {/* Government-Grade Single-Door Portal Hero */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 lg:pt-12 lg:pb-14">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              <div className="lg:col-span-6 space-y-5">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
                   SATU DPBI · Portal Terpadu 38 Provinsi
                 </p>
-                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.18] [text-wrap:balance]">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.15] [text-wrap:balance]">
                   {heroHeadline}
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
@@ -639,42 +640,47 @@ export function PublicPortalPage({
                   <button
                     type="button"
                     onClick={() => navigate('/login')}
-                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold shadow-sm"
+                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold shadow-xs cursor-pointer"
                   >
                     <span>Masuk Portal Internal</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => navigate('/wilayah')}
-                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0EA5E9] text-sm font-semibold"
+                    onClick={() => navigate('/verify')}
+                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0284C7] hover:text-[#0284C7] text-sm font-semibold cursor-pointer"
                   >
-                    <MapPin className="w-4 h-4 text-[#0EA5E9]" />
-                    <span>Persebaran Wilayah</span>
+                    <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
+                    <span>Verifikasi Dokumen</span>
                   </button>
                 </div>
               </div>
 
               <div className="lg:col-span-6">
-                <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md bg-slate-900 aspect-[16/9]">
+                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm bg-slate-900 aspect-[16/9]">
                   <img
                     src={heroBudayaImg}
                     alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
-                  <div className="hidden sm:flex items-end gap-3 absolute bottom-3 right-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-700 pl-4 pr-2 pt-2.5 pb-0 shadow-md overflow-hidden max-w-[265px]">
-                    <div className="pb-2.5 min-w-0">
-                      <p className="text-xs font-bold text-[#0EA5E9]">38 Provinsi</p>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
-                        Satu Data, Satu Koordinasi
+                  <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent px-5 pt-8 pb-3 text-white">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                        38 Provinsi Indonesia
+                      </p>
+                      <p className="text-sm font-bold leading-snug">
+                        Satu Sistem, Satu Data, Satu Koordinasi
                       </p>
                     </div>
                     <img
                       src="/assets/aistudio/assets-sayhai_01bf1f0f.png"
                       alt="Maskot sapaan pelajar DPBI"
+                      width={56}
+                      height={56}
+                      decoding="async"
                       referrerPolicy="no-referrer"
-                      className="h-16 w-auto object-contain object-bottom -mb-0.5 shrink-0"
+                      className="h-14 w-auto object-contain object-bottom -mb-3 shrink-0"
                     />
                   </div>
                 </div>
@@ -686,7 +692,7 @@ export function PublicPortalPage({
               <div className="mt-7 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <GlassCard className="p-4 sm:p-5 motion-card">
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Provinsi Aktif</p>
-                  <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums mt-1">
+                  <p className="font-mono text-2xl font-bold text-[#0284C7] tabular-nums mt-1">
                     {stats.activeProvinces}
                     <span className="text-sm font-normal text-slate-400">/{stats.totalProvinces}</span>
                   </p>
@@ -725,43 +731,51 @@ export function PublicPortalPage({
             )}
           </section>
 
-          {/* Service Access Cards (Grouped cleanly like Rumah Pendidikan) */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          {/* Service Access Cards */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-800/80">
               <div>
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                   {servicesHeading}
                 </h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">{servicesIntro}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">{servicesIntro}</p>
               </div>
+              <button
+                type="button"
+                onClick={() => navigate('/tentang')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start sm:self-auto cursor-pointer"
+              >
+                <span>Profil &amp; Tata Kelola Organisasi</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
                 {
+                  title: 'Verifikasi Dokumen Resmi',
+                  desc: 'Periksa keaslian SK, Surat Tugas, Undangan, dan Sertifikat DPBI via nomor atau pindai QR.',
+                  action: 'Buka Verifikasi',
+                  path: '/verify',
+                  icon: ShieldCheck,
+                },
+                {
                   title: 'Direktori 38 Provinsi',
-                  desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja DPBI.',
-                  action: 'Buka Peta',
+                  desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja kabupaten/kota DPBI.',
+                  action: 'Buka Peta Wilayah',
                   path: '/wilayah',
                   icon: MapPin,
                 },
                 {
                   title: 'Program Unggulan',
-                  desc: 'Kenali 3 program prioritas literasi budaya dan kontribusi nasional.',
+                  desc: 'Kenali 3 program prioritas literasi budaya pelajar dan capaian dampak nasional.',
                   action: 'Lihat Program',
                   path: '/program',
                   icon: Sparkles,
                 },
                 {
-                  title: 'Profil & Tata Kelola',
-                  desc: 'Pelajari peran organisasi independen, visi gerakan, dan 6 bidang kerja.',
-                  action: 'Tentang DPBI',
-                  path: '/tentang',
-                  icon: Building2,
-                },
-                {
                   title: 'Aktivasi & Bantuan',
-                  desc: 'Panduan aktivasi undangan resmi, OTP, dan bantuan pengguna baru.',
+                  desc: 'Panduan aktivasi undangan resmi, OTP, peran internal, dan bantuan pengguna baru.',
                   action: 'Buka Panduan',
                   path: '/bantuan',
                   icon: BookOpen,
@@ -773,20 +787,20 @@ export function PublicPortalPage({
                     key={svc.path}
                     type="button"
                     onClick={() => navigate(svc.path)}
-                    className="motion-card text-left glass-surface rounded-2xl p-5 hover:border-[#0EA5E9] flex flex-col justify-between gap-4 group"
+                    className="motion-card text-left glass-surface rounded-xl p-5 hover:border-[#0284C7] flex flex-col justify-between gap-4 group cursor-pointer"
                   >
-                    <div className="space-y-2">
-                      <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-100 dark:border-sky-900/70 text-[#0EA5E9] inline-flex items-center justify-center">
+                    <div className="space-y-2.5">
+                      <div className="w-10 h-10 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-900/70 text-[#0284C7] dark:text-sky-400 inline-flex items-center justify-center">
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
-                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#0EA5E9] transition-colors">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7] transition-colors">
                         {svc.title}
                       </h3>
                       <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                         {svc.desc}
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-sky-400 whitespace-nowrap">
                       <span>{svc.action}</span>
                       <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                     </span>
@@ -797,7 +811,7 @@ export function PublicPortalPage({
           </section>
 
           {/* Compact Access Guide & Interactive Map Preview */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <GlassCard className="lg:col-span-8 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -807,7 +821,7 @@ export function PublicPortalPage({
                   <button
                     type="button"
                     onClick={() => navigate('/wilayah')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0EA5E9] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
                   >
                     <span>Direktori Wilayah</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -831,13 +845,24 @@ export function PublicPortalPage({
                   {selectedProv ? (
                     <>
                       <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-                        <div className="min-w-0">
-                          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                            Wilayah {selectedProv.code} · {selectedProv.island}
-                          </p>
-                          <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
-                            {selectedProv.name}
-                          </h3>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <img
+                            src={getProvinceLogoUrl(selectedProv.code, selectedProv.logoFileId)}
+                            alt={`Lambang Provinsi ${selectedProv.name}`}
+                            width={44}
+                            height={44}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-11 h-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 p-1 object-contain shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                              Wilayah {selectedProv.code} · {selectedProv.island}
+                            </p>
+                            <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                              {selectedProv.name}
+                            </h3>
+                          </div>
                         </div>
                         <StatusIndicator status={selectedProv.status} />
                       </div>
@@ -859,14 +884,14 @@ export function PublicPortalPage({
                         <button
                           type="button"
                           onClick={() => setDrillCode(drillCode === selectedProv.code ? null : selectedProv.code)}
-                          className="w-full py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+                          className="w-full py-2.5 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors"
                         >
                           {drillCode === selectedProv.code ? 'Kembali ke Peta Nasional' : `Peta Kab/Kota ${selectedProv.name}`}
                         </button>
                         <button
                           type="button"
                           onClick={() => navigate(`/wilayah/${selectedProv.code}`)}
-                          className="w-full py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+                          className="w-full py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
                         >
                           Detail Wilayah Provinsi
                         </button>
@@ -878,7 +903,7 @@ export function PublicPortalPage({
                 </GlassCard>
 
                 <GlassCard className="p-5 space-y-2.5 bg-sky-50/75 dark:bg-sky-950/35 border-sky-200/80 dark:border-sky-800/70">
-                  <p className="text-xs font-bold text-[#0EA5E9] flex items-center gap-1.5">
+                  <p className="text-xs font-bold text-[#0284C7] flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4" />
                     <span>{accessGuideTitle}</span>
                   </p>
@@ -886,10 +911,10 @@ export function PublicPortalPage({
                     {accessGuideBody}
                   </p>
                   <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
-                    <button type="button" onClick={() => navigate('/login')} className="text-[#0EA5E9] hover:underline">
+                    <button type="button" onClick={() => navigate('/login')} className="text-[#0284C7] hover:underline">
                       Masuk Portal
                     </button>
-                    <button type="button" onClick={() => navigate('/aktivasi-undangan')} className="text-slate-700 dark:text-slate-200 hover:text-[#0EA5E9]">
+                    <button type="button" onClick={() => navigate('/aktivasi-undangan')} className="text-slate-700 dark:text-slate-200 hover:text-[#0284C7]">
                       Aktivasi Undangan
                     </button>
                   </div>
@@ -899,15 +924,15 @@ export function PublicPortalPage({
           </section>
 
           {/* Programs & Public Announcements Compact Grid */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
             {publicPrograms.length > 0 && (
               <GlassCard className="lg:col-span-6 p-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                     <Sparkles className="w-4 h-4" />
                     <span>Program Unggulan</span>
                   </div>
-                  <button type="button" onClick={() => navigate('/program')} className="text-xs font-semibold text-[#0EA5E9] hover:underline">
+                  <button type="button" onClick={() => navigate('/program')} className="text-xs font-semibold text-[#0284C7] hover:underline">
                     Lihat Semua
                   </button>
                 </div>
@@ -915,7 +940,7 @@ export function PublicPortalPage({
                   {publicPrograms.map((prog) => (
                     <div key={prog.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#0EA5E9]">{prog.bidang}</p>
+                        <p className="text-xs font-semibold text-[#0284C7]">{prog.bidang}</p>
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{prog.name}</h3>
                         <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
                           {prog.tagline}
@@ -924,7 +949,7 @@ export function PublicPortalPage({
                       <button
                         type="button"
                         onClick={() => navigate(`/program/${prog.slug}`)}
-                        className="text-xs font-semibold text-[#0EA5E9] hover:underline whitespace-nowrap shrink-0 mt-1"
+                        className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap shrink-0 mt-1"
                       >
                         Detail
                       </button>
@@ -936,7 +961,7 @@ export function PublicPortalPage({
 
             <GlassCard className={`${publicPrograms.length > 0 ? 'lg:col-span-6' : 'lg:col-span-12'} p-6 space-y-4`}>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#0EA5E9]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                   <Megaphone className="w-4 h-4" />
                   <span>Pengumuman Resmi Publik</span>
                 </div>
@@ -947,7 +972,7 @@ export function PublicPortalPage({
                   {overview.publicAnnouncements.slice(0, 3).map((ann) => (
                     <article key={ann.id} className="py-3 first:pt-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="uppercase tracking-wider font-semibold text-[#0EA5E9]">{ann.scope}</span>
+                        <span className="uppercase tracking-wider font-semibold text-[#0284C7]">{ann.scope}</span>
                         <span className="tabular-nums">{formatTanggalIndonesia(ann.publishedAt)}</span>
                       </div>
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{ann.title}</h3>
@@ -967,11 +992,11 @@ export function PublicPortalPage({
 
           {/* Compact Public FAQ Section (CMS-managed faq_public) */}
           {faqItems.length > 0 && (
-            <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-12">
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12">
               <GlassCard className="p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <HelpCircle className="w-4 h-4 text-[#0EA5E9]" />
+                    <HelpCircle className="w-4 h-4 text-[#0284C7]" />
                     <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
                       {faqSectionTitle}
                     </h2>
@@ -979,7 +1004,7 @@ export function PublicPortalPage({
                   <button
                     type="button"
                     onClick={() => navigate('/bantuan')}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0EA5E9] hover:underline self-start sm:self-auto"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline self-start sm:self-auto"
                   >
                     <span>Pusat Bantuan Lengkap</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -995,12 +1020,12 @@ export function PublicPortalPage({
                           type="button"
                           aria-expanded={isOpen}
                           onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                          className="w-full flex items-center justify-between gap-4 text-left py-1 font-semibold text-sm text-slate-900 dark:text-white hover:text-[#0EA5E9] transition-colors"
+                          className="w-full flex items-center justify-between gap-4 text-left py-1 font-semibold text-sm text-slate-900 dark:text-white hover:text-[#0284C7] transition-colors"
                         >
                           <span>{item.question}</span>
                           <ChevronDown
                             className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                              isOpen ? 'rotate-180 text-[#0EA5E9]' : ''
+                              isOpen ? 'rotate-180 text-[#0284C7]' : ''
                             }`}
                           />
                         </button>
@@ -1043,7 +1068,7 @@ export function PublicPortalPage({
     : authTab;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] dark:bg-slate-950 text-[#1E293B] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       {!isAdminAccess && <PublicNavbar />}
 
       {!isAdminAccess && (overview?.isDemoMode || isDemoMode) && (
@@ -1052,13 +1077,13 @@ export function PublicPortalPage({
         </div>
       )}
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-8 lg:py-10 space-y-5 motion-page-enter flex flex-col justify-center">
-        <div className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
-          {/* Left Showcase Panel — Oversized Bottom-Flush Character anchored cleanly inside card */}
-          <div className="relative overflow-hidden lg:col-span-5 bg-gradient-to-br from-[#0284C7] via-[#0EA5E9] to-[#38BDF8] text-white px-5 pt-4 pb-0 sm:px-7 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-0 flex flex-col justify-between">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-5 motion-page-enter flex flex-col justify-center">
+        <div className="glass-surface rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
+          {/* Left Institutional Showcase Panel */}
+          <div className="relative overflow-hidden lg:col-span-5 bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white px-5 pt-5 pb-0 sm:px-7 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-0 flex flex-col justify-between">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-14 -bottom-16 w-72 h-72 rounded-full bg-white/10"
+              className="pointer-events-none absolute -right-14 -bottom-16 w-72 h-72 rounded-full bg-sky-400/10"
             />
 
             <div className="relative z-10 flex items-end justify-between gap-3 lg:block lg:space-y-3">
@@ -1107,7 +1132,7 @@ export function PublicPortalPage({
                 src={showcaseImage}
                 alt={showcaseAlt}
                 referrerPolicy="no-referrer"
-                className="lg:hidden h-24 sm:h-28 w-auto max-w-[120px] sm:max-w-[140px] object-contain object-bottom drop-shadow-md shrink-0 pointer-events-none select-none"
+                className="lg:hidden block h-24 sm:h-28 w-auto max-w-[124px] sm:max-w-[144px] object-contain object-bottom -mb-0.5 drop-shadow-md shrink-0 pointer-events-none select-none"
               />
             </div>
 
@@ -1123,7 +1148,7 @@ export function PublicPortalPage({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
                   transition={{ duration: 0.24, ease: DPBI_EASE }}
-                  className="w-full max-w-[330px] h-[270px] xl:h-[300px] object-contain object-bottom drop-shadow-xl motion-char-float pointer-events-none select-none"
+                  className="block w-full max-w-[330px] h-[270px] xl:h-[300px] object-contain object-bottom -mb-0.5 drop-shadow-xl motion-char-float pointer-events-none select-none"
                 />
               </AnimatePresence>
             </div>
@@ -1187,7 +1212,7 @@ export function PublicPortalPage({
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="motion-cta w-full py-3 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+                      className="motion-cta w-full py-3 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold"
                     >
                       {submitting ? 'Memproses...' : 'Buat Akun Super Admin'}
                     </button>
@@ -1196,7 +1221,7 @@ export function PublicPortalPage({
                   <form onSubmit={handleVerifyOtp} className="space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs font-semibold text-[#0EA5E9] flex items-center gap-1.5">
+                        <p className="text-xs font-semibold text-[#0284C7] flex items-center gap-1.5">
                           <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Otentikasi 2 Langkah</span>
                         </p>
@@ -1209,7 +1234,7 @@ export function PublicPortalPage({
                       </div>
                       <div className="text-right shrink-0">
                         <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-[#0EA5E9]" aria-hidden="true" />
+                          <Clock className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
                           {otpRemainingSec > 0 ? formatCountdownSeconds(otpRemainingSec) : 'Kedaluwarsa'}
                         </span>
                       </div>
@@ -1217,7 +1242,7 @@ export function PublicPortalPage({
 
                     {/* Honest Delivery Status Notice */}
                     <div className="rounded-xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                      <CheckCircle2 className="w-4 h-4 text-[#0284C7] shrink-0" aria-hidden="true" />
                       <span>
                         {otpChallenge.deliveryStatus === 'diterima_server_email'
                           ? 'Kode OTP telah diterima server email pengiriman.'
@@ -1266,7 +1291,7 @@ export function PublicPortalPage({
                           type="checkbox"
                           checked={trustThisDevice}
                           onChange={(e) => setTrustThisDevice(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 text-[#0EA5E9] focus:ring-[#0EA5E9]"
+                          className="mt-0.5 rounded border-slate-300 text-[#0284C7] focus:ring-[#0284C7]"
                         />
                         <span>
                           <strong className="font-semibold text-slate-900 dark:text-white block">
@@ -1293,7 +1318,7 @@ export function PublicPortalPage({
                     <button
                       type="submit"
                       disabled={submitting || otpRemainingSec === 0 || otpCode.length !== 6}
-                      className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                      className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold disabled:opacity-50"
                     >
                       <span>{submitting ? 'Memverifikasi OTP...' : 'Verifikasi & Masuk'}</span>
                       <ArrowRight className="w-4 h-4" />
@@ -1318,7 +1343,7 @@ export function PublicPortalPage({
                         type="button"
                         disabled={submitting || resendCooldown > 0}
                         onClick={handleResendOtp}
-                        className="inline-flex items-center gap-1.5 font-semibold text-[#0EA5E9] hover:underline disabled:opacity-50 disabled:no-underline"
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#0284C7] hover:underline disabled:opacity-50 disabled:no-underline"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>
@@ -1330,12 +1355,14 @@ export function PublicPortalPage({
                 ) : (
                   <div className="space-y-5">
                     {!isAdminAccess && authTab !== 'reset' && (
-                      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
+                      <div className="grid grid-cols-3 border-b border-slate-200 dark:border-slate-800">
                         <button
                           type="button"
                           onClick={() => navigate('/login')}
-                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                            authTab === 'login' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          className={`px-2 py-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors whitespace-nowrap text-center cursor-pointer ${
+                            authTab === 'login'
+                              ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           Masuk
@@ -1343,8 +1370,10 @@ export function PublicPortalPage({
                         <button
                           type="button"
                           onClick={() => navigate('/forgot-password')}
-                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                            authTab === 'forgot' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          className={`px-2 py-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors whitespace-nowrap text-center cursor-pointer ${
+                            authTab === 'forgot'
+                              ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           Lupa Sandi
@@ -1352,8 +1381,10 @@ export function PublicPortalPage({
                         <button
                           type="button"
                           onClick={() => navigate('/aktivasi-undangan')}
-                          className={`px-2 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap text-center ${
-                            authTab === 'invite' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                          className={`px-2 py-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors whitespace-nowrap text-center cursor-pointer ${
+                            authTab === 'invite'
+                              ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                              : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           Aktivasi
@@ -1365,7 +1396,7 @@ export function PublicPortalPage({
                       <form onSubmit={handleLogin} className="space-y-4">
                         <div className="space-y-1">
                           {isAdminAccess && (
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0EA5E9] flex items-center gap-1.5">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7] flex items-center gap-1.5">
                               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Akses Khusus Super Admin</span>
                             </p>
@@ -1406,7 +1437,7 @@ export function PublicPortalPage({
                               <button
                                 type="button"
                                 onClick={() => navigate('/forgot-password')}
-                                className="text-xs font-medium text-[#0EA5E9] hover:underline"
+                                className="text-xs font-medium text-[#0284C7] hover:underline"
                               >
                                 Lupa kata sandi?
                               </button>
@@ -1449,7 +1480,7 @@ export function PublicPortalPage({
                         <button
                           type="submit"
                           disabled={submitting}
-                          className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                          className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold disabled:opacity-50"
                         >
                           <span>{submitting ? 'Memproses...' : isAdminAccess ? 'Verifikasi Super Admin' : 'Masuk ke Portal'}</span>
                           <ArrowRight className="w-4 h-4" />
@@ -1462,7 +1493,7 @@ export function PublicPortalPage({
                         <div className="space-y-4">
                           <div className="rounded-2xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-4 space-y-2">
                             <div className="flex items-center gap-2 text-sky-900 dark:text-sky-100 font-bold text-sm">
-                              <CheckCircle2 className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 text-[#0284C7] shrink-0" />
                               <span>Permintaan Reset Kata Sandi Diproses</span>
                             </div>
                             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1499,7 +1530,7 @@ export function PublicPortalPage({
                             <button
                               type="button"
                               onClick={() => navigate('/login')}
-                              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-[#0EA5E9]"
+                              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-[#0284C7]"
                             >
                               <ArrowLeft className="w-3.5 h-3.5" />
                               <span>Kembali ke Halaman Masuk</span>
@@ -1508,7 +1539,7 @@ export function PublicPortalPage({
                               type="button"
                               disabled={submitting || forgotCooldown > 0}
                               onClick={() => handleResetRequest()}
-                              className="inline-flex items-center gap-1.5 font-semibold text-[#0EA5E9] hover:underline disabled:opacity-50 disabled:no-underline"
+                              className="inline-flex items-center gap-1.5 font-semibold text-[#0284C7] hover:underline disabled:opacity-50 disabled:no-underline"
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                               <span>
@@ -1555,7 +1586,7 @@ export function PublicPortalPage({
                           <button
                             type="submit"
                             disabled={submitting}
-                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold disabled:opacity-50"
                           >
                             <span>{submitting ? 'Mengirim Tautan...' : 'Kirim Tautan Reset'}</span>
                             <ArrowRight className="w-4 h-4" />
@@ -1565,7 +1596,7 @@ export function PublicPortalPage({
                             <button
                               type="button"
                               onClick={() => navigate('/login')}
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0EA5E9]"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0284C7]"
                             >
                               <ArrowLeft className="w-3.5 h-3.5" />
                               <span>Kembali ke Halaman Masuk</span>
@@ -1590,7 +1621,7 @@ export function PublicPortalPage({
                           <button
                             type="button"
                             onClick={() => navigate('/login')}
-                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold"
                           >
                             <span>Masuk ke Portal</span>
                             <ArrowRight className="w-4 h-4" />
@@ -1598,7 +1629,7 @@ export function PublicPortalPage({
                         </div>
                       ) : resetValidation === 'checking' ? (
                         <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
-                          <RefreshCw className="w-6 h-6 text-[#0EA5E9] animate-spin" />
+                          <RefreshCw className="w-6 h-6 text-[#0284C7] animate-spin" />
                           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                             Memeriksa validitas tautan reset kata sandi...
                           </p>
@@ -1631,7 +1662,7 @@ export function PublicPortalPage({
                                 type="button"
                                 disabled={!token.trim()}
                                 onClick={() => validateResetToken(token)}
-                                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9] disabled:opacity-50"
+                                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7] disabled:opacity-50"
                               >
                                 Cek Token
                               </button>
@@ -1642,7 +1673,7 @@ export function PublicPortalPage({
                             <button
                               type="button"
                               onClick={() => navigate('/forgot-password')}
-                              className="flex-1 py-2.5 px-4 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-xs font-semibold"
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
                             >
                               Minta Tautan Reset Baru
                             </button>
@@ -1740,7 +1771,7 @@ export function PublicPortalPage({
                               newPassword.trim().length < 8 ||
                               newPassword !== confirmPassword
                             }
-                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-50"
+                            className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold disabled:opacity-50"
                           >
                             <span>{submitting ? 'Menyimpan...' : 'Simpan Kata Sandi Baru'}</span>
                             <ArrowRight className="w-4 h-4" />
@@ -1773,7 +1804,7 @@ export function PublicPortalPage({
                               type="button"
                               onClick={() => handleVerifyInvitationToken()}
                               disabled={verifyingInvite || !token.trim()}
-                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9] shrink-0"
+                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7] shrink-0"
                             >
                               {verifyingInvite ? 'Mengecek...' : 'Cek Token'}
                             </button>
@@ -1808,7 +1839,7 @@ export function PublicPortalPage({
                         <button
                           type="submit"
                           disabled={submitting}
-                          className="w-full py-2.5 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+                          className="w-full py-2.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
                         >
                           Aktifkan Akun Resmi
                         </button>
@@ -1836,7 +1867,7 @@ export function PublicPortalPage({
               <button
                 type="button"
                 onClick={() => setDemoExpanded((v) => !v)}
-                className="text-xs font-semibold text-[#0EA5E9] hover:underline shrink-0"
+                className="text-xs font-semibold text-[#0284C7] hover:underline shrink-0"
               >
                 {demoExpanded ? 'Sembunyikan' : 'Tampilkan'}
               </button>
@@ -1849,7 +1880,7 @@ export function PublicPortalPage({
                     type="button"
                     disabled={submitting}
                     onClick={() => handleDemoSwitch(acc.email)}
-                    className="text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:border-[#0EA5E9] hover:bg-sky-50/60 dark:hover:bg-slate-800 transition-colors"
+                    className="text-left px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 hover:border-[#0284C7] hover:bg-sky-50/60 dark:hover:bg-slate-800 transition-colors"
                   >
                     <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                       {acc.roleLabel}

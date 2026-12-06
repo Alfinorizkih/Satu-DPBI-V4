@@ -52,22 +52,26 @@ export function EmptyState({
 }) {
   const asset = EMPTY_STATE_ASSETS[variant] || EMPTY_STATE_ASSETS.default;
   return (
-    <div className="relative overflow-hidden text-center pt-7 pb-8 px-6 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40">
-      <div className="inline-flex items-end justify-center w-36 h-32 rounded-2xl bg-gradient-to-b from-sky-100/70 to-sky-50/20 dark:from-sky-950/50 dark:to-slate-900/20 border border-sky-200/50 dark:border-sky-800/40 overflow-hidden mb-4">
+    <div className="relative overflow-hidden text-center pt-7 pb-8 px-6 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+      <div className="inline-flex items-end justify-center w-36 h-32 rounded-xl bg-gradient-to-b from-sky-100/70 to-sky-50/20 dark:from-sky-950/50 dark:to-slate-900/20 border border-sky-200/60 dark:border-sky-800/40 overflow-hidden mb-4">
         <img
           src={asset.src}
           alt={asset.alt}
+          width={112}
+          height={112}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
-          className="w-28 h-28 object-contain object-bottom -mb-1 motion-char-float drop-shadow-sm"
+          className="w-28 h-28 object-contain object-bottom -mb-1 drop-shadow-xs"
         />
       </div>
       <p className="font-display text-base font-bold text-slate-900 dark:text-slate-100">{title}</p>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto leading-relaxed">{description}</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-md mx-auto leading-relaxed">{description}</p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="motion-cta cursor-pointer mt-4 inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+          className="motion-cta cursor-pointer mt-4 inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold"
         >
           {actionLabel}
         </button>
@@ -181,9 +185,27 @@ export function ErrorView({
   hideRecoveryHint?: boolean;
 }) {
   const defaults = ERROR_DEFAULTS[code];
+  const cleanEta = eta?.trim() || '';
+  const cleanContact = contact?.trim() || '';
   return (
     <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
       <GlassCard className="max-w-lg w-full overflow-hidden text-center">
+        {code === 503 && (
+          <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 text-left">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                alt="SATU DPBI"
+                referrerPolicy="no-referrer"
+                className="h-7 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 shrink-0"
+              />
+              <span className="text-xs font-semibold truncate text-slate-200">Pemeliharaan Layanan</span>
+            </div>
+            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
+              HTTP 503
+            </span>
+          </div>
+        )}
         <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex flex-col items-center">
           <img
             src={defaults.asset}
@@ -194,7 +216,7 @@ export function ErrorView({
         </div>
         <div className="p-6 sm:p-8 space-y-4">
           <div>
-            <p className="font-mono text-2xl font-bold text-[#0EA5E9] tabular-nums">{code}</p>
+            <p className="font-mono text-2xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums">{code}</p>
             <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-1">
               {title || defaults.title}
             </h1>
@@ -203,16 +225,16 @@ export function ErrorView({
             </p>
           </div>
 
-        {(eta || contact) && (
-          <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 p-3 text-left text-xs text-slate-700 dark:text-slate-300 space-y-1">
-            {eta && (
+        {(cleanEta || cleanContact) && (
+          <div className="rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 p-3 text-left text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            {cleanEta && (
               <p>
-                <span className="font-semibold text-slate-900 dark:text-white">Estimasi Selesai:</span> {eta}
+                <span className="font-semibold text-slate-900 dark:text-white">Estimasi Selesai:</span> {cleanEta}
               </p>
             )}
-            {contact && (
+            {cleanContact && (
               <p>
-                <span className="font-semibold text-slate-900 dark:text-white">Kontak Bantuan:</span> {contact}
+                <span className="font-semibold text-slate-900 dark:text-white">Kontak Bantuan:</span> {cleanContact}
               </p>
             )}
           </div>
@@ -225,7 +247,7 @@ export function ErrorView({
         )}
 
         {!hideRecoveryHint && (
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-left text-xs text-slate-600 dark:text-slate-300 space-y-1">
+          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-3 text-left text-xs text-slate-600 dark:text-slate-300 space-y-1">
             <p className="font-semibold text-slate-800 dark:text-slate-100">Langkah Pemulihan yang Disarankan:</p>
             <p>
               {code === 401 || code === 419
@@ -244,7 +266,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onLogin}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[42px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4" /> {loginLabel || 'Masuk Kembali'}
             </button>
@@ -253,7 +275,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold hover:border-[#0EA5E9]"
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold hover:border-[#0284C7] cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" /> Coba Lagi
             </button>
@@ -262,10 +284,10 @@ export function ErrorView({
             <button
               type="button"
               onClick={onBack}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+              className={`inline-flex items-center gap-2 px-5 py-2.5 min-h-[42px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
                 (code === 401 || code === 419 || code === 503) && onLogin
-                  ? 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
-                  : 'bg-[#0EA5E9] hover:bg-sky-600 text-white'
+                  ? 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7]'
+                  : 'bg-[#0284C7] hover:bg-[#0369A1] text-white'
               }`}
             >
               <ArrowLeft className="w-4 h-4" /> Kembali ke Halaman Utama
@@ -275,7 +297,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 hover:text-rose-600"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 hover:text-rose-600 cursor-pointer"
             >
               Keluar Akun
             </button>
@@ -284,7 +306,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onReportIssue}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9]"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
             >
               Laporkan Kendala
             </button>
@@ -306,6 +328,9 @@ export function AccountPendingView({ onBack }: { onBack: () => void }) {
           <img
             src="/assets/aistudio/assets-menunggu_3c2d2fc0.png"
             alt="Ilustrasi menunggu persetujuan akun"
+            width={160}
+            height={160}
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-36 h-36 sm:w-40 sm:h-40 object-contain object-bottom -mb-1 drop-shadow-sm motion-char-float"
           />
@@ -320,7 +345,7 @@ export function AccountPendingView({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             onClick={onBack}
-            className="motion-cta cursor-pointer px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0EA5E9] hover:bg-sky-600 text-white text-sm font-semibold"
+            className="motion-cta cursor-pointer px-5 py-2.5 min-h-[44px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold"
           >
             Kembali ke Portal Masuk
           </button>

@@ -14,7 +14,7 @@ Oleh karena itu, kecocokan paket ArenHost terbagi menjadi dua skenario tegas:
 | :--- | :--- | :--- |
 | **ArenHost VPS / Cloud Server (Linux)** | Penuh (bisa instal Node.js 22+, Nginx, PM2) | **Didukung Penuh 100%**. Frontend, Backend API, GeoJSON, upload privat, & backup ZIP berjalan utuh dalam satu server atau terpisah dengan Vercel. |
 | **ArenHost Shared Hosting dengan CloudLinux *Setup Node.js App*** | Terbatas pada versi Node.js yang tersedia di cPanel | **Didukung jika dan hanya jika** versi Node.js di *NodeJS Selector* minimal **v22.x**. Jika hanya tersedia Node 16/18/20, modul `node:sqlite` tidak akan tersedia saat runtime. |
-| **ArenHost Shared Hosting PHP/MySQL-Only (tanpa Node.js 22+)** | Hanya PHP & Apache/LiteSpeed + MySQL | **TIDAK DAPAT** menjalankan backend Express/Node.js secara langsung. Shared hosting PHP hanya bisa meng-host file statis hasil `vite build` (`dist/`) atau database MySQL-nya saja; backend Node.js **harus** diletakkan di VPS/server Node.js terpisah (mis. `api.dpbi.or.id`), atau seluruh endpoint `server/*.ts` harus ditulis ulang ke PHP jika wajib berjalan di shared hosting PHP. |
+| **ArenHost Shared Hosting PHP/MySQL-Only (tanpa Node.js 22+)** | Hanya PHP & Apache/LiteSpeed + MySQL | **TIDAK DAPAT** menjalankan backend Express/Node.js secara langsung. Shared hosting PHP hanya bisa meng-host file statis hasil `vite build` (`dist/`) atau database MySQL-nya saja; backend Node.js **harus** diletakkan di VPS/server Node.js terpisah (mis. `api.dutapelajarberbudaya.web.id`), atau seluruh endpoint `server/*.ts` harus ditulis ulang ke PHP jika wajib berjalan di shared hosting PHP. |
 
 ---
 
@@ -56,7 +56,7 @@ Oleh karena itu, kecocokan paket ArenHost terbagi menjadi dua skenario tegas:
    - **Node.js version**: pilih **22.x** atau lebih baru.
    - **Application mode**: `Production`.
    - **Application root**: `satu-dpbi`.
-   - **Application URL**: domain/subdomain Anda (mis. `satu.dpbi.or.id` atau `api.dpbi.or.id`).
+   - **Application URL**: domain/subdomain Anda (mis. `satu.dutapelajarberbudaya.web.id` atau `api.dutapelajarberbudaya.web.id`).
    - **Application startup file**: `server.js`.
 3. Masuk via **Terminal** cPanel atau klik **Run NPM Install** di UI cPanel, lalu jalankan:
    ```bash

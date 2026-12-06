@@ -4,20 +4,45 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
-## [4.2.0] — Addendum Zero-Confusion UX, Penguatan Operasional & Integrasi Identitas Resmi
+## [4.4.0] — Penyempurnaan Menyeluruh UI/UX, Pusat Verifikasi Kanonik & Audit Kesiapan Peluncuran
 
-### Pengalaman Pengguna Zero-Confusion & Keandalan Sistem
-- **Beranda Saya Berbasis Peran (`/beranda`)**: Ruang kerja pribadi yang menyesuaikan sapaan, jabatan, wilayah, pintasan aksi utama, tugas aktif, revisi tertunda, persetujuan menunggu, tenggat terdekat, jadwal kegiatan, dan aktivitas terbaru secara spesifik untuk setiap peran (dengan pengalihan otomatis pasca-login sesuai preferensi `startPage`).
-- **Panduan Bertahap & Process Tracker (`ProcessTracker.tsx`, `ProposalsPage.tsx`, `LklPage.tsx`)**: Stepper 4 tahap, indikator kelengkapan syarat, contoh pengisian, penyimpanan *draft* otomatis & pemulihan (*draft recovery*), ringkasan pra-kirim, konfirmasi aksi berisiko, serta pelacak proses berlini masa lengkap (status saat ini, tahap sebelumnya, pemeriksa aktif, tindak lanjut, catatan, tenggat, dan tahap berikutnya).
-- **Pusat Bantuan Kontekstual, Tur Peran & Pusat Kendala (`/bantuan`, `/kendala`)**: Drawer bantuan kontekstual per halaman (pintasan `?`), tur interaktif per peran, FAQ & glosarium organisasi, serta modul tiket kendala `/kendala` dengan pelacakan status dan referensi galat.
-- **Tampilan & Preferensi (`/pengaturan` tab `Tampilan`)**: Pengaturan halaman awal (`startPage`), skala tampilan (`ringkas` / `nyaman` / `besar`), pintasan favorit tervalidasi, preferensi notifikasi, serta status penyelesaian tur.
-- **Integrasi Identitas Brand Resmi DPBI**: Penyematan aset logo resmi pada favicon/ikon aplikasi (`icon-app-sd`), logo utama portal (`icon-utama`), dan lambang atribusi *Didukung & Dikelola Oleh DPBI* (`logotp`) di header, halaman masuk, sidebar, serta footer hak cipta.
+### Pusat Dokumen Resmi, TTE Internal & Portal Verifikasi Publik (`/verify`)
+- **Rute Kanonik `/verify/valid/:id-dokumen` & `/verify/invalid/:id-dokumen` (`VerifyPublicPage.tsx`, `routes_doc_verify.ts`)**: Hasil verifikasi berbasis kebenaran server langsung menyarankan dan merutekan ke URL bersih tanpa duplikasi label `WIB WIB`, dilengkapi normalisasi slug tanda hubung aman (`001-DPBI-SK-VIII-2026`), penolakan parameter `?source=qr` di luar domain resmi, serta `Cache-Control: no-store, no-cache, private` agar pencabutan dokumen berlaku seketika.
+- **Pemindai QR Kamera Langsung (`jsQR`) & Unggah QR/PDF/DOCX Universal (`VerifyPublicPage.tsx`)**: Pemindaian QR via kamera maupun unggah gambar QR berjalan lokal di browser; unggah berkas `.pdf` (*FlateDecode* auto-detect) maupun `.docx` dapat memverifikasi dokumen tanpa harus mengisi nomor terlebih dahulu melalui `/api/public/verify/check-hash`.
+- **Unduhan QR PNG/SVG Resmi & Narasi Pengesahan Positif**: Endpoint `GET /api/public/verify/:id/qr.png` (mendukung `?download=1`), tombol **Unduh QR PNG** & **Unduh QR SVG**, serta kartu informasi *Tentang Pengesahan Digital SATU DPBI* yang jujur terhadap TTE Internal SATU DPBI.
+- **Kode Jenis Sertifikat Terkonfigurasi & Alur Wilayah (Migrasi 21)**: Penambahan tabel `document_certificate_types` (kode bawaan `PK`, `PG`, `PT`, `KP` + penambahan/penonaktifan/penghapusan kode kustom oleh Super Admin dengan proteksi penghapusan kode yang sudah terpakai `409`), integrasi otomatis ke formulir pengajuan tunggal & generator massal, pemisahan nomor pengajuan `PGJ-YYYY-...`, kewenangan persetujuan Korwil per provinsi (`403`), serta penguncian lampiran pasca-terbit (`409 Conflict`).
 
-### Penguatan Modul Inti & Integritas Operasional
-- **Pusat Email 50 Templat Resmi, 20 Variabel & Antrean Batch**: Ekspansi 50 templat resmi DPBI lintas kategori, toggle aktif/nonaktif templat, lampiran berkas (`email_attachments` dengan pemblokiran ekstensi eksekusi), 20 variabel ter-whitelist dengan proteksi *HTML-escape* anti-XSS, parser CSV RFC-4180 (`src/lib/csvParser.ts`) yang mendukung pemisah `,`/`;`/tab dan laporan galat bebas formula, serta antrean pengiriman bertahap (`email_queue`) lengkap dengan jeda (*pause*), lanjut (*resume*), proses batch, dan pembatalan.
-- **Siklus Personel, Impor & Pendaftaran Duta 2 Jalur**: Pengarsipan/pemulihan/hapus aman personel (menjaga akun aktif & `super_admin` terakhir via `HTTP 409`), pembatasan ketat peran dari impor CSV (`HTTP 403`), serta alur pengajuan Duta 2 jalur dengan status `perlu_revisi`, pengiriman ulang (`resubmit`), dan kebijakan `duta_auto_approve`.
-- **Idempotency & Concurrency Guard**: Perlindungan *double submission* (`X-Idempotency-Key` pada `idempotency_keys`) serta *optimistic concurrency* (`version` guard `HTTP 409`) pada pembaruan tugas.
-- **Kesehatan Sistem & Telemetri Operasional (`/status-sistem`)**: Ringkasan latensi SQLite WAL, kapasitas penyimpanan, metrik antrean email, jumlah tiket kendala terbuka, statistik permintaan API, serta log galat `5xx`.
+### Penyempurnaan UI/UX ("Improve, Don't Replace") & Aksesibilitas
+- **Pertahanan Identitas Desain SATU DPBI**: Mempertahankan *Floating Cards* (`glass-surface`), *Glassmorphism*, ilustrasi karakter (`CharacterHeroCard`, `/login`, `ErrorView`), struktur navigasi sidebar/topbar/breadcrumb/bottom bar, sembari menyelaraskan token Civic Blue (`#0284C7` / `#0369A1`) dan `prefers-reduced-motion`.
+- **Aksesibilitas Interaktif & Formulir (`Overlay.tsx`, `FormControls.tsx`, `AppShell.tsx`, `Button.tsx`, `Feedback.tsx`)**: `Input`, `Textarea`, `Select`, `Combobox`, dan `Checkbox` kini mengaitkan `<label htmlFor>` secara otomatis melalui `React.useId()` untuk pembaca layar; `DropdownMenu` serta popover notifikasi/profil menutup otomatis saat klik di luar area atau `Escape`; tombol `Button` menampilkan `Loader2` + `aria-busy` saat memuat; dan `jakartaNow.dateIso` tampil penuh di tab Penomoran.
+
+### Keamanan, Penyelarasan MySQL & Audit Kesiapan Peluncuran (`/kesiapan-peluncuran`)
+- **Penguatan Keamanan Backend (`server/security.ts`, `server/routes.ts`, `server/email.ts`, `server.ts`)**:
+  - Penolakan `Origin`/`Referer` lintas-asal pada middleware anti-CSRF dievaluasi **sebelum** menerima header `X-Requested-With`.
+  - Penegakan status kunci akun sementara (`locked_until`) secara konsisten di login maupun seluruh pemeriksaan sesi aktif termasuk `isActiveSuperAdminRequest` (disertai pemeriksaan *idle timeout*).
+  - Header `Retry-After` pada `HTTP 503` mode pemeliharaan hanya dikirim ketika ETA pemeliharaan di masa depan ditetapkan dengan valid (tanpa nilai palsu `300`).
+  - Sanitasi fragment HTML email terpusat (`sanitizeEmailHtmlFragment`) pada jalur pengiriman, pembaruan kampanye terjadwal, dan penyimpanan templat untuk membersihkan tag/atribut/skema/CSS berbahaya.
+- **Penyelarasan Skema Produksi MySQL (`database/schema_mysql.sql`)**: Penambahan seluruh tabel & indeks Migrasi 15–21 (`document_certificate_types`, `official_documents`, `document_verifications`, `document_batches`, `otp_challenges`, `trusted_devices`, `two_person_approvals`, `notification_preferences`, dll.) agar selaras dengan runtime SQLite `v4.4.0`.
+- **Audit Kesiapan Peluncuran Live (`GET /api/system/launch-readiness`)**: 12 pemeriksaan server langsung dengan label objektif **PASS**, **NEEDS FIX**, **FAIL**, **NOT TESTED**, dan **EXTERNAL DEPENDENCY**, serta `0` kerentanan *high*/*critical* pada `npm audit --omit=dev --audit-level=high` (`67/67` tes lulus).
+
+---
+
+## [4.2.0] — Penyempurnaan Menyeluruh Visual, Pemeliharaan 503, Email Bermerek & Penjadwal Persisten
+
+### Visual, Identitas Brand, Navigasi Publik & Aksesibilitas
+- **Login & Hero Card Presisi**: Penyempurnaan halaman masuk (`/login`) satu kolom rapi di ponsel serta panel ganda berilustrasi karakter presisi (*bottom-flush* `-mb-0.5`), tombol lihat/sembunyikan kata sandi, alur lupa/reset kata sandi, OTP & perangkat tepercaya, serta komposisi karakter pas di `/beranda` & `/dashboard` (`CharacterHeroCard.tsx`).
+- **Footer Publik & Banner Promo Klikable (`PublicChrome.tsx`, `PublicPromoBanner.tsx`, `BannerManager.tsx`)**: Footer publik kini hanya memuat teks hak cipta resmi; banner promo halaman depan langsung dapat diklik tanpa tombol *Pause/Play*, sedangkan pengelola banner menampilkan ukuran berkas (byte), dimensi (`width×height` px), rasio aspek, dan *fallback* gambar rusak tanpa URL contoh kementerian.
+- **Pembersihan Aman Modul Kemendikdasmen**: Penghapusan menyeluruh modul *Integrasi Data Pendidikan Kemendikdasmen* dari UI `/sistem`, ringkasan `/api/system/overview`, skrip *seed*, pengujian, dan dokumentasi aktif tanpa migrasi destruktif `DELETE`.
+- **Aksesibilitas Dialog & Peta (`Overlay.tsx`, `IndonesiaMap.tsx`)**: Modal dilengkapi *focus trap*, dukungan `Escape`, penguncian *scroll* body, pemulihan fokus awal, dan opsi konfirmasi perubahan belum disimpan (`hasUnsavedChanges`); Peta Nusantara dilengkapi toggle **Tabel Wilayah (Aksesibel)**.
+- **Kejujuran Draft Lokal (`offlineDraft.ts`, `GuidedStepperForm.tsx`, `CoordinatorReportsPage.tsx`)**: Menampilkan label status sinkronisasi yang jujur (`Tersimpan lokal (belum dikirim)` vs tersinkron ke server).
+
+### Mode Pemeliharaan Dedikasi (`HTTP 503`), Email HTML & Penjadwal `Asia/Jakarta`
+- **Mode Pemeliharaan HTTP 503 Tanpa ETA Palsu**: Layar khusus **HTTP 503** bermerek SATU DPBI untuk akses publik/non-Super Admin dengan `maintenanceEta` kosong secara default (tanpa fallback `'Segera selesai...'`), sembari menjaga akses pemulihan `/admin-access`, `/superadmin-access`, `/pemeliharaan`, `/api/auth/*`, `/api/health`, `/api/ready`, `/api/system/version`, dan `/api/system/maintenance`.
+- **Email HTML Dark Hero + Dual Logos + Overlapping White Card + Dark Footer (`server/email.ts`, `EmailCenterPage.tsx`)**: Tata letak email berbasis tabel untuk kompatibilitas klien email, dukungan **25 variabel aman** (termasuk `nomor_dokumen`, `judul_kegiatan`, `tautan_aksi`) dengan *HTML-escaping* anti-XSS dan nol kebocoran `{{...}}`.
+- **Penjadwal Email Persisten `Asia/Jakarta` (Migrasi 18)**: Antrean berbasis SQLite dengan pemulihan *stale lock*, penguncian atomik, *exponential retry backoff*, penjadwalan ulang (`PATCH /api/email/campaigns/:id/schedule`), pembatalan aman, `GET /api/email/scheduler/status`, dan `POST /api/email/scheduler/tick`.
+
+### Kinerja, Code Splitting & Kesiapan Produksi
+- **Pemisahan Kode (`React.lazy` + Vite `manualChunks`) & Optimasi API**: Pengurangan ukuran *entry bundle* klien (`index-*.js`) dari **2.300,72 kB** (`524,38 kB` gzip) menjadi **597,88 kB** (`170,16 kB` gzip) melalui pemisahan per halaman dan *vendor chunks* (`vendor-charts`, `vendor-motion`), perbaikan query N+1 pada `GET /api/tasks`, penambahan 4 indeks komposit (Migrasi 18), serta endpoint kesiapan `GET /api/ready` (`4.2.0`).
 
 ---
 

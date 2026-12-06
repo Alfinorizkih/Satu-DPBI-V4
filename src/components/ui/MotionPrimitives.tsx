@@ -63,7 +63,7 @@ export function MotionCard({
       whileHover={!reduced && interactive ? { y: -2 } : undefined}
       whileTap={!reduced && interactive ? { scale: 0.99 } : undefined}
       transition={{ duration: 0.16, ease: DPBI_EASE }}
-      className={`glass-surface rounded-2xl ${className}`}
+      className={`glass-surface rounded-xl ${className}`}
     >
       {children}
     </motion.div>

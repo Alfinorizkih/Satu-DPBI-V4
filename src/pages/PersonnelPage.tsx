@@ -886,9 +886,9 @@ export function PersonnelPage({
           {can('personalia', 'create') && user?.role !== 'duta' && (
             <>
               <button type="button" onClick={() => setReqOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">
-                <UserCheck className="w-4 h-4 text-[#0EA5E9]" /> Ajukan Akun Duta
+                <UserCheck className="w-4 h-4 text-[#0284C7]" /> Ajukan Akun Duta
               </button>
-              <button type="button" onClick={() => openCreateForm(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold">
+              <button type="button" onClick={() => openCreateForm(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
                 <Plus className="w-4 h-4" /> Tambah Personel
               </button>
             </>
@@ -898,7 +898,7 @@ export function PersonnelPage({
 
       {/* Segmented Tabs */}
       {user?.role !== 'duta' ? (
-        <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
           <button type="button" onClick={() => setTab('direktori')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'direktori' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Daftar Personel ({personnel.length})
           </button>
@@ -918,7 +918,7 @@ export function PersonnelPage({
           )}
         </div>
       ) : (
-        <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-1">
+        <div className="inline-flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
           <button type="button" onClick={() => setTab('direktori')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'direktori' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Profil Pribadi
           </button>
@@ -1001,7 +1001,7 @@ export function PersonnelPage({
                                 className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                               />
                             ) : (
-                              <div className="w-8 h-8 rounded-lg bg-[#0EA5E9]/10 text-[#0EA5E9] font-bold text-[11px] flex items-center justify-center shrink-0">
+                              <div className="w-8 h-8 rounded-lg bg-[#0284C7]/10 text-[#0284C7] font-bold text-[11px] flex items-center justify-center shrink-0">
                                 {p.fullName.slice(0, 2).toUpperCase()}
                               </div>
                             )}
@@ -1027,7 +1027,7 @@ export function PersonnelPage({
                             <button
                               type="button"
                               onClick={() => openEditForm(p, true)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] text-xs font-semibold"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-xs font-semibold"
                             >
                               <Edit3 className="w-3.5 h-3.5" /> Ubah
                             </button>
@@ -1069,7 +1069,7 @@ export function PersonnelPage({
                               setHistory(null);
                               navigate(`/personalia/${p.id}`);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-xs font-semibold transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white text-xs font-semibold transition-colors"
                           >
                             <Eye className="w-3.5 h-3.5" /> Detail
                           </button>
@@ -1087,7 +1087,7 @@ export function PersonnelPage({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         {p.memberNumber && (
-                          <p className="font-mono text-[11px] text-[#0EA5E9] tabular-nums">{p.memberNumber}</p>
+                          <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">{p.memberNumber}</p>
                         )}
                         <p className="text-sm font-bold text-slate-900 dark:text-white">{p.fullName}</p>
                         <p className="text-[11px] text-slate-500">
@@ -1178,7 +1178,7 @@ export function PersonnelPage({
                 return (
                   <div key={r.id} className="py-3.5 flex flex-wrap items-start justify-between gap-4 text-xs">
                     <div className="space-y-1 min-w-0 flex-1">
-                      <p className="font-mono text-[11px] text-[#0EA5E9]">
+                      <p className="font-mono text-[11px] text-[#0284C7]">
                         {r.referenceNumber}
                         {r.revisionCount ? ` · Revisi ke-${r.revisionCount}` : ''}
                         {r.autoApproved ? ' · Disetujui Otomatis' : ''}
@@ -1240,7 +1240,7 @@ export function PersonnelPage({
                               },
                             });
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
                         >
                           Perbaiki &amp; Ajukan Ulang
                         </button>
@@ -1267,7 +1267,7 @@ export function PersonnelPage({
               <button
                 type="button"
                 onClick={() => setInvModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
               >
                 <Plus className="w-4 h-4" /> Kirim Undangan Baru
               </button>
@@ -1309,7 +1309,7 @@ export function PersonnelPage({
                         <button
                           type="button"
                           onClick={() => handleResendInvite(inv)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                         >
                           Kirim Ulang
                         </button>
@@ -1337,7 +1337,7 @@ export function PersonnelPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#0EA5E9]" /> Antrean Permintaan Koreksi Data Inti
+                <ShieldCheck className="w-4 h-4 text-[#0284C7]" /> Antrean Permintaan Koreksi Data Inti
               </h2>
               <p className="text-xs text-slate-500">
                 Nama lengkap, email resmi, provinsi asal, jabatan, dan sekolah dikunci terhadap perubahan langsung agar identitas anggota tetap tervalidasi.
@@ -1357,7 +1357,7 @@ export function PersonnelPage({
                     reason: '',
                   });
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
               >
                 <Plus className="w-4 h-4" /> Ajukan Koreksi Data
               </button>
@@ -1372,7 +1372,7 @@ export function PersonnelPage({
                 <div key={c.id} className="py-3.5 flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1 min-w-0 flex-1">
                     <p className="font-bold text-slate-900 dark:text-white">
-                      {c.personnelName} · <span className="font-mono text-[#0EA5E9]">{c.fieldName}</span>
+                      {c.personnelName} · <span className="font-mono text-[#0284C7]">{c.fieldName}</span>
                     </p>
                     <p className="text-slate-600 dark:text-slate-300">
                       Nilai lama: <span className="line-through text-slate-400">{c.currentValue || '—'}</span> → Usulan baru:{' '}
@@ -1420,20 +1420,20 @@ export function PersonnelPage({
           <GlassCard className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Upload className="w-4 h-4 text-[#0EA5E9]" /> Wizard Impor Personel CSV (Pratinjau Server → Validasi → Transaksi)
+                <Upload className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Personel CSV (Pratinjau Server → Validasi → Transaksi)
               </h2>
               <a
                 href={apiUrl('/api/personnel/import-template')}
                 download="template-impor-personel-satu-dpbi.csv"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0EA5E9]"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
               >
-                <Download className="w-3.5 h-3.5 text-[#0EA5E9]" /> Unduh Templat CSV Resmi
+                <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Templat CSV Resmi
               </a>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 cursor-pointer hover:border-[#0EA5E9]">
-                <Upload className="w-3.5 h-3.5 text-[#0EA5E9]" />
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 cursor-pointer hover:border-[#0284C7]">
+                <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
                 <span>Pilih File CSV ({csvFileName})</span>
                 <input
                   type="file"
@@ -1507,7 +1507,7 @@ export function PersonnelPage({
                   type="button"
                   onClick={executeCsvImport}
                   disabled={Boolean(importPreviewReport?.duplicateFileWarning && !allowDuplicateFile)}
-                  className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white text-xs font-semibold disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold disabled:opacity-50"
                 >
                   2. Konfirmasi &amp; Jalankan Impor ({importPreviewReport ? `${importPreviewReport.validCount} Valid / ${csvPreview.length} Total` : `${csvPreview.length} Baris`})
                 </button>
@@ -1643,7 +1643,7 @@ export function PersonnelPage({
                     className="w-14 h-14 rounded-2xl object-cover border border-slate-200 dark:border-slate-700"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-[#0EA5E9]/10 text-[#0EA5E9] font-bold text-lg flex items-center justify-center">
+                  <div className="w-14 h-14 rounded-2xl bg-[#0284C7]/10 text-[#0284C7] font-bold text-lg flex items-center justify-center">
                     {selected.fullName.slice(0, 2).toUpperCase()}
                   </div>
                 )}
@@ -1687,15 +1687,15 @@ export function PersonnelPage({
                       signatoryRole: user?.roleLabel || 'Pengurus DPBI',
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#0EA5E9]" /> Cetak Ringkasan A4
+                  <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
                 </button>
                 {can('personalia', 'edit') && (
                   <button
                     type="button"
                     onClick={() => openEditForm(selected)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Ubah Data Profil
                   </button>
@@ -1796,11 +1796,11 @@ export function PersonnelPage({
             {detailTab === 'dokumen' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0EA5E9]" /> Pas Foto: {selected.docsChecklist.pasFoto ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0EA5E9]" /> Kartu Pelajar: {selected.docsChecklist.kartuPelajar ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0EA5E9]" /> Surat Rekomendasi Sekolah: {selected.docsChecklist.suratSekolah ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0EA5E9]" /> Surat Izin Orang Tua/Wali: {selected.docsChecklist.izinWali ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0EA5E9]" /> Surat Kesediaan Mengabdi: {selected.docsChecklist.suratKesediaan ? 'Lengkap' : 'Belum'}</p>
+                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Pas Foto: {selected.docsChecklist.pasFoto ? 'Lengkap' : 'Belum'}</p>
+                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Kartu Pelajar: {selected.docsChecklist.kartuPelajar ? 'Lengkap' : 'Belum'}</p>
+                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Rekomendasi Sekolah: {selected.docsChecklist.suratSekolah ? 'Lengkap' : 'Belum'}</p>
+                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Izin Orang Tua/Wali: {selected.docsChecklist.izinWali ? 'Lengkap' : 'Belum'}</p>
+                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Kesediaan Mengabdi: {selected.docsChecklist.suratKesediaan ? 'Lengkap' : 'Belum'}</p>
                 </div>
                 {selected.verificationNote && (
                   <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-slate-600 dark:text-slate-300">
@@ -1851,7 +1851,7 @@ export function PersonnelPage({
                         <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
                           {history.proposals.map((pr) => (
                             <div key={pr.id} className="py-1.5 flex items-center justify-between gap-2">
-                              <span><span className="font-mono text-[#0EA5E9]">{pr.reference_number}</span> · {pr.title}</span>
+                              <span><span className="font-mono text-[#0284C7]">{pr.reference_number}</span> · {pr.title}</span>
                               <StatusIndicator status={pr.status} />
                             </div>
                           ))}
@@ -1866,7 +1866,7 @@ export function PersonnelPage({
                         <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
                           {history.lkl.map((l) => (
                             <div key={l.id} className="py-1.5 flex items-center justify-between gap-2">
-                              <span><span className="font-mono text-[#0EA5E9]">{l.reference_number}</span> · {l.activity_name} ({l.participant_count} peserta)</span>
+                              <span><span className="font-mono text-[#0284C7]">{l.reference_number}</span> · {l.activity_name} ({l.participant_count} peserta)</span>
                               <StatusIndicator status={l.status} />
                             </div>
                           ))}
@@ -1964,7 +1964,7 @@ export function PersonnelPage({
               {formMode === 'edit' && !isNationalAdmin && (
                 <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
-                    <Lock className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" />
+                    <Lock className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
                     <span>
                       Identitas inti (Nama Lengkap, Email, Provinsi Asal, dan Role Sistem) dikunci untuk mencegah perubahan sepihak.
                     </span>
@@ -1982,7 +1982,7 @@ export function PersonnelPage({
                           reason: '',
                         })
                       }
-                      className="px-3 py-1.5 rounded-lg bg-[#0EA5E9] text-white font-semibold shrink-0"
+                      className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold shrink-0"
                     >
                       Ajukan Koreksi Data
                     </button>
@@ -2297,7 +2297,7 @@ export function PersonnelPage({
                   Lanjut
                 </button>
               ) : (
-                <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold disabled:opacity-60">
+                <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-60">
                   {saving ? 'Menyimpan...' : formMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Data Induk'}
                 </button>
               )}
@@ -2389,7 +2389,7 @@ export function PersonnelPage({
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setReqOpen(false)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Kirim Permintaan Akun</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Akun</button>
           </div>
         </form>
       </Modal>
@@ -2506,7 +2506,7 @@ export function PersonnelPage({
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setResubmitReqModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Simpan &amp; Ajukan Ulang</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan &amp; Ajukan Ulang</button>
             </div>
           </form>
         )}
@@ -2619,7 +2619,7 @@ export function PersonnelPage({
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setInvModalOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Terbitkan &amp; Kirim Undangan</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Terbitkan &amp; Kirim Undangan</button>
           </div>
         </form>
       </Modal>
@@ -2690,7 +2690,7 @@ export function PersonnelPage({
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setCorrectionModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0EA5E9] text-white font-semibold">Kirim Permintaan Koreksi</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Koreksi</button>
             </div>
           </form>
         )}

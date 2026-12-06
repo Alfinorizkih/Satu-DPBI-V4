@@ -1155,6 +1155,568 @@ ALTER TABLE `account_requests`
   ADD COLUMN `revision_count` INT NOT NULL DEFAULT 0,
   ADD COLUMN `auto_approved` TINYINT(1) NOT NULL DEFAULT 0;
 
+-- Migrations 15–18 Parity: Public Banners, OTP Login, Data Corrections, Trusted Devices & Persistent Email Scheduler
+CREATE TABLE IF NOT EXISTS `public_banners` (
+  `id` VARCHAR(64) NOT NULL,
+  `internal_title` VARCHAR(191) NOT NULL,
+  `alt_text` VARCHAR(255) NOT NULL,
+  `desktop_image_url` TEXT NOT NULL,
+  `mobile_image_url` TEXT NULL,
+  `link_type` VARCHAR(32) NOT NULL DEFAULT 'none',
+  `link_target` TEXT NULL,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'draft',
+  `sort_order` INT NOT NULL DEFAULT 10,
+  `starts_at` VARCHAR(40) NULL,
+  `ends_at` VARCHAR(40) NULL,
+  `created_by` VARCHAR(191) NULL,
+  `updated_by` VARCHAR(191) NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_public_banners_status_order` (`status`, `sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `otp_challenges` (
+  `id` VARCHAR(64) NOT NULL,
+  `user_id` VARCHAR(64) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
+  `code_hash` VARCHAR(128) NOT NULL,
+  `attempts` INT NOT NULL DEFAULT 0,
+  `max_attempts` INT NOT NULL DEFAULT 5,
+  `ip_address` VARCHAR(64) NOT NULL,
+  `expires_at` VARCHAR(40) NOT NULL,
+  `resend_available_at` VARCHAR(40) NOT NULL,
+  `verified_at` VARCHAR(40) NULL,
+  `invalidated_at` VARCHAR(40) NULL,
+  `delivery_mode` VARCHAR(32) NOT NULL DEFAULT 'sandbox_outbox',
+  `delivery_status` VARCHAR(40) NOT NULL DEFAULT 'terantre_outbox',
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_otp_challenges_user_active` (`user_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `data_correction_requests` (
+  `id` VARCHAR(64) NOT NULL,
+  `personnel_id` VARCHAR(64) NOT NULL,
+  `requester_user_id` VARCHAR(64) NOT NULL,
+  `requester_name` VARCHAR(191) NOT NULL,
+  `field_name` VARCHAR(80) NOT NULL,
+  `current_value` TEXT NOT NULL,
+  `requested_value` TEXT NOT NULL,
+  `reason` TEXT NOT NULL,
+  `evidence_file_id` VARCHAR(64) NULL,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'menunggu',
+  `decided_by` VARCHAR(191) NULL,
+  `decision_note` TEXT NULL,
+  `decided_at` VARCHAR(40) NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_data_correction_requests_status` (`status`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_history` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `action` VARCHAR(64) NOT NULL,
+  `actor_name` VARCHAR(191) NOT NULL,
+  `actor_role` VARCHAR(40) NOT NULL,
+  `note` TEXT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_document_history_doc` (`document_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `trusted_devices` (
+  `id` VARCHAR(64) NOT NULL,
+  `user_id` VARCHAR(64) NOT NULL,
+  `token_hash` VARCHAR(128) NOT NULL,
+  `device_label` VARCHAR(191) NOT NULL,
+  `ip_address` VARCHAR(64) NOT NULL,
+  `user_agent` TEXT NOT NULL,
+  `expires_at` VARCHAR(40) NOT NULL,
+  `revoked_at` VARCHAR(40) NULL,
+  `last_used_at` VARCHAR(40) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_trusted_devices_token_hash` (`token_hash`),
+  KEY `idx_trusted_devices_user` (`user_id`, `revoked_at`),
+  CONSTRAINT `fk_trusted_devices_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `documents`
+  ADD COLUMN `source_type` VARCHAR(24) NOT NULL DEFAULT 'file',
+  ADD COLUMN `external_url` TEXT NULL,
+  ADD COLUMN `verification_status` VARCHAR(32) NOT NULL DEFAULT 'terverifikasi',
+  ADD COLUMN `verified_by` VARCHAR(191) NULL,
+  ADD COLUMN `verified_at` VARCHAR(40) NULL,
+  ADD COLUMN `soft_deleted_at` VARCHAR(40) NULL;
+
+ALTER TABLE `import_batches`
+  ADD COLUMN `file_checksum` VARCHAR(128) NULL,
+  ADD COLUMN `invitations_created_count` INT NOT NULL DEFAULT 0;
+
+ALTER TABLE `announcements`
+  ADD COLUMN `role_targets_json` LONGTEXT NULL,
+  ADD COLUMN `send_email` TINYINT(1) NOT NULL DEFAULT 0,
+  ADD COLUMN `scheduled_at` VARCHAR(40) NULL;
+
+ALTER TABLE `email_campaigns`
+  ADD COLUMN `processing_duration_ms` BIGINT NULL,
+  ADD COLUMN `locked_by` VARCHAR(120) NULL,
+  ADD COLUMN `locked_at` VARCHAR(40) NULL,
+  ADD COLUMN `attempts` INT NOT NULL DEFAULT 0,
+  ADD COLUMN `max_attempts` INT NOT NULL DEFAULT 3,
+  ADD COLUMN `next_retry_at` VARCHAR(40) NULL,
+  ADD COLUMN `last_error` TEXT NULL,
+  ADD COLUMN `timezone` VARCHAR(64) NOT NULL DEFAULT 'Asia/Jakarta',
+  ADD KEY `idx_email_campaigns_schedule` (`status`, `scheduled_at`);
+
+ALTER TABLE `email_queue`
+  ADD COLUMN `next_retry_at` VARCHAR(40) NULL,
+  ADD COLUMN `max_attempts` INT NOT NULL DEFAULT 3,
+  ADD COLUMN `cancelled_at` VARCHAR(40) NULL,
+  ADD KEY `idx_email_queue_campaign_status` (`campaign_id`, `queue_status`, `next_retry_at`);
+
+ALTER TABLE `tasks`
+  ADD KEY `idx_tasks_status_deadline` (`status`, `deadline`);
+
+-- Migration 19 Parity: Helpdesk 2-Way Thread + Routing, Emergency Contacts & Two-Person Approvals
+CREATE TABLE IF NOT EXISTS `ticket_messages` (
+  `id` VARCHAR(64) NOT NULL,
+  `ticket_id` VARCHAR(64) NOT NULL,
+  `sender_user_id` VARCHAR(64) NOT NULL,
+  `sender_name` VARCHAR(191) NOT NULL,
+  `sender_role` VARCHAR(40) NOT NULL,
+  `is_staff` TINYINT(1) NOT NULL DEFAULT 0,
+  `message` LONGTEXT NOT NULL,
+  `attachment_file_id` VARCHAR(64) NULL,
+  `attachment_file_name` VARCHAR(255) NULL,
+  `attachment_mime_type` VARCHAR(120) NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ticket_messages_ticket` (`ticket_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `support_ticket_routing` (
+  `category` VARCHAR(64) NOT NULL,
+  `assignee_user_id` VARCHAR(64) NULL,
+  `assignee_name` VARCHAR(191) NULL,
+  `target_role` VARCHAR(40) NOT NULL DEFAULT 'sekretariat_nasional',
+  `sla_hours` INT NOT NULL DEFAULT 24,
+  `updated_by` VARCHAR(191) NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`category`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `emergency_contacts` (
+  `id` VARCHAR(64) NOT NULL,
+  `province_code` VARCHAR(16) NOT NULL,
+  `agency_name` VARCHAR(191) NOT NULL,
+  `service_type` VARCHAR(80) NOT NULL,
+  `phone` VARCHAR(64) NOT NULL,
+  `public_address` TEXT NULL,
+  `service_hours` VARCHAR(120) NULL,
+  `notes` TEXT NULL,
+  `is_verified` TINYINT(1) NOT NULL DEFAULT 1,
+  `verified_by` VARCHAR(191) NULL,
+  `verified_at` VARCHAR(40) NULL,
+  `created_by` VARCHAR(191) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_emergency_contacts_prov` (`province_code`, `agency_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `two_person_approvals` (
+  `id` VARCHAR(64) NOT NULL,
+  `action_type` VARCHAR(64) NOT NULL,
+  `target_type` VARCHAR(64) NOT NULL,
+  `target_id` VARCHAR(64) NOT NULL,
+  `target_label` VARCHAR(191) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  `reason` TEXT NOT NULL,
+  `requested_by_id` VARCHAR(64) NOT NULL,
+  `requested_by_name` VARCHAR(191) NOT NULL,
+  `requested_by_role` VARCHAR(40) NOT NULL,
+  `approved_by_id` VARCHAR(64) NULL,
+  `approved_by_name` VARCHAR(191) NULL,
+  `decision_note` TEXT NULL,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'menunggu',
+  `created_at` VARCHAR(40) NOT NULL,
+  `decided_at` VARCHAR(40) NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_two_person_status` (`status`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `support_tickets`
+  ADD COLUMN `video_file_id` VARCHAR(64) NULL,
+  ADD COLUMN `video_file_name` VARCHAR(255) NULL,
+  ADD COLUMN `last_message_at` VARCHAR(40) NULL,
+  ADD COLUMN `closed_reason` TEXT NULL;
+
+ALTER TABLE `incidents`
+  ADD COLUMN `follow_up_note` TEXT NULL,
+  ADD COLUMN `evidence_file_id` VARCHAR(64) NULL,
+  ADD COLUMN `evidence_file_name` VARCHAR(255) NULL,
+  ADD COLUMN `updated_at` VARCHAR(40) NULL;
+
+-- Migrations 20–21 Parity: Pusat Dokumen Resmi, TTE Internal, QR Verify, Sertifikat Massal, Inactive Reminders & Configurable Certificate Types
+CREATE TABLE IF NOT EXISTS `document_certificate_types` (
+  `code` VARCHAR(16) NOT NULL,
+  `label` VARCHAR(191) NOT NULL,
+  `description` TEXT NOT NULL,
+  `is_system` TINYINT(1) NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `sort_order` INT NOT NULL DEFAULT 10,
+  `created_by` VARCHAR(191) NOT NULL DEFAULT 'system',
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`code`),
+  KEY `idx_doc_cert_types_active` (`is_active`, `sort_order`, `code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_templates` (
+  `id` VARCHAR(64) NOT NULL,
+  `code` VARCHAR(64) NOT NULL,
+  `document_kind` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(191) NOT NULL,
+  `version` INT NOT NULL DEFAULT 1,
+  `orientation` VARCHAR(16) NOT NULL DEFAULT 'portrait',
+  `page_size` VARCHAR(16) NOT NULL DEFAULT 'A4',
+  `letterhead_title` VARCHAR(191) NOT NULL,
+  `letterhead_subtitle` VARCHAR(191) NOT NULL DEFAULT 'DUTA PELAJAR BERBUDAYA INDONESIA',
+  `body_template` LONGTEXT NOT NULL,
+  `footer_text` TEXT NOT NULL,
+  `placeholders_json` LONGTEXT NOT NULL,
+  `default_placement_json` LONGTEXT NOT NULL,
+  `numbering_rule` VARCHAR(191) NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_by` VARCHAR(191) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_doc_tpl_code_ver` (`code`, `version`),
+  KEY `idx_doc_templates_kind_active` (`document_kind`, `is_active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_number_sequences` (
+  `category_key` VARCHAR(64) NOT NULL,
+  `period_key` VARCHAR(32) NOT NULL,
+  `last_seq` INT NOT NULL DEFAULT 0,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`category_key`, `period_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `official_documents` (
+  `id` VARCHAR(64) NOT NULL,
+  `verification_id` VARCHAR(64) NOT NULL,
+  `document_number` VARCHAR(120) NULL,
+  `legacy_document_id` VARCHAR(64) NULL,
+  `document_kind` VARCHAR(64) NOT NULL,
+  `type_code` VARCHAR(32) NOT NULL,
+  `activity_code` VARCHAR(32) NULL,
+  `title` VARCHAR(255) NOT NULL,
+  `subject` TEXT NOT NULL,
+  `description` LONGTEXT NOT NULL,
+  `issued_date` VARCHAR(32) NOT NULL,
+  `expires_at` VARCHAR(40) NULL,
+  `issuer_user_id` VARCHAR(64) NOT NULL,
+  `issuer_name` VARCHAR(191) NOT NULL,
+  `signer_user_id` VARCHAR(64) NULL,
+  `signer_name` VARCHAR(191) NOT NULL,
+  `signer_title` VARCHAR(191) NOT NULL,
+  `unit_or_region` VARCHAR(120) NOT NULL DEFAULT 'Nasional',
+  `province_code` VARCHAR(16) NULL,
+  `recipient_name` VARCHAR(191) NOT NULL DEFAULT '',
+  `batch_code` VARCHAR(64) NOT NULL DEFAULT '',
+  `template_id` VARCHAR(64) NULL,
+  `template_version` INT NULL,
+  `batch_id` VARCHAR(64) NULL,
+  `status` VARCHAR(48) NOT NULL DEFAULT 'draft',
+  `current_version` INT NOT NULL DEFAULT 1,
+  `active_file_id` VARCHAR(64) NULL,
+  `active_file_name` VARCHAR(255) NULL,
+  `active_file_sha256` VARCHAR(128) NULL,
+  `final_file_id` VARCHAR(64) NULL,
+  `final_file_name` VARCHAR(255) NULL,
+  `final_pdf_sha256` VARCHAR(128) NULL,
+  `signature_trust_level` VARCHAR(48) NOT NULL DEFAULT 'satu_dpbi_internal_tte',
+  `signature_placement_json` LONGTEXT NOT NULL,
+  `inspection_status` VARCHAR(64) NOT NULL DEFAULT 'Memerlukan pemeriksaan manual',
+  `inspection_report_json` LONGTEXT NOT NULL,
+  `public_preview_allowed` TINYINT(1) NOT NULL DEFAULT 1,
+  `private_scope` VARCHAR(32) NOT NULL DEFAULT 'organisasi',
+  `owner_user_id` VARCHAR(64) NULL,
+  `submitted_at` VARCHAR(40) NULL,
+  `approved_by_id` VARCHAR(64) NULL,
+  `approved_by_name` VARCHAR(191) NULL,
+  `approved_at` VARCHAR(40) NULL,
+  `signed_at` VARCHAR(40) NULL,
+  `issued_at` VARCHAR(40) NULL,
+  `revoked_by_id` VARCHAR(64) NULL,
+  `revoked_by_name` VARCHAR(191) NULL,
+  `revoked_at` VARCHAR(40) NULL,
+  `revocation_reason_public` TEXT NULL,
+  `revocation_reason_internal` TEXT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_official_docs_ver_id` (`verification_id`),
+  UNIQUE KEY `uq_official_docs_number` (`document_number`),
+  KEY `idx_official_docs_status` (`status`, `created_at`),
+  KEY `idx_official_docs_kind` (`document_kind`, `issued_date`),
+  KEY `idx_official_docs_issuer` (`issuer_user_id`),
+  KEY `idx_official_docs_batch` (`batch_id`),
+  KEY `idx_official_docs_legacy` (`legacy_document_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_versions` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `version_number` INT NOT NULL,
+  `file_id` VARCHAR(64) NOT NULL,
+  `file_name` VARCHAR(255) NOT NULL,
+  `file_sha256` VARCHAR(128) NOT NULL,
+  `is_signed_final` TINYINT(1) NOT NULL DEFAULT 0,
+  `inspection_status` VARCHAR(64) NOT NULL DEFAULT 'Memerlukan pemeriksaan manual',
+  `inspection_report_json` LONGTEXT NOT NULL,
+  `change_note` TEXT NOT NULL,
+  `uploaded_by_id` VARCHAR(64) NOT NULL,
+  `uploaded_by_name` VARCHAR(191) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_doc_ver_doc_num` (`document_id`, `version_number`),
+  KEY `idx_doc_versions_doc` (`document_id`, `version_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_submissions` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `version_number` INT NOT NULL,
+  `submitted_by_id` VARCHAR(64) NOT NULL,
+  `submitted_by_name` VARCHAR(191) NOT NULL,
+  `submitted_by_role` VARCHAR(40) NOT NULL,
+  `submission_note` TEXT NOT NULL,
+  `status` VARCHAR(32) NOT NULL DEFAULT 'menunggu',
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_submissions_doc` (`document_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_approvals` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `submission_id` VARCHAR(64) NULL,
+  `batch_id` VARCHAR(64) NULL,
+  `decision` VARCHAR(32) NOT NULL,
+  `approver_user_id` VARCHAR(64) NOT NULL,
+  `approver_name` VARCHAR(191) NOT NULL,
+  `approver_role` VARCHAR(40) NOT NULL,
+  `decision_note` TEXT NOT NULL,
+  `inspected_preview` TINYINT(1) NOT NULL DEFAULT 1,
+  `idempotency_key` VARCHAR(128) NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_doc_approvals_idem` (`idempotency_key`),
+  KEY `idx_doc_approvals_doc` (`document_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_signatures` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `version_number` INT NOT NULL,
+  `signer_user_id` VARCHAR(64) NOT NULL,
+  `signer_name` VARCHAR(191) NOT NULL,
+  `signer_title` VARCHAR(191) NOT NULL,
+  `trust_level` VARCHAR(48) NOT NULL DEFAULT 'satu_dpbi_internal_tte',
+  `provider_code` VARCHAR(48) NOT NULL DEFAULT 'satu_dpbi_internal',
+  `provider_ref` VARCHAR(128) NULL,
+  `placement_json` LONGTEXT NOT NULL,
+  `document_hash_sha256` VARCHAR(128) NOT NULL,
+  `reauth_verified` TINYINT(1) NOT NULL DEFAULT 0,
+  `signed_at` VARCHAR(40) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_signatures_doc` (`document_id`, `signed_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_verifications` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `verification_id` VARCHAR(64) NOT NULL,
+  `document_number` VARCHAR(120) NULL,
+  `verify_url` TEXT NOT NULL,
+  `final_pdf_sha256` VARCHAR(128) NULL,
+  `is_public_active` TINYINT(1) NOT NULL DEFAULT 0,
+  `last_checked_at` VARCHAR(40) NULL,
+  `check_count` INT NOT NULL DEFAULT 0,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_doc_ver_doc_id` (`document_id`),
+  UNIQUE KEY `uq_doc_ver_vid` (`verification_id`),
+  KEY `idx_doc_verifications_num` (`document_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_batches` (
+  `id` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(255) NOT NULL,
+  `document_kind` VARCHAR(64) NOT NULL DEFAULT 'sertifikat',
+  `template_id` VARCHAR(64) NOT NULL,
+  `template_version` INT NOT NULL DEFAULT 1,
+  `cert_type_code` VARCHAR(16) NOT NULL DEFAULT 'PK',
+  `batch_code` VARCHAR(32) NOT NULL DEFAULT 'A1',
+  `year` INT NOT NULL,
+  `signer_user_id` VARCHAR(64) NULL,
+  `signer_name` VARCHAR(191) NOT NULL,
+  `signer_title` VARCHAR(191) NOT NULL,
+  `unit_or_region` VARCHAR(120) NOT NULL DEFAULT 'Nasional',
+  `source_file_name` VARCHAR(255) NOT NULL DEFAULT '',
+  `column_mapping_json` LONGTEXT NOT NULL,
+  `total_rows` INT NOT NULL DEFAULT 0,
+  `valid_rows` INT NOT NULL DEFAULT 0,
+  `duplicate_rows` INT NOT NULL DEFAULT 0,
+  `invalid_rows` INT NOT NULL DEFAULT 0,
+  `issued_count` INT NOT NULL DEFAULT 0,
+  `failed_count` INT NOT NULL DEFAULT 0,
+  `status` VARCHAR(48) NOT NULL DEFAULT 'draft',
+  `zip_file_id` VARCHAR(64) NULL,
+  `zip_file_name` VARCHAR(255) NULL,
+  `created_by_id` VARCHAR(64) NOT NULL,
+  `created_by_name` VARCHAR(191) NOT NULL,
+  `approved_by_id` VARCHAR(64) NULL,
+  `approved_by_name` VARCHAR(191) NULL,
+  `approved_at` VARCHAR(40) NULL,
+  `decision_note` TEXT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_batches_status` (`status`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_batch_items` (
+  `id` VARCHAR(64) NOT NULL,
+  `batch_id` VARCHAR(64) NOT NULL,
+  `row_index` INT NOT NULL,
+  `idempotency_key` VARCHAR(128) NOT NULL,
+  `recipient_name` VARCHAR(191) NOT NULL,
+  `cert_type_code` VARCHAR(16) NOT NULL,
+  `batch_code` VARCHAR(32) NOT NULL,
+  `year` INT NOT NULL,
+  `activity_name` VARCHAR(255) NOT NULL,
+  `issued_date` VARCHAR(32) NOT NULL,
+  `signer_title` VARCHAR(191) NOT NULL,
+  `notes` TEXT NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  `status` VARCHAR(32) NOT NULL DEFAULT 'menunggu',
+  `error_message` TEXT NULL,
+  `assigned_document_id` VARCHAR(64) NULL,
+  `assigned_document_number` VARCHAR(120) NULL,
+  `assigned_verification_id` VARCHAR(64) NULL,
+  `attempts` INT NOT NULL DEFAULT 0,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_doc_batch_item_idem` (`idempotency_key`),
+  KEY `idx_doc_batch_items_batch` (`batch_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_audit_logs` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NULL,
+  `batch_id` VARCHAR(64) NULL,
+  `action` VARCHAR(80) NOT NULL,
+  `from_status` VARCHAR(48) NULL,
+  `to_status` VARCHAR(48) NULL,
+  `version_number` INT NULL,
+  `actor_user_id` VARCHAR(64) NOT NULL,
+  `actor_name` VARCHAR(191) NOT NULL,
+  `actor_role` VARCHAR(40) NOT NULL,
+  `note` TEXT NOT NULL,
+  `metadata_json` LONGTEXT NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_audit_doc` (`document_id`, `created_at`),
+  KEY `idx_doc_audit_batch` (`batch_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `document_attachments` (
+  `id` VARCHAR(64) NOT NULL,
+  `document_id` VARCHAR(64) NOT NULL,
+  `file_id` VARCHAR(64) NOT NULL,
+  `file_name` VARCHAR(255) NOT NULL,
+  `mime_type` VARCHAR(120) NOT NULL,
+  `size_bytes` BIGINT NOT NULL DEFAULT 0,
+  `uploaded_by_id` VARCHAR(64) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_attachments_doc` (`document_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `notification_preferences` (
+  `user_id` VARCHAR(64) NOT NULL,
+  `email_dokumen` TINYINT(1) NOT NULL DEFAULT 1,
+  `email_proposal` TINYINT(1) NOT NULL DEFAULT 1,
+  `email_tugas` TINYINT(1) NOT NULL DEFAULT 1,
+  `email_kegiatan` TINYINT(1) NOT NULL DEFAULT 1,
+  `email_pengingat_aktif` TINYINT(1) NOT NULL DEFAULT 1,
+  `updated_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `inactive_reminder_logs` (
+  `id` VARCHAR(64) NOT NULL,
+  `user_id` VARCHAR(64) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
+  `stage_days` INT NOT NULL,
+  `login_anchor_at` VARCHAR(40) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `delivery_mode` VARCHAR(32) NOT NULL DEFAULT 'sandbox_outbox',
+  `error_message` TEXT NULL,
+  `campaign_id` VARCHAR(64) NULL,
+  `sent_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_inactive_rem_window` (`user_id`, `stage_days`, `login_anchor_at`),
+  KEY `idx_inactive_rem_user` (`user_id`, `sent_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `inactive_reminder_exclusions` (
+  `user_id` VARCHAR(64) NOT NULL,
+  `reason` TEXT NOT NULL,
+  `excluded_by_id` VARCHAR(64) NOT NULL,
+  `excluded_by_name` VARCHAR(191) NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Default Seeds for Certificate Types, Routing & System Settings (v4.4.0)
+INSERT IGNORE INTO `document_certificate_types` (`code`, `label`, `description`, `is_system`, `is_active`, `sort_order`, `created_by`, `created_at`, `updated_at`) VALUES
+('PK', 'Sertifikat Pengukuhan / Penghargaan', 'Penetapan pengukuhan atau penghargaan resmi Duta Pelajar Berbudaya Indonesia', 1, 1, 10, 'system', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+('PG', 'Sertifikat Penghargaan Khusus', 'Apresiasi khusus atas prestasi, kontribusi budaya, atau pengabdian unggul', 1, 1, 20, 'system', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+('PT', 'Sertifikat Partisipasi', 'Keikutsertaan aktif dalam seminar, lokakarya, festival, atau program resmi DPBI', 1, 1, 30, 'system', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+('KP', 'Sertifikat Kepanitiaan', 'Tugas dan kontribusi sebagai panitia pelaksana kegiatan resmi DPBI', 1, 1, 40, 'system', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+
+INSERT IGNORE INTO `support_ticket_routing` (`category`, `assignee_user_id`, `assignee_name`, `target_role`, `sla_hours`, `updated_by`, `updated_at`) VALUES
+('bug_fungsional', NULL, NULL, 'super_admin', 12, 'system', '2026-01-01T00:00:00.000Z'),
+('kesalahan_akses', NULL, NULL, 'super_admin', 8, 'system', '2026-01-01T00:00:00.000Z'),
+('data_tidak_sesuai', NULL, NULL, 'sekretariat_nasional', 24, 'system', '2026-01-01T00:00:00.000Z'),
+('kendala_unggah', NULL, NULL, 'super_admin', 12, 'system', '2026-01-01T00:00:00.000Z'),
+('kinerja_lambat', NULL, NULL, 'super_admin', 24, 'system', '2026-01-01T00:00:00.000Z'),
+('saran_perbaikan', NULL, NULL, 'sekretariat_nasional', 72, 'system', '2026-01-01T00:00:00.000Z');
+
+INSERT IGNORE INTO `system_settings` (`key`, `value`, `updated_at`) VALUES
+('duta_auto_approve', 'false', '2026-01-01T00:00:00.000Z'),
+('invite_expiry_hours', '72', '2026-01-01T00:00:00.000Z'),
+('require_sekretariat_duta_review', 'true', '2026-01-01T00:00:00.000Z'),
+('maintenance_title', 'Portal Sedang Dalam Pemeliharaan Terjadwal', '2026-01-01T00:00:00.000Z'),
+('maintenance_eta', '', '2026-01-01T00:00:00.000Z'),
+('maintenance_contact', 'sekretariat@dpbi.or.id', '2026-01-01T00:00:00.000Z'),
+('maintenance_block_public', 'false', '2026-01-01T00:00:00.000Z'),
+('otp_required', 'true', '2026-01-01T00:00:00.000Z'),
+('inactive_reminder_enabled', 'true', '2026-01-01T00:00:00.000Z'),
+('inactive_reminder_daily_limit', '50', '2026-01-01T00:00:00.000Z'),
+('doc_numbering_prefix', 'DPBI', '2026-01-01T00:00:00.000Z'),
+('official_doc_footer_text', 'Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia dengan memindai QR Code yang tersedia kemudian masukkan nomor dokumen sesuai yang tertera. Dokumen yang terdaftar dan valid akan otomatis muncul pada sistem database resmi DPBI. Segala bentuk pemalsuan, pengubahan data, maupun penggunaan tanpa izin di luar ketentuan organisasi bukan menjadi tanggung jawab Duta Pelajar Berbudaya Indonesia.', '2026-01-01T00:00:00.000Z');
+
 SET FOREIGN_KEY_CHECKS = 1;
 
 
