@@ -27,7 +27,12 @@ function useAccessibleOverlay({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+
+  onCloseRef.current = onClose;
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
 
   useEffect(() => {
     if (!open) {
@@ -42,11 +47,16 @@ function useAccessibleOverlay({
     document.body.style.overflow = 'hidden';
 
     const focusTimer = window.setTimeout(() => {
-      const focusables = getFocusableElements(containerRef.current);
+      const container = containerRef.current;
+      if (!container) return;
+      if (document.activeElement && container.contains(document.activeElement)) {
+        return;
+      }
+      const focusables = getFocusableElements(container);
       if (focusables.length > 0) {
         focusables[0].focus();
       } else {
-        containerRef.current?.focus();
+        container.focus();
       }
     }, 10);
 
@@ -54,10 +64,10 @@ function useAccessibleOverlay({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (hasUnsavedChanges) {
+        if (hasUnsavedChangesRef.current) {
           setConfirmDiscardOpen(true);
         } else {
-          onClose();
+          onCloseRef.current();
         }
         return;
       }
@@ -94,14 +104,14 @@ function useAccessibleOverlay({
         prev.focus();
       }
     };
-  }, [open, hasUnsavedChanges, onClose]);
+  }, [open]);
 
   const requestClose = () => {
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChangesRef.current) {
       setConfirmDiscardOpen(true);
       return;
     }
-    onClose();
+    onCloseRef.current();
   };
 
   return {

@@ -1,28 +1,81 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Express, Response } from 'express';
-import { getDb, nextReferenceNumber } from './db';
+import multer from 'multer';
+import { getDb, nextReferenceNumber, PRIVATE_STORAGE_DIR } from './db';
 import {
   type AuthenticatedRequest,
+  checkGenericThrottle,
   createNotificationIdempotent,
   idempotencyGuard,
+  inspectFileMagicBytes,
   requireAuth,
   requirePermission,
+  sha256,
   writeActivityTimeline,
   writeAuditLog,
 } from './security';
-import { sendTransactionalEmail } from './email';
+import { getEmailRuntimeStatus, sendTransactionalEmail } from './email';
 import { hasPermission, ROLE_LABELS } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import type {
   PersonalWorkspacePayload,
   ProcessTrackerPayload,
   ProcessTrackerStep,
+  ProfileDataPayload,
   RoleCode,
   SupportTicketCategory,
+  SupportTicketEtaSummary,
   SupportTicketPriority,
   SupportTicketStatus,
   UserPreferences,
 } from '../src/lib/types';
+
+const profileAvatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 },
+});
+
+function computeSupportEta(db: ReturnType<typeof getDb>): SupportTicketEtaSummary {
+  const rows = db
+    .prepare('SELECT created_at, first_staff_reply_at FROM support_tickets WHERE first_staff_reply_at IS NOT NULL')
+    .all() as { created_at: string; first_staff_reply_at: string }[];
+  const durationsMin: number[] = [];
+  for (const r of rows) {
+    const startMs = Date.parse(r.created_at);
+    const endMs = Date.parse(r.first_staff_reply_at);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+      durationsMin.push(Math.round((endMs - startMs) / 60000));
+    }
+  }
+  if (durationsMin.length < 2) {
+    return {
+      sampleCount: durationsMin.length,
+      medianMinutes: null,
+      avgMinutes: null,
+      label: 'Estimasi waktu respons belum tersedia',
+    };
+  }
+  durationsMin.sort((a, b) => a - b);
+  const mid = Math.floor(durationsMin.length / 2);
+  const medianMinutes =
+    durationsMin.length % 2 === 0
+      ? Math.round((durationsMin[mid - 1] + durationsMin[mid]) / 2)
+      : durationsMin[mid];
+  const avgMinutes = Math.round(durationsMin.reduce((acc, v) => acc + v, 0) / durationsMin.length);
+  const formatDuration = (mins: number) => {
+    if (mins < 60) return `±${Math.max(1, mins)} menit`;
+    const hrs = Math.round((mins / 60) * 10) / 10;
+    return `±${hrs} jam`;
+  };
+  return {
+    sampleCount: durationsMin.length,
+    medianMinutes,
+    avgMinutes,
+    label: `Rata-rata respons awal ${formatDuration(medianMinutes)} (berdasarkan ${durationsMin.length} tiket terdahulu)`,
+  };
+}
 
 const VALID_SCALES = new Set(['ringkas', 'nyaman', 'besar']);
 const VALID_START_PAGES = new Set([
@@ -994,7 +1047,10 @@ export function registerAddendumRoutes(app: Express): void {
     sql += ' ORDER BY COALESCE(last_message_at, updated_at, created_at) DESC LIMIT 100';
 
     const msgCounts = new Map<string, number>();
-    const countRows = db.prepare('SELECT ticket_id, COUNT(*) AS c FROM ticket_messages GROUP BY ticket_id').all() as {
+    const countSql = canManageAll
+      ? 'SELECT ticket_id, COUNT(*) AS c FROM ticket_messages GROUP BY ticket_id'
+      : 'SELECT ticket_id, COUNT(*) AS c FROM ticket_messages WHERE COALESCE(is_internal, 0) = 0 GROUP BY ticket_id';
+    const countRows = db.prepare(countSql).all() as {
       ticket_id: string;
       c: number;
     }[];
@@ -1028,6 +1084,11 @@ export function registerAddendumRoutes(app: Express): void {
       adminNote: canManageAll ? String(r.admin_note || '') : '',
       resolutionNote: String(r.resolution_note || ''),
       closedReason: r.closed_reason ? String(r.closed_reason) : null,
+      closeRequestedAt: r.close_requested_at ? String(r.close_requested_at) : null,
+      closeRequestedBy: r.close_requested_by ? String(r.close_requested_by) : null,
+      closeApprovedAt: r.close_approved_at ? String(r.close_approved_at) : null,
+      firstStaffReplyAt: r.first_staff_reply_at ? String(r.first_staff_reply_at) : null,
+      reopenedAt: r.reopened_at ? String(r.reopened_at) : null,
       lastMessageAt: r.last_message_at ? String(r.last_message_at) : null,
       messageCount: msgCounts.get(String(r.id)) ?? 0,
       createdAt: String(r.created_at),
@@ -1060,7 +1121,9 @@ export function registerAddendumRoutes(app: Express): void {
         }))
       : [];
 
-    res.json({ tickets, canManageAll, systemErrors, handlers, routingRules });
+    const responseEta = computeSupportEta(db);
+
+    res.json({ tickets, canManageAll, systemErrors, handlers, routingRules, responseEta });
   });
 
   app.post('/api/support-tickets', requireAuth, idempotencyGuard, async (req: AuthenticatedRequest, res: Response) => {
@@ -1183,9 +1246,10 @@ export function registerAddendumRoutes(app: Express): void {
       return;
     }
 
-    const rows = db
-      .prepare('SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC')
-      .all(id) as Record<string, unknown>[];
+    const msgSql = canManageAll
+      ? 'SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC'
+      : 'SELECT * FROM ticket_messages WHERE ticket_id = ? AND COALESCE(is_internal, 0) = 0 ORDER BY created_at ASC';
+    const rows = db.prepare(msgSql).all(id) as Record<string, unknown>[];
 
     res.json({
       messages: rows.map((m) => ({
@@ -1195,6 +1259,7 @@ export function registerAddendumRoutes(app: Express): void {
         senderName: String(m.sender_name),
         senderRole: String(m.sender_role),
         isStaff: Boolean(m.is_staff),
+        isInternal: Boolean(m.is_internal),
         message: String(m.message),
         attachmentFileId: m.attachment_file_id ? String(m.attachment_file_id) : null,
         attachmentFileName: m.attachment_file_name ? String(m.attachment_file_name) : null,
@@ -1224,21 +1289,28 @@ export function registerAddendumRoutes(app: Express): void {
     const attachmentFileId = b.attachmentFileId ? String(b.attachmentFileId).trim() : null;
     const attachmentFileName = b.attachmentFileName ? String(b.attachmentFileName).trim() : null;
     const attachmentMimeType = b.attachmentMimeType ? String(b.attachmentMimeType).trim() : null;
+    const requestedInternal = Boolean(b.isInternal);
+
+    if (requestedInternal && !canManageAll) {
+      res.status(403).json({ error: 'Hanya pengelola dukungan yang dapat menambahkan catatan internal staf.' });
+      return;
+    }
+    const isInternal = requestedInternal && canManageAll;
 
     if (!messageText && !attachmentFileId) {
       res.status(422).json({ error: 'Pesan balasan atau lampiran bukti wajib diisi.' });
       return;
     }
 
-    const isStaffReply = canManageAll && String(ticket.user_id) !== user.id;
+    const isStaffReply = canManageAll && (String(ticket.user_id) !== user.id || isInternal);
     const msgId = crypto.randomUUID();
     const now = new Date().toISOString();
 
     db.prepare(
       `INSERT INTO ticket_messages (
-        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, message,
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message,
         attachment_file_id, attachment_file_name, attachment_mime_type, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       msgId,
       id,
@@ -1246,6 +1318,7 @@ export function registerAddendumRoutes(app: Express): void {
       user.fullName,
       ROLE_LABELS[user.role] ?? user.role,
       isStaffReply ? 1 : 0,
+      isInternal ? 1 : 0,
       messageText.slice(0, 2500),
       attachmentFileId,
       attachmentFileName,
@@ -1253,41 +1326,287 @@ export function registerAddendumRoutes(app: Express): void {
       now
     );
 
+    // Clear active typing record for sender
+    db.prepare('DELETE FROM support_ticket_typing WHERE ticket_id = ? AND user_id = ?').run(id, user.id);
+
     const currentStatus = String(ticket.status);
     let nextStatus = currentStatus;
-    if (!['selesai', 'ditutup', 'ditolak'].includes(currentStatus)) {
+    if (!isInternal && !['selesai', 'ditutup', 'ditolak'].includes(currentStatus)) {
       nextStatus = isStaffReply ? 'menunggu_informasi_pengguna' : 'menunggu_tindak_lanjut';
     }
 
-    db.prepare('UPDATE support_tickets SET status = ?, last_message_at = ?, updated_at = ? WHERE id = ?').run(
-      nextStatus,
-      now,
-      now,
-      id
-    );
+    if (isInternal) {
+      db.prepare('UPDATE support_tickets SET updated_at = ? WHERE id = ?').run(now, id);
+    } else if (isStaffReply && !ticket.first_staff_reply_at) {
+      db.prepare(
+        'UPDATE support_tickets SET status = ?, last_message_at = ?, first_staff_reply_at = ?, updated_at = ? WHERE id = ?'
+      ).run(nextStatus, now, now, now, id);
+    } else {
+      db.prepare('UPDATE support_tickets SET status = ?, last_message_at = ?, updated_at = ? WHERE id = ?').run(
+        nextStatus,
+        now,
+        now,
+        id
+      );
+    }
 
-    if (isStaffReply) {
-      createNotificationIdempotent(db, {
+    if (!isInternal) {
+      if (isStaffReply) {
+        createNotificationIdempotent(db, {
+          userId: String(ticket.user_id),
+          title: `Balasan Tim pada Tiket ${String(ticket.ticket_number)}`,
+          message: messageText ? messageText.slice(0, 140) : 'Tim dukungan melampirkan pembaruan bukti.',
+          category: 'Dukungan',
+          targetPath: '/kendala',
+          eventKey: `ticket-reply:${msgId}`,
+        });
+      } else if (ticket.assigned_to_id) {
+        createNotificationIdempotent(db, {
+          userId: String(ticket.assigned_to_id),
+          title: `Pelapor Membalas Tiket ${String(ticket.ticket_number)}`,
+          message: messageText ? messageText.slice(0, 140) : 'Pelapor mengunggah lampiran tambahan.',
+          category: 'Dukungan',
+          targetPath: '/kendala',
+          eventKey: `ticket-reply:${msgId}`,
+        });
+      }
+    }
+
+    writeAuditLog(
+      db,
+      user,
+      isInternal ? 'ADD_SUPPORT_INTERNAL_NOTE' : 'REPLY_SUPPORT_TICKET',
+      'support_ticket',
+      String(ticket.ticket_number),
+      'berhasil',
+      isInternal ? 'Catatan Internal Staf' : isStaffReply ? 'Balasan Pengelola' : 'Balasan Pelapor'
+    );
+    res.status(201).json({
+      ok: true,
+      id: msgId,
+      status: nextStatus,
+      nextStatus,
+      isStaff: isStaffReply,
+      isInternal,
+      createdAt: now,
+    });
+  });
+
+  app.get('/api/support-tickets/:id/typing', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT user_id FROM support_tickets WHERE id = ?').get(id) as { user_id: string } | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    if (!canManageAll && String(ticket.user_id) !== user.id) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    const cutoffIso = new Date(Date.now() - 6000).toISOString();
+    db.prepare('DELETE FROM support_ticket_typing WHERE updated_at < ?').run(cutoffIso);
+    const rows = db
+      .prepare('SELECT user_id, user_name, user_role, updated_at FROM support_ticket_typing WHERE ticket_id = ? AND user_id != ? AND updated_at >= ?')
+      .all(id, user.id, cutoffIso) as Record<string, unknown>[];
+    res.json({
+      activeTypers: rows.map((r) => ({
+        userId: String(r.user_id),
+        userName: String(r.user_name),
+        userRole: String(r.user_role),
+        updatedAt: String(r.updated_at),
+      })),
+    });
+  });
+
+  app.post('/api/support-tickets/:id/typing', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT user_id FROM support_tickets WHERE id = ?').get(id) as { user_id: string } | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    if (!canManageAll && String(ticket.user_id) !== user.id) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    const cutoffIso = new Date(Date.now() - 6000).toISOString();
+    db.prepare('DELETE FROM support_ticket_typing WHERE updated_at < ?').run(cutoffIso);
+    if (req.body?.isTyping === false) {
+      db.prepare('DELETE FROM support_ticket_typing WHERE ticket_id = ? AND user_id = ?').run(id, user.id);
+    } else {
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO support_ticket_typing (ticket_id, user_id, user_name, user_role, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(ticket_id, user_id) DO UPDATE SET
+           user_name = excluded.user_name,
+           user_role = excluded.user_role,
+           updated_at = excluded.updated_at`
+      ).run(id, user.id, user.fullName, ROLE_LABELS[user.role] ?? user.role, now);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/support-tickets/:id/request-close', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    if (!canManageAll) {
+      res.status(403).json({ error: 'Hanya pengelola dukungan yang dapat mengajukan penutupan tiket.' });
+      return;
+    }
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? '').trim();
+    if (note.length < 5) {
+      res.status(422).json({ error: 'Catatan penyelesaian minimal 5 karakter wajib diisi sebelum mengajukan penutupan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE support_tickets SET
+         status = 'menunggu_informasi_pengguna',
+         resolution_note = ?,
+         close_requested_at = ?,
+         close_requested_by = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(note, now, user.fullName, now, id);
+
+    createNotificationIdempotent(db, {
+      userId: String(ticket.user_id),
+      title: `Konfirmasi Penutupan Tiket ${String(ticket.ticket_number)}`,
+      message: `${user.fullName} menandai tiket siap ditutup. Mohon tinjau catatan solusi dan konfirmasi penutupan.`,
+      category: 'Dukungan',
+      targetPath: '/kendala',
+      eventKey: `ticket-req-close:${id}:${now}`,
+    });
+    writeAuditLog(db, user, 'REQUEST_CLOSE_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', note.slice(0, 100));
+    res.json({ ok: true, status: 'menunggu_informasi_pengguna', closeRequestedAt: now, closeRequestedBy: user.fullName });
+  });
+
+  app.post('/api/support-tickets/:id/approve-close', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const isReporter = String(ticket.user_id) === user.id;
+    const isSeniorAdmin = ['super_admin', 'wakil_super_admin'].includes(user.role);
+    if (!isReporter && !isSeniorAdmin) {
+      res.status(403).json({ error: 'Penutupan tiket hanya dapat disetujui oleh pelapor atau Super Admin / Wakil Super Admin.' });
+      return;
+    }
+    const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? 'Kendala terkonfirmasi selesai oleh pelapor.').trim();
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE support_tickets SET
+         status = 'ditutup',
+         resolution_note = ?,
+         close_approved_at = ?,
+         resolved_at = COALESCE(resolved_at, ?),
+         closed_reason = COALESCE(closed_reason, ?),
+         updated_at = ?
+       WHERE id = ?`
+    ).run(note, now, now, `Disetujui oleh ${user.fullName}`, now, id);
+
+    const reporter = db.prepare('SELECT email, full_name, role, province_code FROM users WHERE id = ?').get(String(ticket.user_id)) as
+      | { email: string; full_name: string; role: string; province_code: string | null }
+      | undefined;
+    if (reporter?.email) {
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+      await sendTransactionalEmail(db, {
+        templateCode: 'laporan_kendala_selesai',
+        toEmail: reporter.email,
+        toName: reporter.full_name,
         userId: String(ticket.user_id),
-        title: `Balasan Tim pada Tiket ${String(ticket.ticket_number)}`,
-        message: messageText ? messageText.slice(0, 140) : 'Tim dukungan melampirkan pembaruan bukti.',
-        category: 'Dukungan',
-        targetPath: '/kendala',
-        eventKey: `ticket-reply:${msgId}`,
-      });
-    } else if (ticket.assigned_to_id) {
-      createNotificationIdempotent(db, {
-        userId: String(ticket.assigned_to_id),
-        title: `Pelapor Membalas Tiket ${String(ticket.ticket_number)}`,
-        message: messageText ? messageText.slice(0, 140) : 'Pelapor mengunggah lampiran tambahan.',
-        category: 'Dukungan',
-        targetPath: '/kendala',
-        eventKey: `ticket-reply:${msgId}`,
+        role: ROLE_LABELS[reporter.role as RoleCode] ?? reporter.role,
+        provinsi: reporter.province_code ? PROVINCE_BY_CODE.get(reporter.province_code)?.name ?? 'Nasional' : 'Nasional',
+        referenceCode: String(ticket.ticket_number),
+        catatanPemeriksa: note,
+        tautan: `${appUrl}/kendala`,
+        fallbackSubject: `[SATU DPBI] Tiket Kendala ${String(ticket.ticket_number)} Resmi Ditutup`,
+        fallbackBody: `Yth. ${reporter.full_name},\n\nTiket kendala ${String(ticket.ticket_number)} telah resmi ditutup.\nCatatan Penyelesaian: ${note}`,
+        actorId: user.id,
+        actorName: user.fullName,
       });
     }
 
-    writeAuditLog(db, user, 'REPLY_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', isStaffReply ? 'Balasan Pengelola' : 'Balasan Pelapor');
-    res.status(201).json({ ok: true, id: msgId, status: nextStatus, isStaff: isStaffReply, createdAt: now });
+    writeAuditLog(db, user, 'APPROVE_CLOSE_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', `Ditutup oleh ${user.fullName}`);
+    res.json({ ok: true, status: 'ditutup', closeApprovedAt: now });
+  });
+
+  app.post('/api/support-tickets/:id/reopen', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    if (!canManageAll && String(ticket.user_id) !== user.id) {
+      res.status(403).json({ error: 'Anda tidak berwenang membuka kembali tiket ini.' });
+      return;
+    }
+    const reason = String(req.body?.reason || '').trim();
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE support_tickets SET
+         status = 'ditangani',
+         close_requested_at = NULL,
+         close_requested_by = NULL,
+         close_approved_at = NULL,
+         resolved_at = NULL,
+         reopened_at = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(now, now, id);
+
+    if (reason) {
+      db.prepare(
+        `INSERT INTO ticket_messages (
+          id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        id,
+        user.id,
+        user.fullName,
+        ROLE_LABELS[user.role] ?? user.role,
+        canManageAll && String(ticket.user_id) !== user.id ? 1 : 0,
+        `[Tiket Dibuka Kembali] ${reason.slice(0, 500)}`,
+        now
+      );
+    }
+
+    if (ticket.assigned_to_id && String(ticket.assigned_to_id) !== user.id) {
+      createNotificationIdempotent(db, {
+        userId: String(ticket.assigned_to_id),
+        title: `Tiket ${String(ticket.ticket_number)} Dibuka Kembali`,
+        message: reason ? reason.slice(0, 140) : `${user.fullName} meminta peninjauan lanjutan.`,
+        category: 'Dukungan',
+        targetPath: '/kendala',
+        eventKey: `ticket-reopen:${id}:${now}`,
+      });
+    }
+
+    writeAuditLog(db, user, 'REOPEN_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', reason || 'Dibuka kembali');
+    res.json({ ok: true, status: 'ditangani', reopenedAt: now });
   });
 
   app.patch('/api/support-tickets/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -1416,5 +1735,400 @@ export function registerAddendumRoutes(app: Express): void {
 
     writeAuditLog(db, user, 'UPDATE_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', `Status: ${nextStatus} · Prioritas: ${nextPriority}`);
     res.json({ ok: true, status: nextStatus, priority: nextPriority });
+  });
+
+  // ==================== 6. DEDICATED PROFILE (/profil & /api/profile) ====================
+  app.get('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const auth = req.authUser!;
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(auth.id) as Record<string, unknown> | undefined;
+    if (!userRow) {
+      res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+      return;
+    }
+
+    const persRow = userRow.personnel_id
+      ? (db.prepare('SELECT * FROM personnel WHERE id = ?').get(String(userRow.personnel_id)) as Record<string, unknown> | undefined)
+      : (db.prepare('SELECT * FROM personnel WHERE user_id = ? LIMIT 1').get(auth.id) as Record<string, unknown> | undefined);
+
+    const effectiveBatchId = (persRow?.batch_id || userRow.batch_id) ? String(persRow?.batch_id || userRow.batch_id) : null;
+    const batchRow = effectiveBatchId
+      ? (db.prepare('SELECT name FROM batches WHERE id = ?').get(effectiveBatchId) as { name?: string } | undefined)
+      : undefined;
+
+    const prefRow = db.prepare('SELECT * FROM user_preferences WHERE user_id = ?').get(auth.id) as Record<string, unknown> | undefined;
+    const notifRow = db.prepare('SELECT * FROM notification_preferences WHERE user_id = ?').get(auth.id) as Record<string, unknown> | undefined;
+    const prefs = parsePreferencesRow(prefRow, notifRow);
+
+    const avatarFileId = (userRow.avatar_file_id || persRow?.avatar_file_id)
+      ? String(userRow.avatar_file_id || persRow?.avatar_file_id)
+      : null;
+
+    const corrRows = db
+      .prepare(
+        `SELECT r.*, p.full_name AS personnel_name
+         FROM data_correction_requests r
+         LEFT JOIN personnel p ON p.id = r.personnel_id
+         WHERE r.requester_user_id = ? OR (? != '' AND r.personnel_id = ?)
+         ORDER BY r.created_at DESC LIMIT 20`
+      )
+      .all(auth.id, persRow ? String(persRow.id) : '', persRow ? String(persRow.id) : '') as Record<string, unknown>[];
+
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(auth.role);
+    const provCode = userRow.province_code ? String(userRow.province_code) : null;
+
+    const payload: ProfileDataPayload = {
+      user: {
+        id: String(userRow.id),
+        email: String(userRow.email),
+        pendingEmail: userRow.pending_email ? String(userRow.pending_email) : null,
+        emailChangeExpiresAt: userRow.email_change_expires_at ? String(userRow.email_change_expires_at) : null,
+        fullName: String(userRow.full_name),
+        role: auth.role,
+        roleLabel: ROLE_LABELS[auth.role] ?? auth.role,
+        bidang: userRow.bidang ? String(userRow.bidang) : null,
+        provinceCode: provCode,
+        provinceName: provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : null,
+        batchId: effectiveBatchId,
+        batchName: batchRow?.name ?? null,
+        personnelId: persRow ? String(persRow.id) : (userRow.personnel_id ? String(userRow.personnel_id) : null),
+        accountStatus: String(userRow.account_status),
+        avatarFileId,
+        avatarUrl: avatarFileId ? `/api/files/${avatarFileId}/preview` : null,
+        lastLoginAt: userRow.last_login_at ? String(userRow.last_login_at) : null,
+        createdAt: String(userRow.created_at),
+      },
+      personnel: persRow
+        ? {
+            id: String(persRow.id),
+            memberNumber: String(persRow.member_number || ''),
+            referenceNumber: String(persRow.reference_number || ''),
+            fullName: String(persRow.full_name || ''),
+            nickname: String(persRow.nickname || ''),
+            email: String(persRow.email || ''),
+            phone: String(persRow.phone || ''),
+            altContact: String(persRow.alt_phone || persRow.alt_contact || ''),
+            nik: String(persRow.nik || ''),
+            provinceCode: String(persRow.province_code || ''),
+            provinceName: PROVINCE_BY_CODE.get(String(persRow.province_code || ''))?.name ?? String(persRow.province_code || ''),
+            regency: String(persRow.regency || ''),
+            district: String(persRow.district || ''),
+            schoolName: String(persRow.school_name || ''),
+            batchId: String(persRow.batch_id || ''),
+            batchName: batchRow?.name ?? null,
+            positionTitle: String(persRow.position_title || ''),
+            bidang: String(persRow.bidang || ''),
+            roleCode: String(persRow.role_code || auth.role) as RoleCode,
+            verificationStatus: String(persRow.verification_status || 'menunggu_verifikasi'),
+            culturalInterests: String(persRow.cultural_interests || ''),
+            activityInterests: String(persRow.activity_interests || ''),
+            orgExperience: String(persRow.org_experience || ''),
+            skills: String(persRow.skills || ''),
+            identityLocked: Number(persRow.identity_locked ?? 1) === 1,
+          }
+        : null,
+      selfEditableFields: isNationalAdmin
+        ? ['fullName', 'nickname', 'phone', 'altContact', 'skills', 'culturalInterests', 'activityInterests', 'orgExperience', 'avatar', 'notificationPrefs']
+        : ['nickname', 'phone', 'altContact', 'skills', 'culturalInterests', 'activityInterests', 'orgExperience', 'avatar', 'notificationPrefs'],
+      lockedIdentityFields: isNationalAdmin
+        ? ['memberNumber', 'nik', 'provinceCode', 'roleCode', 'batchId', 'email']
+        : ['fullName', 'memberNumber', 'nik', 'provinceCode', 'roleCode', 'batchId', 'schoolName', 'email'],
+      notificationPrefs: prefs.notificationPrefs,
+      correctionRequests: corrRows.map((r) => ({
+        id: String(r.id),
+        personnelId: String(r.personnel_id),
+        personnelName: r.personnel_name ? String(r.personnel_name) : String(userRow.full_name),
+        requesterUserId: String(r.requester_user_id),
+        requesterName: String(r.requester_name),
+        fieldName: String(r.field_name),
+        currentValue: String(r.current_value),
+        requestedValue: String(r.requested_value),
+        reason: String(r.reason),
+        evidenceFileId: r.evidence_file_id ? String(r.evidence_file_id) : null,
+        status: String(r.status) as 'menunggu' | 'disetujui' | 'ditolak',
+        decidedBy: r.decided_by ? String(r.decided_by) : null,
+        decisionNote: r.decision_note ? String(r.decision_note) : null,
+        decidedAt: r.decided_at ? String(r.decided_at) : null,
+        createdAt: String(r.created_at),
+      })),
+    };
+
+    res.json(payload);
+  });
+
+  app.patch('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const b = req.body ?? {};
+    const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    const now = new Date().toISOString();
+
+    if (b.fullName !== undefined && String(b.fullName).trim() !== user.fullName) {
+      if (!isNationalAdmin) {
+        res.status(403).json({
+          error: 'Nama lengkap resmi terkunci. Ajukan Permintaan Koreksi Data untuk memperbarui nama inti.',
+          code: 403,
+        });
+        return;
+      }
+      const cleanName = String(b.fullName).trim().slice(0, 140);
+      if (cleanName.length < 3) {
+        res.status(422).json({ error: 'Nama lengkap minimal 3 karakter.' });
+        return;
+      }
+      db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(cleanName, user.id);
+      if (user.personnelId) {
+        db.prepare('UPDATE personnel SET full_name = ?, updated_at = ? WHERE id = ?').run(cleanName, now, user.personnelId);
+      }
+    }
+
+    const persRow = user.personnelId
+      ? (db.prepare('SELECT id FROM personnel WHERE id = ?').get(user.personnelId) as { id: string } | undefined)
+      : (db.prepare('SELECT id FROM personnel WHERE user_id = ? LIMIT 1').get(user.id) as { id: string } | undefined);
+
+    if (persRow) {
+      db.prepare(
+        `UPDATE personnel SET
+           nickname = COALESCE(?, nickname),
+           phone = COALESCE(?, phone),
+           alt_contact = COALESCE(?, alt_contact),
+           alt_phone = COALESCE(?, alt_phone),
+           skills = COALESCE(?, skills),
+           cultural_interests = COALESCE(?, cultural_interests),
+           activity_interests = COALESCE(?, activity_interests),
+           org_experience = COALESCE(?, org_experience),
+           updated_at = ?
+         WHERE id = ?`
+      ).run(
+        b.nickname !== undefined ? String(b.nickname).trim().slice(0, 80) : null,
+        b.phone !== undefined ? String(b.phone).trim().slice(0, 40) : null,
+        b.altContact !== undefined ? String(b.altContact).trim().slice(0, 120) : null,
+        b.altContact !== undefined ? String(b.altContact).trim().slice(0, 120) : null,
+        b.skills !== undefined ? String(b.skills).trim().slice(0, 1000) : null,
+        b.culturalInterests !== undefined ? String(b.culturalInterests).trim().slice(0, 1000) : null,
+        b.activityInterests !== undefined ? String(b.activityInterests).trim().slice(0, 1000) : null,
+        b.orgExperience !== undefined ? String(b.orgExperience).trim().slice(0, 1500) : null,
+        now,
+        persRow.id
+      );
+    }
+
+    if (b.notificationPrefs && typeof b.notificationPrefs === 'object') {
+      const np = b.notificationPrefs as Record<string, unknown>;
+      const notifJson = JSON.stringify({
+        emailDokumen: np.emailDokumen !== false,
+        emailProposal: np.emailProposal !== false,
+        emailTugas: np.emailTugas !== false,
+        emailKegiatan: np.emailKegiatan !== false,
+        emailPengingatAktif: np.emailPengingatAktif !== false,
+        pengingatSesi: np.pengingatSesi !== false,
+      });
+      db.prepare('UPDATE users SET notification_prefs_json = ? WHERE id = ?').run(notifJson, user.id);
+      db.prepare(
+        `INSERT INTO user_preferences (user_id, notification_prefs_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET notification_prefs_json = excluded.notification_prefs_json, updated_at = excluded.updated_at`
+      ).run(user.id, notifJson, now);
+      db.prepare(
+        `INSERT INTO notification_preferences (user_id, email_dokumen, email_proposal, email_tugas, email_kegiatan, email_pengingat_aktif, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           email_dokumen = excluded.email_dokumen,
+           email_proposal = excluded.email_proposal,
+           email_tugas = excluded.email_tugas,
+           email_kegiatan = excluded.email_kegiatan,
+           email_pengingat_aktif = excluded.email_pengingat_aktif,
+           updated_at = excluded.updated_at`
+      ).run(
+        user.id,
+        np.emailDokumen !== false ? 1 : 0,
+        np.emailProposal !== false ? 1 : 0,
+        np.emailTugas !== false ? 1 : 0,
+        np.emailKegiatan !== false ? 1 : 0,
+        np.emailPengingatAktif !== false ? 1 : 0,
+        now
+      );
+    }
+
+    writeAuditLog(db, user, 'UPDATE_PROFILE', 'user', user.id, 'berhasil', 'Pembaruan profil mandiri');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/profile/avatar', requireAuth, profileAvatarUpload.single('file'), (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const file = req.file;
+    if (!file) {
+      res.status(422).json({ error: 'Berkas foto profil wajib diunggah.' });
+      return;
+    }
+    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {});
+    if (!check.valid || !check.detectedMime.startsWith('image/')) {
+      res.status(422).json({ error: 'Foto profil harus berupa gambar valid (PNG, JPG, atau WebP).' });
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      res.status(422).json({ error: 'Ukuran foto profil maksimal 2 MB.' });
+      return;
+    }
+
+    const db = getDb();
+    const checksum = sha256(file.buffer);
+    const now = new Date().toISOString();
+    const existing = db
+      .prepare('SELECT id FROM stored_files WHERE checksum_sha256 = ?')
+      .get(checksum) as { id: string } | undefined;
+
+    let fileId: string;
+    if (existing) {
+      fileId = existing.id;
+    } else {
+      fileId = crypto.randomUUID();
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '') || '.jpg';
+      const storedName = `${fileId}${ext}`;
+      fs.writeFileSync(path.join(PRIVATE_STORAGE_DIR, storedName), file.buffer);
+      db.prepare(
+        `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'profile_avatar', ?, 0, ?)`
+      ).run(fileId, file.originalname, storedName, check.detectedMime, file.size, checksum, user.id, now);
+    }
+
+    db.prepare(
+      `INSERT OR IGNORE INTO file_access_grants (id, file_id, user_id, province_code, module, created_at)
+       VALUES (?, ?, ?, ?, 'profile_avatar', ?)`
+    ).run(crypto.randomUUID(), fileId, user.id, user.provinceCode, now);
+
+    db.prepare('UPDATE users SET avatar_file_id = ? WHERE id = ?').run(fileId, user.id);
+    if (user.personnelId) {
+      db.prepare('UPDATE personnel SET avatar_file_id = ?, updated_at = ? WHERE id = ?').run(fileId, now, user.personnelId);
+    }
+
+    writeAuditLog(db, user, 'UPLOAD_PROFILE_AVATAR', 'user', user.id, 'berhasil', file.originalname);
+    res.status(201).json({ ok: true, avatarFileId: fileId, avatarUrl: `/api/files/${fileId}/preview` });
+  });
+
+  app.delete('/api/profile/avatar', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const now = new Date().toISOString();
+    db.prepare('UPDATE users SET avatar_file_id = NULL WHERE id = ?').run(user.id);
+    if (user.personnelId) {
+      db.prepare('UPDATE personnel SET avatar_file_id = NULL, updated_at = ? WHERE id = ?').run(now, user.personnelId);
+    }
+    writeAuditLog(db, user, 'DELETE_PROFILE_AVATAR', 'user', user.id, 'berhasil', 'Foto profil dihapus');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/profile/request-email-change', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const throttle = checkGenericThrottle(`email-change:${user.id}`, 5, 15 * 60_000);
+    if (!throttle.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak permintaan perubahan email. Coba lagi dalam ${throttle.retryAfterSec} detik.`,
+        retryAfterSec: throttle.retryAfterSec,
+      });
+      return;
+    }
+
+    const newEmail = String(req.body?.newEmail || '').trim().toLowerCase();
+    if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      res.status(422).json({ error: 'Masukkan alamat email baru yang valid.' });
+      return;
+    }
+    if (newEmail === user.email.toLowerCase()) {
+      res.status(422).json({ error: 'Alamat email baru sama dengan email akun Anda saat ini.' });
+      return;
+    }
+    const taken = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?').get(newEmail, user.id);
+    if (taken) {
+      res.status(409).json({ error: 'Alamat email tersebut sudah terdaftar pada akun lain.' });
+      return;
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    db.prepare(
+      'UPDATE users SET pending_email = ?, email_change_token_hash = ?, email_change_expires_at = ? WHERE id = ?'
+    ).run(newEmail, sha256(otpCode), expiresAt, user.id);
+
+    const runtime = getEmailRuntimeStatus();
+    await sendTransactionalEmail(db, {
+      templateCode: 'otp_masuk_portal',
+      toEmail: newEmail,
+      toName: user.fullName,
+      userId: user.id,
+      role: user.roleLabel,
+      provinsi: user.provinceName || 'Nasional',
+      kodeOtp: otpCode,
+      fallbackSubject: `[SATU DPBI] Kode Verifikasi Perubahan Email (${otpCode})`,
+      fallbackBody: `Yth. ${user.fullName},\n\nGunakan kode verifikasi berikut untuk mengonfirmasi perubahan email akun SATU DPBI Anda ke ${newEmail}:\n\nKode OTP: ${otpCode}\nBerlaku hingga 15 menit.`,
+      actorId: user.id,
+      actorName: user.fullName,
+    });
+
+    writeAuditLog(db, user, 'REQUEST_EMAIL_CHANGE', 'user', user.id, 'berhasil', `Menunggu verifikasi ke ${newEmail}`);
+    res.json({
+      ok: true,
+      pendingEmail: newEmail,
+      expiresAt,
+      deliveryMode: runtime.deliveryMode,
+      sandboxOtpPreview: runtime.deliveryMode === 'sandbox_outbox' ? otpCode : undefined,
+    });
+  });
+
+  app.post('/api/profile/verify-email-change', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const code = String(req.body?.code || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) {
+      res.status(422).json({ error: 'Masukkan 6 digit kode verifikasi OTP yang dikirim ke email baru.' });
+      return;
+    }
+    const row = db
+      .prepare('SELECT pending_email, email_change_token_hash, email_change_expires_at FROM users WHERE id = ?')
+      .get(user.id) as { pending_email: string | null; email_change_token_hash: string | null; email_change_expires_at: string | null } | undefined;
+
+    if (!row?.pending_email || !row.email_change_token_hash || !row.email_change_expires_at) {
+      res.status(409).json({ error: 'Tidak ada permintaan perubahan email yang sedang menunggu verifikasi.' });
+      return;
+    }
+    if (Date.parse(row.email_change_expires_at) < Date.now()) {
+      db.prepare('UPDATE users SET pending_email = NULL, email_change_token_hash = NULL, email_change_expires_at = NULL WHERE id = ?').run(user.id);
+      res.status(410).json({ error: 'Kode verifikasi perubahan email telah kedaluwarsa. Ajukan ulang perubahan email.' });
+      return;
+    }
+    const expectedBuf = Buffer.from(row.email_change_token_hash, 'utf8');
+    const actualBuf = Buffer.from(sha256(code), 'utf8');
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+      res.status(401).json({ error: 'Kode verifikasi perubahan email tidak sesuai.' });
+      return;
+    }
+
+    const nextEmail = row.pending_email.toLowerCase();
+    const now = new Date().toISOString();
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      const taken = db.prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?').get(nextEmail, user.id);
+      if (taken) {
+        db.exec('ROLLBACK;');
+        res.status(409).json({ error: 'Alamat email baru sudah digunakan oleh akun lain.' });
+        return;
+      }
+      db.prepare(
+        'UPDATE users SET email = ?, pending_email = NULL, email_change_token_hash = NULL, email_change_expires_at = NULL WHERE id = ?'
+      ).run(nextEmail, user.id);
+      if (user.personnelId) {
+        db.prepare('UPDATE personnel SET email = ?, updated_at = ? WHERE id = ?').run(nextEmail, now, user.personnelId);
+      }
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(user.id, req.sessionId || '');
+      db.exec('COMMIT;');
+    } catch {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: 'Gagal menyelesaikan verifikasi perubahan email.' });
+      return;
+    }
+
+    writeAuditLog(db, user, 'VERIFY_EMAIL_CHANGE', 'user', user.id, 'berhasil', `Email diubah menjadi ${nextEmail}`);
+    res.json({ ok: true, email: nextEmail });
   });
 }

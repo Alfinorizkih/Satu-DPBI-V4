@@ -42,6 +42,7 @@ const EmailCenterPage = lazy(() => import('./pages/EmailCenterPage').then((m) =>
 const ProgramsPage = lazy(() => import('./pages/ProgramsAndCorrespondencePages').then((m) => ({ default: m.ProgramsPage })));
 const CorrespondencePage = lazy(() => import('./pages/ProgramsAndCorrespondencePages').then((m) => ({ default: m.CorrespondencePage })));
 const BerandaPage = lazy(() => import('./pages/BerandaPage').then((m) => ({ default: m.BerandaPage })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const SupportCenterPage = lazy(() => import('./pages/SupportCenterPage').then((m) => ({ default: m.SupportCenterPage })));
 
 class AppErrorBoundary extends React.Component<
@@ -130,6 +131,8 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <CorrespondencePage />;
     case 'system':
       return <SystemAdminPage initialTab={route.initialTab} />;
+    case 'profile':
+      return <ProfilePage />;
     case 'settings':
       return <SettingsPage initialTab={route.initialTab} />;
     case 'help':
@@ -158,8 +161,18 @@ function AppRouter() {
     maintenanceMode,
     maintenanceTitle,
     maintenanceMessage,
+    maintenanceDescription,
     maintenanceEta,
     maintenanceContact,
+    maintenancePhone,
+    maintenanceInfoUrl,
+    maintenanceLogoUrl,
+    maintenanceIllustration,
+    maintenanceTheme,
+    maintenanceScheduleStart,
+    maintenanceScheduleEnd,
+    maintenanceScopeMode,
+    maintenanceBlockedTargets,
     maintenanceBlockPublic,
     logout,
     refreshSystemMeta,
@@ -275,6 +288,28 @@ function AppRouter() {
     normalizedPath !== '/reset-password' &&
     normalizedPath !== '/reset-sandi';
 
+  const maintenanceScheduleLabel =
+    maintenanceScheduleStart || maintenanceScheduleEnd
+      ? `${maintenanceScheduleStart || 'Sekarang'} — ${maintenanceScheduleEnd || 'Hingga Pemberitahuan Berikutnya'}`
+      : undefined;
+
+  const isMaintenancePathBlockedClient = (() => {
+    if (!maintenanceMode) return false;
+    if (maintenanceScopeMode === 'public_only') {
+      return isPublicInfoRoute;
+    }
+    if (maintenanceScopeMode === 'specific_pages' || maintenanceScopeMode === 'specific_modules') {
+      if (maintenanceBlockedTargets.length === 0) return false;
+      const cleanRoute = normalizedPath.toLowerCase();
+      return maintenanceBlockedTargets.some((t) => {
+        const cleanT = t.trim().toLowerCase().replace(/^\/+/, '');
+        if (!cleanT) return false;
+        return cleanRoute === `/${cleanT}` || cleanRoute.startsWith(`/${cleanT}/`) || cleanRoute.includes(cleanT);
+      });
+    }
+    return !(!maintenanceBlockPublic && isPublicInfoRoute);
+  })();
+
   if (maintenanceMode && (!user || user.role !== 'super_admin')) {
     if (isAdminAccessPath) {
       if (!user) {
@@ -290,7 +325,7 @@ function AppRouter() {
         />
       );
     }
-    if (!(!maintenanceBlockPublic && isPublicInfoRoute)) {
+    if (isMaintenancePathBlockedClient) {
       return (
         <ErrorView
           code={503}
@@ -299,10 +334,16 @@ function AppRouter() {
             maintenanceMessage ||
             'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal untuk meningkatkan keandalan layanan nasional. Seluruh data tersimpan dengan aman.'
           }
+          description={maintenanceDescription || undefined}
           eta={maintenanceEta?.trim() ? maintenanceEta.trim() : undefined}
           contact={maintenanceContact?.trim() ? maintenanceContact.trim() : undefined}
-          loginLabel="Masuk Pengelola (/admin-access)"
-          onLogin={() => navigate('/admin-access')}
+          phone={maintenancePhone?.trim() ? maintenancePhone.trim() : undefined}
+          infoUrl={maintenanceInfoUrl?.trim() ? maintenanceInfoUrl.trim() : undefined}
+          logoUrl={maintenanceLogoUrl?.trim() ? maintenanceLogoUrl.trim() : undefined}
+          illustration={maintenanceIllustration || undefined}
+          maintenanceTheme={maintenanceTheme || undefined}
+          scheduleWindow={maintenanceScheduleLabel}
+          hideRecoveryHint
           onRetry={async () => {
             await refreshSystemMeta();
             window.location.reload();
@@ -322,14 +363,20 @@ function AppRouter() {
           maintenanceMessage ||
           'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal untuk meningkatkan keandalan layanan nasional. Seluruh data tersimpan dengan aman.'
         }
+        description={maintenanceDescription || undefined}
         eta={maintenanceEta || undefined}
         contact={maintenanceContact || undefined}
+        phone={maintenancePhone || undefined}
+        infoUrl={maintenanceInfoUrl || undefined}
+        logoUrl={maintenanceLogoUrl || undefined}
+        illustration={maintenanceIllustration || undefined}
+        maintenanceTheme={maintenanceTheme || undefined}
+        scheduleWindow={maintenanceScheduleLabel}
+        hideRecoveryHint
         onRetry={async () => {
           await refreshSystemMeta();
           window.location.reload();
         }}
-        onLogin={!user ? () => navigate('/login') : undefined}
-        loginLabel="Masuk Pengelola (Super Admin)"
         onBack={() => navigate(user ? '/dashboard' : '/')}
       />
     );
@@ -488,7 +535,8 @@ function AppRouter() {
         <ErrorView
           code={403}
           title="Akses Khusus Super Admin (403)"
-          message="Portal akses khusus /admin-access hanya diperuntukkan bagi akun Super Admin."
+          message="Portal akses khusus ini hanya diperuntukkan bagi akun Super Admin."
+          hideRecoveryHint
           onBack={() => navigate('/beranda')}
         />
       </AppShell>

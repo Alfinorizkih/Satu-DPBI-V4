@@ -1,11 +1,31 @@
-# Catatan Rilis Resmi — SATU DPBI v4.2.0
+# Catatan Rilis Resmi — SATU DPBI v4.4.0
 
 **Tanggal Rilis:** Desember 2026  
-**Versi Aplikasi:** `4.2.0` (diperiksa via `/api/system/version`, `/api/health`, `/api/ready` serta ditampilkan pada Pusat Kendali Sistem)
+**Versi Aplikasi:** `4.4.0` (diperiksa via `/api/system/version`, `/api/health`, `/api/ready` serta ditampilkan pada Pusat Kendali Sistem)
 
 ---
 
-## Sorotan Pembaruan Utama (v4.2.0)
+## Sorotan Pembaruan Utama (v4.4.0 — Audit Forensik & Penyempurnaan Menyeluruh)
+
+1. **P1: Persistensi OTP, Supremasi 1-Klik Super Admin, Undangan & Fokus Modal Stabil**
+   - Tantangan OTP disimpan ter-hash bersama *signed cookie* (`GET/DELETE /api/auth/otp-challenge`) agar tidak hilang saat refresh halaman; Super Admin dapat menangguhkan/mengaktifkan akun dan mengubah peran dalam 1 klik.
+   - Pengelola dapat memperpanjang masa berlaku (`extend`) dan mencoba ulang pengiriman undangan (`retry`), serta perbaikan *focus trap* pada `Overlay.tsx` memastikan fokus mengetik di dalam modal tetap stabil.
+   - Pembersihan *Zero Exposure*: nol tautan/petunjuk `/admin-access` atau `/superadmin-access` pada layar Maintenance HTTP 503.
+
+2. **P2: Personalia Lengkap, Persyaratan Dokumen Per-Peran & Batch CSV**
+   - Halaman khusus `/personalia/tambah` dan `/personalia/:id/ubah`, konfigurasi dokumen wajib per peran (`role_document_requirements`), verifikasi unggahan dokumen & tautan Google Drive tervalidasi, penomoran anggota `DPBI-YYYY-XXXX` khusus Duta/Alumni vs `STAF-...`, serta dispatch massal undangan impor CSV.
+
+3. **P3: Siklus Hidup CMS, Carousel Multi-Banner, Maintenance 503 Terkendali & Pusat Dokumen Resmi**
+   - CMS publik mendukung `draft`, `terbit`, `terjadwal`, `arsip`, riwayat versi, dan pemulihan versi; banner promosi mendukung carousel multi-slide; Mode Maintenance mendukung header `Retry-After` serta cakupan `all_app`, `public_only`, `specific_pages`, dan `specific_modules`.
+   - Pusat Dokumen dilengkapi Kop Surat resmi DPBI (logo bundar, tipografi resmi, garis ganda hitam, watermark diagonal ~15% opacity), Berita Acara, klasifikasi keamanan dokumen (`publik`/`internal`/`terbatas`/`rahasia`), dan registrasi dokumen eksternal ke `/verify/:id`.
+
+4. **P4: Halaman Profil Pribadi (`/profil`) & Pusat Kendala Real-Time (`/kendala`)**
+   - Halaman `/profil` baru dengan *avatar cropper* kanvas (512×512), penguncian identitas organisasi + alur Permintaan Koreksi Data, serta ubah email dengan **verifikasi OTP 2-langkah**.
+   - `/kendala` kini memiliki indikator *"sedang mengetik..."*, sinkronisasi percakapan otomatis, **Catatan Internal Staf** terisolasi dari pelapor, ETA respons historis jujur berbasis SQLite, serta alur *request-close / approve-close / reopen*.
+
+---
+
+## Sorotan Pembaruan Sebelumnya (v4.2.0)
 
 1. **Identitas Visual, Login & Komposisi Karakter Presisi (`v4.2.0`)**
    - Penyempurnaan halaman masuk (`/login`) satu kolom rapi di ponsel serta panel ganda berilustrasi karakter presisi (*bottom-flush*), tombol lihat/sembunyikan kata sandi, alur lupa/reset kata sandi, serta verifikasi OTP/perangkat tepercaya.

@@ -139,12 +139,26 @@ async function startServer() {
   app.get('/api/system/version', (req, res) => {
     const maint = getMaintenanceSnapshot(db);
     const superActive = isActiveSuperAdminRequest(req, db);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       version: readAppVersion(),
       service: 'SATU DPBI',
       mode: IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI',
       isDemoMode: IS_DEMO_MODE,
-      maintenanceMode: maint.maintenanceMode,
+      maintenanceMode: maint.maintenanceActiveNow,
+      maintenanceTitle: maint.maintenanceTitle,
+      maintenanceMessage: maint.maintenanceMessage,
+      maintenanceDescription: maint.maintenanceDescription,
+      maintenanceEta: maint.maintenanceEta,
+      maintenanceContact: maint.maintenanceContact,
+      maintenancePhone: maint.maintenancePhone,
+      maintenanceInfoUrl: maint.maintenanceInfoUrl,
+      maintenanceLogoUrl: maint.maintenanceLogoUrl,
+      maintenanceIllustration: maint.maintenanceIllustration,
+      maintenanceTheme: maint.maintenanceTheme,
+      maintenanceScopeMode: maint.maintenanceScopeMode,
+      maintenanceBlockedTargets: maint.maintenanceBlockedTargets,
+      maintenanceBlockPublic: maint.maintenanceBlockPublic,
       ...(superActive ? maint : {}),
     });
   });
@@ -219,18 +233,26 @@ async function startServer() {
   const resolveHtmlHttpStatus = (req: express.Request): number => {
     try {
       const snap = getMaintenanceSnapshot(db);
-      if (!snap.maintenanceMode) return 200;
+      if (!snap.maintenanceActiveNow) return 200;
       const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
       if (cleanPath === '/admin-access' || cleanPath === '/superadmin-access' || cleanPath === '/pemeliharaan') {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      if (
-        !snap.maintenanceBlockPublic &&
-        ['/', '/tentang', '/wilayah', '/program', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
-          (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
-        )
-      ) {
+      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+        (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
+      );
+      if (snap.maintenanceScopeMode === 'public_only') {
+        return isPublicRoute ? 503 : 200;
+      }
+      if (snap.maintenanceScopeMode === 'specific_pages' || snap.maintenanceScopeMode === 'specific_modules') {
+        const hit = snap.maintenanceBlockedTargets.some((t) => {
+          const norm = t.trim().toLowerCase();
+          return norm && (cleanPath.toLowerCase() === norm || cleanPath.toLowerCase().startsWith(`${norm}/`));
+        });
+        return hit ? 503 : 200;
+      }
+      if (!snap.maintenanceBlockPublic && isPublicRoute) {
         return 200;
       }
       return 503;

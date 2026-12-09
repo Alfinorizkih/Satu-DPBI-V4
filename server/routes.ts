@@ -10,6 +10,7 @@ import {
   checkGenericThrottle,
   checkLoginThrottle,
   clearLoginFailures,
+  clearOtpChallengeCookie,
   clearSessionCookie,
   clearTrustedDeviceCookie,
   computeRetryAfterSeconds,
@@ -17,6 +18,7 @@ import {
   createSession,
   createTrustedDevice,
   getMaintenanceSnapshot,
+  getOtpChallengeCookie,
   getTrustedDeviceTokenFromReq,
   hashPassword,
   hasScopedUserPermission,
@@ -28,6 +30,7 @@ import {
   requirePermission,
   resolveOptionalAuth,
   rotateSession,
+  setOtpChallengeCookie,
   setSessionCookie,
   setTrustedDeviceCookie,
   sha256,
@@ -67,6 +70,10 @@ import {
 import type { RoleCode } from '../src/lib/types';
 
 function mapPublicBannerRow(r: Record<string, unknown>): PublicBannerRecord {
+  const fit = r.object_fit === 'contain' ? 'contain' : 'cover';
+  const pos = r.object_position === 'top' || r.object_position === 'bottom' ? r.object_position : 'center';
+  const transition = r.transition_style === 'fade' ? 'fade' : 'slide';
+  const intervalMs = Math.max(2000, Math.min(20000, Number(r.interval_ms || 5500)));
   return {
     id: String(r.id),
     internalTitle: String(r.internal_title || ''),
@@ -79,6 +86,11 @@ function mapPublicBannerRow(r: Record<string, unknown>): PublicBannerRecord {
     sortOrder: Number(r.sort_order ?? 10),
     startsAt: r.starts_at ? String(r.starts_at) : null,
     endsAt: r.ends_at ? String(r.ends_at) : null,
+    objectFit: fit,
+    objectPosition: pos,
+    transitionStyle: transition,
+    intervalMs,
+    fallbackUrl: r.fallback_url ? String(r.fallback_url) : null,
     createdBy: r.created_by ? String(r.created_by) : null,
     updatedBy: r.updated_by ? String(r.updated_by) : null,
     createdAt: String(r.created_at || ''),
@@ -137,6 +149,8 @@ function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedReq
     gender: String(row.gender || ''),
     email: String(row.email),
     phone: canSeeSensitive ? String(row.phone || '') : 'Terlindungi',
+    altPhone: canSeeSensitive ? String(row.alt_phone || '') : '',
+    nik: canSeeSensitive ? String(row.nik || '') : 'Terlindungi',
     provinceCode: String(row.province_code),
     provinceName: PROVINCE_BY_CODE.get(String(row.province_code))?.name ?? String(row.province_code),
     assignmentProvinceCode: row.assignment_province_code ? String(row.assignment_province_code) : String(row.province_code),
@@ -189,7 +203,10 @@ function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedReq
 export function registerCoreRoutes(app: Express): void {
   // ==================== PUBLIC PORTAL & CMS ====================
   app.get('/api/public/overview', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const db = getDb();
+    const nowIso = new Date().toISOString();
     const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c;
     const settingsRows = db
       .prepare("SELECT key, value FROM system_settings WHERE key IN ('public_stats_approved', 'public_show_duta_count')")
@@ -224,16 +241,32 @@ export function registerCoreRoutes(app: Express): void {
         }
       : null;
 
-    // CMS Public Content (Sanitized)
-    const cmsRows = db.prepare('SELECT key, title, body, updated_at FROM cms_contents').all() as {
+    // CMS Public Content (Sanitized & Published Only)
+    const cmsRows = db
+      .prepare(
+        `SELECT key, title, body, COALESCE(status, 'terbit') AS status, published_at, scheduled_at, updated_at
+         FROM cms_contents
+         WHERE COALESCE(status, 'terbit') = 'terbit'
+            OR (status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?)`
+      )
+      .all(nowIso) as {
       key: string;
       title: string;
       body: string;
+      status: string;
+      published_at: string | null;
+      scheduled_at: string | null;
       updated_at: string;
     }[];
-    const cms: Record<string, { title: string; body: string; updatedAt: string }> = {};
+    const cms: Record<string, { title: string; body: string; status: string; publishedAt: string | null; updatedAt: string }> = {};
     for (const row of cmsRows) {
-      cms[row.key] = { title: row.title, body: row.body, updatedAt: row.updated_at };
+      cms[row.key] = {
+        title: row.title,
+        body: row.body,
+        status: row.status,
+        publishedAt: row.published_at,
+        updatedAt: row.updated_at,
+      };
     }
 
     // Approved Public Announcements Only (never leaks internal operational notices)
@@ -318,6 +351,8 @@ export function registerCoreRoutes(app: Express): void {
   });
 
   app.get('/api/public/banners', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const db = getDb();
     const rows = db
       .prepare('SELECT * FROM public_banners ORDER BY sort_order ASC, updated_at DESC')
@@ -387,6 +422,8 @@ export function registerCoreRoutes(app: Express): void {
   });
 
   app.get('/api/public/help', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const db = getDb();
     const articles = db
       .prepare('SELECT id, slug, category, role_target, title, summary, content, sort_order, is_published, updated_at FROM help_articles WHERE is_published = 1 ORDER BY sort_order ASC, title ASC')
@@ -403,6 +440,59 @@ export function registerCoreRoutes(app: Express): void {
         sortOrder: Number(a.sort_order),
         isPublished: Boolean(a.is_published),
         updatedAt: String(a.updated_at),
+      })),
+    });
+  });
+
+  app.get('/api/public/documents', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const db = getDb();
+    const docRows = db
+      .prepare(
+        `SELECT id, document_number, title, category, issued_date, version, source_type, external_url, file_kind, created_at
+         FROM documents
+         WHERE COALESCE(classification, 'internal') = 'publik'
+           AND status = 'berlaku'
+           AND verification_status = 'terverifikasi'
+           AND soft_deleted_at IS NULL
+         ORDER BY issued_date DESC, created_at DESC
+         LIMIT 50`
+      )
+      .all() as Record<string, unknown>[];
+    const officialRows = db
+      .prepare(
+        `SELECT id, verification_id, document_number, document_kind, title, subject, issued_date, unit_or_region, document_origin
+         FROM official_documents
+         WHERE COALESCE(classification, 'internal') = 'publik'
+           AND status = 'diterbitkan'
+           AND public_preview_allowed = 1
+         ORDER BY issued_date DESC, updated_at DESC
+         LIMIT 50`
+      )
+      .all() as Record<string, unknown>[];
+    res.json({
+      documents: docRows.map((d) => ({
+        id: String(d.id),
+        documentNumber: String(d.document_number),
+        title: String(d.title),
+        category: String(d.category),
+        issuedDate: String(d.issued_date),
+        version: String(d.version || '1.0'),
+        sourceType: String(d.source_type || 'file'),
+        externalUrl: d.external_url ? String(d.external_url) : null,
+        fileKind: String(d.file_kind || 'pdf'),
+      })),
+      officialDocuments: officialRows.map((o) => ({
+        id: String(o.id),
+        verificationId: String(o.verification_id),
+        documentNumber: o.document_number ? String(o.document_number) : null,
+        documentKind: String(o.document_kind),
+        title: String(o.title),
+        subject: String(o.subject || ''),
+        issuedDate: String(o.issued_date || ''),
+        unitOrRegion: String(o.unit_or_region || 'Nasional'),
+        documentOrigin: String(o.document_origin || 'internal'),
       })),
     });
   });
@@ -593,8 +683,8 @@ export function registerCoreRoutes(app: Express): void {
     }
 
     const maint = getMaintenanceSnapshot(db);
-    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+    if (maint.maintenanceActiveNow && String(userRow.role) !== 'super_admin') {
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta || maint.maintenanceScheduleEnd);
       if (retryAfterSec !== null) {
         res.setHeader('Retry-After', String(retryAfterSec));
       }
@@ -732,6 +822,15 @@ export function registerCoreRoutes(app: Express): void {
       `Mode pengiriman OTP: ${mailRes.mode === 'smtp_live' ? 'SMTP Resmi' : 'Antrean Internal Portal'}`
     );
 
+    const sandboxPreview = IS_DEMO_MODE && !runtime.smtpConfigured ? otpCode : undefined;
+    setOtpChallengeCookie(res, db, {
+      challengeId,
+      adminAccessOnly,
+      allowTrustDevice: isSuperAdmin,
+      maskedEmail: maskEmailAddr(email),
+      ...(sandboxPreview ? { sandboxOtpPreview: sandboxPreview } : {}),
+    });
+
     res.json({
       ok: true,
       requiresOtp: true,
@@ -742,8 +841,54 @@ export function registerCoreRoutes(app: Express): void {
       allowTrustDevice: isSuperAdmin,
       deliveryStatus: mailRes.status,
       deliveryMode: mailRes.mode,
-      ...(IS_DEMO_MODE && !runtime.smtpConfigured ? { sandboxOtpPreview: otpCode } : {}),
+      ...(sandboxPreview ? { sandboxOtpPreview: sandboxPreview } : {}),
     });
+  });
+
+  app.get('/api/auth/otp-challenge', (req, res: Response) => {
+    const db = getDb();
+    const cookiePayload = getOtpChallengeCookie(req, db);
+    if (!cookiePayload) {
+      res.json({ active: false, hasChallenge: false });
+      return;
+    }
+    const ch = db
+      .prepare('SELECT * FROM otp_challenges WHERE id = ?')
+      .get(cookiePayload.challengeId) as Record<string, unknown> | undefined;
+    if (!ch || ch.verified_at || ch.invalidated_at || Date.parse(String(ch.expires_at)) <= Date.now()) {
+      clearOtpChallengeCookie(res);
+      res.json({ active: false, hasChallenge: false });
+      return;
+    }
+    const cooldownLeft = Math.max(0, Math.ceil((Date.parse(String(ch.resend_available_at || ch.created_at)) - Date.now()) / 1000));
+    const runtime = getEmailRuntimeStatus();
+    res.json({
+      active: true,
+      hasChallenge: true,
+      challengeId: String(ch.id),
+      maskedEmail: cookiePayload.maskedEmail || maskEmailAddr(String(ch.email || '')),
+      expiresAt: String(ch.expires_at),
+      resendCooldownSec: cooldownLeft,
+      allowTrustDevice: Boolean(cookiePayload.allowTrustDevice),
+      adminAccessOnly: Boolean(cookiePayload.adminAccessOnly),
+      deliveryStatus: String(ch.delivery_status || 'terantre_outbox'),
+      deliveryMode: String(ch.delivery_mode || 'sandbox_outbox'),
+      ...(IS_DEMO_MODE && !runtime.smtpConfigured && cookiePayload.sandboxOtpPreview
+        ? { sandboxOtpPreview: cookiePayload.sandboxOtpPreview }
+        : {}),
+    });
+  });
+
+  app.delete('/api/auth/otp-challenge', (req, res: Response) => {
+    const db = getDb();
+    const cookiePayload = getOtpChallengeCookie(req, db);
+    if (cookiePayload?.challengeId) {
+      db.prepare(
+        'UPDATE otp_challenges SET invalidated_at = COALESCE(invalidated_at, ?) WHERE id = ? AND verified_at IS NULL'
+      ).run(new Date().toISOString(), cookiePayload.challengeId);
+    }
+    clearOtpChallengeCookie(res);
+    res.json({ ok: true });
   });
 
   app.post('/api/auth/verify-otp', (req, res: Response) => {
@@ -840,8 +985,8 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const maint = getMaintenanceSnapshot(db);
-    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+    if (maint.maintenanceActiveNow && String(userRow.role) !== 'super_admin') {
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta || maint.maintenanceScheduleEnd);
       if (retryAfterSec !== null) {
         res.setHeader('Retry-After', String(retryAfterSec));
       }
@@ -904,6 +1049,7 @@ export function registerCoreRoutes(app: Express): void {
       );
     }
 
+    clearOtpChallengeCookie(res);
     writeAuditLog(
       db,
       { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
@@ -1016,6 +1162,16 @@ export function registerCoreRoutes(app: Express): void {
       `Menggantikan ${challengeId}`
     );
 
+    const cookiePayload = getOtpChallengeCookie(req, db);
+    const sandboxPreview = IS_DEMO_MODE && !runtime.smtpConfigured ? otpCode : undefined;
+    setOtpChallengeCookie(res, db, {
+      challengeId: newChallengeId,
+      adminAccessOnly: Boolean(cookiePayload?.adminAccessOnly),
+      allowTrustDevice: String(userRow.role) === 'super_admin',
+      maskedEmail: maskEmailAddr(email),
+      ...(sandboxPreview ? { sandboxOtpPreview: sandboxPreview } : {}),
+    });
+
     res.json({
       ok: true,
       requiresOtp: true,
@@ -1025,7 +1181,7 @@ export function registerCoreRoutes(app: Express): void {
       resendCooldownSec: 45,
       deliveryStatus: mailRes.status,
       deliveryMode: mailRes.mode,
-      ...(IS_DEMO_MODE && !runtime.smtpConfigured ? { sandboxOtpPreview: otpCode } : {}),
+      ...(sandboxPreview ? { sandboxOtpPreview: sandboxPreview } : {}),
     });
   });
 
@@ -1044,8 +1200,8 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const maint = getMaintenanceSnapshot(db);
-    if (maint.maintenanceMode && String(userRow.role) !== 'super_admin') {
-      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta);
+    if (maint.maintenanceActiveNow && String(userRow.role) !== 'super_admin') {
+      const retryAfterSec = computeRetryAfterSeconds(maint.maintenanceEta || maint.maintenanceScheduleEnd);
       if (retryAfterSec !== null) {
         res.setHeader('Retry-After', String(retryAfterSec));
       }
@@ -1067,6 +1223,7 @@ export function registerCoreRoutes(app: Express): void {
     cancelPendingInactiveRemindersForUser(db, userId);
     const { rawToken } = createSession(db, userId, 'Demo Role Switcher', req.ip || '127.0.0.1');
     setSessionCookie(res, rawToken);
+    clearOtpChallengeCookie(res);
     writeAuditLog(
       db,
       { id: userId, fullName: String(userRow.full_name), role: String(userRow.role) },
@@ -1088,6 +1245,7 @@ export function registerCoreRoutes(app: Express): void {
       writeAuditLog(db, req.authUser, 'LOGOUT', 'session', req.authUser.id);
     }
     clearSessionCookie(res);
+    clearOtpChallengeCookie(res);
     res.json({ ok: true });
   });
 
@@ -1661,13 +1819,18 @@ export function registerCoreRoutes(app: Express): void {
     }
     const moduleName = String(req.body?.module || 'umum');
     const allowVideo = moduleName === 'support_ticket' || moduleName === 'insiden_perlindungan';
-    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, { allowVideo });
+    const allowRichDocumentMedia = moduleName === 'dokumen' || moduleName === 'dokumen_resmi';
+    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
+      allowVideo,
+      allowRichDocumentMedia,
+    });
     if (!check.valid) {
       res.status(422).json({ error: check.reason || 'Berkas gagal validasi keamanan.' });
       return;
     }
-    if (!check.detectedMime.startsWith('video/') && file.size > 10 * 1024 * 1024) {
-      res.status(422).json({ error: 'Ukuran berkas dokumen atau gambar maksimal 10 MB.' });
+    const maxNonVideoMb = allowRichDocumentMedia ? 15 : 10;
+    if (!check.detectedMime.startsWith('video/') && file.size > maxNonVideoMb * 1024 * 1024) {
+      res.status(422).json({ error: `Ukuran berkas dokumen atau gambar maksimal ${maxNonVideoMb} MB.` });
       return;
     }
     const db = getDb();
@@ -2842,22 +3005,57 @@ export function registerCoreRoutes(app: Express): void {
       db.prepare(
         `INSERT INTO personnel (
           id, member_number, reference_number, user_id, full_name, nickname, birth_place, birth_date, gender,
-          email, phone, province_code, assignment_province_code, regency_code, regency, district, village, postal_code, full_address,
-          school_name, education_level, grade_class, major, npsn, nisn,
+          email, phone, alt_phone, nik, province_code, assignment_province_code, regency_code, regency, district, village, postal_code, full_address,
+          school_name, education_level, grade_class, major, npsn, nisn, avatar_file_id,
           batch_id, position_title, bidang, role_code, personnel_status, verification_status,
-          guardian_name, guardian_relation, guardian_phone, docs_checklist_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, ?, ?, ?, ?, ?, ?)`
+          guardian_name, guardian_relation, guardian_phone, cultural_interests, activity_interests, org_experience, skills,
+          docs_checklist_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id, memberNo, refNo, linkedUserId, String(b.fullName).trim(), String(b.nickname || ''), String(b.birthPlace || ''), String(b.birthDate || ''), String(b.gender || ''),
-        cleanEmail, String(b.phone || ''), String(b.provinceCode), String(b.assignmentProvinceCode || b.provinceCode),
+        cleanEmail, String(b.phone || ''), String(b.altPhone || ''), String(b.nik || ''), String(b.provinceCode), String(b.assignmentProvinceCode || b.provinceCode),
         b.regencyCode ? String(b.regencyCode) : null, String(b.regency || ''), String(b.district || ''), String(b.village || ''), String(b.postalCode || ''), String(b.fullAddress || ''),
         String(b.schoolName || ''), String(b.educationLevel || 'SMA/SMK/MA'), String(b.gradeClass || ''), String(b.major || ''), String(b.npsn || ''), String(b.nisn || ''),
+        b.avatarFileId ? String(b.avatarFileId) : null,
         String(b.batchId || 'batch-3'), String(b.positionTitle || ROLE_LABELS[roleCodeVal as RoleCode] || 'Duta Pelajar Berbudaya'), String(b.bidang || 'Bidang Pendidikan & Kebudayaan'), roleCodeVal,
         accountAction === 'create_active' ? 'terverifikasi' : 'menunggu_verifikasi',
         String(b.guardianName || ''), String(b.guardianRelation || ''), String(b.guardianPhone || ''),
+        String(b.culturalInterests || ''), String(b.activityInterests || ''), String(b.orgExperience || ''), String(b.skills || ''),
         JSON.stringify(b.docsChecklist || { pasFoto: false, kartuPelajar: false, suratSekolah: false, izinWali: false, suratKesediaan: false }),
         now, now
       );
+
+      if (Array.isArray(b.documents)) {
+        for (const docItem of b.documents as Array<Record<string, unknown>>) {
+          const docKey = String(docItem.docKey || '').trim();
+          const label = String(docItem.label || docKey).trim();
+          const sourceType = docItem.sourceType === 'drive' ? 'drive' : 'file';
+          if (!docKey) continue;
+          if (sourceType === 'file' && !docItem.fileId) continue;
+          if (sourceType === 'drive' && (!docItem.driveUrl || !docItem.driveAccessConfirmed)) continue;
+          db.prepare(
+            `INSERT INTO personnel_documents (
+              id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type, drive_url,
+              drive_access_confirmed, verification_status, uploaded_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', ?, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            id,
+            roleCodeVal,
+            docKey,
+            label,
+            sourceType,
+            sourceType === 'file' ? String(docItem.fileId) : null,
+            sourceType === 'file' ? String(docItem.fileName || '') : null,
+            sourceType === 'file' ? String(docItem.mimeType || '') : null,
+            sourceType === 'drive' ? String(docItem.driveUrl) : null,
+            sourceType === 'drive' ? (docItem.driveAccessConfirmed ? 1 : 0) : 0,
+            user.fullName,
+            now,
+            now
+          );
+        }
+      }
 
       if (accountAction === 'create_active' && linkedUserId) {
         db.prepare(
@@ -3016,6 +3214,8 @@ export function registerCoreRoutes(app: Express): void {
         birth_date = COALESCE(?, birth_date),
         gender = COALESCE(?, gender),
         phone = COALESCE(?, phone),
+        alt_phone = COALESCE(?, alt_phone),
+        nik = COALESCE(?, nik),
         assignment_province_code = COALESCE(?, assignment_province_code),
         regency_code = COALESCE(?, regency_code),
         regency = COALESCE(?, regency),
@@ -3051,6 +3251,8 @@ export function registerCoreRoutes(app: Express): void {
       b.birthDate ?? null,
       b.gender ?? null,
       b.phone ?? null,
+      b.altPhone ?? null,
+      b.nik ?? null,
       b.assignmentProvinceCode ?? null,
       b.regencyCode ?? null,
       b.regency ?? null,
@@ -3294,6 +3496,373 @@ export function registerCoreRoutes(app: Express): void {
     );
     writeAuditLog(db, user, 'VERIFY_PERSONNEL', 'personnel', String(existing.reference_number), 'berhasil', `${status}: ${note || ''}`);
     res.json({ ok: true });
+  });
+
+  // Configurable Role Document Requirements & Per-Person Document Uploads
+  app.get('/api/role-document-requirements', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const roleCode = req.query.roleCode ? String(req.query.roleCode).trim() : null;
+    const rows = (
+      roleCode
+        ? db.prepare('SELECT * FROM role_document_requirements WHERE role_code = ? ORDER BY sort_order ASC, label ASC').all(roleCode)
+        : db.prepare('SELECT * FROM role_document_requirements ORDER BY role_code ASC, sort_order ASC, label ASC').all()
+    ) as Record<string, unknown>[];
+    res.json({
+      requirements: rows.map((r) => ({
+        id: String(r.id),
+        roleCode: String(r.role_code),
+        docKey: String(r.doc_key),
+        label: String(r.label),
+        description: String(r.description || ''),
+        isRequired: Number(r.is_required) === 1,
+        allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowDriveLink: Number(r.allow_drive_link) === 1,
+        sortOrder: Number(r.sort_order ?? 10),
+      })),
+    });
+  });
+
+  app.put('/api/role-document-requirements/:roleCode', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin atau Sekretariat Nasional yang dapat mengatur persyaratan dokumen peran.' });
+      return;
+    }
+    const roleCode = String(req.params.roleCode || '').trim() as RoleCode;
+    if (!ROLE_LABELS[roleCode]) {
+      res.status(422).json({ error: 'Kode peran tidak valid.' });
+      return;
+    }
+    const items = Array.isArray(req.body?.requirements) ? (req.body.requirements as Array<Record<string, unknown>>) : null;
+    if (!items) {
+      res.status(422).json({ error: 'Daftar persyaratan dokumen wajib dikirimkan dalam bentuk array.' });
+      return;
+    }
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare('DELETE FROM role_document_requirements WHERE role_code = ?').run(roleCode);
+      const ins = db.prepare(
+        `INSERT INTO role_document_requirements
+         (id, role_code, doc_key, label, description, is_required, allowed_formats, allow_drive_link, sort_order, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      items.forEach((it, idx) => {
+        const docKey = String(it.docKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+        const label = String(it.label || '').trim();
+        if (!docKey || !label) return;
+        ins.run(
+          `req-${roleCode}-${docKey}`,
+          roleCode,
+          docKey,
+          label,
+          String(it.description || '').trim(),
+          it.isRequired === false ? 0 : 1,
+          String(it.allowedFormats || 'PDF / JPG / PNG / Google Drive'),
+          it.allowDriveLink === false ? 0 : 1,
+          Number.isFinite(Number(it.sortOrder)) ? Number(it.sortOrder) : (idx + 1) * 10,
+          user.fullName,
+          now
+        );
+      });
+      db.exec('COMMIT;');
+    } catch {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: 'Gagal menyimpan konfigurasi persyaratan dokumen peran.' });
+      return;
+    }
+    writeAuditLog(db, user, 'UPDATE_ROLE_DOCUMENT_REQUIREMENTS', 'role_document_requirements', roleCode, 'berhasil', `Total item: ${items.length}`);
+    const saved = db.prepare('SELECT * FROM role_document_requirements WHERE role_code = ? ORDER BY sort_order ASC').all(roleCode) as Record<string, unknown>[];
+    res.json({
+      ok: true,
+      requirements: saved.map((r) => ({
+        id: String(r.id),
+        roleCode: String(r.role_code),
+        docKey: String(r.doc_key),
+        label: String(r.label),
+        description: String(r.description || ''),
+        isRequired: Number(r.is_required) === 1,
+        allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowDriveLink: Number(r.allow_drive_link) === 1,
+        sortOrder: Number(r.sort_order ?? 10),
+      })),
+    });
+  });
+
+  app.get('/api/personnel/:id/documents', requireAuth, requirePermission('personalia', 'view'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const persId = String(req.params.id);
+    const person = db.prepare('SELECT id, role_code, province_code FROM personnel WHERE id = ?').get(persId) as
+      | { id: string; role_code: string; province_code: string }
+      | undefined;
+    if (!person) {
+      res.status(404).json({ error: 'Personel tidak ditemukan.' });
+      return;
+    }
+    if ((user.role === 'duta' || user.role === 'alumni') && user.personnelId !== persId) {
+      res.status(403).json({ error: 'Akses berkas personel lain dibatasi.' });
+      return;
+    }
+    if (user.role === 'koordinator_wilayah' && user.provinceCode !== person.province_code) {
+      res.status(403).json({ error: 'Personel berada di luar wilayah Koordinator Anda.' });
+      return;
+    }
+    const reqRows = db
+      .prepare('SELECT * FROM role_document_requirements WHERE role_code = ? ORDER BY sort_order ASC, label ASC')
+      .all(person.role_code || 'duta') as Record<string, unknown>[];
+    const docRows = db
+      .prepare('SELECT * FROM personnel_documents WHERE personnel_id = ? ORDER BY updated_at DESC')
+      .all(persId) as Record<string, unknown>[];
+
+    res.json({
+      requirements: reqRows.map((r) => ({
+        id: String(r.id),
+        roleCode: String(r.role_code),
+        docKey: String(r.doc_key),
+        label: String(r.label),
+        description: String(r.description || ''),
+        isRequired: Number(r.is_required) === 1,
+        allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowDriveLink: Number(r.allow_drive_link) === 1,
+        sortOrder: Number(r.sort_order ?? 10),
+      })),
+      documents: docRows.map((d) => ({
+        id: String(d.id),
+        personnelId: String(d.personnel_id),
+        roleCode: String(d.role_code),
+        docKey: String(d.doc_key),
+        label: String(d.label),
+        sourceType: String(d.source_type) as 'file' | 'drive',
+        fileId: d.file_id ? String(d.file_id) : null,
+        fileName: d.file_name ? String(d.file_name) : null,
+        mimeType: d.mime_type ? String(d.mime_type) : null,
+        driveUrl: d.drive_url ? String(d.drive_url) : null,
+        driveAccessConfirmed: Number(d.drive_access_confirmed) === 1,
+        verificationStatus: String(d.verification_status),
+        verificationNote: d.verification_note ? String(d.verification_note) : null,
+        verifiedBy: d.verified_by ? String(d.verified_by) : null,
+        verifiedAt: d.verified_at ? String(d.verified_at) : null,
+        uploadedBy: String(d.uploaded_by),
+        createdAt: String(d.created_at),
+        updatedAt: String(d.updated_at),
+      })),
+    });
+  });
+
+  app.post('/api/personnel/:id/documents', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const persId = String(req.params.id);
+    const person = db.prepare('SELECT id, reference_number, role_code, province_code, docs_checklist_json FROM personnel WHERE id = ?').get(persId) as
+      | { id: string; reference_number: string; role_code: string; province_code: string; docs_checklist_json: string }
+      | undefined;
+    if (!person) {
+      res.status(404).json({ error: 'Personel tidak ditemukan.' });
+      return;
+    }
+    const isOwner = user.personnelId === persId;
+    const isAdminOrKorwil =
+      ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role) ||
+      (user.role === 'koordinator_wilayah' && user.provinceCode === person.province_code);
+    if (!isOwner && !isAdminOrKorwil) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengunggah dokumen untuk personel ini.' });
+      return;
+    }
+
+    const { docKey, label, sourceType = 'file', fileId, fileName, mimeType, driveUrl, driveAccessConfirmed } = req.body ?? {};
+    const cleanKey = String(docKey || '').trim();
+    const cleanLabel = String(label || cleanKey).trim();
+    if (!cleanKey || !cleanLabel) {
+      res.status(422).json({ error: 'Kunci dan label dokumen wajib diisi.' });
+      return;
+    }
+    const src = sourceType === 'drive' ? 'drive' : 'file';
+    let normalizedDriveUrl: string | null = null;
+    if (src === 'drive') {
+      const rawUrl = String(driveUrl || '').trim();
+      try {
+        const u = new URL(rawUrl);
+        if (u.protocol !== 'https:' || !['drive.google.com', 'docs.google.com'].includes(u.hostname.toLowerCase())) {
+          res.status(422).json({ error: 'Hanya tautan HTTPS resmi Google Drive (drive.google.com / docs.google.com) yang diizinkan.' });
+          return;
+        }
+        normalizedDriveUrl = u.toString();
+      } catch {
+        res.status(422).json({ error: 'Format tautan Google Drive tidak valid.' });
+        return;
+      }
+      if (!driveAccessConfirmed) {
+        res.status(422).json({ error: 'Centang konfirmasi bahwa tautan Google Drive sudah disetel "Siapa saja yang memiliki link dapat melihat".' });
+        return;
+      }
+    } else {
+      if (!fileId || !db.prepare('SELECT id FROM stored_files WHERE id = ?').get(String(fileId))) {
+        res.status(422).json({ error: 'Berkas unggahan belum valid atau tidak ditemukan.' });
+        return;
+      }
+    }
+
+    const now = new Date().toISOString();
+    const existingDoc = db
+      .prepare('SELECT id FROM personnel_documents WHERE personnel_id = ? AND doc_key = ? LIMIT 1')
+      .get(persId, cleanKey) as { id: string } | undefined;
+    const docId = existingDoc?.id || crypto.randomUUID();
+
+    if (existingDoc) {
+      db.prepare(
+        `UPDATE personnel_documents SET
+          label = ?, source_type = ?, file_id = ?, file_name = ?, mime_type = ?, drive_url = ?,
+          drive_access_confirmed = ?, verification_status = 'menunggu_verifikasi', verification_note = NULL,
+          verified_by = NULL, verified_at = NULL, uploaded_by = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(
+        cleanLabel,
+        src,
+        src === 'file' ? String(fileId) : null,
+        src === 'file' ? String(fileName || 'dokumen') : null,
+        src === 'file' ? String(mimeType || 'application/octet-stream') : null,
+        normalizedDriveUrl,
+        src === 'drive' && driveAccessConfirmed ? 1 : 0,
+        user.fullName,
+        now,
+        docId
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO personnel_documents (
+          id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type,
+          drive_url, drive_access_confirmed, verification_status, uploaded_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', ?, ?, ?)`
+      ).run(
+        docId,
+        persId,
+        person.role_code || 'duta',
+        cleanKey,
+        cleanLabel,
+        src,
+        src === 'file' ? String(fileId) : null,
+        src === 'file' ? String(fileName || 'dokumen') : null,
+        src === 'file' ? String(mimeType || 'application/octet-stream') : null,
+        normalizedDriveUrl,
+        src === 'drive' && driveAccessConfirmed ? 1 : 0,
+        user.fullName,
+        now,
+        now
+      );
+    }
+
+    // Keep docs_checklist_json in sync for core boolean keys
+    try {
+      const checklist = JSON.parse(String(person.docs_checklist_json || '{}')) as Record<string, boolean>;
+      if (['pasFoto', 'kartuPelajar', 'suratSekolah', 'izinWali', 'suratKesediaan'].includes(cleanKey)) {
+        checklist[cleanKey] = true;
+        db.prepare('UPDATE personnel SET docs_checklist_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(checklist), now, persId);
+      }
+    } catch {
+      // Ignore parse error
+    }
+
+    writeAuditLog(db, user, 'UPLOAD_PERSONNEL_DOCUMENT', 'personnel_document', docId, 'berhasil', `${person.reference_number}: ${cleanKey} (${src})`);
+    res.status(201).json({ ok: true, id: docId });
+  });
+
+  app.patch('/api/personnel/:id/documents/:docId/verify', requireAuth, requirePermission('personalia', 'review'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const persId = String(req.params.id);
+    const docId = String(req.params.docId);
+    const { status, note } = req.body ?? {};
+    const validStatuses = ['terverifikasi', 'perlu_perbaikan', 'tidak_valid', 'menunggu_verifikasi'];
+    if (!validStatuses.includes(String(status))) {
+      res.status(422).json({ error: 'Status verifikasi dokumen tidak valid.' });
+      return;
+    }
+    const person = db.prepare('SELECT id, province_code FROM personnel WHERE id = ?').get(persId) as
+      | { id: string; province_code: string }
+      | undefined;
+    if (!person) {
+      res.status(404).json({ error: 'Personel tidak ditemukan.' });
+      return;
+    }
+    if (user.role === 'koordinator_wilayah' && user.provinceCode !== person.province_code) {
+      res.status(403).json({ error: 'Koordinator hanya dapat memverifikasi dokumen personel di wilayahnya.' });
+      return;
+    }
+    const doc = db.prepare('SELECT id FROM personnel_documents WHERE id = ? AND personnel_id = ?').get(docId, persId);
+    if (!doc) {
+      res.status(404).json({ error: 'Dokumen personel tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE personnel_documents SET verification_status = ?, verification_note = ?, verified_by = ?, verified_at = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(String(status), String(note || ''), user.fullName, now, now, docId);
+    writeAuditLog(db, user, 'VERIFY_PERSONNEL_DOCUMENT', 'personnel_document', docId, 'berhasil', `${status}: ${note || ''}`);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/invitations/batch-dispatch', requireAuth, requirePermission('personalia', 'create'), async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const limit = Math.min(100, Math.max(1, Number(req.body?.limit || 50)));
+    const targetIds = Array.isArray(req.body?.invitationIds)
+      ? req.body.invitationIds.map((x: unknown) => String(x)).filter(Boolean)
+      : null;
+
+    let sql = "SELECT * FROM invitations WHERE status = 'siap_diundang'";
+    const params: string[] = [];
+    if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      sql += ' AND province_code = ?';
+      params.push(user.provinceCode);
+    }
+    if (targetIds && targetIds.length > 0) {
+      sql += ` AND id IN (${targetIds.map(() => '?').join(',')})`;
+      params.push(...targetIds);
+    }
+    sql += ` ORDER BY created_at ASC LIMIT ${limit}`;
+
+    const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+    if (rows.length === 0) {
+      res.json({ ok: true, dispatchedCount: 0, failedCount: 0 });
+      return;
+    }
+    const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+    const now = new Date().toISOString();
+    let dispatchedCount = 0;
+    let failedCount = 0;
+    for (const inv of rows) {
+      const rawToken = crypto.randomBytes(20).toString('hex');
+      const exp = new Date(Date.now() + 72 * 3600000).toISOString();
+      const mailRes = await sendTransactionalEmail(db, {
+        templateCode: 'undangan_akun',
+        toEmail: String(inv.email),
+        toName: String(inv.full_name),
+        role: ROLE_LABELS[String(inv.role) as RoleCode] ?? String(inv.role),
+        provinsi: PROVINCE_BY_CODE.get(String(inv.province_code || ''))?.name ?? 'Nasional',
+        tautan: `${appUrl}/aktivasi-undangan?token=${rawToken}`,
+        tautanAktivasi: `${appUrl}/aktivasi-undangan?token=${rawToken}`,
+        fallbackSubject: '[SATU DPBI] Undangan Aktivasi Akun Resmi',
+        fallbackBody: `Yth. ${String(inv.full_name)},\n\nSilakan aktivasi akun Anda melalui tautan: ${appUrl}/aktivasi-undangan?token=${rawToken}`,
+        actorId: user.id,
+        actorName: user.fullName,
+      });
+      if (mailRes.status === 'gagal') {
+        failedCount += 1;
+        db.prepare(
+          'UPDATE invitations SET token_hash = ?, delivery_status = ?, last_error = ?, last_sent_at = ?, expires_at = ? WHERE id = ?'
+        ).run(sha256(rawToken), 'gagal', mailRes.error || 'Pengiriman gagal.', now, exp, String(inv.id));
+      } else {
+        dispatchedCount += 1;
+        db.prepare(
+          "UPDATE invitations SET token_hash = ?, status = 'undangan_terkirim', delivery_status = ?, last_error = NULL, last_sent_at = ?, expires_at = ? WHERE id = ?"
+        ).run(sha256(rawToken), mailRes.status, now, exp, String(inv.id));
+      }
+    }
+    writeAuditLog(db, user, 'BATCH_DISPATCH_INVITATIONS', 'invitation', 'batch', 'berhasil', `Terkirim: ${dispatchedCount}, Gagal: ${failedCount}`);
+    res.json({ ok: true, dispatchedCount, failedCount });
   });
 
   app.post('/api/personnel/:id/archive', requireAuth, requirePermission('personalia', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -3688,6 +4257,9 @@ export function registerCoreRoutes(app: Express): void {
         personnelId: r.personnel_id ? String(r.personnel_id) : null,
         status: String(r.status || (r.used_at ? 'aktif' : 'undangan_terkirim')),
         resendCount: Number(r.resend_count || 0),
+        extendedCount: Number(r.extended_count || 0),
+        deliveryStatus: r.delivery_status ? String(r.delivery_status) : 'terantre_outbox',
+        lastError: r.last_error ? String(r.last_error) : null,
         lastSentAt: r.last_sent_at ? String(r.last_sent_at) : String(r.created_at),
         openedAt: r.opened_at ? String(r.opened_at) : null,
         expiresAt: String(r.expires_at),
@@ -3762,7 +4334,7 @@ export function registerCoreRoutes(app: Express): void {
 
     const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
     const provName = PROVINCE_BY_CODE.get(prov)?.name ?? 'Nasional';
-    await sendTransactionalEmail(db, {
+    const mailRes = await sendTransactionalEmail(db, {
       templateCode: 'undangan_akun',
       toEmail: cleanEmail,
       toName: String(fullName).trim(),
@@ -3778,11 +4350,19 @@ export function registerCoreRoutes(app: Express): void {
       actorName: user.fullName,
     });
 
-    writeAuditLog(db, user, 'CREATE_INVITATION', 'invitation', cleanEmail, 'berhasil', `Role: ${finalRole}`);
+    db.prepare('UPDATE invitations SET delivery_status = ?, last_error = ? WHERE id = ?').run(
+      mailRes.status,
+      mailRes.ok ? null : (mailRes.error || 'Pengiriman email undangan gagal'),
+      id
+    );
+
+    writeAuditLog(db, user, 'CREATE_INVITATION', 'invitation', cleanEmail, 'berhasil', `Role: ${finalRole} · Pengiriman: ${mailRes.status}`);
     res.status(201).json({
       ok: true,
       id,
       expiresAt: exp,
+      deliveryStatus: mailRes.status,
+      deliveryMode: mailRes.mode,
       activationLink: IS_DEMO_MODE ? `/aktivasi-undangan?token=${rawToken}` : undefined,
       inviteToken: IS_DEMO_MODE ? rawToken : undefined,
     });
@@ -3827,7 +4407,7 @@ export function registerCoreRoutes(app: Express): void {
 
     const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
     const provName = inv.province_code ? PROVINCE_BY_CODE.get(String(inv.province_code))?.name ?? 'Nasional' : 'Nasional';
-    await sendTransactionalEmail(db, {
+    const mailRes = await sendTransactionalEmail(db, {
       templateCode: 'kirim_ulang_undangan',
       toEmail: String(inv.email),
       toName: String(inv.full_name),
@@ -3843,11 +4423,119 @@ export function registerCoreRoutes(app: Express): void {
       actorName: user.fullName,
     });
 
-    writeAuditLog(db, user, 'RESEND_INVITATION', 'invitation', String(inv.email), 'berhasil', `Kirim ulang ke-${nextResend}`);
+    db.prepare('UPDATE invitations SET delivery_status = ?, last_error = ? WHERE id = ?').run(
+      mailRes.status,
+      mailRes.ok ? null : (mailRes.error || 'Pengiriman ulang gagal'),
+      id
+    );
+
+    writeAuditLog(db, user, 'RESEND_INVITATION', 'invitation', String(inv.email), 'berhasil', `Kirim ulang ke-${nextResend} · Pengiriman: ${mailRes.status}`);
     res.json({
       ok: true,
       resendCount: nextResend,
       expiresAt: exp,
+      deliveryStatus: mailRes.status,
+      deliveryMode: mailRes.mode,
+      activationLink: IS_DEMO_MODE ? `/aktivasi-undangan?token=${rawToken}` : undefined,
+      inviteToken: IS_DEMO_MODE ? rawToken : undefined,
+    });
+  });
+
+  app.post('/api/invitations/:id/extend', requireAuth, requirePermission('personalia', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const inv = db.prepare('SELECT * FROM invitations WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!inv) {
+      res.status(404).json({ error: 'Undangan tidak ditemukan.' });
+      return;
+    }
+    if (user.role === 'koordinator_wilayah' && user.provinceCode !== String(inv.province_code)) {
+      res.status(403).json({ error: 'Koordinator hanya dapat memperpanjang undangan provinsinya.' });
+      return;
+    }
+    if (String(inv.status) === 'aktif' || inv.used_at || String(inv.status) === 'dibatalkan') {
+      res.status(409).json({ error: `Undangan berstatus ${String(inv.status)} tidak dapat diperpanjang.` });
+      return;
+    }
+    const extraHours = Math.max(24, Math.min(168, Number(req.body?.hours || 72) || 72));
+    const baseMs = Math.max(Date.now(), Date.parse(String(inv.expires_at)) || Date.now());
+    const nextExp = new Date(baseMs + extraHours * 3600000).toISOString();
+    const nextStatus = String(inv.status) === 'kedaluwarsa' ? 'undangan_terkirim' : String(inv.status);
+    const nextExtendedCount = Number(inv.extended_count || 0) + 1;
+
+    db.prepare(
+      'UPDATE invitations SET expires_at = ?, status = ?, extended_count = ? WHERE id = ?'
+    ).run(nextExp, nextStatus, nextExtendedCount, id);
+
+    writeAuditLog(db, user, 'EXTEND_INVITATION', 'invitation', String(inv.email), 'berhasil', `Diperpanjang +${extraHours} jam hingga ${nextExp}`);
+    res.json({ ok: true, expiresAt: nextExp, status: nextStatus, extendedCount: nextExtendedCount });
+  });
+
+  app.post('/api/invitations/:id/retry', requireAuth, requirePermission('personalia', 'create'), async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const inv = db.prepare('SELECT * FROM invitations WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!inv) {
+      res.status(404).json({ error: 'Undangan tidak ditemukan.' });
+      return;
+    }
+    if (user.role === 'koordinator_wilayah' && user.provinceCode !== String(inv.province_code)) {
+      res.status(403).json({ error: 'Koordinator hanya dapat mencoba ulang undangan provinsinya.' });
+      return;
+    }
+    if (String(inv.status) === 'aktif' || inv.used_at || String(inv.status) === 'dibatalkan') {
+      res.status(409).json({ error: `Undangan berstatus ${String(inv.status)} tidak dapat dikirim ulang.` });
+      return;
+    }
+
+    const ttlSetting = db.prepare("SELECT value FROM system_settings WHERE key = 'invite_expiry_hours'").get() as { value: string } | undefined;
+    const ttlHours = Math.max(12, Math.min(336, Number(ttlSetting?.value || 72) || 72));
+    const rawToken = crypto.randomBytes(20).toString('hex');
+    const now = new Date().toISOString();
+    const exp = Date.parse(String(inv.expires_at)) > Date.now()
+      ? String(inv.expires_at)
+      : new Date(Date.now() + ttlHours * 3600000).toISOString();
+    const nextResend = Number(inv.resend_count || 0) + 1;
+
+    db.prepare(
+      `UPDATE invitations
+       SET token_hash = ?, status = 'undangan_terkirim', resend_count = ?, last_sent_at = ?, expires_at = ?
+       WHERE id = ?`
+    ).run(sha256(rawToken), nextResend, now, exp, id);
+
+    const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+    const provName = inv.province_code ? PROVINCE_BY_CODE.get(String(inv.province_code))?.name ?? 'Nasional' : 'Nasional';
+    const mailRes = await sendTransactionalEmail(db, {
+      templateCode: 'kirim_ulang_undangan',
+      toEmail: String(inv.email),
+      toName: String(inv.full_name),
+      role: ROLE_LABELS[String(inv.role) as RoleCode] ?? String(inv.role),
+      provinsi: provName,
+      referenceCode: id.slice(0, 8).toUpperCase(),
+      tenggat: new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(exp)),
+      tautan: `${appUrl}/aktivasi-undangan?token=${rawToken}`,
+      tautanAktivasi: `${appUrl}/aktivasi-undangan?token=${rawToken}`,
+      fallbackSubject: `[SATU DPBI] Pengiriman Ulang Tautan Aktivasi Akun — ${String(inv.full_name)}`,
+      fallbackBody: `Yth. ${String(inv.full_name)},\n\nTautan aktivasi terbaru Anda: ${appUrl}/aktivasi-undangan?token=${rawToken}.`,
+      actorId: user.id,
+      actorName: user.fullName,
+    });
+
+    db.prepare('UPDATE invitations SET delivery_status = ?, last_error = ? WHERE id = ?').run(
+      mailRes.status,
+      mailRes.ok ? null : (mailRes.error || 'Percobaan ulang pengiriman gagal'),
+      id
+    );
+
+    writeAuditLog(db, user, 'RETRY_INVITATION', 'invitation', String(inv.email), 'berhasil', `Retry ke-${nextResend} · ${mailRes.status}`);
+    res.json({
+      ok: true,
+      resendCount: nextResend,
+      expiresAt: exp,
+      deliveryStatus: mailRes.status,
+      deliveryMode: mailRes.mode,
       activationLink: IS_DEMO_MODE ? `/aktivasi-undangan?token=${rawToken}` : undefined,
       inviteToken: IS_DEMO_MODE ? rawToken : undefined,
     });
@@ -4435,6 +5123,79 @@ export function registerCoreRoutes(app: Express): void {
     );
     writeAuditLog(db, req.authUser!, 'UPDATE_BATCH', 'batch', String(req.params.id), 'berhasil', `Status: ${status}`);
     res.json({ ok: true });
+  });
+
+  app.post('/api/batches/:id/complete', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin'].includes(actor.role)) {
+      res.status(403).json({
+        error: 'Penyelesaian angkatan langsung dalam 1 klik hanya dapat dijalankan oleh Super Admin atau Wakil Super Admin.',
+        code: 403,
+      });
+      return;
+    }
+    const batchId = String(req.params.id);
+    const db = getDb();
+    const batch = db.prepare('SELECT * FROM batches WHERE id = ?').get(batchId) as Record<string, unknown> | undefined;
+    if (!batch) {
+      res.status(404).json({ error: 'Angkatan tidak ditemukan.' });
+      return;
+    }
+    const transitionToAlumni = req.body?.transitionToAlumni !== false;
+    const notes = String(req.body?.notes || 'Penyelesaian angkatan resmi langsung oleh pimpinan tertinggi.');
+    const now = new Date().toISOString();
+    const alumniExp = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    let transitionedCount = 0;
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare("UPDATE batches SET status = 'selesai' WHERE id = ?").run(batchId);
+      if (transitionToAlumni) {
+        const dutaPersonnel = db
+          .prepare("SELECT id, user_id FROM personnel WHERE batch_id = ? AND role_code = 'duta' AND archived_at IS NULL")
+          .all(batchId) as { id: string; user_id: string | null }[];
+        for (const dp of dutaPersonnel) {
+          db.prepare("UPDATE personnel SET personnel_status = 'alumni', role_code = 'alumni', updated_at = ? WHERE id = ?").run(now, dp.id);
+          if (dp.user_id) {
+            db.prepare(
+              "UPDATE users SET role = 'alumni', account_status = 'alumni_terbatas', alumni_access_expires_at = ? WHERE id = ? AND role = 'duta'"
+            ).run(alumniExp, dp.user_id);
+          }
+          transitionedCount += 1;
+        }
+      }
+      writeAuditLog(
+        db,
+        actor,
+        'COMPLETE_BATCH_DIRECT',
+        'batch',
+        batchId,
+        'berhasil',
+        `${String(batch.name)} diselesaikan langsung. Transisi alumni: ${transitionedCount} personel. Catatan: ${notes}`
+      );
+      writeActivityTimeline(
+        db,
+        'angkatan',
+        `Angkatan Selesai: ${String(batch.name)}`,
+        `Diselesaikan langsung oleh ${actor.fullName}${transitionToAlumni ? ` (${transitionedCount} Duta bertransisi ke Alumni dengan akses 30 hari)` : ''}.`,
+        actor.fullName,
+        null,
+        batchId,
+        `/angkatan/${batchId}`
+      );
+      db.exec('COMMIT;');
+    } catch {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: 'Gagal menyelesaikan angkatan.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      id: batchId,
+      status: 'selesai',
+      transitionedCount,
+    });
   });
 
   // ==================== PROPOSALS & APPROVAL MATRIX ====================

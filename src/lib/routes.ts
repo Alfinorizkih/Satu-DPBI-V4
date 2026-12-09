@@ -26,6 +26,7 @@ export type MatchedPrivateRoute =
   | { kind: 'programs'; module: ModuleCode; title: string; slug?: string }
   | { kind: 'correspondence'; module: ModuleCode; title: string; id?: string }
   | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'audit' | 'kesehatan' | 'kesiapan' }
+  | { kind: 'profile'; title: string }
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms' }
   | { kind: 'help'; title: string }
   | { kind: 'support'; title: string }
@@ -124,7 +125,8 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/kesiapan-peluncuran') return { kind: 'system', module: 'sistem', title: 'Audit Kesiapan Peluncuran', initialTab: 'kesiapan' };
 
   // Settings & Profile sub-routes
-  if (p === '/profil' || p === '/pengaturan/profil') return { kind: 'settings', module: 'pengaturan', title: 'Profil Pribadi', initialTab: 'profil' };
+  if (p === '/profil') return { kind: 'profile', title: 'Profil Pribadi & Identitas' };
+  if (p === '/pengaturan/profil') return { kind: 'settings', module: 'pengaturan', title: 'Profil Pribadi', initialTab: 'profil' };
   if (p === '/pengaturan') return { kind: 'settings', module: 'pengaturan', title: 'Pengaturan Akun & Sistem', initialTab: 'profil' };
   if (p === '/pengaturan/keamanan') return { kind: 'settings', module: 'pengaturan', title: 'Keamanan & Kata Sandi', initialTab: 'keamanan' };
   if (p === '/pengaturan/sesi') return { kind: 'settings', module: 'pengaturan', title: 'Perangkat & Sesi Aktif', initialTab: 'sesi' };
@@ -220,7 +222,8 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/audit-log') return '/audit-log';
   if (p === '/status-sistem' || p === '/kesiapan-peluncuran') return '/status-sistem';
   if (p === '/kendala' || p === '/lapor-error') return '/kendala';
-  if (p === '/profil' || p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi') return '/pengaturan';
+  if (p === '/profil') return '/profil';
+  if (p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi') return '/pengaturan';
   if (p === '/pengaturan/pengguna') return '/pengaturan/pengguna';
   if (p === '/pengaturan/hak-akses') return '/pengaturan/hak-akses';
   if (p === '/pengaturan/cms' || p === '/cms') return '/pengaturan/cms';

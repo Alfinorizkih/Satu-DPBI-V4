@@ -20,7 +20,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../lib/api';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import {
   CERTIFICATE_TYPE_CODES,
@@ -34,6 +34,7 @@ import { formatTanggalIndonesia } from '../lib/rbac';
 import type {
   DocumentCertificateTypeRecord,
   DocumentTemplateRecord,
+  LetterheadConfigRecord,
   OfficialDocumentRecord,
 } from '../lib/types';
 import { SuperAdminReviewTab } from '../components/doc-center/SuperAdminReviewTab';
@@ -127,9 +128,31 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
     description: '',
     publicPreviewAllowed: true,
     submitImmediately: true,
+    watermarkEnabled: true,
   });
   const [uploadPdfFile, setUploadPdfFile] = useState<File | null>(null);
   const [creatingDoc, setCreatingDoc] = useState(false);
+
+  // Letterhead / Kop Surat & Watermark state
+  const [letterhead, setLetterhead] = useState<LetterheadConfigRecord | null>(null);
+  const [savingLetterhead, setSavingLetterhead] = useState(false);
+  const [uploadingKopImg, setUploadingKopImg] = useState(false);
+
+  // External document registration state
+  const [extRegOpen, setExtRegOpen] = useState(false);
+  const [extRegFile, setExtRegFile] = useState<File | null>(null);
+  const [extRegSaving, setExtRegSaving] = useState(false);
+  const [extRegForm, setExtRegForm] = useState({
+    documentNumber: '',
+    title: '',
+    documentKind: 'sertifikat' as OfficialDocumentKind,
+    issuerName: '',
+    recipientName: '',
+    issuedDate: new Date().toISOString().slice(0, 10),
+    classification: 'internal' as 'publik' | 'internal' | 'terbatas' | 'rahasia',
+    description: '',
+    publicPreviewAllowed: true,
+  });
 
   // Archive search/detail state
   const [archiveSearch, setArchiveSearch] = useState('');
@@ -214,13 +237,19 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, docsRes, tplsRes, numRes] = await Promise.all([
+      const [ov, docsRes, tplsRes, numRes, lhRes] = await Promise.all([
         apiGet<OverviewResponse>('/api/doc-center/overview'),
         apiGet<{ documents: OfficialDocumentRecord[] }>('/api/doc-center/documents'),
         apiGet<{ templates: DocumentTemplateRecord[] }>('/api/doc-center/templates'),
         apiGet<NumberingResponse>('/api/doc-center/numbering'),
+        apiGet<{ defaultLetterhead?: LetterheadConfigRecord }>('/api/doc-center/letterheads').catch(() => ({
+          defaultLetterhead: undefined,
+        })),
       ]);
       setOverview(ov);
+      if (lhRes?.defaultLetterhead) {
+        setLetterhead(lhRes.defaultLetterhead);
+      }
       if (ov.settings?.officialDocFooterText) {
         setFooterEditorText(ov.settings.officialDocFooterText);
       }
@@ -477,6 +506,105 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
       notify(err instanceof Error ? err.message : 'Gagal menyimpan teks footer resmi.', 'error');
     } finally {
       setSavingFooter(false);
+    }
+  };
+
+  const handleUploadLetterheadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !letterhead) return;
+    setUploadingKopImg(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(apiUrl('/api/doc-center/letterheads/upload-image'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'SATU-DPBI' },
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Gagal mengunggah gambar kop surat.');
+      setLetterhead((prev) =>
+        prev ? { ...prev, headerImageFileId: json.fileId, borderStyle: 'custom_image' } : prev
+      );
+      notify('Gambar kop surat kustom berhasil diunggah. Klik Simpan Kop Surat untuk menerapkan.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah gambar kop surat.', 'error');
+    } finally {
+      setUploadingKopImg(false);
+    }
+  };
+
+  const handleSaveLetterhead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!letterhead) return;
+    setSavingLetterhead(true);
+    try {
+      const res = await apiPut<{ letterhead: LetterheadConfigRecord }>(
+        `/api/doc-center/letterheads/${encodeURIComponent(letterhead.id || 'kop-dpbi-resmi')}`,
+        letterhead
+      );
+      if (res.letterhead) setLetterhead(res.letterhead);
+      notify('Konfigurasi Kop Surat & Watermark PDF Resmi berhasil diperbarui.', 'success');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan kop surat resmi.', 'error');
+    } finally {
+      setSavingLetterhead(false);
+    }
+  };
+
+  const handleRegisterExternalDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!extRegForm.title.trim() || !extRegForm.documentNumber.trim()) {
+      notify('Judul dan nomor dokumen eksternal wajib diisi.', 'error');
+      return;
+    }
+    setExtRegSaving(true);
+    try {
+      const payload = {
+        ...extRegForm,
+        externalNumber: extRegForm.documentNumber.trim(),
+      };
+      let jsonRes: { verificationId?: string; status?: string; error?: string };
+      if (extRegFile) {
+        const fd = new FormData();
+        fd.append('file', extRegFile);
+        fd.append('payloadJson', JSON.stringify(payload));
+        const res = await fetch(apiUrl('/api/doc-center/documents/register-external'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'SATU-DPBI' },
+          body: fd,
+        });
+        jsonRes = await res.json();
+        if (!res.ok) throw new Error(jsonRes.error || 'Gagal mendaftarkan dokumen eksternal.');
+      } else {
+        jsonRes = await apiPost('/api/doc-center/documents/register-external', payload);
+      }
+      notify(
+        `Dokumen eksternal terdaftar (${jsonRes.verificationId || ''}). Status: ${jsonRes.status || 'tercatat'}.`,
+        'success'
+      );
+      setExtRegOpen(false);
+      setExtRegFile(null);
+      setExtRegForm({
+        documentNumber: '',
+        title: '',
+        documentKind: 'sertifikat',
+        issuerName: '',
+        recipientName: '',
+        issuedDate: new Date().toISOString().slice(0, 10),
+        classification: 'internal',
+        description: '',
+        publicPreviewAllowed: true,
+      });
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mendaftarkan dokumen eksternal.', 'error');
+    } finally {
+      setExtRegSaving(false);
     }
   };
 
@@ -921,6 +1049,14 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                 <label className="flex items-center gap-2 cursor-pointer font-medium">
                   <input
                     type="checkbox"
+                    checked={createForm.watermarkEnabled}
+                    onChange={(e) => setCreateForm({ ...createForm, watermarkEnabled: e.target.checked })}
+                  />
+                  <span>Beri watermark diagonal resmi (~15% opasitas) pada salinan PDF templat</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
                     checked={createForm.publicPreviewAllowed}
                     onChange={(e) => setCreateForm({ ...createForm, publicPreviewAllowed: e.target.checked })}
                   />
@@ -996,6 +1132,11 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                 </option>
               ))}
             </Select>
+            {user?.role !== 'alumni' && (
+              <Button size="sm" variant="outline" onClick={() => setExtRegOpen(true)}>
+                <FilePlus2 className="w-3.5 h-3.5" /> Registrasi Dokumen Eksternal
+              </Button>
+            )}
           </Card>
 
           <Card className="p-5">
@@ -1077,6 +1218,98 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
               </Button>
             )}
           </div>
+
+          {overview.capabilities.canManageTemplates && letterhead && (
+            <Card className="p-5 space-y-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Konfigurasi Kop Surat Resmi DPBI &amp; Watermark PDF Otomatis
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Atur teks Kop Surat standar (logo lingkaran kiri, judul tengah, email &amp; situs web, garis ganda hitam), unggah gambar kop kustom, serta opasitas watermark (5%–35%).
+                </p>
+              </div>
+              <form onSubmit={handleSaveLetterhead} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Baris Judul Kop Surat 1 *"
+                    required
+                    value={letterhead.orgLine1}
+                    onChange={(e) => setLetterhead({ ...letterhead, orgLine1: e.target.value })}
+                  />
+                  <Input
+                    label="Baris Judul Kop Surat 2 *"
+                    required
+                    value={letterhead.orgLine2}
+                    onChange={(e) => setLetterhead({ ...letterhead, orgLine2: e.target.value })}
+                  />
+                  <Input
+                    label="Baris E-mail Kop Surat"
+                    value={letterhead.emailLine}
+                    onChange={(e) => setLetterhead({ ...letterhead, emailLine: e.target.value })}
+                  />
+                  <Input
+                    label="Baris Situs Web Kop Surat"
+                    value={letterhead.websiteLine}
+                    onChange={(e) => setLetterhead({ ...letterhead, websiteLine: e.target.value })}
+                  />
+                  <Select
+                    label="Gaya Garis / Header Kop"
+                    value={letterhead.borderStyle}
+                    onChange={(e) =>
+                      setLetterhead({
+                        ...letterhead,
+                        borderStyle: e.target.value as 'double_black' | 'single_navy' | 'custom_image',
+                      })
+                    }
+                  >
+                    <option value="double_black">Kop Surat Standar DPBI (Garis Ganda Hitam)</option>
+                    <option value="single_navy">Garis Tunggal Navy</option>
+                    <option value="custom_image">Gambar Banner Kop Surat Kustom</option>
+                  </Select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Teks Watermark"
+                      value={letterhead.watermarkText}
+                      onChange={(e) => setLetterhead({ ...letterhead, watermarkText: e.target.value })}
+                    />
+                    <Input
+                      label="Opasitas (%)"
+                      type="number"
+                      min={5}
+                      max={35}
+                      value={letterhead.watermarkOpacity}
+                      onChange={(e) =>
+                        setLetterhead({
+                          ...letterhead,
+                          watermarkOpacity: Math.max(5, Math.min(35, Number(e.target.value) || 15)),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+                    <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                    {uploadingKopImg
+                      ? 'Mengunggah...'
+                      : letterhead.headerImageFileId
+                      ? 'Ganti Gambar Banner Kop (PNG/JPG)'
+                      : 'Unggah Gambar Kop Kustom (Opsional)'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleUploadLetterheadImage}
+                      className="hidden"
+                    />
+                  </label>
+                  <Button type="submit" size="sm" loading={savingLetterhead}>
+                    Simpan Kop Surat &amp; Watermark
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
 
           {overview.capabilities.canApproveDocs && (
             <Card className="p-5 space-y-3">
@@ -1744,6 +1977,113 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Register External Document Modal */}
+      <Modal
+        open={extRegOpen}
+        onClose={() => setExtRegOpen(false)}
+        title="Registrasi Dokumen / Sertifikat Eksternal ke /verify"
+        subtitle="Catat dokumen terbitan luar (SK, MoU, Sertifikat, Undangan) agar terindeks verifikasi SHA-256 dan nomor unik DPBI."
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleRegisterExternalDoc} className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Nomor Dokumen Eksternal *"
+              required
+              value={extRegForm.documentNumber}
+              onChange={(e) => setExtRegForm({ ...extRegForm, documentNumber: e.target.value })}
+              placeholder="Mis. 042/KEMENBUD/XI/2026"
+            />
+            <Select
+              label="Jenis Dokumen"
+              value={extRegForm.documentKind}
+              onChange={(e) => setExtRegForm({ ...extRegForm, documentKind: e.target.value as OfficialDocumentKind })}
+            >
+              {OFFICIAL_DOCUMENT_TYPES.map((t) => (
+                <option key={t.kind} value={t.kind}>
+                  {t.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Input
+            label="Judul Dokumen Eksternal *"
+            required
+            value={extRegForm.title}
+            onChange={(e) => setExtRegForm({ ...extRegForm, title: e.target.value })}
+            placeholder="Mis. Nota Kesepahaman Mitra Budaya 2026"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Input
+              label="Instansi / Penerbit"
+              value={extRegForm.issuerName}
+              onChange={(e) => setExtRegForm({ ...extRegForm, issuerName: e.target.value })}
+              placeholder={user?.fullName || 'Nama instansi'}
+            />
+            <Input
+              label="Tanggal Terbit"
+              type="date"
+              value={extRegForm.issuedDate}
+              onChange={(e) => setExtRegForm({ ...extRegForm, issuedDate: e.target.value })}
+            />
+            <Select
+              label="Klasifikasi"
+              value={extRegForm.classification}
+              onChange={(e) =>
+                setExtRegForm({
+                  ...extRegForm,
+                  classification: e.target.value as 'publik' | 'internal' | 'terbatas' | 'rahasia',
+                })
+              }
+            >
+              <option value="publik">Publik</option>
+              <option value="internal">Internal</option>
+              <option value="terbatas">Terbatas</option>
+              <option value="rahasia">Rahasia</option>
+            </Select>
+          </div>
+          <Input
+            label="Nama Penerima / Tujuan (Opsional)"
+            value={extRegForm.recipientName}
+            onChange={(e) => setExtRegForm({ ...extRegForm, recipientName: e.target.value })}
+          />
+          <Textarea
+            label="Keterangan Dokumen Eksternal"
+            rows={2}
+            value={extRegForm.description}
+            onChange={(e) => setExtRegForm({ ...extRegForm, description: e.target.value })}
+          />
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-1.5">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+              <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+              {extRegFile ? `Berkas: ${extRegFile.name}` : 'Unggah Berkas Eksternal (Opsional · PDF, Office, Gambar, ZIP)'}
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.zip"
+                onChange={(e) => setExtRegFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer font-medium">
+            <input
+              type="checkbox"
+              checked={extRegForm.publicPreviewAllowed}
+              onChange={(e) => setExtRegForm({ ...extRegForm, publicPreviewAllowed: e.target.checked })}
+            />
+            <span>Izinkan verifikasi publik di portal /verify</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setExtRegOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" loading={extRegSaving}>
+              Daftarkan Dokumen Eksternal
+            </Button>
+          </div>
+        </form>
       </Modal>
     </PageContainer>
   );

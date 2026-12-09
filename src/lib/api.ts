@@ -217,3 +217,20 @@ export async function apiUploadBannerImage(
   );
   return handleResponse(res);
 }
+
+export async function apiUploadProfileAvatar(
+  file: File
+): Promise<{ ok: boolean; avatarFileId: string; avatarUrl: string }> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await performFetch(
+    '/api/profile/avatar',
+    {
+      method: 'POST',
+      body: fd,
+    },
+    35000
+  );
+  return handleResponse(res);
+}
+

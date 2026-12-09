@@ -44,6 +44,11 @@ interface BannerFormState {
   sortOrder: number;
   startsAtLocal: string;
   endsAtLocal: string;
+  objectFit: 'cover' | 'contain';
+  objectPosition: 'center' | 'top' | 'bottom';
+  transitionStyle: 'slide' | 'fade';
+  intervalMs: number;
+  fallbackUrl: string;
 }
 
 const EMPTY_FORM: BannerFormState = {
@@ -57,6 +62,11 @@ const EMPTY_FORM: BannerFormState = {
   sortOrder: 10,
   startsAtLocal: '',
   endsAtLocal: '',
+  objectFit: 'cover',
+  objectPosition: 'center',
+  transitionStyle: 'slide',
+  intervalMs: 5500,
+  fallbackUrl: '',
 };
 
 const QUICK_LINK_PRESETS: { label: string; type: BannerLinkType; target: string }[] = [
@@ -233,6 +243,12 @@ export function BannerManager() {
       sortOrder: banner.sortOrder ?? 10,
       startsAtLocal: isoToDatetimeLocal(banner.startsAt),
       endsAtLocal: isoToDatetimeLocal(banner.endsAt),
+      objectFit: banner.objectFit === 'contain' ? 'contain' : 'cover',
+      objectPosition:
+        banner.objectPosition === 'top' || banner.objectPosition === 'bottom' ? banner.objectPosition : 'center',
+      transitionStyle: banner.transitionStyle === 'fade' ? 'fade' : 'slide',
+      intervalMs: banner.intervalMs ?? 5500,
+      fallbackUrl: banner.fallbackUrl || '',
     });
     setModalOpen(true);
   };
@@ -317,6 +333,11 @@ export function BannerManager() {
       sortOrder: Number(form.sortOrder) || 10,
       startsAt,
       endsAt,
+      objectFit: form.objectFit,
+      objectPosition: form.objectPosition,
+      transitionStyle: form.transitionStyle,
+      intervalMs: Math.max(2000, Math.min(20000, Number(form.intervalMs) || 5500)),
+      fallbackUrl: form.fallbackUrl.trim() ? form.fallbackUrl.trim() : null,
     };
 
     setSaving(true);
@@ -381,7 +402,7 @@ export function BannerManager() {
             <p className="text-slate-500 mt-0.5 max-w-2xl">
               Kelola spanduk visual pada bagian paling atas Beranda Publik (/). Gunakan ukuran ideal{' '}
               <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums">1920×480 px (rasio 4:1)</span>{' '}
-              berformat PNG, JPG, atau WebP (maks. 5 MB). Saat ini{' '}
+              berformat PNG, JPG, atau WebP (maks. 5 MB). Mendukung 1 banner statis maupun multi-banner carousel otomatis sesuai Urutan Tampil. Saat ini{' '}
               <span className="font-semibold text-[#0284C7] tabular-nums">{activeCount} banner aktif</span>.
             </p>
           </div>
@@ -582,8 +603,21 @@ export function BannerManager() {
                       }));
                     }
                   }}
-                  onError={() => setPreviewBroken(true)}
-                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    const fb = form.fallbackUrl.trim();
+                    if (fb && e.currentTarget.getAttribute('src') !== fb) {
+                      e.currentTarget.src = fb;
+                      return;
+                    }
+                    setPreviewBroken(true);
+                  }}
+                  className={`w-full h-full ${form.objectFit === 'contain' ? 'object-contain' : 'object-cover'} ${
+                    form.objectPosition === 'top'
+                      ? 'object-top'
+                      : form.objectPosition === 'bottom'
+                      ? 'object-bottom'
+                      : 'object-center'
+                  }`}
                 />
               )}
             </div>
@@ -837,6 +871,68 @@ export function BannerManager() {
                 value={form.endsAtLocal}
                 onChange={(e) => setForm({ ...form, endsAtLocal: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+              />
+            </div>
+          </div>
+
+          {/* Display Fit, Position & Carousel Options */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
+            <p className="font-semibold text-slate-900 dark:text-white">Penyesuaian Gambar &amp; Pengaturan Carousel Multi-Banner</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Mode Fit Gambar</label>
+                <select
+                  value={form.objectFit}
+                  onChange={(e) => setForm({ ...form, objectFit: e.target.value as 'cover' | 'contain' })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="cover">Cover (Penuh 4:1)</option>
+                  <option value="contain">Contain (Utuh Tanpa Terpotong)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Posisi Fokus</label>
+                <select
+                  value={form.objectPosition}
+                  onChange={(e) => setForm({ ...form, objectPosition: e.target.value as 'center' | 'top' | 'bottom' })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="center">Tengah (Center)</option>
+                  <option value="top">Atas (Top)</option>
+                  <option value="bottom">Bawah (Bottom)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Efek Transisi Slide</label>
+                <select
+                  value={form.transitionStyle}
+                  onChange={(e) => setForm({ ...form, transitionStyle: e.target.value as 'slide' | 'fade' })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="slide">Slide (Geser Halus)</option>
+                  <option value="fade">Fade (Pudar Halus)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Durasi Auto-Slide (ms)</label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={20000}
+                  step={500}
+                  value={form.intervalMs}
+                  onChange={(e) => setForm({ ...form, intervalMs: Number(e.target.value) || 5500 })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">URL Gambar Cadangan / Fallback (Opsional)</label>
+              <input
+                value={form.fallbackUrl}
+                onChange={(e) => setForm({ ...form, fallbackUrl: e.target.value })}
+                placeholder="/assets/banners/banner-satu-dpbi-default.svg atau https://..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-[11px]"
               />
             </div>
           </div>

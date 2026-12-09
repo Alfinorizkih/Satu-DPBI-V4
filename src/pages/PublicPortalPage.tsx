@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { ApiError, apiGet, apiPost } from '../lib/api';
+import { ApiError, apiDelete, apiGet, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { getProvinceLogoUrl } from '../lib/provinces';
@@ -231,7 +231,6 @@ export function PublicPortalPage({
 
   useEffect(() => {
     setAuthTab(mode === 'admin_access' ? 'login' : initialAuthTab);
-    setOtpChallenge(null);
     setOtpCode('');
     setTrustThisDevice(false);
     setError(null);
@@ -255,6 +254,45 @@ export function PublicPortalPage({
         setResetValidation('idle');
       }
     }
+
+    let cancelled = false;
+    if ((mode === 'auth' && initialAuthTab === 'login') || mode === 'admin_access') {
+      apiGet<{
+        hasChallenge: boolean;
+        challengeId?: string;
+        maskedEmail?: string;
+        expiresAt?: string;
+        allowTrustDevice?: boolean;
+        deliveryStatus?: string;
+        deliveryMode?: string;
+        sandboxOtpPreview?: string;
+      }>('/api/auth/otp-challenge', true)
+        .then((res) => {
+          if (cancelled) return;
+          if (res?.hasChallenge && res.challengeId && res.expiresAt) {
+            setOtpChallenge({
+              challengeId: res.challengeId,
+              maskedEmail: res.maskedEmail || '',
+              expiresAt: res.expiresAt,
+              allowTrustDevice: Boolean(res.allowTrustDevice),
+              deliveryStatus: res.deliveryStatus || 'terantre_outbox',
+              deliveryMode: res.deliveryMode || 'sandbox_outbox',
+              sandboxOtpPreview: res.sandboxOtpPreview,
+            });
+          } else {
+            setOtpChallenge(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setOtpChallenge(null);
+        });
+    } else {
+      setOtpChallenge(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [mode, initialAuthTab]);
 
   useEffect(() => {
@@ -1333,6 +1371,7 @@ export function PublicPortalPage({
                           setTrustThisDevice(false);
                           setError(null);
                           setInfoMsg(null);
+                          apiDelete('/api/auth/otp-challenge').catch(() => {});
                         }}
                         className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium"
                       >

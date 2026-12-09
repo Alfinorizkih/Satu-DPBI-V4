@@ -40,7 +40,14 @@ import {
 import { ErrorView } from '../components/ui/Feedback';
 import { BannerManager } from '../components/BannerManager';
 import { BASE_ROLE_PERMISSIONS, formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
-import type { ModuleCode, PersonnelRecord, RoleCode } from '../lib/types';
+import type {
+  CmsContentHistoryRecord,
+  CmsContentStatus,
+  CmsSectionContent,
+  ModuleCode,
+  PersonnelRecord,
+  RoleCode,
+} from '../lib/types';
 
 type LaunchReadinessResult =
   | 'Lulus'
@@ -157,8 +164,18 @@ export function SystemAdminPage({
   const [severityFilter, setSeverityFilter] = useState<'semua' | 'tinggi' | 'sedang' | 'rendah'>('semua');
   const [maintTitleDraft, setMaintTitleDraft] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintMsgDraft, setMaintMsgDraft] = useState('');
+  const [maintDescriptionDraft, setMaintDescriptionDraft] = useState('');
   const [maintEtaDraft, setMaintEtaDraft] = useState('');
   const [maintContactDraft, setMaintContactDraft] = useState('sekretariat@dpbi.or.id');
+  const [maintPhoneDraft, setMaintPhoneDraft] = useState('');
+  const [maintInfoUrlDraft, setMaintInfoUrlDraft] = useState('');
+  const [maintLogoUrlDraft, setMaintLogoUrlDraft] = useState('/assets/aistudio/icon-app-sd_f7fda3a9.png');
+  const [maintIllustrationDraft, setMaintIllustrationDraft] = useState('default');
+  const [maintThemeDraft, setMaintThemeDraft] = useState('navy_official');
+  const [maintScheduleStartDraft, setMaintScheduleStartDraft] = useState('');
+  const [maintScheduleEndDraft, setMaintScheduleEndDraft] = useState('');
+  const [maintScopeModeDraft, setMaintScopeModeDraft] = useState<'all_app' | 'public_only' | 'specific_pages' | 'specific_modules'>('all_app');
+  const [maintBlockedTargetsDraft, setMaintBlockedTargetsDraft] = useState('');
   const [maintBlockPublicDraft, setMaintBlockPublicDraft] = useState(false);
   const [maintPreviewOpen, setMaintPreviewOpen] = useState(false);
   const [maintConfirmOpen, setMaintConfirmOpen] = useState(false);
@@ -196,9 +213,21 @@ export function SystemAdminPage({
           res?.maintenanceMessage ||
             'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
         );
+        setMaintDescriptionDraft(res?.maintenanceDescription || '');
         setMaintEtaDraft(res?.maintenanceEta || '');
         setMaintContactDraft(
           res?.maintenanceContact || 'sekretariat@dpbi.or.id'
+        );
+        setMaintPhoneDraft(res?.maintenancePhone || '');
+        setMaintInfoUrlDraft(res?.maintenanceInfoUrl || '');
+        setMaintLogoUrlDraft(res?.maintenanceLogoUrl || '/assets/aistudio/icon-app-sd_f7fda3a9.png');
+        setMaintIllustrationDraft(res?.maintenanceIllustration || 'default');
+        setMaintThemeDraft(res?.maintenanceTheme || 'navy_official');
+        setMaintScheduleStartDraft(res?.maintenanceScheduleStart || '');
+        setMaintScheduleEndDraft(res?.maintenanceScheduleEnd || '');
+        setMaintScopeModeDraft(res?.maintenanceScopeMode || 'all_app');
+        setMaintBlockedTargetsDraft(
+          Array.isArray(res?.maintenanceBlockedTargets) ? res.maintenanceBlockedTargets.join(', ') : ''
         );
         setMaintBlockPublicDraft(Boolean(res?.maintenanceBlockPublic));
       })
@@ -217,6 +246,10 @@ export function SystemAdminPage({
     setTogglingMaint(true);
     try {
       const targetEnabled = keepCurrentMode ? Boolean(data?.maintenanceMode) : nextEnabled;
+      const blockedTargets = maintBlockedTargetsDraft
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await apiPost<{
         maintenanceMode: boolean;
         maintenanceTitle: string;
@@ -226,8 +259,18 @@ export function SystemAdminPage({
         confirmed: confirmed || !targetEnabled || keepCurrentMode,
         title: maintTitleDraft,
         message: maintMsgDraft,
+        description: maintDescriptionDraft,
         eta: maintEtaDraft,
         contact: maintContactDraft,
+        phone: maintPhoneDraft,
+        infoUrl: maintInfoUrlDraft,
+        logoUrl: maintLogoUrlDraft,
+        illustration: maintIllustrationDraft,
+        theme: maintThemeDraft,
+        scheduleStart: maintScheduleStartDraft,
+        scheduleEnd: maintScheduleEndDraft,
+        scopeMode: maintScopeModeDraft,
+        blockedTargets,
         blockPublic: targetEnabled ? maintBlockPublicDraft : false,
       });
       await refreshSystemMeta();
@@ -236,7 +279,7 @@ export function SystemAdminPage({
         keepCurrentMode
           ? 'Konfigurasi informasi Mode Pemeliharaan disimpan.'
           : res.maintenanceMode
-          ? 'Mode Pemeliharaan DIAKTIFKAN (HTTP 503 Service Unavailable). Akses khusus Super Admin tersedia via /admin-access atau /superadmin-access.'
+          ? 'Mode Pemeliharaan DIAKTIFKAN (HTTP 503 Service Unavailable). Portal publik & login standar dibatasi sementara untuk Super Admin.'
           : 'Mode Pemeliharaan DINONAKTIFKAN. Seluruh halaman publik dan internal kembali beroperasi normal.',
         keepCurrentMode ? 'success' : res.maintenanceMode ? 'warning' : 'success'
       );
@@ -413,7 +456,7 @@ export function SystemAdminPage({
             {(data.maintenanceStartedAt || data.maintenanceStartedBy) && (
               <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 tabular-nums">
                 Diaktifkan{data.maintenanceStartedBy ? ` oleh ${data.maintenanceStartedBy}` : ''}
-                {data.maintenanceStartedAt ? ` pada ${formatTanggalIndonesia(data.maintenanceStartedAt, true)}` : ''} · Portal pemulihan Super Admin: <code className="font-mono font-bold">/admin-access</code> / <code className="font-mono font-bold">/superadmin-access</code>
+                {data.maintenanceStartedAt ? ` pada ${formatTanggalIndonesia(data.maintenanceStartedAt, true)}` : ''} · Hanya sesi Super Admin yang memiliki akses penuh selama mode ini aktif.
               </p>
             )}
           </div>
@@ -772,9 +815,7 @@ export function SystemAdminPage({
                     Kendali Mode Pemeliharaan Terdedikasi (HTTP 503 Service Unavailable)
                   </h2>
                   <p className="text-slate-500 mt-0.5">
-                    Saat aktif, pengguna non-Super Admin menerima status resmi HTTP 503 dan halaman pemeliharaan SATU DPBI. Hanya Super Admin via{' '}
-                    <code className="font-mono text-[#0284C7] font-semibold">/admin-access</code> atau{' '}
-                    <code className="font-mono text-[#0284C7] font-semibold">/superadmin-access</code> yang dapat masuk dan mengelola sistem.
+                    Saat aktif, pengguna non-Super Admin menerima status resmi HTTP 503 Service Unavailable dan halaman pemeliharaan SATU DPBI. Hanya akun Super Admin yang memiliki izin kelola sistem selama periode pemeliharaan.
                   </p>
                 </div>
                 <StatusIndicator
@@ -791,7 +832,7 @@ export function SystemAdminPage({
                       {data.maintenanceStartedAt ? formatTanggalIndonesia(data.maintenanceStartedAt, true) : 'Baru saja'}
                     </span>
                   </span>
-                  <span className="font-mono font-semibold">/admin-access</span>
+                  <span className="font-semibold">Akses Terbatas Super Admin</span>
                 </div>
               )}
 
@@ -846,13 +887,160 @@ export function SystemAdminPage({
                 </div>
               </div>
 
+              <div>
+                <label htmlFor="maint-desc" className="block font-semibold mb-1">
+                  Deskripsi / Penjelasan Tambahan Pemeliharaan (Opsional)
+                </label>
+                <textarea
+                  id="maint-desc"
+                  rows={2}
+                  value={maintDescriptionDraft}
+                  onChange={(e) => setMaintDescriptionDraft(e.target.value)}
+                  placeholder="Mis. Pembaruan keamanan basis data dan optimasi portal verifikasi dokumen..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="maint-phone" className="block font-semibold mb-1">
+                    Telepon / WhatsApp Resmi (Opsional)
+                  </label>
+                  <input
+                    id="maint-phone"
+                    value={maintPhoneDraft}
+                    onChange={(e) => setMaintPhoneDraft(e.target.value)}
+                    placeholder="Mis. +62 811-xxxx-xxxx"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-info-url" className="block font-semibold mb-1">
+                    Tautan Informasi Resmi (Opsional)
+                  </label>
+                  <input
+                    id="maint-info-url"
+                    value={maintInfoUrlDraft}
+                    onChange={(e) => setMaintInfoUrlDraft(e.target.value)}
+                    placeholder="https://... atau /bantuan"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-theme" className="block font-semibold mb-1">
+                    Tema Tampilan Halaman 503
+                  </label>
+                  <select
+                    id="maint-theme"
+                    value={maintThemeDraft}
+                    onChange={(e) => setMaintThemeDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  >
+                    <option value="navy_official">Navy Resmi Pemerintah (Default)</option>
+                    <option value="teal">Biru Nusantara (Teal/Sky)</option>
+                    <option value="slate">Formal Minimalis (Slate)</option>
+                    <option value="amber">Peringatan Jadwal (Amber)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label htmlFor="maint-illustration" className="block font-semibold mb-1">
+                    Ilustrasi Halaman 503
+                  </label>
+                  <select
+                    id="maint-illustration"
+                    value={maintIllustrationDraft}
+                    onChange={(e) => setMaintIllustrationDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  >
+                    <option value="default">Ilustrasi Resmi Pemeliharaan</option>
+                    <option value="maintenance_alt">Ilustrasi Teknis Alternatif</option>
+                    <option value="minimal">Tanpa Ilustrasi (Minimalis)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="maint-logo-url" className="block font-semibold mb-1">
+                    URL Logo Header 503
+                  </label>
+                  <input
+                    id="maint-logo-url"
+                    value={maintLogoUrlDraft}
+                    onChange={(e) => setMaintLogoUrlDraft(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-sched-start" className="block font-semibold mb-1">
+                    Jadwal Mulai (ISO / Opsional)
+                  </label>
+                  <input
+                    id="maint-sched-start"
+                    value={maintScheduleStartDraft}
+                    onChange={(e) => setMaintScheduleStartDraft(e.target.value)}
+                    placeholder="2026-12-10T22:00:00+07:00"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="maint-sched-end" className="block font-semibold mb-1">
+                    Jadwal Selesai (ISO / Opsional)
+                  </label>
+                  <input
+                    id="maint-sched-end"
+                    value={maintScheduleEndDraft}
+                    onChange={(e) => setMaintScheduleEndDraft(e.target.value)}
+                    placeholder="2026-12-11T01:00:00+07:00"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="maint-scope" className="block font-semibold mb-1">
+                    Cakupan Penghentian Layanan
+                  </label>
+                  <select
+                    id="maint-scope"
+                    value={maintScopeModeDraft}
+                    onChange={(e) =>
+                      setMaintScopeModeDraft(
+                        e.target.value as 'all_app' | 'public_only' | 'specific_pages' | 'specific_modules'
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                  >
+                    <option value="all_app">Seluruh Portal Internal (Semua Role non-Super Admin)</option>
+                    <option value="public_only">Hanya Halaman Portal Publik</option>
+                    <option value="specific_pages">Halaman Spesifik Saja</option>
+                    <option value="specific_modules">Modul Spesifik Saja</option>
+                  </select>
+                </div>
+                {(maintScopeModeDraft === 'specific_pages' || maintScopeModeDraft === 'specific_modules') && (
+                  <div>
+                    <label htmlFor="maint-targets" className="block font-semibold mb-1">
+                      Target Rute / Modul Diblokir (pisahkan koma)
+                    </label>
+                    <input
+                      id="maint-targets"
+                      value={maintBlockedTargetsDraft}
+                      onChange={(e) => setMaintBlockedTargetsDraft(e.target.value)}
+                      placeholder="Mis. proposal, laporan-kegiatan, verify"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+                )}
+              </div>
+
               <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={maintBlockPublicDraft}
                   onChange={(e) => setMaintBlockPublicDraft(e.target.checked)}
                 />
-                <span>Blokir juga halaman informasi publik (/ , /tentang, /program-unggulan, /pusat-bantuan) dengan HTTP 503 saat pemeliharaan</span>
+                <span>Blokir juga halaman informasi publik (/ , /tentang, /program, /bantuan) dengan HTTP 503 saat pemeliharaan</span>
               </label>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1263,7 +1451,7 @@ export function SystemAdminPage({
       <ConfirmDialog
         open={maintConfirmOpen}
         title="Aktifkan Mode Pemeliharaan (HTTP 503)?"
-        message="Pengguna non-Super Admin dan formulir masuk standar (/login) akan dialihkan ke halaman pemeliharaan resmi HTTP 503. Untuk mengelola dan menonaktifkan pemeliharaan, gunakan jalur Super Admin /admin-access atau /superadmin-access."
+        message="Pengguna non-Super Admin dan formulir masuk standar (/login) akan dialihkan ke halaman pemeliharaan resmi HTTP 503. Pastikan Anda mempertahankan sesi Super Admin aktif sebelum mengaktifkan lockdown."
         danger
         confirmLabel="Ya, Aktifkan Mode 503"
         onConfirm={() => handleToggleMaintenance(true, false, true)}
@@ -1324,8 +1512,20 @@ export function SystemAdminPage({
             maintMsgDraft ||
             'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
           }
+          description={maintDescriptionDraft.trim() || undefined}
           eta={maintEtaDraft.trim() || undefined}
           contact={maintContactDraft.trim() || undefined}
+          phone={maintPhoneDraft.trim() || undefined}
+          infoUrl={maintInfoUrlDraft.trim() || undefined}
+          logoUrl={maintLogoUrlDraft.trim() || undefined}
+          illustration={maintIllustrationDraft || undefined}
+          maintenanceTheme={maintThemeDraft || undefined}
+          scheduleWindow={
+            maintScheduleStartDraft || maintScheduleEndDraft
+              ? `${maintScheduleStartDraft || 'Sekarang'} — ${maintScheduleEndDraft || 'Hingga selesai'}`
+              : undefined
+          }
+          hideRecoveryHint
         />
       </Modal>
     </div>
@@ -1402,9 +1602,14 @@ export function SettingsPage({
     settings: {},
     sequences: [],
   });
-  const [cmsContents, setCmsContents] = useState<{ key: string; title: string; body: string; updated_by?: string; updated_at?: string }[]>([]);
+  const [cmsContents, setCmsContents] = useState<CmsSectionContent[]>([]);
   const [helpArticles, setHelpArticles] = useState<any[]>([]);
   const [cmsSavingKey, setCmsSavingKey] = useState<string | null>(null);
+  const [confirmPublishCms, setConfirmPublishCms] = useState<CmsSectionContent | null>(null);
+  const [cmsHistoryTarget, setCmsHistoryTarget] = useState<CmsSectionContent | null>(null);
+  const [cmsHistoryItems, setCmsHistoryItems] = useState<CmsContentHistoryRecord[]>([]);
+  const [cmsHistoryLoading, setCmsHistoryLoading] = useState(false);
+  const [restoringHistoryId, setRestoringHistoryId] = useState<string | null>(null);
   const [articleModalOpen, setArticleModalOpen] = useState(false);
   const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
   const [articleForm, setArticleForm] = useState({
@@ -1673,6 +1878,20 @@ export function SettingsPage({
     }
   };
 
+  const handleDirectRoleChange = async (targetUser: { id: string; fullName: string; role: string }, nextRole: RoleCode) => {
+    if (nextRole === targetUser.role) return;
+    try {
+      await apiPatch(`/api/settings/users/${targetUser.id}/status`, { role: nextRole });
+      notify(
+        `Peran ${targetUser.fullName} langsung diubah ke ${ROLE_LABELS[nextRole] || nextRole}. Sesi pengguna direset demi keamanan.`,
+        'success'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah peran pengguna.', 'error');
+    }
+  };
+
   const handleOpenUserSessions = async (targetUserId: string) => {
     try {
       const res = await apiGet<{
@@ -1773,16 +1992,60 @@ export function SettingsPage({
     }
   };
 
-  const handleSaveCmsSection = async (key: string, title: string, body: string) => {
-    setCmsSavingKey(key);
+  const handleSaveCmsSection = async (sec: CmsSectionContent) => {
+    const status = (sec.status || 'terbit') as CmsContentStatus;
+    if (status === 'terjadwal' && !sec.scheduledAt) {
+      notify('Pilih tanggal & jam jadwal tayang untuk status Terjadwal.', 'error');
+      return;
+    }
+    setCmsSavingKey(sec.key);
     try {
-      await apiPut(`/api/cms/${key}`, { title, body });
-      notify(`Konten CMS "${title}" berhasil diperbarui dan tayang di Website Publik.`, 'success');
+      await apiPut(`/api/cms/${sec.key}`, {
+        title: sec.title,
+        body: sec.body,
+        status,
+        scheduledAt: status === 'terjadwal' ? sec.scheduledAt : null,
+      });
+      notify(
+        status === 'terbit'
+          ? `Konten CMS "${sec.title}" diterbitkan ke Website Publik.`
+          : `Konten CMS "${sec.title}" disimpan dengan status ${status.toUpperCase()}.`,
+        'success'
+      );
+      setConfirmPublishCms(null);
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan konten CMS.', 'error');
     } finally {
       setCmsSavingKey(null);
+    }
+  };
+
+  const openCmsHistory = async (sec: CmsSectionContent) => {
+    setCmsHistoryTarget(sec);
+    setCmsHistoryLoading(true);
+    try {
+      const res = await apiGet<{ history: CmsContentHistoryRecord[] }>(`/api/cms/${sec.key}/history`);
+      setCmsHistoryItems(res.history || []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat riwayat versi CMS.', 'error');
+    } finally {
+      setCmsHistoryLoading(false);
+    }
+  };
+
+  const handleRestoreCmsVersion = async (historyId: string) => {
+    if (!cmsHistoryTarget) return;
+    setRestoringHistoryId(historyId);
+    try {
+      await apiPost(`/api/cms/${cmsHistoryTarget.key}/restore/${historyId}`);
+      notify(`Versi riwayat "${cmsHistoryTarget.key}" berhasil dipulihkan.`, 'success');
+      setCmsHistoryTarget(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memulihkan versi CMS.', 'error');
+    } finally {
+      setRestoringHistoryId(null);
     }
   };
 
@@ -2482,6 +2745,20 @@ export function SettingsPage({
                       >
                         Sesi Aktif
                       </button>
+                      {u.id !== user?.id && user?.role === 'super_admin' && (
+                        <select
+                          aria-label={`Ubah peran langsung ${u.fullName}`}
+                          value={u.role}
+                          onChange={(e) => handleDirectRoleChange(u, e.target.value as RoleCode)}
+                          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
+                        >
+                          {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => (
+                            <option key={rc} value={rc}>
+                              {ROLE_LABELS[rc]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
                         <button
                           type="button"
@@ -2541,6 +2818,20 @@ export function SettingsPage({
                   >
                     Sesi Aktif
                   </button>
+                  {u.id !== user?.id && user?.role === 'super_admin' && (
+                    <select
+                      aria-label={`Ubah peran langsung ${u.fullName}`}
+                      value={u.role}
+                      onChange={(e) => handleDirectRoleChange(u, e.target.value as RoleCode)}
+                      className="w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+                    >
+                      {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => (
+                        <option key={rc} value={rc}>
+                          Peran: {ROLE_LABELS[rc]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
                     <button
                       type="button"
@@ -2842,54 +3133,142 @@ export function SettingsPage({
               )}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {cmsContents.map((sec) => (
-                  <div
-                    key={sec.key}
-                    className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
-                      {sec.updated_by && (
-                        <span className="text-[11px] text-slate-400">Diperbarui: {sec.updated_by}</span>
-                      )}
+                {cmsContents.map((sec) => {
+                  const secStatus = (sec.status || 'terbit') as CmsContentStatus;
+                  const schedLocal = sec.scheduledAt
+                    ? (() => {
+                        const d = new Date(sec.scheduledAt);
+                        if (Number.isNaN(d.getTime())) return '';
+                        const pad = (n: number) => String(n).padStart(2, '0');
+                        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                      })()
+                    : '';
+                  return (
+                    <div
+                      key={sec.key}
+                      className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
+                          <StatusIndicator
+                            status={
+                              secStatus === 'terbit'
+                                ? 'aktif'
+                                : secStatus === 'terjadwal'
+                                ? 'peringatan'
+                                : secStatus === 'arsip'
+                                ? 'nonaktif'
+                                : 'draft'
+                            }
+                            customLabel={
+                              secStatus === 'terbit'
+                                ? 'Terbit'
+                                : secStatus === 'terjadwal'
+                                ? 'Terjadwal'
+                                : secStatus === 'arsip'
+                                ? 'Diarsipkan'
+                                : 'Draft'
+                            }
+                          />
+                        </div>
+                        {sec.updatedBy && (
+                          <span className="text-[11px] text-slate-400">Diperbarui: {sec.updatedBy}</span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-semibold mb-1">Status Publikasi</label>
+                          <select
+                            value={secStatus}
+                            onChange={(e) => {
+                              const nextSt = e.target.value as CmsContentStatus;
+                              setCmsContents((prev) =>
+                                prev.map((item) => (item.key === sec.key ? { ...item, status: nextSt } : item))
+                              );
+                            }}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          >
+                            <option value="draft">Draft (Belum Tayang)</option>
+                            <option value="terbit">Terbit (Publikasi Langsung)</option>
+                            <option value="terjadwal">Terjadwal</option>
+                            <option value="arsip">Arsipkan</option>
+                          </select>
+                        </div>
+                        {secStatus === 'terjadwal' && (
+                          <div>
+                            <label className="block font-semibold mb-1">Jadwal Tayang *</label>
+                            <input
+                              type="datetime-local"
+                              value={schedLocal}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const iso = val ? new Date(val).toISOString() : null;
+                                setCmsContents((prev) =>
+                                  prev.map((item) => (item.key === sec.key ? { ...item, scheduledAt: iso } : item))
+                                );
+                              }}
+                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Judul Bagian</label>
+                        <input
+                          value={sec.title}
+                          onChange={(e) =>
+                            setCmsContents((prev) =>
+                              prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
+                            )
+                          }
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Isi Konten</label>
+                        <textarea
+                          rows={5}
+                          value={sec.body}
+                          onChange={(e) =>
+                            setCmsContents((prev) =>
+                              prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
+                            )
+                          }
+                          className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openCmsHistory(sec)}
+                          className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cmsSavingKey === sec.key}
+                          onClick={() => {
+                            if (secStatus === 'terbit') {
+                              setConfirmPublishCms(sec);
+                            } else {
+                              handleSaveCmsSection(sec);
+                            }
+                          }}
+                          className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                        >
+                          <Save className="w-3.5 h-3.5" />{' '}
+                          {cmsSavingKey === sec.key
+                            ? 'Menyimpan...'
+                            : secStatus === 'terbit'
+                            ? 'Publikasikan Konten'
+                            : 'Simpan Draf / Status'}
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Judul Bagian</label>
-                      <input
-                        value={sec.title}
-                        onChange={(e) =>
-                          setCmsContents((prev) =>
-                            prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
-                          )
-                        }
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Isi Konten</label>
-                      <textarea
-                        rows={5}
-                        value={sec.body}
-                        onChange={(e) =>
-                          setCmsContents((prev) =>
-                            prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
-                          )
-                        }
-                        className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={cmsSavingKey === sec.key}
-                        onClick={() => handleSaveCmsSection(sec.key, sec.title, sec.body)}
-                        className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
-                      >
-                        <Save className="w-3.5 h-3.5" /> {cmsSavingKey === sec.key ? 'Menyimpan...' : 'Simpan Konten'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </GlassCard>
           )}
@@ -3441,6 +3820,66 @@ export function SettingsPage({
           );
         })()}
       </Modal>
+
+      <Modal
+        open={Boolean(cmsHistoryTarget)}
+        onClose={() => setCmsHistoryTarget(null)}
+        title={`Riwayat Versi Konten — ${cmsHistoryTarget?.key || ''}`}
+        subtitle="Pulihkan revisi sebelumnya tanpa kehilangan jejak audit."
+        maxWidth="max-w-2xl"
+      >
+        {cmsHistoryLoading ? (
+          <LoadingSkeleton rows={3} />
+        ) : cmsHistoryItems.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">Belum ada riwayat perubahan tersimpan untuk bagian ini.</p>
+        ) : (
+          <div className="space-y-3 text-xs max-h-[65vh] overflow-y-auto pr-1">
+            {cmsHistoryItems.map((rev) => (
+              <div
+                key={rev.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900 dark:text-white">{rev.title}</span>
+                    <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold uppercase">
+                      {rev.status}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                    {formatTanggalIndonesia(rev.createdAt, true)} · {rev.changedBy}
+                  </span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-3">{rev.body}</p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={restoringHistoryId === rev.id}
+                    onClick={() => handleRestoreCmsVersion(rev.id)}
+                    className="px-3 py-1.5 rounded-lg border border-[#0284C7] text-[#0284C7] font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30 disabled:opacity-50"
+                  >
+                    {restoringHistoryId === rev.id ? 'Memulihkan...' : 'Pulihkan Versi Ini'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmPublishCms)}
+        title="Publikasikan Konten ke Website Publik?"
+        message={
+          confirmPublishCms
+            ? `Konten "${confirmPublishCms.title}" (${confirmPublishCms.key}) akan langsung tayang dan terlihat oleh pengunjung portal publik SATU DPBI.`
+            : ''
+        }
+        confirmLabel="Ya, Publikasikan"
+        loading={Boolean(cmsSavingKey)}
+        onConfirm={() => confirmPublishCms && handleSaveCmsSection(confirmPublishCms)}
+        onCancel={() => setConfirmPublishCms(null)}
+      />
     </div>
   );
 }

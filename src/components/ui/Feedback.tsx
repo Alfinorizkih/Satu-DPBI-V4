@@ -159,8 +159,15 @@ export function ErrorView({
   code,
   title,
   message,
+  description,
   eta,
   contact,
+  phone,
+  infoUrl,
+  logoUrl,
+  illustration,
+  maintenanceTheme,
+  scheduleWindow,
   referenceId,
   loginLabel,
   onBack,
@@ -173,8 +180,15 @@ export function ErrorView({
   code: HttpErrorCode;
   title?: string;
   message?: string;
+  description?: string;
   eta?: string;
   contact?: string;
+  phone?: string;
+  infoUrl?: string;
+  logoUrl?: string;
+  illustration?: string;
+  maintenanceTheme?: string;
+  scheduleWindow?: string;
   referenceId?: string;
   loginLabel?: string;
   onBack?: () => void;
@@ -185,16 +199,44 @@ export function ErrorView({
   hideRecoveryHint?: boolean;
 }) {
   const defaults = ERROR_DEFAULTS[code];
+  const cleanDescription = description?.trim() || '';
   const cleanEta = eta?.trim() || '';
   const cleanContact = contact?.trim() || '';
+  const cleanPhone = phone?.trim() || '';
+  const cleanSchedule = scheduleWindow?.trim() || '';
+  const rawInfoUrl = infoUrl?.trim() || '';
+  const safeInfoUrl =
+    rawInfoUrl &&
+    (rawInfoUrl.startsWith('https://') ||
+      rawInfoUrl.startsWith('http://') ||
+      (rawInfoUrl.startsWith('/') && !rawInfoUrl.startsWith('//')))
+      ? rawInfoUrl
+      : '';
+  const activeHeaderBg =
+    maintenanceTheme === 'teal' || maintenanceTheme === 'sky'
+      ? 'bg-[#0C4A6E]'
+      : maintenanceTheme === 'amber'
+      ? 'bg-amber-900'
+      : maintenanceTheme === 'slate'
+      ? 'bg-slate-800'
+      : 'bg-slate-900';
+  const activeIllustrationSrc =
+    code === 503
+      ? illustration === 'maintenance_alt'
+        ? '/assets/aistudio/assets-maintenance_cf20d827.png'
+        : illustration === 'minimal'
+        ? null
+        : defaults.asset
+      : defaults.asset;
+  const activeLogoSrc = logoUrl?.trim() || '/assets/aistudio/icon-utama_7bb14cc7.png';
   return (
     <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
       <GlassCard className="max-w-lg w-full overflow-hidden text-center">
         {code === 503 && (
-          <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 text-left">
+          <div className={`px-5 py-3 ${activeHeaderBg} text-white flex items-center justify-between gap-3 text-left`}>
             <div className="flex items-center gap-2.5 min-w-0">
               <img
-                src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                src={activeLogoSrc}
                 alt="SATU DPBI"
                 referrerPolicy="no-referrer"
                 className="h-7 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 shrink-0"
@@ -206,14 +248,16 @@ export function ErrorView({
             </span>
           </div>
         )}
-        <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex flex-col items-center">
-          <img
-            src={defaults.asset}
-            alt={defaults.alt}
-            referrerPolicy="no-referrer"
-            className="w-36 h-36 sm:w-40 sm:h-40 object-contain object-bottom -mb-1 drop-shadow-sm motion-char-float"
-          />
-        </div>
+        {activeIllustrationSrc && (
+          <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex flex-col items-center">
+            <img
+              src={activeIllustrationSrc}
+              alt={defaults.alt}
+              referrerPolicy="no-referrer"
+              className="w-36 h-36 sm:w-40 sm:h-40 object-contain object-bottom -mb-1 drop-shadow-sm motion-char-float"
+            />
+          </div>
+        )}
         <div className="p-6 sm:p-8 space-y-4">
           <div>
             <p className="font-mono text-2xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums">{code}</p>
@@ -223,10 +267,20 @@ export function ErrorView({
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">
               {message || defaults.message}
             </p>
+            {cleanDescription && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed whitespace-pre-line">
+                {cleanDescription}
+              </p>
+            )}
           </div>
 
-        {(cleanEta || cleanContact) && (
+        {(cleanEta || cleanContact || cleanPhone || cleanSchedule || safeInfoUrl) && (
           <div className="rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800 p-3 text-left text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            {cleanSchedule && (
+              <p>
+                <span className="font-semibold text-slate-900 dark:text-white">Jadwal Pemeliharaan:</span> {cleanSchedule}
+              </p>
+            )}
             {cleanEta && (
               <p>
                 <span className="font-semibold text-slate-900 dark:text-white">Estimasi Selesai:</span> {cleanEta}
@@ -235,6 +289,23 @@ export function ErrorView({
             {cleanContact && (
               <p>
                 <span className="font-semibold text-slate-900 dark:text-white">Kontak Bantuan:</span> {cleanContact}
+              </p>
+            )}
+            {cleanPhone && (
+              <p>
+                <span className="font-semibold text-slate-900 dark:text-white">Telepon / WhatsApp Resmi:</span> {cleanPhone}
+              </p>
+            )}
+            {safeInfoUrl && (
+              <p className="pt-1">
+                <a
+                  href={safeInfoUrl}
+                  target={safeInfoUrl.startsWith('http') ? '_blank' : undefined}
+                  rel={safeInfoUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  className="font-semibold text-[#0284C7] hover:underline"
+                >
+                  Baca Pemberitahuan Resmi →
+                </a>
               </p>
             )}
           </div>
@@ -255,7 +326,7 @@ export function ErrorView({
                 : code === 403
                 ? 'Pastikan Anda menggunakan akun dengan peran yang sesuai atau hubungi Koordinator/Sekretariat bila memerlukan delegasi akses.'
                 : code === 503
-                ? 'Operasi perubahan data ditangguhkan sementara oleh Super Admin. Muat ulang halaman beberapa saat lagi atau hubungi Sekretariat.'
+                ? 'Operasi perubahan data ditangguhkan sementara oleh pengelola sistem. Muat ulang halaman beberapa saat lagi atau hubungi Sekretariat.'
                 : 'Muat ulang halaman atau kembali ke Beranda. Bila kendala berulang, kirimkan laporan melalui Pusat Kendala.'}
             </p>
           </div>

@@ -122,6 +122,7 @@ export interface AuthUser {
   provinceName: string | null;
   batchId: string | null;
   personnelId: string | null;
+  avatarFileId?: string | null;
   accountStatus: 'aktif' | 'nonaktif' | 'terkunci' | 'ditangguhkan' | 'dibatalkan' | 'menunggu_aktivasi' | 'menunggu_persetujuan' | 'alumni_terbatas';
   alumniAccessExpiresAt: string | null;
   permissions: Record<ModuleCode, PermissionAction[]>;
@@ -200,6 +201,8 @@ export interface PersonnelRecord {
   email: string;
   phone: string;
   altContact?: string;
+  altPhone?: string;
+  nik?: string;
   provinceCode: string;
   provinceName: string;
   assignmentProvinceCode?: string;
@@ -251,6 +254,39 @@ export interface PersonnelRecord {
   archivedReason?: string | null;
   completenessScore: number;
   restrictedFieldsMasked?: boolean;
+}
+
+export interface RoleDocumentRequirement {
+  id: string;
+  roleCode: RoleCode;
+  docKey: string;
+  label: string;
+  description: string;
+  isRequired: boolean;
+  allowedFormats: string;
+  allowDriveLink: boolean;
+  sortOrder: number;
+}
+
+export interface PersonnelDocumentRecord {
+  id: string;
+  personnelId: string;
+  roleCode: RoleCode;
+  docKey: string;
+  label: string;
+  sourceType: 'file' | 'drive';
+  fileId: string | null;
+  fileName: string | null;
+  mimeType: string | null;
+  driveUrl: string | null;
+  driveAccessConfirmed: boolean;
+  verificationStatus: 'menunggu_verifikasi' | 'terverifikasi' | 'perlu_perbaikan' | 'tidak_valid';
+  verificationNote: string | null;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  uploadedBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BatchRecord {
@@ -425,6 +461,9 @@ export interface DocumentRecord {
   verificationStatus?: string;
   verifiedBy?: string | null;
   verifiedAt?: string | null;
+  classification?: 'publik' | 'internal' | 'terbatas' | 'rahasia';
+  documentOrigin?: 'internal' | 'eksternal';
+  fileKind?: string;
   softDeletedAt?: string | null;
 }
 
@@ -439,11 +478,44 @@ export interface NotificationRecord {
   createdAt: string;
 }
 
+export type CmsContentStatus = 'draft' | 'terbit' | 'terjadwal' | 'arsip';
+
 export interface CmsSectionContent {
   key: string;
   title: string;
   body: string;
+  status?: CmsContentStatus;
+  publishedAt?: string | null;
+  scheduledAt?: string | null;
+  updatedBy?: string | null;
   updatedAt?: string;
+}
+
+export interface CmsContentHistoryRecord {
+  id: string;
+  contentKey: string;
+  title: string;
+  body: string;
+  status: CmsContentStatus;
+  changedBy: string;
+  createdAt: string;
+}
+
+export interface LetterheadConfigRecord {
+  id: string;
+  name: string;
+  orgLine1: string;
+  orgLine2: string;
+  emailLine: string;
+  websiteLine: string;
+  logoUrl: string;
+  borderStyle: 'double_black' | 'single_navy' | 'custom_image';
+  headerImageFileId: string | null;
+  watermarkText: string;
+  watermarkOpacity: number;
+  isDefault: boolean;
+  updatedBy: string;
+  updatedAt: string;
 }
 
 export interface HelpArticleRecord {
@@ -590,11 +662,16 @@ export interface InvitationRecord {
   email: string;
   fullName: string;
   role: RoleCode;
+  roleLabel?: string;
   provinceCode: string | null;
+  provinceName?: string;
   batchId: string | null;
   personnelId: string | null;
   status: InvitationStatus;
   resendCount: number;
+  extendedCount?: number;
+  deliveryStatus?: string;
+  lastError?: string | null;
   lastSentAt: string | null;
   openedAt: string | null;
   expiresAt: string;
@@ -781,6 +858,11 @@ export interface SupportTicketRecord {
   adminNote: string;
   resolutionNote: string;
   closedReason?: string | null;
+  closeRequestedAt?: string | null;
+  closeRequestedBy?: string | null;
+  closeApprovedAt?: string | null;
+  firstStaffReplyAt?: string | null;
+  reopenedAt?: string | null;
   lastMessageAt?: string | null;
   messageCount?: number;
   createdAt: string;
@@ -795,11 +877,80 @@ export interface SupportTicketMessageRecord {
   senderName: string;
   senderRole: string;
   isStaff: boolean;
+  isInternal?: boolean;
   message: string;
   attachmentFileId: string | null;
   attachmentFileName: string | null;
   attachmentMimeType: string | null;
   createdAt: string;
+}
+
+export interface SupportTicketEtaSummary {
+  sampleCount: number;
+  medianMinutes: number | null;
+  avgMinutes: number | null;
+  label: string;
+}
+
+export interface SupportTicketTypingUser {
+  userId: string;
+  userName: string;
+  userRole: string;
+  updatedAt: string;
+}
+
+export interface ProfileDataPayload {
+  user: {
+    id: string;
+    email: string;
+    pendingEmail: string | null;
+    emailChangeExpiresAt: string | null;
+    fullName: string;
+    role: RoleCode;
+    roleLabel: string;
+    bidang: string | null;
+    provinceCode: string | null;
+    provinceName: string | null;
+    batchId: string | null;
+    batchName: string | null;
+    personnelId: string | null;
+    accountStatus: string;
+    avatarFileId: string | null;
+    avatarUrl: string | null;
+    lastLoginAt: string | null;
+    createdAt: string;
+  };
+  personnel: {
+    id: string;
+    memberNumber: string;
+    referenceNumber: string;
+    fullName: string;
+    nickname: string;
+    email: string;
+    phone: string;
+    altContact: string;
+    nik: string;
+    provinceCode: string;
+    provinceName: string;
+    regency: string;
+    district: string;
+    schoolName: string;
+    batchId: string;
+    batchName: string | null;
+    positionTitle: string;
+    bidang: string;
+    roleCode: RoleCode;
+    verificationStatus: string;
+    culturalInterests: string;
+    activityInterests: string;
+    orgExperience: string;
+    skills: string;
+    identityLocked: boolean;
+  } | null;
+  selfEditableFields: string[];
+  lockedIdentityFields: string[];
+  notificationPrefs: NotificationPreferenceSettings;
+  correctionRequests: DataCorrectionRequestRecord[];
 }
 
 export interface SupportTicketRoutingRecord {
@@ -1097,6 +1248,10 @@ export interface OfficialDocumentRecord {
   };
   publicPreviewAllowed: boolean;
   privateScope: string;
+  classification?: 'publik' | 'internal' | 'terbatas' | 'rahasia';
+  documentOrigin?: 'internal' | 'eksternal';
+  fileKind?: string;
+  watermarkEnabled?: boolean;
   ownerUserId: string | null;
   submittedAt: string | null;
   approvedById: string | null;

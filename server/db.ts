@@ -1710,7 +1710,189 @@ function initSchema(db: DatabaseSync): void {
     "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('official_doc_footer_text', 'Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia dengan memindai QR Code yang tersedia kemudian masukkan nomor dokumen sesuai yang tertera. Dokumen yang terdaftar dan valid akan otomatis muncul pada sistem database resmi DPBI. Segala bentuk pemalsuan, pengubahan data, maupun penggunaan tanpa izin di luar ketentuan organisasi bukan menjadi tanggung jawab Duta Pelajar Berbudaya Indonesia.', ?)"
   ).run(migNow);
 
-  // Record schema migration versions cleanly (1..21)
+  // Migration 22: Audit Forensik, Persyaratan Dokumen Per Role, Kop Surat Resmi DPBI, CMS Versioning, Helpdesk Typing & Maintenance Scopes
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS role_document_requirements (
+      id TEXT PRIMARY KEY,
+      role_code TEXT NOT NULL,
+      doc_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      is_required INTEGER NOT NULL DEFAULT 1,
+      allowed_formats TEXT NOT NULL DEFAULT 'PDF / JPG / PNG / Google Drive',
+      allow_drive_link INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      updated_by TEXT NOT NULL DEFAULT 'system',
+      updated_at TEXT NOT NULL,
+      UNIQUE(role_code, doc_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_role_doc_req_role ON role_document_requirements(role_code, sort_order);
+
+    CREATE TABLE IF NOT EXISTS personnel_documents (
+      id TEXT PRIMARY KEY,
+      personnel_id TEXT NOT NULL,
+      role_code TEXT NOT NULL,
+      doc_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      source_type TEXT NOT NULL DEFAULT 'file',
+      file_id TEXT,
+      file_name TEXT,
+      mime_type TEXT,
+      drive_url TEXT,
+      drive_access_confirmed INTEGER NOT NULL DEFAULT 0,
+      verification_status TEXT NOT NULL DEFAULT 'menunggu_verifikasi',
+      verification_note TEXT,
+      verified_by TEXT,
+      verified_at TEXT,
+      uploaded_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_personnel_docs_pers ON personnel_documents(personnel_id, doc_key);
+
+    CREATE TABLE IF NOT EXISTS letterhead_configs (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      org_line_1 TEXT NOT NULL,
+      org_line_2 TEXT NOT NULL,
+      email_line TEXT NOT NULL,
+      website_line TEXT NOT NULL,
+      logo_url TEXT NOT NULL,
+      border_style TEXT NOT NULL DEFAULT 'double_black',
+      header_image_file_id TEXT,
+      watermark_text TEXT NOT NULL DEFAULT 'RESMI SATU DPBI',
+      watermark_opacity INTEGER NOT NULL DEFAULT 15,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      updated_by TEXT NOT NULL DEFAULT 'system',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cms_content_history (
+      id TEXT PRIMARY KEY,
+      content_key TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'terbit',
+      changed_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_cms_history_key ON cms_content_history(content_key, created_at);
+
+    CREATE TABLE IF NOT EXISTS support_ticket_typing (
+      ticket_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (ticket_id, user_id)
+    );
+  `);
+
+  addColumnIfMissing('users', 'avatar_file_id', 'TEXT');
+  addColumnIfMissing('users', 'pending_email', 'TEXT');
+  addColumnIfMissing('users', 'email_change_token_hash', 'TEXT');
+  addColumnIfMissing('users', 'email_change_expires_at', 'TEXT');
+
+  addColumnIfMissing('personnel', 'identity_locked', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('personnel', 'nik', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('personnel', 'alt_phone', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('invitations', 'delivery_status', "TEXT NOT NULL DEFAULT 'terantre_outbox'");
+  addColumnIfMissing('invitations', 'last_error', 'TEXT');
+  addColumnIfMissing('invitations', 'extended_count', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('cms_contents', 'status', "TEXT NOT NULL DEFAULT 'terbit'");
+  addColumnIfMissing('cms_contents', 'published_at', 'TEXT');
+  addColumnIfMissing('cms_contents', 'scheduled_at', 'TEXT');
+
+  addColumnIfMissing('public_banners', 'object_fit', "TEXT NOT NULL DEFAULT 'cover'");
+  addColumnIfMissing('public_banners', 'object_position', "TEXT NOT NULL DEFAULT 'center'");
+  addColumnIfMissing('public_banners', 'transition_style', "TEXT NOT NULL DEFAULT 'slide'");
+  addColumnIfMissing('public_banners', 'interval_ms', 'INTEGER NOT NULL DEFAULT 5500');
+  addColumnIfMissing('public_banners', 'fallback_url', 'TEXT');
+
+  addColumnIfMissing('documents', 'classification', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('documents', 'document_origin', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('documents', 'file_kind', "TEXT NOT NULL DEFAULT 'pdf'");
+
+  addColumnIfMissing('official_documents', 'classification', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('official_documents', 'document_origin', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('official_documents', 'file_kind', "TEXT NOT NULL DEFAULT 'pdf'");
+  addColumnIfMissing('official_documents', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 1');
+
+  addColumnIfMissing('ticket_messages', 'is_internal', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('support_tickets', 'close_requested_at', 'TEXT');
+  addColumnIfMissing('support_tickets', 'close_requested_by', 'TEXT');
+  addColumnIfMissing('support_tickets', 'close_approved_at', 'TEXT');
+  addColumnIfMissing('support_tickets', 'first_staff_reply_at', 'TEXT');
+  addColumnIfMissing('support_tickets', 'reopened_at', 'TEXT');
+
+  // Seed default Kop Surat Resmi DPBI (matching kop_suray_6635824d.pdf)
+  db.prepare(
+    `INSERT OR IGNORE INTO letterhead_configs
+     (id, name, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, watermark_text, watermark_opacity, is_default, updated_by, updated_at)
+     VALUES ('kop-dpbi-resmi', 'Kop Surat Resmi Nasional DPBI', 'DUTA PELAJAR', 'BERBUDAYA INDONESIA', 'E-mail: dutapelajarberbudayaindonesia@gmail.com', 'Website: linktr.ee/dutapelajarberbudaya', '/assets/aistudio/logotp_bf31c116.png', 'double_black', 'RESMI SATU DPBI', 15, 1, 'system', ?)`
+  ).run(migNow);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO document_templates
+     (id, code, document_kind, name, version, orientation, page_size, letterhead_title, letterhead_subtitle, body_template, footer_text, placeholders_json, default_placement_json, numbering_rule, is_active, created_by, created_at)
+     VALUES ('dtpl-berita-acara-v1', 'BERITA_ACARA', 'berita_acara', 'Berita Acara Resmi Kegiatan / Rapat / Serah Terima', 1, 'portrait', 'A4', 'BERITA ACARA RESMI', 'DUTA PELAJAR BERBUDAYA INDONESIA', ?, ?, ?, ?, '[001]/DPBI/BA/[ROMAWI]/[TAHUN]', 1, 'system', ?)`
+  ).run(
+    'Pada hari ini, tanggal {{tanggal_terbit}}, bertempat di wilayah/unit {{unit_wilayah}}, telah dilaksanakan kegiatan {{nama_kegiatan}} bersama Duta Pelajar Berbudaya Indonesia.\n\nHasil pelaksanaan dan catatan resmi:\n{{catatan}}\n\nDemikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagaimana mestinya dalam administrasi resmi SATU DPBI.',
+    'Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia.',
+    JSON.stringify(['nama_kegiatan', 'tanggal_terbit', 'unit_wilayah', 'catatan']),
+    JSON.stringify({ page: 1, sigX: 330, sigY: 86, sigWidth: 220, sigHeight: 86, qrX: 52, qrY: 86, qrSize: 82 }),
+    migNow
+  );
+
+  // Seed default role document requirements
+  const roleDocSeed = db.prepare(
+    `INSERT OR IGNORE INTO role_document_requirements
+     (id, role_code, doc_key, label, description, is_required, allowed_formats, allow_drive_link, sort_order, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 'system', ?)`
+  );
+  const defaultRoleDocs: Array<[string, string, string, string, number, number]> = [
+    ['duta', 'pasFoto', 'Pas Foto Resmi', 'Foto latar biru/merah berpakaian rapi atau seragam resmi.', 1, 10],
+    ['duta', 'kartuPelajar', 'Kartu Pelajar / Identitas Sekolah', 'Scan kartu pelajar atau surat keterangan aktif sekolah.', 1, 20],
+    ['duta', 'suratSekolah', 'Surat Rekomendasi Sekolah', 'Rekomendasi kepala sekolah atau pembina kesiswaan.', 1, 30],
+    ['duta', 'izinWali', 'Surat Izin Orang Tua / Wali', 'Persetujuan tertulis orang tua/wali bermeterai/ttd.', 1, 40],
+    ['duta', 'suratKesediaan', 'Surat Kesediaan Mengabdi', 'Pakta komitmen masa bakti Duta Pelajar Berbudaya.', 1, 50],
+    ['koordinator_wilayah', 'pasFoto', 'Pas Foto Resmi', 'Foto formal untuk SK penetapan Koordinator Wilayah.', 1, 10],
+    ['koordinator_wilayah', 'skPenetapan', 'SK / Surat Tugas Wilayah', 'Surat keputusan penugasan Koordinator Wilayah.', 1, 20],
+    ['koordinator_wilayah', 'paktaIntegritas', 'Pakta Integritas Koordinator', 'Komitmen pengawasan wilayah dan perlindungan pelajar.', 1, 30],
+    ['pengurus_nasional', 'pasFoto', 'Pas Foto Resmi', 'Foto formal Pengurus Nasional.', 1, 10],
+    ['pengurus_nasional', 'skPenetapan', 'SK Pengurus Nasional', 'SK pengangkatan pengurus pusat.', 1, 20],
+    ['sekretariat_nasional', 'pasFoto', 'Pas Foto Resmi', 'Foto formal Sekretariat Nasional.', 1, 10],
+    ['sekretariat_nasional', 'skPenetapan', 'SK Sekretariat Nasional', 'SK penugasan kesekretariatan.', 1, 20],
+    ['wakil_super_admin', 'skPenetapan', 'SK Penetapan Pimpinan', 'Surat keputusan penugasan administrator senior.', 1, 10],
+    ['penanggung_jawab', 'skPenetapan', 'SK Penanggung Jawab Nasional', 'Surat keputusan penanggung jawab organisasi.', 1, 10],
+    ['alumni', 'sertifikatPurna', 'Sertifikat Purna Tugas / Alumni', 'Bukti kelulusan masa tugas angkatan sebelumnya.', 0, 10],
+  ];
+  for (const [rc, dk, lbl, desc, reqFlag, sortOrd] of defaultRoleDocs) {
+    roleDocSeed.run(`req-${rc}-${dk}`, rc, dk, lbl, desc, reqFlag, 'PDF / JPG / PNG / Google Drive', sortOrd, migNow);
+  }
+
+  // Extended Maintenance Settings defaults (non-destructive)
+  const extraMaintDefaults: Array<[string, string]> = [
+    ['maintenance_description', 'Pemeliharaan berkala infrastruktur basis data, keamanan sesi, dan peningkatan layanan portal nasional.'],
+    ['maintenance_phone', ''],
+    ['maintenance_info_url', ''],
+    ['maintenance_logo_url', '/assets/aistudio/logotp_bf31c116.png'],
+    ['maintenance_illustration', '/assets/aistudio/assets-maintenance_cf20d827.png'],
+    ['maintenance_theme', 'navy'],
+    ['maintenance_schedule_start', ''],
+    ['maintenance_schedule_end', ''],
+    ['maintenance_scope_mode', 'all_app'],
+    ['maintenance_blocked_targets', '[]'],
+  ];
+  const seedMaintStmt = db.prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)');
+  for (const [mk, mv] of extraMaintDefaults) {
+    seedMaintStmt.run(mk, mv, migNow);
+  }
+
+  // Record schema migration versions cleanly (1..22)
   const migStmt = db.prepare('INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)');
   migStmt.run(1, 'baseline_satu_dpbi_v4', migNow);
   migStmt.run(2, 'security_hardening_file_grants_and_24h_session_cap', migNow);
@@ -1733,6 +1915,7 @@ function initSchema(db: DatabaseSync): void {
   migStmt.run(19, 'v42_helpdesk_2way_emergency_two_person_and_scheduling', migNow);
   migStmt.run(20, 'v43_official_document_center_tte_qr_verify_bulk_and_inactive_reminders', migNow);
   migStmt.run(21, 'v44_configurable_certificate_types', migNow);
+  migStmt.run(22, 'v44_audit_forensic_reconstruction', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

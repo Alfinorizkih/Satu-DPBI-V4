@@ -93,8 +93,18 @@ interface AuthContextValue {
   maintenanceMode: boolean;
   maintenanceTitle: string;
   maintenanceMessage: string;
+  maintenanceDescription: string;
   maintenanceEta: string;
   maintenanceContact: string;
+  maintenancePhone: string;
+  maintenanceInfoUrl: string;
+  maintenanceLogoUrl: string;
+  maintenanceIllustration: string;
+  maintenanceTheme: string;
+  maintenanceScheduleStart: string;
+  maintenanceScheduleEnd: string;
+  maintenanceScopeMode: 'all_app' | 'public_only' | 'specific_pages' | 'specific_modules';
+  maintenanceBlockedTargets: string[];
   maintenanceBlockPublic: boolean;
   maintenanceStartedAt: string | null;
   maintenanceStartedBy: string | null;
@@ -149,8 +159,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
+  const [maintenanceDescription, setMaintenanceDescription] = useState('');
   const [maintenanceEta, setMaintenanceEta] = useState('');
   const [maintenanceContact, setMaintenanceContact] = useState('sekretariat@dpbi.or.id');
+  const [maintenancePhone, setMaintenancePhone] = useState('');
+  const [maintenanceInfoUrl, setMaintenanceInfoUrl] = useState('');
+  const [maintenanceLogoUrl, setMaintenanceLogoUrl] = useState('/assets/aistudio/icon-app-sd_f7fda3a9.png');
+  const [maintenanceIllustration, setMaintenanceIllustration] = useState('default');
+  const [maintenanceTheme, setMaintenanceTheme] = useState('navy_official');
+  const [maintenanceScheduleStart, setMaintenanceScheduleStart] = useState('');
+  const [maintenanceScheduleEnd, setMaintenanceScheduleEnd] = useState('');
+  const [maintenanceScopeMode, setMaintenanceScopeMode] = useState<'all_app' | 'public_only' | 'specific_pages' | 'specific_modules'>('all_app');
+  const [maintenanceBlockedTargets, setMaintenanceBlockedTargets] = useState<string[]>([]);
   const [maintenanceBlockPublic, setMaintenanceBlockPublic] = useState(false);
   const [maintenanceStartedAt, setMaintenanceStartedAt] = useState<string | null>(null);
   const [maintenanceStartedBy, setMaintenanceStartedBy] = useState<string | null>(null);
@@ -329,8 +349,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         maintenanceMode: boolean;
         maintenanceTitle?: string;
         maintenanceMessage: string;
+        maintenanceDescription?: string;
         maintenanceEta?: string;
         maintenanceContact?: string;
+        maintenancePhone?: string;
+        maintenanceInfoUrl?: string;
+        maintenanceLogoUrl?: string;
+        maintenanceIllustration?: string;
+        maintenanceTheme?: string;
+        maintenanceScheduleStart?: string;
+        maintenanceScheduleEnd?: string;
+        maintenanceScopeMode?: 'all_app' | 'public_only' | 'specific_pages' | 'specific_modules';
+        maintenanceBlockedTargets?: string[];
         maintenanceBlockPublic?: boolean;
         maintenanceStartedAt?: string | null;
         maintenanceStartedBy?: string | null;
@@ -339,8 +369,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMaintenanceMode(Boolean(meta.maintenanceMode));
       setMaintenanceTitle(meta.maintenanceTitle || 'Portal Sedang Dalam Pemeliharaan Terjadwal');
       setMaintenanceMessage(meta.maintenanceMessage || '');
+      setMaintenanceDescription(meta.maintenanceDescription || '');
       setMaintenanceEta(meta.maintenanceEta || '');
       setMaintenanceContact(meta.maintenanceContact || 'sekretariat@dpbi.or.id');
+      setMaintenancePhone(meta.maintenancePhone || '');
+      setMaintenanceInfoUrl(meta.maintenanceInfoUrl || '');
+      setMaintenanceLogoUrl(meta.maintenanceLogoUrl || '/assets/aistudio/icon-app-sd_f7fda3a9.png');
+      setMaintenanceIllustration(meta.maintenanceIllustration || 'default');
+      setMaintenanceTheme(meta.maintenanceTheme || 'navy_official');
+      setMaintenanceScheduleStart(meta.maintenanceScheduleStart || '');
+      setMaintenanceScheduleEnd(meta.maintenanceScheduleEnd || '');
+      setMaintenanceScopeMode(meta.maintenanceScopeMode || 'all_app');
+      setMaintenanceBlockedTargets(Array.isArray(meta.maintenanceBlockedTargets) ? meta.maintenanceBlockedTargets : []);
       setMaintenanceBlockPublic(Boolean(meta.maintenanceBlockPublic));
       setMaintenanceStartedAt(meta.maintenanceStartedAt || null);
       setMaintenanceStartedBy(meta.maintenanceStartedBy || null);
@@ -540,8 +580,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         maintenanceMode,
         maintenanceTitle,
         maintenanceMessage,
+        maintenanceDescription,
         maintenanceEta,
         maintenanceContact,
+        maintenancePhone,
+        maintenanceInfoUrl,
+        maintenanceLogoUrl,
+        maintenanceIllustration,
+        maintenanceTheme,
+        maintenanceScheduleStart,
+        maintenanceScheduleEnd,
+        maintenanceScopeMode,
+        maintenanceBlockedTargets,
         maintenanceBlockPublic,
         maintenanceStartedAt,
         maintenanceStartedBy,

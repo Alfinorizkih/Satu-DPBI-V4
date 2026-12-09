@@ -41,6 +41,10 @@ const bannerImageUpload = multer({
 });
 
 function formatAdminBannerRow(r: Record<string, unknown>): PublicBannerRecord {
+  const fit = r.object_fit === 'contain' ? 'contain' : 'cover';
+  const pos = r.object_position === 'top' || r.object_position === 'bottom' ? r.object_position : 'center';
+  const transition = r.transition_style === 'fade' ? 'fade' : 'slide';
+  const intervalMs = Math.max(2000, Math.min(20000, Number(r.interval_ms || 5500)));
   const rec: PublicBannerRecord = {
     id: String(r.id),
     internalTitle: String(r.internal_title || ''),
@@ -53,6 +57,11 @@ function formatAdminBannerRow(r: Record<string, unknown>): PublicBannerRecord {
     sortOrder: Number(r.sort_order ?? 10),
     startsAt: r.starts_at ? String(r.starts_at) : null,
     endsAt: r.ends_at ? String(r.ends_at) : null,
+    objectFit: fit,
+    objectPosition: pos,
+    transitionStyle: transition,
+    intervalMs,
+    fallbackUrl: r.fallback_url ? String(r.fallback_url) : null,
     createdBy: r.created_by ? String(r.created_by) : null,
     updatedBy: r.updated_by ? String(r.updated_by) : null,
     createdAt: String(r.created_at || ''),
@@ -335,14 +344,49 @@ export function registerModuleRoutes(app: Express): void {
     ).run(crypto.randomUUID(), documentId, action, actorName, actorRole, note, new Date().toISOString());
   };
 
+  const detectDocumentFileKind = (fileName: unknown, explicitKind: unknown): string => {
+    const rawKind = String(explicitKind || '').trim().toLowerCase();
+    if (rawKind && ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm', 'mp3', 'zip', 'apk', 'csv', 'gdrive'].includes(rawKind)) {
+      return rawKind;
+    }
+    const nameStr = String(fileName || '').trim().toLowerCase();
+    const ext = nameStr.includes('.') ? nameStr.split('.').pop() || 'pdf' : 'pdf';
+    return ext.replace(/[^a-z0-9]/g, '') || 'pdf';
+  };
+
+  const validateDocClassification = (
+    classification: string,
+    fileKind: string,
+    title: string,
+    category: string,
+    fileName?: string | null
+  ): string | null => {
+    if (!['publik', 'internal', 'terbatas', 'rahasia'].includes(classification)) {
+      return 'Klasifikasi dokumen harus salah satu dari: publik, internal, terbatas, atau rahasia.';
+    }
+    if (classification === 'publik') {
+      const extFromName = fileName && fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() || '' : '';
+      const restrictedFormats = new Set(['apk', 'zip', 'mp4', 'webm', 'mp3']);
+      if (restrictedFormats.has(fileKind) || restrictedFormats.has(extFromName)) {
+        return 'Berkas berformat APK, ZIP, video, atau audio internal tidak diperbolehkan berstatus Publik.';
+      }
+      if (/anggaran|rab|keuangan|dana/i.test(`${title} ${category}`)) {
+        return 'Dokumen dengan topik anggaran, RAB, keuangan, atau dana tidak boleh dipublikasikan sebagai dokumen Publik.';
+      }
+    }
+    return null;
+  };
+
   app.get('/api/documents', requireAuth, requirePermission('dokumen', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
     let sql = 'SELECT * FROM documents WHERE soft_deleted_at IS NULL';
     if (user.role === 'duta' || user.role === 'alumni') {
-      sql += " AND access_level IN ('internal_semua')";
+      sql += " AND access_level IN ('internal_semua') AND COALESCE(classification, 'internal') IN ('publik', 'internal')";
     } else if (user.role === 'koordinator_wilayah') {
-      sql += " AND access_level IN ('internal_semua', 'koordinator_ke_atas')";
+      sql += " AND access_level IN ('internal_semua', 'koordinator_ke_atas') AND COALESCE(classification, 'internal') != 'rahasia'";
+    } else if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
+      sql += " AND COALESCE(classification, 'internal') != 'rahasia'";
     }
     sql += ' ORDER BY created_at DESC';
     const rows = db.prepare(sql).all() as Record<string, unknown>[];
@@ -358,6 +402,9 @@ export function registerModuleRoutes(app: Express): void {
         status: String(d.status),
         version: String(d.version),
         accessLevel: String(d.access_level),
+        classification: String(d.classification || 'internal'),
+        documentOrigin: String(d.document_origin || 'internal'),
+        fileKind: String(d.file_kind || 'pdf'),
         fileId: d.file_id ? String(d.file_id) : null,
         fileName: d.file_name ? String(d.file_name) : null,
         fileSizeBytes: Number(d.file_size_bytes || 0),
@@ -391,6 +438,14 @@ export function registerModuleRoutes(app: Express): void {
       }
       externalUrl = urlCheck.normalized;
     }
+    const classification = String(b.classification || (b.accessLevel === 'pribadi' ? 'terbatas' : 'internal')).toLowerCase();
+    const documentOrigin = b.documentOrigin === 'eksternal' ? 'eksternal' : 'internal';
+    const fileKind = sourceType === 'gdrive_link' ? 'gdrive' : detectDocumentFileKind(b.fileName, b.fileKind);
+    const guardError = validateDocClassification(classification, fileKind, String(b.title), String(b.category), b.fileName);
+    if (guardError) {
+      res.status(422).json({ error: guardError, code: 422 });
+      return;
+    }
     const db = getDb();
     const docNo = nextReferenceNumber(db, 'DOC');
     const id = crypto.randomUUID();
@@ -400,12 +455,13 @@ export function registerModuleRoutes(app: Express): void {
     const verificationStatus = isAdminPublisher ? 'terverifikasi' : 'menunggu_verifikasi';
 
     db.prepare(
-      `INSERT INTO documents (id, document_number, title, category, owner_name, issuer_name, issued_date, status, version, access_level, file_id, file_name, file_size_bytes, notes, expires_at, parent_document_id, program_id, source_type, external_url, verification_status, verified_by, verified_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO documents (id, document_number, title, category, owner_name, issuer_name, issued_date, status, version, access_level, classification, document_origin, file_kind, file_id, file_name, file_size_bytes, notes, expires_at, parent_document_id, program_id, source_type, external_url, verification_status, verified_by, verified_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id, docNo, String(b.title).trim(), String(b.category), String(b.ownerName || req.authUser!.fullName),
       req.authUser!.fullName, String(b.issuedDate || now.slice(0, 10)), String(b.version || '1.0'),
-      String(b.accessLevel || 'internal_semua'), sourceType === 'file' && b.fileId ? String(b.fileId) : null,
+      String(b.accessLevel || 'internal_semua'), classification, documentOrigin, fileKind,
+      sourceType === 'file' && b.fileId ? String(b.fileId) : null,
       sourceType === 'file' && b.fileName ? String(b.fileName) : null,
       sourceType === 'file' ? Number(b.fileSizeBytes || 0) : 0, String(b.notes || ''), b.expiresAt ? String(b.expiresAt) : null,
       parentDocId, b.programId ? String(b.programId) : null, sourceType, externalUrl, verificationStatus,
@@ -415,10 +471,10 @@ export function registerModuleRoutes(app: Express): void {
       db.prepare("UPDATE documents SET status = 'diarsipkan', replaced_by_id = ? WHERE id = ?").run(id, parentDocId);
       logDocHistory(db, parentDocId, 'DIGANTIKAN_VERSI_BARU', req.authUser!.fullName, req.authUser!.role, `Digantikan oleh ${docNo}`);
     }
-    logDocHistory(db, id, 'DITERBITKAN', req.authUser!.fullName, req.authUser!.role, sourceType === 'gdrive_link' ? 'Tautan Google Drive' : 'Unggahan berkas resmi');
-    writeAuditLog(db, req.authUser!, 'PUBLISH_DOCUMENT', 'document', docNo, 'berhasil', parentDocId ? `Menggantikan dokumen ${parentDocId}` : '');
+    logDocHistory(db, id, 'DITERBITKAN', req.authUser!.fullName, req.authUser!.role, `${classification.toUpperCase()} (${fileKind.toUpperCase()})`);
+    writeAuditLog(db, req.authUser!, 'PUBLISH_DOCUMENT', 'document', docNo, 'berhasil', parentDocId ? `Menggantikan dokumen ${parentDocId}` : `Klasifikasi: ${classification}`);
     writeActivityTimeline(db, 'Dokumen', `Dokumen ${docNo} Diterbitkan`, `${b.title} (${b.category}) diterbitkan.`, req.authUser!.fullName, null, null, '/dokumen');
-    res.status(201).json({ ok: true, id, documentNumber: docNo });
+    res.status(201).json({ ok: true, id, documentNumber: docNo, classification, documentOrigin, fileKind });
   });
 
   app.patch('/api/documents/:id', requireAuth, requirePermission('dokumen', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -443,13 +499,34 @@ export function registerModuleRoutes(app: Express): void {
       nextExternalUrl = null;
     }
 
+    const nextTitle = b.title ? String(b.title).trim() : String(existing.title);
+    const nextCategory = b.category ? String(b.category) : String(existing.category);
+    const nextFileName = b.fileName !== undefined ? (b.fileName ? String(b.fileName) : null) : (existing.file_name ? String(existing.file_name) : null);
+    const nextClassification = b.classification !== undefined
+      ? String(b.classification).toLowerCase()
+      : String(existing.classification || 'internal');
+    const nextOrigin = b.documentOrigin !== undefined
+      ? (b.documentOrigin === 'eksternal' ? 'eksternal' : 'internal')
+      : String(existing.document_origin || 'internal');
+    const nextFileKind = b.fileKind !== undefined || b.fileName !== undefined || b.sourceType !== undefined
+      ? (nextSourceType === 'gdrive_link' ? 'gdrive' : detectDocumentFileKind(nextFileName, b.fileKind ?? existing.file_kind))
+      : String(existing.file_kind || 'pdf');
+    const guardError = validateDocClassification(nextClassification, nextFileKind, nextTitle, nextCategory, nextFileName);
+    if (guardError) {
+      res.status(422).json({ error: guardError, code: 422 });
+      return;
+    }
+
     db.prepare(
       `UPDATE documents SET
-         title = COALESCE(?, title),
-         category = COALESCE(?, category),
+         title = ?,
+         category = ?,
          status = COALESCE(?, status),
          version = COALESCE(?, version),
          access_level = COALESCE(?, access_level),
+         classification = ?,
+         document_origin = ?,
+         file_kind = ?,
          notes = COALESCE(?, notes),
          file_id = COALESCE(?, file_id),
          file_name = COALESCE(?, file_name),
@@ -458,11 +535,14 @@ export function registerModuleRoutes(app: Express): void {
          external_url = ?
        WHERE id = ?`
     ).run(
-      b.title ? String(b.title).trim() : null,
-      b.category ? String(b.category) : null,
+      nextTitle,
+      nextCategory,
       b.status ? String(b.status) : null,
       b.version ? String(b.version) : null,
       b.accessLevel ? String(b.accessLevel) : null,
+      nextClassification,
+      nextOrigin,
+      nextFileKind,
       b.notes !== undefined ? String(b.notes) : null,
       b.fileId ?? null,
       b.fileName ?? null,
@@ -1887,8 +1967,31 @@ export function registerModuleRoutes(app: Express): void {
       req.body?.message ||
         'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan untuk pengguna non-Super Admin sementara tidak tersedia (HTTP 503).'
     ).trim();
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
     const eta = typeof req.body?.eta === 'string' ? req.body.eta.trim() : '';
     const contact = String(req.body?.contact || 'sekretariat@dpbi.or.id').trim();
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const infoUrl = typeof req.body?.infoUrl === 'string' ? req.body.infoUrl.trim() : '';
+    const logoUrl = typeof req.body?.logoUrl === 'string' && req.body.logoUrl.trim()
+      ? req.body.logoUrl.trim()
+      : '/assets/aistudio/icon-app-sd_f7fda3a9.png';
+    const illustration = typeof req.body?.illustration === 'string' && req.body.illustration.trim()
+      ? req.body.illustration.trim()
+      : 'default';
+    const theme = typeof req.body?.theme === 'string' && req.body.theme.trim()
+      ? req.body.theme.trim()
+      : 'navy_official';
+    const scheduleStart = typeof req.body?.scheduleStart === 'string' ? req.body.scheduleStart.trim() : '';
+    const scheduleEnd = typeof req.body?.scheduleEnd === 'string' ? req.body.scheduleEnd.trim() : '';
+    const rawScope = String(req.body?.scopeMode || 'all_app').trim();
+    const scopeMode = ['all_app', 'public_only', 'specific_pages', 'specific_modules'].includes(rawScope)
+      ? rawScope
+      : 'all_app';
+    const blockedTargets = Array.isArray(req.body?.blockedTargets)
+      ? req.body.blockedTargets.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : typeof req.body?.blockedTargets === 'string'
+      ? req.body.blockedTargets.split(',').map((v: string) => v.trim()).filter(Boolean)
+      : [];
     const blockPublic = req.body?.blockPublic !== undefined ? Boolean(req.body.blockPublic) : true;
     const now = new Date().toISOString();
     const upsertSetting = db.prepare(
@@ -1897,12 +2000,23 @@ export function registerModuleRoutes(app: Express): void {
     upsertSetting.run('maintenance_mode', enabled ? 'true' : 'false', now);
     upsertSetting.run('maintenance_title', title, now);
     upsertSetting.run('maintenance_message', message, now);
+    upsertSetting.run('maintenance_description', description, now);
     upsertSetting.run('maintenance_eta', eta, now);
     upsertSetting.run('maintenance_contact', contact, now);
+    upsertSetting.run('maintenance_phone', phone, now);
+    upsertSetting.run('maintenance_info_url', infoUrl, now);
+    upsertSetting.run('maintenance_logo_url', logoUrl, now);
+    upsertSetting.run('maintenance_illustration', illustration, now);
+    upsertSetting.run('maintenance_theme', theme, now);
+    upsertSetting.run('maintenance_schedule_start', scheduleStart, now);
+    upsertSetting.run('maintenance_schedule_end', scheduleEnd, now);
+    upsertSetting.run('maintenance_scope_mode', scopeMode, now);
+    upsertSetting.run('maintenance_blocked_targets', JSON.stringify(blockedTargets), now);
     upsertSetting.run('maintenance_block_public', blockPublic ? 'true' : 'false', now);
     upsertSetting.run('maintenance_started_at', enabled ? now : '', now);
     upsertSetting.run('maintenance_started_by', enabled ? req.authUser!.fullName : '', now);
 
+    const freshSnap = getMaintenanceSnapshot(db);
     writeAuditLog(
       db,
       req.authUser!,
@@ -1910,16 +2024,11 @@ export function registerModuleRoutes(app: Express): void {
       'system_settings',
       'maintenance_mode',
       'berhasil',
-      `${enabled ? 'DIAKTIFKAN (HTTP 503)' : 'DINONAKTIFKAN'}: ${title} — ${message}`
+      `${enabled ? 'DIAKTIFKAN (HTTP 503)' : 'DINONAKTIFKAN'} [${scopeMode}]: ${title} — ${message}`
     );
     res.json({
       ok: true,
-      maintenanceMode: enabled,
-      maintenanceTitle: title,
-      maintenanceMessage: message,
-      maintenanceEta: eta,
-      maintenanceContact: contact,
-      maintenanceBlockPublic: blockPublic,
+      ...freshSnap,
       maintenanceStartedAt: enabled ? now : null,
       maintenanceStartedBy: enabled ? req.authUser!.fullName : null,
     });
@@ -2569,28 +2678,155 @@ export function registerModuleRoutes(app: Express): void {
   };
 
   app.get('/api/cms', requireAuth, requireCmsEditor, (_req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const db = getDb();
-    const contents = db.prepare('SELECT key, title, body, updated_by, updated_at FROM cms_contents ORDER BY key ASC').all();
+    const contents = db
+      .prepare(
+        `SELECT key, title, body, COALESCE(status, 'terbit') AS status, published_at, scheduled_at, updated_by, updated_at
+         FROM cms_contents
+         ORDER BY key ASC`
+      )
+      .all() as Record<string, unknown>[];
     const helpArticles = db.prepare('SELECT * FROM help_articles ORDER BY sort_order ASC, title ASC').all();
-    res.json({ contents, helpArticles });
+    res.json({
+      contents: contents.map((c) => ({
+        key: String(c.key),
+        title: String(c.title),
+        body: String(c.body),
+        status: String(c.status || 'terbit'),
+        publishedAt: c.published_at ? String(c.published_at) : null,
+        scheduledAt: c.scheduled_at ? String(c.scheduled_at) : null,
+        updatedBy: c.updated_by ? String(c.updated_by) : null,
+        updatedAt: c.updated_at ? String(c.updated_at) : null,
+      })),
+      helpArticles,
+    });
   });
 
   app.put('/api/cms/:key', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
     const key = String(req.params.key).replace(/[^a-z0-9_]/gi, '');
-    const { title, body } = req.body ?? {};
+    const { title, body, status = 'terbit', scheduledAt } = req.body ?? {};
     if (!key || !title || !body) {
       res.status(422).json({ error: 'Judul dan isi konten CMS wajib diisi.' });
       return;
     }
+    const cleanStatus = String(status || 'terbit').trim().toLowerCase();
+    if (!['draft', 'terbit', 'terjadwal', 'arsip'].includes(cleanStatus)) {
+      res.status(422).json({ error: 'Status konten CMS tidak valid.' });
+      return;
+    }
+    let cleanScheduledAt: string | null = null;
+    if (cleanStatus === 'terjadwal') {
+      const rawSched = scheduledAt ? String(scheduledAt).trim() : '';
+      if (!rawSched || !Number.isFinite(Date.parse(rawSched))) {
+        res.status(422).json({ error: 'Tanggal & jam jadwal tayang wajib diisi untuk status Terjadwal.' });
+        return;
+      }
+      cleanScheduledAt = new Date(rawSched).toISOString();
+    }
     const db = getDb();
     const now = new Date().toISOString();
+    const existing = db
+      .prepare('SELECT published_at FROM cms_contents WHERE key = ?')
+      .get(key) as { published_at?: string | null } | undefined;
+    const publishedAt =
+      cleanStatus === 'terbit' ? now : existing?.published_at ? String(existing.published_at) : null;
+
     db.prepare(
-      `INSERT INTO cms_contents (key, title, body, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET title = excluded.title, body = excluded.body, updated_by = excluded.updated_by, updated_at = excluded.updated_at`
-    ).run(key, String(title).trim(), String(body).trim(), req.authUser!.fullName, now);
-    writeAuditLog(db, req.authUser!, 'UPDATE_CMS_CONTENT', 'cms', key, 'berhasil', String(title));
-    res.json({ ok: true });
+      `INSERT INTO cms_contents (key, title, body, status, published_at, scheduled_at, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         title = excluded.title,
+         body = excluded.body,
+         status = excluded.status,
+         published_at = excluded.published_at,
+         scheduled_at = excluded.scheduled_at,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    ).run(
+      key,
+      String(title).trim(),
+      String(body).trim(),
+      cleanStatus,
+      publishedAt,
+      cleanScheduledAt,
+      req.authUser!.fullName,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO cms_content_history (id, content_key, title, body, status, changed_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), key, String(title).trim(), String(body).trim(), cleanStatus, req.authUser!.fullName, now);
+
+    writeAuditLog(db, req.authUser!, 'UPDATE_CMS_CONTENT', 'cms', key, 'berhasil', `${String(title)} (${cleanStatus})`);
+    res.json({ ok: true, status: cleanStatus, publishedAt, scheduledAt: cleanScheduledAt, updatedAt: now });
+  });
+
+  app.get('/api/cms/:key/history', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
+    const key = String(req.params.key).replace(/[^a-z0-9_]/gi, '');
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT id, content_key, title, body, status, changed_by, created_at
+         FROM cms_content_history
+         WHERE content_key = ?
+         ORDER BY created_at DESC
+         LIMIT 25`
+      )
+      .all(key) as Record<string, unknown>[];
+    res.json({
+      history: rows.map((h) => ({
+        id: String(h.id),
+        contentKey: String(h.content_key),
+        title: String(h.title),
+        body: String(h.body),
+        status: String(h.status || 'terbit'),
+        changedBy: String(h.changed_by),
+        createdAt: String(h.created_at),
+      })),
+    });
+  });
+
+  app.post('/api/cms/:key/restore/:historyId', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
+    const key = String(req.params.key).replace(/[^a-z0-9_]/gi, '');
+    const historyId = String(req.params.historyId || '').trim();
+    const db = getDb();
+    const rev = db
+      .prepare('SELECT * FROM cms_content_history WHERE id = ? AND content_key = ?')
+      .get(historyId, key) as Record<string, unknown> | undefined;
+    if (!rev) {
+      res.status(404).json({ error: 'Riwayat versi CMS tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const restoredStatus = String(rev.status || 'terbit');
+    db.prepare(
+      `INSERT INTO cms_contents (key, title, body, status, published_at, scheduled_at, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         title = excluded.title,
+         body = excluded.body,
+         status = excluded.status,
+         published_at = excluded.published_at,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    ).run(
+      key,
+      String(rev.title),
+      String(rev.body),
+      restoredStatus,
+      restoredStatus === 'terbit' ? now : null,
+      req.authUser!.fullName,
+      now
+    );
+    db.prepare(
+      `INSERT INTO cms_content_history (id, content_key, title, body, status, changed_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), key, String(rev.title), String(rev.body), restoredStatus, `${req.authUser!.fullName} (Pulihkan)`, now);
+    writeAuditLog(db, req.authUser!, 'RESTORE_CMS_CONTENT', 'cms', key, 'berhasil', `Pulihkan versi ${historyId}`);
+    res.json({ ok: true, title: String(rev.title), body: String(rev.body), status: restoredStatus });
   });
 
   app.post('/api/help-articles', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
@@ -2719,6 +2955,11 @@ export function registerModuleRoutes(app: Express): void {
       sortOrder = 10,
       startsAt,
       endsAt,
+      objectFit = 'cover',
+      objectPosition = 'center',
+      transitionStyle = 'slide',
+      intervalMs = 5500,
+      fallbackUrl,
     } = req.body ?? {};
 
     const cleanTitle = String(internalTitle || '').trim();
@@ -2746,6 +2987,16 @@ export function registerModuleRoutes(app: Express): void {
         return;
       }
       cleanMobileUrl = mobileCheck.normalizedUrl;
+    }
+
+    let cleanFallbackUrl: string | null = null;
+    if (fallbackUrl !== undefined && fallbackUrl !== null && String(fallbackUrl).trim() !== '') {
+      const fallbackCheck = sanitizeBannerImageUrl(fallbackUrl);
+      if (!fallbackCheck.valid || !fallbackCheck.normalizedUrl) {
+        res.status(422).json({ error: fallbackCheck.reason || 'URL gambar cadangan banner tidak valid.' });
+        return;
+      }
+      cleanFallbackUrl = fallbackCheck.normalizedUrl;
     }
 
     const allowedLinkTypes = new Set<BannerLinkType>(['none', 'internal', 'program', 'external']);
@@ -2783,6 +3034,11 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
 
+    const cleanObjectFit = objectFit === 'contain' ? 'contain' : 'cover';
+    const cleanObjectPos = objectPosition === 'top' || objectPosition === 'bottom' ? objectPosition : 'center';
+    const cleanTransition = transitionStyle === 'fade' ? 'fade' : 'slide';
+    const cleanInterval = Math.max(2000, Math.min(20000, Number(intervalMs) || 5500));
+
     const db = getDb();
     const id = `bnr-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
@@ -2790,8 +3046,8 @@ export function registerModuleRoutes(app: Express): void {
 
     db.prepare(
       `INSERT INTO public_banners
-       (id, internal_title, alt_text, desktop_image_url, mobile_image_url, link_type, link_target, status, sort_order, starts_at, ends_at, created_by, updated_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, internal_title, alt_text, desktop_image_url, mobile_image_url, link_type, link_target, status, sort_order, starts_at, ends_at, object_fit, object_position, transition_style, interval_ms, fallback_url, created_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       cleanTitle,
@@ -2804,6 +3060,11 @@ export function registerModuleRoutes(app: Express): void {
       cleanOrder,
       cleanStart,
       cleanEnd,
+      cleanObjectFit,
+      cleanObjectPos,
+      cleanTransition,
+      cleanInterval,
+      cleanFallbackUrl,
       req.authUser!.fullName,
       req.authUser!.fullName,
       now,
@@ -2856,6 +3117,20 @@ export function registerModuleRoutes(app: Express): void {
           return;
         }
         mobileImageUrl = mobCheck.normalizedUrl;
+      }
+    }
+
+    let fallbackUrl: string | null = existing.fallback_url ? String(existing.fallback_url) : null;
+    if (body.fallbackUrl !== undefined) {
+      if (body.fallbackUrl === null || String(body.fallbackUrl).trim() === '') {
+        fallbackUrl = null;
+      } else {
+        const fbCheck = sanitizeBannerImageUrl(body.fallbackUrl);
+        if (!fbCheck.valid || !fbCheck.normalizedUrl) {
+          res.status(422).json({ error: fbCheck.reason || 'URL gambar cadangan banner tidak valid.' });
+          return;
+        }
+        fallbackUrl = fbCheck.normalizedUrl;
       }
     }
 
@@ -2920,6 +3195,11 @@ export function registerModuleRoutes(app: Express): void {
       body.sortOrder !== undefined
         ? Math.max(0, Math.min(9999, Number(body.sortOrder) || 0))
         : Number(existing.sort_order ?? 10);
+    const objectFit = (body.objectFit ?? existing.object_fit) === 'contain' ? 'contain' : 'cover';
+    const rawPos = body.objectPosition ?? existing.object_position;
+    const objectPosition = rawPos === 'top' || rawPos === 'bottom' ? rawPos : 'center';
+    const transitionStyle = (body.transitionStyle ?? existing.transition_style) === 'fade' ? 'fade' : 'slide';
+    const intervalMs = Math.max(2000, Math.min(20000, Number(body.intervalMs ?? existing.interval_ms ?? 5500) || 5500));
     const now = new Date().toISOString();
 
     db.prepare(
@@ -2934,6 +3214,11 @@ export function registerModuleRoutes(app: Express): void {
          sort_order = ?,
          starts_at = ?,
          ends_at = ?,
+         object_fit = ?,
+         object_position = ?,
+         transition_style = ?,
+         interval_ms = ?,
+         fallback_url = ?,
          updated_by = ?,
          updated_at = ?
        WHERE id = ?`
@@ -2948,6 +3233,11 @@ export function registerModuleRoutes(app: Express): void {
       sortOrder,
       startsAt,
       endsAt,
+      objectFit,
+      objectPosition,
+      transitionStyle,
+      intervalMs,
+      fallbackUrl,
       req.authUser!.fullName,
       now,
       id

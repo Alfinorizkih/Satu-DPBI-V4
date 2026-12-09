@@ -565,6 +565,9 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
   const [closureTpaTarget, setClosureTpaTarget] = useState<BatchRecord | null>(null);
   const [closureTpaReason, setClosureTpaReason] = useState('');
   const [submittingClosureTpa, setSubmittingClosureTpa] = useState(false);
+  const [directCompleteTarget, setDirectCompleteTarget] = useState<BatchRecord | null>(null);
+  const [directTransitionAlumni, setDirectTransitionAlumni] = useState(true);
+  const [submittingDirectComplete, setSubmittingDirectComplete] = useState(false);
   const [form, setForm] = useState({
     batchNumber: 4,
     name: 'Angkatan IV — Harmoni Nusantara',
@@ -639,6 +642,32 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
     }
   };
 
+  const handleDirectCompleteBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directCompleteTarget) return;
+    setSubmittingDirectComplete(true);
+    try {
+      const res = await apiPost<{ ok: boolean; transitionedAlumniCount?: number }>(
+        `/api/batches/${directCompleteTarget.id}/complete`,
+        { transitionToAlumni: directTransitionAlumni }
+      );
+      notify(
+        `Angkatan ${directCompleteTarget.name} resmi diselesaikan langsung.${
+          res.transitionedAlumniCount
+            ? ` ${res.transitionedAlumniCount} personel beralih ke status Alumni (akses arsip penuh 30 hari).`
+            : ''
+        }`,
+        'success'
+      );
+      setDirectCompleteTarget(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyelesaikan angkatan.', 'error');
+    } finally {
+      setSubmittingDirectComplete(false);
+    }
+  };
+
   if (loading) return <LoadingSkeleton rows={4} />;
 
   return (
@@ -682,6 +711,20 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
                 <Eye className="w-3.5 h-3.5" /> Detail Angkatan
               </button>
               <div className="flex flex-wrap items-center gap-2">
+                {user?.role === 'super_admin' &&
+                  b.status !== 'selesai' &&
+                  b.status !== 'diarsipkan' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDirectCompleteTarget(b);
+                        setDirectTransitionAlumni(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold"
+                    >
+                      Selesaikan Langsung
+                    </button>
+                  )}
                 {['super_admin', 'wakil_super_admin'].includes(user?.role || '') &&
                   b.status !== 'selesai' &&
                   b.status !== 'diarsipkan' && (
@@ -879,6 +922,54 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
               className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
             >
               {submittingClosureTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      <Modal
+        open={Boolean(directCompleteTarget)}
+        onClose={() => setDirectCompleteTarget(null)}
+        title="Selesaikan Angkatan Langsung (Super Admin)"
+      >
+        <form onSubmit={handleDirectCompleteBatch} className="space-y-4 text-xs">
+          <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-3 text-sky-900 dark:text-sky-200">
+            <p className="font-bold">
+              {directCompleteTarget?.name} (Angkatan #{directCompleteTarget?.batchNumber})
+            </p>
+            <p className="mt-1">
+              Status angkatan akan langsung diubah menjadi <strong>Selesai</strong> dengan seluruh data historis tetap utuh tersimpan di database.
+            </p>
+          </div>
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={directTransitionAlumni}
+              onChange={(e) => setDirectTransitionAlumni(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300 text-[#0284C7]"
+            />
+            <span>
+              <strong className="block font-semibold text-slate-900 dark:text-white">
+                Transisikan Duta angkatan ini menjadi Alumni (masa tenggang 30 hari)
+              </strong>
+              <span className="text-slate-500">
+                Akun Duta aktif dalam angkatan ini akan berpindah ke peran Alumni Terbatas tanpa menghapus riwayat proposal atau LKL mereka.
+              </span>
+            </span>
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDirectCompleteTarget(null)}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submittingDirectComplete}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+            >
+              {submittingDirectComplete ? 'Menyelesaikan...' : 'Ya, Selesaikan Angkatan'}
             </button>
           </div>
         </form>

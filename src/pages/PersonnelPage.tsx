@@ -1,6 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Archive, CheckCircle2, CheckSquare, Download, Edit3, Eye, Lock, Plus, Printer, RotateCcw, ShieldCheck, Trash2, Upload, UserCheck, XCircle } from 'lucide-react';
-import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from '../lib/api';
+import {
+  AlertTriangle,
+  Archive,
+  ArrowLeft,
+  CheckCircle2,
+  CheckSquare,
+  Download,
+  Edit3,
+  ExternalLink,
+  Eye,
+  FileText,
+  Link2,
+  Lock,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../lib/api';
 import { parseCsvObjects } from '../lib/csvParser';
 import { csvSafeCell } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
@@ -18,7 +40,14 @@ import {
   StatusIndicator,
 } from '../components/ui';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
-import type { ImportBatchRecord, InvitationRecord, PersonnelRecord, RoleCode } from '../lib/types';
+import type {
+  ImportBatchRecord,
+  InvitationRecord,
+  PersonnelDocumentRecord,
+  PersonnelRecord,
+  RoleCode,
+  RoleDocumentRequirement,
+} from '../lib/types';
 
 interface DuplicateMatch {
   id: string;
@@ -111,7 +140,7 @@ export function PersonnelPage({
 }) {
   const { user, can, notify, navigate } = useAuth();
   const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '');
-  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor'>('direktori');
+  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor' | 'syarat_dokumen'>('direktori');
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [requests, setRequests] = useState<AccountRequest[]>([]);
   const [corrections, setCorrections] = useState<DataCorrectionRequest[]>([]);
@@ -182,6 +211,8 @@ export function PersonnelPage({
     gender: 'Perempuan',
     email: '',
     phone: '',
+    altPhone: '',
+    nik: '',
     provinceCode: user?.provinceCode || '32',
     assignmentProvinceCode: user?.provinceCode || '32',
     regencyCode: '',
@@ -215,6 +246,32 @@ export function PersonnelPage({
   };
 
   const [personForm, setPersonForm] = useState(emptyPersonForm);
+  const [allRoleRequirements, setAllRoleRequirements] = useState<RoleDocumentRequirement[]>([]);
+  const [stagedDocs, setStagedDocs] = useState<
+    Record<
+      string,
+      {
+        docKey: string;
+        label: string;
+        sourceType: 'file' | 'drive';
+        fileId?: string;
+        fileName?: string;
+        driveUrl?: string;
+        driveAccessConfirmed?: boolean;
+      }
+    >
+  >({});
+  const [driveDrafts, setDriveDrafts] = useState<Record<string, { url: string; confirmed: boolean }>>({});
+  const [detailDocs, setDetailDocs] = useState<{
+    requirements: RoleDocumentRequirement[];
+    documents: PersonnelDocumentRecord[];
+  }>({ requirements: [], documents: [] });
+  const [reqEditRole, setReqEditRole] = useState<RoleCode>('duta');
+  const [reqEditRows, setReqEditRows] = useState<
+    Array<{ docKey: string; label: string; description: string; isRequired: boolean; allowedFormats: string; allowDriveLink: boolean }>
+  >([]);
+  const [savingRoleReqs, setSavingRoleReqs] = useState(false);
+  const [dispatchingBatchInvites, setDispatchingBatchInvites] = useState(false);
 
   const [newReq, setNewReq] = useState({
     fullName: '',
@@ -274,24 +331,40 @@ export function PersonnelPage({
   const load = async () => {
     setLoading(true);
     try {
-      const [pRes, rRes, invRes, batchRes, corrRes] = await Promise.all([
+      const [pRes, rRes, invRes, batchRes, corrRes, reqDocRes] = await Promise.all([
         apiGet<{ personnel: PersonnelRecord[] }>(`/api/personnel${includeArchived ? '?includeArchived=1' : ''}`),
         apiGet<{ requests: AccountRequest[] }>('/api/account-requests'),
         apiGet<{ invitations: (InvitationRecord & { roleLabel?: string; provinceName?: string })[] }>('/api/invitations').catch(() => ({ invitations: [] })),
         apiGet<{ batches: ImportBatchRecord[] }>('/api/personnel/import-batches').catch(() => ({ batches: [] })),
         apiGet<{ requests: DataCorrectionRequest[] }>('/api/data-correction-requests').catch(() => ({ requests: [] })),
+        apiGet<{ requirements: RoleDocumentRequirement[] }>('/api/role-document-requirements').catch(() => ({ requirements: [] })),
       ]);
       setPersonnel(pRes.personnel);
       setRequests(rRes.requests);
       setInvitations(invRes.invitations || []);
       setImportBatches(batchRes.batches || []);
       setCorrections(corrRes.requests || []);
+      setAllRoleRequirements(reqDocRes.requirements || []);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => { load(); }, [includeArchived]);
+
+  useEffect(() => {
+    const filteredReqs = allRoleRequirements
+      .filter((r) => r.roleCode === reqEditRole)
+      .map((r) => ({
+        docKey: r.docKey,
+        label: r.label,
+        description: r.description,
+        isRequired: r.isRequired,
+        allowedFormats: r.allowedFormats,
+        allowDriveLink: r.allowDriveLink,
+      }));
+    setReqEditRows(filteredReqs);
+  }, [reqEditRole, allRoleRequirements]);
 
   useEffect(() => {
     setPage(1);
@@ -308,12 +381,21 @@ export function PersonnelPage({
   }, [formDirty]);
 
   useEffect(() => {
-    if (!selected || detailTab !== 'riwayat') return;
-    setHistoryLoading(true);
-    apiGet<PersonnelHistory>(`/api/personnel/${selected.id}/history?reveal=1`)
-      .then(setHistory)
-      .catch(() => setHistory({ proposals: [], lkl: [], evaluations: [], positionHistory: [] }))
-      .finally(() => setHistoryLoading(false));
+    if (!selected) return;
+    if (detailTab === 'riwayat') {
+      setHistoryLoading(true);
+      apiGet<PersonnelHistory>(`/api/personnel/${selected.id}/history?reveal=1`)
+        .then(setHistory)
+        .catch(() => setHistory({ proposals: [], lkl: [], evaluations: [], positionHistory: [] }))
+        .finally(() => setHistoryLoading(false));
+    }
+    if (detailTab === 'dokumen') {
+      apiGet<{ requirements: RoleDocumentRequirement[]; documents: PersonnelDocumentRecord[] }>(
+        `/api/personnel/${selected.id}/documents`
+      )
+        .then(setDetailDocs)
+        .catch(() => setDetailDocs({ requirements: [], documents: [] }));
+    }
   }, [selected, detailTab]);
 
   // Cascading location fetch when form is open
@@ -377,7 +459,10 @@ export function PersonnelPage({
 
   const openCreateForm = (updateUrl = true) => {
     setEditingId(null);
+    setSelected(null);
     setPersonForm(emptyPersonForm);
+    setStagedDocs({});
+    setDriveDrafts({});
     setManualLocation(false);
     setSelectedDistrictCode('');
     setDuplicates([]);
@@ -390,6 +475,7 @@ export function PersonnelPage({
 
   const openEditForm = (p: PersonnelRecord, updateUrl = true) => {
     setEditingId(p.id);
+    setSelected(null);
     setPersonForm({
       fullName: p.fullName,
       nickname: p.nickname || '',
@@ -398,6 +484,8 @@ export function PersonnelPage({
       gender: p.gender || 'Perempuan',
       email: p.email,
       phone: p.restrictedFieldsMasked ? '' : p.phone,
+      altPhone: p.restrictedFieldsMasked ? '' : (p.altPhone || ''),
+      nik: p.restrictedFieldsMasked ? '' : (p.nik || ''),
       provinceCode: p.provinceCode,
       assignmentProvinceCode: p.assignmentProvinceCode || p.provinceCode,
       regencyCode: p.regencyCode || '',
@@ -429,6 +517,8 @@ export function PersonnelPage({
       initialPassword: '',
       docsChecklist: { ...p.docsChecklist },
     });
+    setStagedDocs({});
+    setDriveDrafts({});
     setManualLocation(!p.regencyCode && Boolean(p.regency));
     setSelectedDistrictCode('');
     setDuplicates([]);
@@ -436,6 +526,26 @@ export function PersonnelPage({
     setFormDirty(false);
     setFormStep(1);
     setFormMode('edit');
+    apiGet<{ requirements: RoleDocumentRequirement[]; documents: PersonnelDocumentRecord[] }>(
+      `/api/personnel/${p.id}/documents`
+    )
+      .then((docRes) => {
+        setDetailDocs(docRes);
+        const mapped: typeof stagedDocs = {};
+        for (const d of docRes.documents || []) {
+          mapped[d.docKey] = {
+            docKey: d.docKey,
+            label: d.label,
+            sourceType: d.sourceType,
+            fileId: d.fileId || undefined,
+            fileName: d.fileName || undefined,
+            driveUrl: d.driveUrl || undefined,
+            driveAccessConfirmed: d.driveAccessConfirmed,
+          };
+        }
+        setStagedDocs(mapped);
+      })
+      .catch(() => {});
     if (updateUrl) navigate(`/personalia/${p.id}/ubah`);
   };
 
@@ -500,7 +610,10 @@ export function PersonnelPage({
     setSaving(true);
     try {
       if (formMode === 'create') {
-        const res = await apiPost<{ referenceNumber: string; inviteToken?: string }>('/api/personnel', personForm);
+        const res = await apiPost<{ referenceNumber: string; inviteToken?: string }>('/api/personnel', {
+          ...personForm,
+          documents: Object.values(stagedDocs),
+        });
         if (res.inviteToken) {
           setIssuedToken(res.inviteToken);
           notify(`Personel ${res.referenceNumber} ditambahkan dan undangan aktivasi dikirim.`, 'success');
@@ -515,6 +628,9 @@ export function PersonnelPage({
               return rest;
             })();
         await apiPatch(`/api/personnel/${editingId}`, payload);
+        for (const docItem of Object.values(stagedDocs)) {
+          await apiPost(`/api/personnel/${editingId}/documents`, docItem).catch(() => {});
+        }
         notify('Perubahan profil personel berhasil disimpan.', 'success');
       }
       setFormDirty(false);
@@ -526,6 +642,87 @@ export function PersonnelPage({
       notify(err instanceof Error ? err.message : 'Gagal menyimpan data personel.', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUploadPersonnelDoc = async (
+    persId: string,
+    payload: {
+      docKey: string;
+      label: string;
+      sourceType: 'file' | 'drive';
+      fileId?: string;
+      fileName?: string;
+      driveUrl?: string;
+      driveAccessConfirmed?: boolean;
+    }
+  ) => {
+    try {
+      await apiPost(`/api/personnel/${persId}/documents`, payload);
+      notify(`Dokumen "${payload.label}" berhasil tersimpan dan menunggu verifikasi.`, 'success');
+      const fresh = await apiGet<{ requirements: RoleDocumentRequirement[]; documents: PersonnelDocumentRecord[] }>(
+        `/api/personnel/${persId}/documents`
+      );
+      setDetailDocs(fresh);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan dokumen personel.', 'error');
+    }
+  };
+
+  const handleVerifySingleDoc = async (
+    persId: string,
+    docId: string,
+    status: 'terverifikasi' | 'perlu_perbaikan' | 'tidak_valid'
+  ) => {
+    try {
+      await apiPatch(`/api/personnel/${persId}/documents/${docId}/verify`, {
+        status,
+        note: verifyNote.trim(),
+      });
+      notify(`Status dokumen diperbarui menjadi ${status.replace(/_/g, ' ')}.`, 'success');
+      const fresh = await apiGet<{ requirements: RoleDocumentRequirement[]; documents: PersonnelDocumentRecord[] }>(
+        `/api/personnel/${persId}/documents`
+      );
+      setDetailDocs(fresh);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memverifikasi dokumen.', 'error');
+    }
+  };
+
+  const handleSaveRoleDocReqs = async () => {
+    setSavingRoleReqs(true);
+    try {
+      await apiPut(`/api/role-document-requirements/${reqEditRole}`, {
+        requirements: reqEditRows.map((r, idx) => ({
+          ...r,
+          sortOrder: (idx + 1) * 10,
+        })),
+      });
+      notify(`Persyaratan dokumen untuk peran ${ROLE_LABELS[reqEditRole]} berhasil disimpan.`, 'success');
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan persyaratan dokumen peran.', 'error');
+    } finally {
+      setSavingRoleReqs(false);
+    }
+  };
+
+  const handleBatchDispatchInvites = async () => {
+    setDispatchingBatchInvites(true);
+    try {
+      const res = await apiPost<{ dispatchedCount: number; failedCount: number }>('/api/invitations/batch-dispatch', {
+        limit: 50,
+      });
+      notify(
+        `Pengiriman massal selesai: ${res.dispatchedCount} undangan terkirim${res.failedCount ? `, ${res.failedCount} gagal` : ''}.`,
+        res.failedCount > 0 ? 'warning' : 'success'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim batch undangan.', 'error');
+    } finally {
+      setDispatchingBatchInvites(false);
     }
   };
 
@@ -851,6 +1048,41 @@ export function PersonnelPage({
     }
   };
 
+  const handleExtendInvite = async (inv: InvitationRecord, hours = 72) => {
+    try {
+      const res = await apiPost<{ expiresAt: string; extendedCount: number }>(
+        `/api/invitations/${inv.id}/extend`,
+        { hours }
+      );
+      notify(
+        `Masa berlaku undangan ${inv.email} diperpanjang (+${hours} jam · total perpanjangan ${res.extendedCount}x).`,
+        'success'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperpanjang undangan.', 'error');
+    }
+  };
+
+  const handleRetryInvite = async (inv: InvitationRecord) => {
+    try {
+      const res = await apiPost<{ activationLink?: string; inviteToken?: string; deliveryStatus?: string; lastError?: string | null }>(
+        `/api/invitations/${inv.id}/retry`
+      );
+      if (res.deliveryStatus === 'gagal') {
+        notify(res.lastError || 'Pengiriman ulang masih gagal. Periksa konfigurasi SMTP.', 'error');
+      } else {
+        notify(`Percobaan pengiriman undangan ke ${inv.email} berhasil diproses (${res.deliveryStatus || 'terkirim'}).`, 'success');
+      }
+      if (res.inviteToken || res.activationLink) {
+        setLatestInviteLink({ link: res.activationLink, token: res.inviteToken, email: inv.email });
+      }
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencoba ulang pengiriman undangan.', 'error');
+    }
+  };
+
   const exportCsv = () => {
     const header = 'No Anggota,Nama Lengkap,Provinsi,Sekolah,Jabatan,Status Verifikasi\n';
     const body = filtered
@@ -864,6 +1096,626 @@ export function PersonnelPage({
   };
 
   if (loading) return <LoadingSkeleton rows={6} />;
+
+  if (formMode) {
+    const activeRoleReqs = allRoleRequirements.filter((r) => r.roleCode === personForm.roleCode);
+    const activeProvinceName = INDONESIA_PROVINCES.find((pr) => pr.code === personForm.provinceCode)?.name || personForm.provinceCode;
+    const reqCompletedCount = activeRoleReqs.filter((r) => Boolean(stagedDocs[r.docKey])).length;
+
+    return (
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={attemptCloseForm}
+                className="inline-flex items-center gap-1 hover:text-[#0284C7] font-semibold"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Personalia
+              </button>
+              <span>/</span>
+              <span className="text-slate-800 dark:text-slate-200 font-semibold">
+                {formMode === 'edit' ? 'Edit Profil Personel' : 'Tambah Personel Baru'}
+              </span>
+            </div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+              {formMode === 'edit' ? `Perbarui Data — ${personForm.fullName || 'Personel'}` : 'Registrasi Personel Induk & Akun SATU DPBI'}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Formulir terstruktur halaman penuh untuk pengisian data induk, penempatan wilayah, kelengkapan dokumen peran, dan opsi akun portal.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={attemptCloseForm}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Daftar
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+          <GlassCard className="p-6">
+            <form onSubmit={handleSavePerson} className="space-y-5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                {([1, 2, 3] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setFormStep(s)}
+                    className={`flex-1 min-w-[140px] py-2 px-3 rounded-lg font-semibold transition-colors ${
+                      formStep === s ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    {s === 1 ? '1. Identitas, Role & Akun' : s === 2 ? '2. Pendidikan & Domisili' : '3. Wali & Dokumen Persyaratan'}
+                  </button>
+                ))}
+              </div>
+
+              <FormErrorSummary errors={formErrors} />
+
+              {formStep === 1 && (
+                <div className="space-y-4">
+                  {duplicates.length > 0 && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 p-3 space-y-1 text-amber-900 dark:text-amber-200"
+                    >
+                      <p className="font-bold flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0" /> Kemungkinan Duplikasi Personel Terdeteksi
+                      </p>
+                      {duplicates.map((d) => (
+                        <p key={d.id} className="text-[11px]">
+                          {d.fullName} ({d.memberNumber || 'Pengurus/Staf'} · {d.provinceName}) — {d.reason}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {formMode === 'edit' && !isNationalAdmin && (
+                    <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
+                        <Lock className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                        <span>
+                          Identitas inti (Nama Lengkap, Email, Provinsi Asal, dan Role Sistem) dikunci untuk mencegah perubahan sepihak.
+                        </span>
+                      </div>
+                      {editingId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCorrectionModal({
+                              personnelId: editingId,
+                              personnelName: personForm.fullName,
+                              fieldName: 'full_name',
+                              currentValue: personForm.fullName,
+                              requestedValue: '',
+                              reason: '',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold shrink-0"
+                        >
+                          Ajukan Koreksi Data
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-semibold mb-1">Nama Lengkap *</label>
+                      <input
+                        required
+                        disabled={formMode === 'edit' && !isNationalAdmin}
+                        value={personForm.fullName}
+                        onChange={(e) => updateForm({ fullName: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Email Resmi *</label>
+                      <input
+                        type="email"
+                        required
+                        disabled={formMode === 'edit' && !isNationalAdmin}
+                        value={personForm.email}
+                        onChange={(e) => updateForm({ email: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Role / Jabatan Organisasi</label>
+                      <select
+                        disabled={formMode === 'edit' && !isNationalAdmin}
+                        value={personForm.roleCode}
+                        onChange={(e) => {
+                          const rc = e.target.value as RoleCode;
+                          updateForm({ roleCode: rc, positionTitle: ROLE_LABELS[rc] || personForm.positionTitle });
+                        }}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                      >
+                        <option value="duta">Duta Pelajar Berbudaya</option>
+                        <option value="koordinator_wilayah">Koordinator Wilayah Provinsi</option>
+                        <option value="pengurus_nasional">Pengurus Nasional</option>
+                        <option value="sekretariat_nasional">Sekretariat Nasional</option>
+                        {isNationalAdmin && <option value="wakil_super_admin">Wakil Super Admin</option>}
+                        <option value="alumni">Alumni Duta Pelajar</option>
+                      </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {personForm.roleCode === 'duta' || personForm.roleCode === 'alumni'
+                          ? 'Mendapat Nomor Anggota resmi DPBI-YYYY-XXXX.'
+                          : 'Pengurus/Korwil/Sekretariat dicatat dengan kode staf internal (tanpa nomor anggota Duta).'}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Bidang Tugas</label>
+                      <select
+                        value={personForm.bidang}
+                        onChange={(e) => updateForm({ bidang: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="Umum">Umum / Lintas Bidang</option>
+                        {OFFICIAL_BIDANGS.map((b) => (
+                          <option key={b.code} value={b.id}>{b.number}. {b.id}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Tempat Lahir</label>
+                      <input value={personForm.birthPlace} onChange={(e) => updateForm({ birthPlace: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Tanggal Lahir</label>
+                      <input type="date" value={personForm.birthDate} onChange={(e) => updateForm({ birthDate: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">NIK (Opsional · Terlindungi)</label>
+                      <input value={personForm.nik} onChange={(e) => updateForm({ nik: e.target.value })} placeholder="16 digit NIK..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Nomor Telepon / WhatsApp</label>
+                      <input value={personForm.phone} onChange={(e) => updateForm({ phone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Nomor Kontak Cadangan</label>
+                      <input value={personForm.altPhone} onChange={(e) => updateForm({ altPhone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Provinsi Domisili</label>
+                      <select
+                        disabled={formMode === 'edit'}
+                        value={personForm.provinceCode}
+                        onChange={(e) => {
+                          updateForm({ provinceCode: e.target.value, regencyCode: '', regency: '', district: '', village: '' });
+                          setSelectedDistrictCode('');
+                        }}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                      >
+                        {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  {formMode === 'create' && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2.5">
+                      <p className="font-bold text-slate-900 dark:text-white">Opsi Akun Login Portal</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold mb-1">Tindakan Akun</label>
+                          <select
+                            value={personForm.accountAction}
+                            onChange={(e) => updateForm({ accountAction: e.target.value as 'none' | 'invite' | 'create_active' })}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          >
+                            <option value="none">Data Induk Saja (Tanpa Akun Dulu)</option>
+                            <option value="invite">Data Induk + Kirim Undangan Aktivasi</option>
+                            {isNationalAdmin && <option value="create_active">Data Induk + Langsung Buat Akun Aktif</option>}
+                          </select>
+                        </div>
+                        {personForm.accountAction === 'create_active' && (
+                          <div>
+                            <label className="block font-semibold mb-1">Kata Sandi Awal (min. 8 karakter) *</label>
+                            <input
+                              type="password"
+                              minLength={8}
+                              required
+                              value={personForm.initialPassword}
+                              onChange={(e) => updateForm({ initialPassword: e.target.value })}
+                              placeholder="Minimal 8 karakter..."
+                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <FileDropzone
+                    label="Foto Profil Personel (JPG / PNG / WebP)"
+                    accept="image/png,image/jpeg,image/webp"
+                    moduleName="personalia_avatar"
+                    uploadedFileName={personForm.avatarFileName}
+                    onUploaded={(f) => updateForm({ avatarFileId: f.fileId, avatarFileName: f.fileName })}
+                  />
+                </div>
+              )}
+
+              {formStep === 2 && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-semibold mb-1">Nama Sekolah / Perguruan Tinggi *</label>
+                      <input required value={personForm.schoolName} onChange={(e) => updateForm({ schoolName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Jenjang &amp; Kelas</label>
+                      <input value={personForm.gradeClass} onChange={(e) => updateForm({ gradeClass: e.target.value })} placeholder="Misal: XI / Semester 3" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">NPSN</label>
+                      <input value={personForm.npsn} onChange={(e) => updateForm({ npsn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">NISN</label>
+                      <input value={personForm.nisn} onChange={(e) => updateForm({ nisn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Provinsi Penugasan DPBI</label>
+                      <select
+                        value={personForm.assignmentProvinceCode}
+                        onChange={(e) => updateForm({ assignmentProvinceCode: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        {INDONESIA_PROVINCES.map((pr) => (
+                          <option key={pr.code} value={pr.code}>{pr.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-end pb-1.5">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={manualLocation}
+                          onChange={(e) => setManualLocation(e.target.checked)}
+                        />
+                        <span>Ketik manual jika daerah belum ada di daftar</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {!manualLocation && cascadeRegencies.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Kabupaten / Kota (Domisili)</label>
+                        <select
+                          value={personForm.regencyCode}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            const found = cascadeRegencies.find((r) => r.code === code);
+                            setSelectedDistrictCode('');
+                            updateForm({ regencyCode: code, regency: found?.name || '', district: '', village: '' });
+                          }}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        >
+                          <option value="">Pilih Kab/Kota...</option>
+                          {cascadeRegencies.map((r) => (
+                            <option key={r.code} value={r.code}>{r.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Kecamatan</label>
+                        <select
+                          value={selectedDistrictCode}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            setSelectedDistrictCode(code);
+                            const found = cascadeDistricts.find((d) => d.code === code);
+                            updateForm({ district: found?.name || '', village: '' });
+                          }}
+                          disabled={cascadeDistricts.length === 0}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                        >
+                          <option value="">{cascadeDistricts.length > 0 ? 'Pilih Kecamatan...' : 'Isi manual / belum tersedia'}</option>
+                          {cascadeDistricts.map((d) => (
+                            <option key={d.code} value={d.code}>{d.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Desa / Kelurahan</label>
+                        <select
+                          value={personForm.village}
+                          onChange={(e) => updateForm({ village: e.target.value })}
+                          disabled={cascadeVillages.length === 0}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                        >
+                          <option value="">{cascadeVillages.length > 0 ? 'Pilih Kelurahan/Desa...' : 'Isi manual / belum tersedia'}</option>
+                          {cascadeVillages.map((v) => (
+                            <option key={v.code} value={v.name}>{v.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Kabupaten / Kota</label>
+                        <input value={personForm.regency} onChange={(e) => updateForm({ regency: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Kecamatan</label>
+                        <input value={personForm.district} onChange={(e) => updateForm({ district: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Desa / Kelurahan</label>
+                        <input value={personForm.village} onChange={(e) => updateForm({ village: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold mb-1">Alamat Domisili Lengkap</label>
+                    <input value={personForm.fullAddress} onChange={(e) => updateForm({ fullAddress: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  </div>
+                </div>
+              )}
+
+              {formStep === 3 && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-semibold mb-1">Nama Orang Tua / Wali</label>
+                      <input value={personForm.guardianName} onChange={(e) => updateForm({ guardianName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Nomor Kontak Wali</label>
+                      <input value={personForm.guardianPhone} onChange={(e) => updateForm({ guardianPhone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Minat Budaya &amp; Keahlian</label>
+                      <input value={personForm.culturalInterests} onChange={(e) => updateForm({ culturalInterests: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Pengalaman Organisasi</label>
+                      <input value={personForm.orgExperience} onChange={(e) => updateForm({ orgExperience: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <FileText className="w-4 h-4 text-[#0284C7]" /> Dokumen Persyaratan Peran ({ROLE_LABELS[personForm.roleCode]})
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Unggah berkas langsung (PDF/JPG/PNG) atau lampirkan tautan Google Drive dengan izin akses terbuka (&quot;Siapa saja yang memiliki link dapat melihat&quot;).
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] font-semibold">
+                        {reqCompletedCount} / {activeRoleReqs.length} terlampir
+                      </span>
+                    </div>
+
+                    {activeRoleReqs.map((reqDoc) => {
+                      const attached = stagedDocs[reqDoc.docKey];
+                      const driveDraft = driveDrafts[reqDoc.docKey] || { url: attached?.driveUrl || '', confirmed: Boolean(attached?.driveAccessConfirmed) };
+                      return (
+                        <div key={reqDoc.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-white/60 dark:bg-slate-900/40">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="font-bold text-slate-900 dark:text-white">
+                                {reqDoc.label}{' '}
+                                {reqDoc.isRequired ? (
+                                  <span className="text-rose-600">* Wajib</span>
+                                ) : (
+                                  <span className="text-slate-400 font-normal">(Opsional)</span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-slate-500">{reqDoc.description} · Format: {reqDoc.allowedFormats}</p>
+                            </div>
+                            {attached ? (
+                              <StatusIndicator
+                                status="terverifikasi"
+                                customLabel={attached.sourceType === 'drive' ? 'Tautan Drive Terpasang' : attached.fileName || 'File Terunggah'}
+                              />
+                            ) : (
+                              <StatusIndicator status="menunggu_verifikasi" customLabel="Belum Dilampirkan" />
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+                            <FileDropzone
+                              label="Unggah Berkas Langsung"
+                              accept=".pdf,image/png,image/jpeg,image/webp"
+                              moduleName="personalia_docs"
+                              uploadedFileName={attached?.sourceType === 'file' ? attached.fileName : undefined}
+                              onUploaded={(f) => {
+                                setFormDirty(true);
+                                setStagedDocs((prev) => ({
+                                  ...prev,
+                                  [reqDoc.docKey]: {
+                                    docKey: reqDoc.docKey,
+                                    label: reqDoc.label,
+                                    sourceType: 'file',
+                                    fileId: f.fileId,
+                                    fileName: f.fileName,
+                                  },
+                                }));
+                              }}
+                            />
+
+                            {reqDoc.allowDriveLink && (
+                              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-950/40">
+                                <label className="block font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                                  <Link2 className="w-3.5 h-3.5 text-[#0284C7]" /> Atau Tautan Google Drive
+                                </label>
+                                <input
+                                  type="url"
+                                  value={driveDraft.url}
+                                  onChange={(e) =>
+                                    setDriveDrafts((prev) => ({
+                                      ...prev,
+                                      [reqDoc.docKey]: { ...driveDraft, url: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="https://drive.google.com/file/d/..."
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                                />
+                                <label className="flex items-start gap-2 text-[11px] text-amber-800 dark:text-amber-300 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={driveDraft.confirmed}
+                                    onChange={(e) =>
+                                      setDriveDrafts((prev) => ({
+                                        ...prev,
+                                        [reqDoc.docKey]: { ...driveDraft, confirmed: e.target.checked },
+                                      }))
+                                    }
+                                    className="mt-0.5"
+                                  />
+                                  <span>
+                                    Saya memastikan pengaturan berbagi Google Drive sudah dibuka (&quot;Siapa saja yang memiliki link dapat melihat&quot;).
+                                  </span>
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!driveDraft.url.trim()) {
+                                      notify('Masukkan URL Google Drive terlebih dahulu.', 'error');
+                                      return;
+                                    }
+                                    if (!driveDraft.confirmed) {
+                                      notify('Centang konfirmasi izin berbagi Google Drive terlebih dahulu.', 'error');
+                                      return;
+                                    }
+                                    setFormDirty(true);
+                                    setStagedDocs((prev) => ({
+                                      ...prev,
+                                      [reqDoc.docKey]: {
+                                        docKey: reqDoc.docKey,
+                                        label: reqDoc.label,
+                                        sourceType: 'drive',
+                                        driveUrl: driveDraft.url.trim(),
+                                        driveAccessConfirmed: true,
+                                      },
+                                    }));
+                                    notify(`Tautan Google Drive untuk "${reqDoc.label}" disiapkan.`, 'info');
+                                  }}
+                                  className="px-3 py-1 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold"
+                                >
+                                  Pasang Tautan Drive
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="flex flex-wrap gap-4 pt-2">
+                      {(['pasFoto', 'kartuPelajar', 'suratSekolah', 'izinWali', 'suratKesediaan'] as const).map((k) => (
+                        <label key={k} className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(personForm.docsChecklist[k])}
+                            onChange={(e) => updateForm({ docsChecklist: { ...personForm.docsChecklist, [k]: e.target.checked } })}
+                          />
+                          <span>{k}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={attemptCloseForm}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  Batal
+                </button>
+                <div className="flex items-center gap-2">
+                  {formStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setFormStep((prev) => (prev === 3 ? 2 : 1))}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                    >
+                      Sebelumnya
+                    </button>
+                  )}
+                  {formStep < 3 ? (
+                    <button
+                      type="button"
+                      onClick={() => setFormStep((prev) => (prev === 1 ? 2 : 3))}
+                      className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold"
+                    >
+                      Lanjut
+                    </button>
+                  ) : (
+                    <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-60">
+                      <Save className="w-4 h-4" />
+                      <span>{saving ? 'Menyimpan...' : formMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Data Induk'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </GlassCard>
+
+          <GlassCard className="p-5 space-y-4 lg:sticky lg:top-6 text-xs">
+            <p className="font-bold text-sm text-slate-900 dark:text-white">Ringkasan Profil</p>
+            <div className="flex items-center gap-3">
+              {personForm.avatarFileId ? (
+                <img
+                  src={apiUrl(`/api/files/${personForm.avatarFileId}/preview`)}
+                  alt="Preview avatar"
+                  className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-[#0284C7]/10 text-[#0284C7] font-bold text-base flex items-center justify-center">
+                  {(personForm.fullName || 'DP').slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="font-bold text-slate-900 dark:text-white truncate">{personForm.fullName || 'Nama Lengkap Baru'}</p>
+                <p className="text-slate-500 truncate">{ROLE_LABELS[personForm.roleCode]}</p>
+              </div>
+            </div>
+            <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+              <p><span className="text-slate-400">Email:</span> {personForm.email || '—'}</p>
+              <p><span className="text-slate-400">Provinsi:</span> {activeProvinceName}</p>
+              <p><span className="text-slate-400">Sekolah:</span> {personForm.schoolName || '—'}</p>
+              <p><span className="text-slate-400">Bidang:</span> {personForm.bidang || '—'}</p>
+              <p><span className="text-slate-400">Dokumen Peran:</span> {reqCompletedCount} / {activeRoleReqs.length} terlampir</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-[11px] text-slate-500 leading-relaxed">
+              Pastikan email dan provinsi sesuai karena data tersebut menjadi referensi akses akun dan pemetaan wilayah nasional.
+            </div>
+          </GlassCard>
+        </div>
+
+        <ConfirmDialog
+          open={confirmDiscardOpen}
+          title="Buang Perubahan Belum Disimpan?"
+          message="Anda memiliki perubahan formulir yang belum disimpan. Yakin ingin menutup formulir?"
+          confirmLabel="Ya, Tutup Formulir"
+          danger
+          onConfirm={() => {
+            setConfirmDiscardOpen(false);
+            setFormDirty(false);
+            setFormMode(null);
+            navigate('/personalia');
+          }}
+          onCancel={() => setConfirmDiscardOpen(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -914,6 +1766,11 @@ export function PersonnelPage({
           {can('personalia', 'create') && (
             <button type="button" onClick={() => setTab('impor')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'impor' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
               Impor CSV &amp; Rollback
+            </button>
+          )}
+          {isNationalAdmin && (
+            <button type="button" onClick={() => setTab('syarat_dokumen')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'syarat_dokumen' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
+              Persyaratan Dokumen Role
             </button>
           )}
         </div>
@@ -1264,13 +2121,30 @@ export function PersonnelPage({
               </p>
             </div>
             {can('personalia', 'create') && (
-              <button
-                type="button"
-                onClick={() => setInvModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
-              >
-                <Plus className="w-4 h-4" /> Kirim Undangan Baru
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {invitations.some((i) => i.status === 'siap_diundang') && (
+                  <button
+                    type="button"
+                    disabled={dispatchingBatchInvites}
+                    onClick={handleBatchDispatchInvites}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] dark:text-sky-300 text-xs font-semibold disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {dispatchingBatchInvites
+                        ? 'Mengirim Antrean...'
+                        : `Kirim Undangan Batch (${invitations.filter((i) => i.status === 'siap_diundang').length})`}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInvModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
+                >
+                  <Plus className="w-4 h-4" /> Kirim Undangan Baru
+                </button>
+              </div>
             )}
           </div>
 
@@ -1298,13 +2172,28 @@ export function PersonnelPage({
                         {inv.email} · {inv.roleLabel || ROLE_LABELS[inv.role]} · {inv.provinceName || 'Nasional'}
                       </p>
                       <p className="text-[11px] text-slate-400 tabular-nums">
-                        Kirim ulang: {inv.resendCount}x · Terakhir: {formatTanggalIndonesia(inv.lastSentAt || inv.createdAt, true)} · Kedaluwarsa:{' '}
+                        Kirim ulang: {inv.resendCount}x · Perpanjangan: {inv.extendedCount ?? 0}x · Terakhir: {formatTanggalIndonesia(inv.lastSentAt || inv.createdAt, true)} · Kedaluwarsa:{' '}
                         {formatTanggalIndonesia(inv.expiresAt, true)}
                         {inv.openedAt ? ` · Dibuka: ${formatTanggalIndonesia(inv.openedAt, true)}` : ''}
                       </p>
+                      {inv.lastError && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                          Catatan pengiriman: {inv.lastError}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusIndicator status={inv.status} />
+                      {inv.deliveryStatus && <StatusIndicator status={inv.deliveryStatus} />}
+                      {canModify && can('personalia', 'create') && inv.deliveryStatus === 'gagal' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetryInvite(inv)}
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                        >
+                          Coba Lagi
+                        </button>
+                      )}
                       {canModify && can('personalia', 'create') && (
                         <button
                           type="button"
@@ -1312,6 +2201,15 @@ export function PersonnelPage({
                           className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                         >
                           Kirim Ulang
+                        </button>
+                      )}
+                      {canModify && can('personalia', 'edit') && (
+                        <button
+                          type="button"
+                          onClick={() => handleExtendInvite(inv, 72)}
+                          className="px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30"
+                        >
+                          Perpanjang (+72j)
                         </button>
                       )}
                       {canModify && can('personalia', 'edit') && (
@@ -1616,6 +2514,138 @@ export function PersonnelPage({
         </div>
       )}
 
+      {tab === 'syarat_dokumen' && isNationalAdmin && (
+        <GlassCard className="p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#0284C7]" /> Konfigurasi Persyaratan Dokumen Per Peran
+              </h2>
+              <p className="text-slate-500 mt-0.5">
+                Tentukan daftar dokumen wajib maupun opsional untuk setiap peran (Duta, Koordinator Wilayah, Pengurus Nasional, Sekretariat Nasional, Alumni).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={reqEditRole}
+                onChange={(e) => setReqEditRole(e.target.value as RoleCode)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+              >
+                {(['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'alumni'] as RoleCode[]).map((rc) => (
+                  <option key={rc} value={rc}>
+                    {ROLE_LABELS[rc]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  setReqEditRows((prev) => [
+                    ...prev,
+                    {
+                      docKey: `dok_${prev.length + 1}`,
+                      label: 'Dokumen Tambahan',
+                      description: 'Lampirkan PDF atau gambar yang sah',
+                      isRequired: false,
+                      allowedFormats: 'PDF / JPG / PNG / Google Drive',
+                      allowDriveLink: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah Syarat
+              </button>
+              <button
+                type="button"
+                disabled={savingRoleReqs}
+                onClick={handleSaveRoleDocReqs}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" /> {savingRoleReqs ? 'Menyimpan...' : 'Simpan Konfigurasi'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {reqEditRows.map((row, idx) => (
+              <div key={`${row.docKey}-${idx}`} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 grid grid-cols-1 md:grid-cols-[140px_1fr_1fr_auto] gap-3 items-center">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kunci Unik</label>
+                  <input
+                    value={row.docKey}
+                    onChange={(e) =>
+                      setReqEditRows((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, docKey: e.target.value } : item))
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Nama Dokumen</label>
+                  <input
+                    value={row.label}
+                    onChange={(e) =>
+                      setReqEditRows((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Keterangan &amp; Format</label>
+                  <input
+                    value={row.description}
+                    onChange={(e) =>
+                      setReqEditRows((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, description: e.target.value } : item))
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-4 md:pt-0">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={row.isRequired}
+                      onChange={(e) =>
+                        setReqEditRows((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, isRequired: e.target.checked } : item))
+                        )
+                      }
+                    />
+                    <span>Wajib</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={row.allowDriveLink}
+                      onChange={(e) =>
+                        setReqEditRows((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, allowDriveLink: e.target.checked } : item))
+                        )
+                      }
+                    />
+                    <span>Izinkan Drive</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setReqEditRows((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    title="Hapus syarat"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
+      )}
+
       {/* Multi-Tab Detail & Verification Modal */}
       <Modal
         open={Boolean(selected)}
@@ -1802,6 +2832,147 @@ export function PersonnelPage({
                   <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Izin Orang Tua/Wali: {selected.docsChecklist.izinWali ? 'Lengkap' : 'Belum'}</p>
                   <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Kesediaan Mengabdi: {selected.docsChecklist.suratKesediaan ? 'Lengkap' : 'Belum'}</p>
                 </div>
+
+                {detailDocs.requirements.length > 0 && (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      Berkas Persyaratan Peran ({ROLE_LABELS[selected.roleCode]})
+                    </p>
+                    {detailDocs.requirements.map((reqItem) => {
+                      const uploaded = detailDocs.documents.find((d) => d.docKey === reqItem.docKey);
+                      const dDraft = driveDrafts[reqItem.docKey] || { url: uploaded?.driveUrl || '', confirmed: Boolean(uploaded?.driveAccessConfirmed) };
+                      return (
+                        <div key={reqItem.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-slate-900 dark:text-white">
+                                {reqItem.label} {reqItem.isRequired ? <span className="text-rose-600">*</span> : '(Opsional)'}
+                              </p>
+                              <p className="text-[11px] text-slate-500">{reqItem.description}</p>
+                            </div>
+                            <StatusIndicator status={uploaded ? uploaded.verificationStatus : 'menunggu_verifikasi'} />
+                          </div>
+
+                          {uploaded && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-[11px]">
+                              <div className="min-w-0 truncate">
+                                {uploaded.sourceType === 'drive' && uploaded.driveUrl ? (
+                                  <a
+                                    href={uploaded.driveUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan Google Drive
+                                  </a>
+                                ) : uploaded.fileId ? (
+                                  <a
+                                    href={apiUrl(`/api/files/${uploaded.fileId}/preview`)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" /> {uploaded.fileName || 'Lihat Berkas Terunggah'}
+                                  </a>
+                                ) : null}
+                              </div>
+                              {can('personalia', 'review') && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'terverifikasi')}
+                                    className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
+                                  >
+                                    Sah
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'perlu_perbaikan')}
+                                    className="px-2 py-1 rounded bg-amber-500 text-white font-semibold"
+                                  >
+                                    Revisi
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'tidak_valid')}
+                                    className="px-2 py-1 rounded bg-rose-600 text-white font-semibold"
+                                  >
+                                    Tolak
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {(user?.personnelId === selected.id || can('personalia', 'edit')) && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                              <FileDropzone
+                                label={uploaded ? 'Ganti dengan File Baru' : 'Unggah File (PDF / Gambar)'}
+                                accept=".pdf,image/png,image/jpeg,image/webp"
+                                moduleName="personalia_docs"
+                                onUploaded={(f) =>
+                                  handleUploadPersonnelDoc(selected.id, {
+                                    docKey: reqItem.docKey,
+                                    label: reqItem.label,
+                                    sourceType: 'file',
+                                    fileId: f.fileId,
+                                    fileName: f.fileName,
+                                  })
+                                }
+                              />
+                              {reqItem.allowDriveLink && (
+                                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
+                                  <input
+                                    type="url"
+                                    value={dDraft.url}
+                                    onChange={(e) =>
+                                      setDriveDrafts((prev) => ({
+                                        ...prev,
+                                        [reqItem.docKey]: { ...dDraft, url: e.target.value },
+                                      }))
+                                    }
+                                    placeholder="https://drive.google.com/..."
+                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
+                                  />
+                                  <label className="flex items-start gap-1.5 text-[10px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={dDraft.confirmed}
+                                      onChange={(e) =>
+                                        setDriveDrafts((prev) => ({
+                                          ...prev,
+                                          [reqItem.docKey]: { ...dDraft, confirmed: e.target.checked },
+                                        }))
+                                      }
+                                      className="mt-0.5"
+                                    />
+                                    <span>Link Drive terbuka untuk dilihat</span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUploadPersonnelDoc(selected.id, {
+                                        docKey: reqItem.docKey,
+                                        label: reqItem.label,
+                                        sourceType: 'drive',
+                                        driveUrl: dDraft.url,
+                                        driveAccessConfirmed: dDraft.confirmed,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded bg-[#0284C7] text-white text-[11px] font-semibold"
+                                  >
+                                    Simpan Link Drive
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {selected.verificationNote && (
                   <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-slate-600 dark:text-slate-300">
                     <strong>Catatan Verifikasi Terakhir:</strong> {selected.verificationNote}
@@ -1915,395 +3086,6 @@ export function PersonnelPage({
             )}
           </div>
         )}
-      </Modal>
-
-      {/* Multi-Step Add / Edit Personnel Modal */}
-      <Modal
-        open={Boolean(formMode)}
-        onClose={attemptCloseForm}
-        title={formMode === 'edit' ? 'Ubah Profil Personel DPBI' : 'Tambah Personel Induk DPBI'}
-        subtitle={`Langkah ${formStep} dari 3`}
-        maxWidth="max-w-2xl"
-      >
-        <form onSubmit={handleSavePerson} className="space-y-4 text-xs">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-            {([1, 2, 3] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setFormStep(s)}
-                className={`flex-1 py-1.5 rounded-lg font-semibold transition-colors ${
-                  formStep === s ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                {s === 1 ? '1. Identitas & Foto' : s === 2 ? '2. Pendidikan & Domisili' : '3. Wali & Kelengkapan'}
-              </button>
-            ))}
-          </div>
-
-          <FormErrorSummary errors={formErrors} />
-
-          {formStep === 1 && (
-            <div className="space-y-3">
-              {duplicates.length > 0 && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 p-3 space-y-1 text-amber-900 dark:text-amber-200"
-                >
-                  <p className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 shrink-0" /> Kemungkinan Duplikasi Personel Terdeteksi
-                  </p>
-                  {duplicates.map((d) => (
-                    <p key={d.id} className="text-[11px]">
-                      {d.fullName} ({d.memberNumber} · {d.provinceName}) — {d.reason}
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {formMode === 'edit' && !isNationalAdmin && (
-                <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
-                    <Lock className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
-                    <span>
-                      Identitas inti (Nama Lengkap, Email, Provinsi Asal, dan Role Sistem) dikunci untuk mencegah perubahan sepihak.
-                    </span>
-                  </div>
-                  {editingId && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCorrectionModal({
-                          personnelId: editingId,
-                          personnelName: personForm.fullName,
-                          fieldName: 'full_name',
-                          currentValue: personForm.fullName,
-                          requestedValue: '',
-                          reason: '',
-                        })
-                      }
-                      className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold shrink-0"
-                    >
-                      Ajukan Koreksi Data
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Nama Lengkap *</label>
-                  <input
-                    required
-                    disabled={formMode === 'edit' && !isNationalAdmin}
-                    value={personForm.fullName}
-                    onChange={(e) => updateForm({ fullName: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Email Resmi *</label>
-                  <input
-                    type="email"
-                    required
-                    disabled={formMode === 'edit' && !isNationalAdmin}
-                    value={personForm.email}
-                    onChange={(e) => updateForm({ email: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Role / Jabatan Organisasi</label>
-                  <select
-                    disabled={formMode === 'edit' && !isNationalAdmin}
-                    value={personForm.roleCode}
-                    onChange={(e) => {
-                      const rc = e.target.value as RoleCode;
-                      updateForm({ roleCode: rc, positionTitle: ROLE_LABELS[rc] || personForm.positionTitle });
-                    }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                  >
-                    <option value="duta">Duta Pelajar Berbudaya</option>
-                    <option value="koordinator_wilayah">Koordinator Wilayah Provinsi</option>
-                    <option value="pengurus_nasional">Pengurus Nasional</option>
-                    <option value="sekretariat_nasional">Sekretariat Nasional</option>
-                    {isNationalAdmin && <option value="wakil_super_admin">Wakil Super Admin</option>}
-                    <option value="alumni">Alumni Duta Pelajar</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Bidang Tugas</label>
-                  <select
-                    value={personForm.bidang}
-                    onChange={(e) => updateForm({ bidang: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                  >
-                    <option value="Umum">Umum / Lintas Bidang</option>
-                    {OFFICIAL_BIDANGS.map((b) => (
-                      <option key={b.code} value={b.id}>{b.number}. {b.id}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Tempat Lahir</label>
-                  <input value={personForm.birthPlace} onChange={(e) => updateForm({ birthPlace: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Tanggal Lahir</label>
-                  <input type="date" value={personForm.birthDate} onChange={(e) => updateForm({ birthDate: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Nomor Telepon / WhatsApp</label>
-                  <input value={personForm.phone} onChange={(e) => updateForm({ phone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Provinsi Domisili</label>
-                  <select
-                    disabled={formMode === 'edit'}
-                    value={personForm.provinceCode}
-                    onChange={(e) => {
-                      updateForm({ provinceCode: e.target.value, regencyCode: '', regency: '', district: '', village: '' });
-                      setSelectedDistrictCode('');
-                    }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                  >
-                    {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
-                  </select>
-                </div>
-              </div>
-              {formMode === 'create' && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 space-y-2.5">
-                  <p className="font-bold text-slate-900 dark:text-white">Opsi Akun Login Portal</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Tindakan Akun</label>
-                      <select
-                        value={personForm.accountAction}
-                        onChange={(e) => updateForm({ accountAction: e.target.value as 'none' | 'invite' | 'create_active' })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      >
-                        <option value="none">Data Induk Saja (Tanpa Akun Dulu)</option>
-                        <option value="invite">Data Induk + Kirim Undangan Aktivasi</option>
-                        {isNationalAdmin && <option value="create_active">Data Induk + Langsung Buat Akun Aktif</option>}
-                      </select>
-                    </div>
-                    {personForm.accountAction === 'create_active' && (
-                      <div>
-                        <label className="block font-semibold mb-1">Kata Sandi Awal (min. 8 karakter) *</label>
-                        <input
-                          type="password"
-                          minLength={8}
-                          required
-                          value={personForm.initialPassword}
-                          onChange={(e) => updateForm({ initialPassword: e.target.value })}
-                          placeholder="Minimal 8 karakter..."
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-              <FileDropzone
-                label="Foto Profil Duta (JPG / PNG / WebP)"
-                accept="image/png,image/jpeg,image/webp"
-                moduleName="personalia_avatar"
-                uploadedFileName={personForm.avatarFileName}
-                onUploaded={(f) => updateForm({ avatarFileId: f.fileId, avatarFileName: f.fileName })}
-              />
-            </div>
-          )}
-
-          {formStep === 2 && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Nama Sekolah *</label>
-                  <input required value={personForm.schoolName} onChange={(e) => updateForm({ schoolName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Jenjang &amp; Kelas</label>
-                  <input value={personForm.gradeClass} onChange={(e) => updateForm({ gradeClass: e.target.value })} placeholder="Misal: XI" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">NPSN</label>
-                  <input value={personForm.npsn} onChange={(e) => updateForm({ npsn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">NISN</label>
-                  <input value={personForm.nisn} onChange={(e) => updateForm({ nisn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Provinsi Penugasan DPBI</label>
-                  <select
-                    value={personForm.assignmentProvinceCode}
-                    onChange={(e) => updateForm({ assignmentProvinceCode: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                  >
-                    {INDONESIA_PROVINCES.map((pr) => (
-                      <option key={pr.code} value={pr.code}>{pr.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-end pb-1.5">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={manualLocation}
-                      onChange={(e) => setManualLocation(e.target.checked)}
-                    />
-                    <span>Ketik manual jika daerah belum ada di daftar</span>
-                  </label>
-                </div>
-              </div>
-
-              {!manualLocation && cascadeRegencies.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-semibold mb-1">Kabupaten / Kota (Domisili)</label>
-                    <select
-                      value={personForm.regencyCode}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        const found = cascadeRegencies.find((r) => r.code === code);
-                        setSelectedDistrictCode('');
-                        updateForm({ regencyCode: code, regency: found?.name || '', district: '', village: '' });
-                      }}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    >
-                      <option value="">Pilih Kab/Kota...</option>
-                      {cascadeRegencies.map((r) => (
-                        <option key={r.code} value={r.code}>{r.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Kecamatan</label>
-                    <select
-                      value={selectedDistrictCode}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        setSelectedDistrictCode(code);
-                        const found = cascadeDistricts.find((d) => d.code === code);
-                        updateForm({ district: found?.name || '', village: '' });
-                      }}
-                      disabled={cascadeDistricts.length === 0}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                    >
-                      <option value="">{cascadeDistricts.length > 0 ? 'Pilih Kecamatan...' : 'Isi manual / belum tersedia'}</option>
-                      {cascadeDistricts.map((d) => (
-                        <option key={d.code} value={d.code}>{d.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Desa / Kelurahan</label>
-                    <select
-                      value={personForm.village}
-                      onChange={(e) => updateForm({ village: e.target.value })}
-                      disabled={cascadeVillages.length === 0}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
-                    >
-                      <option value="">{cascadeVillages.length > 0 ? 'Pilih Kelurahan/Desa...' : 'Isi manual / belum tersedia'}</option>
-                      {cascadeVillages.map((v) => (
-                        <option key={v.code} value={v.name}>{v.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-semibold mb-1">Kabupaten / Kota</label>
-                    <input value={personForm.regency} onChange={(e) => updateForm({ regency: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Kecamatan</label>
-                    <input value={personForm.district} onChange={(e) => updateForm({ district: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Desa / Kelurahan</label>
-                    <input value={personForm.village} onChange={(e) => updateForm({ village: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-semibold mb-1">Alamat Domisili Lengkap</label>
-                <input value={personForm.fullAddress} onChange={(e) => updateForm({ fullAddress: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-              </div>
-            </div>
-          )}
-
-          {formStep === 3 && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Nama Orang Tua / Wali</label>
-                  <input value={personForm.guardianName} onChange={(e) => updateForm({ guardianName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Nomor Kontak Wali</label>
-                  <input value={personForm.guardianPhone} onChange={(e) => updateForm({ guardianPhone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Minat Budaya & Keahlian</label>
-                  <input value={personForm.culturalInterests} onChange={(e) => updateForm({ culturalInterests: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Pengalaman Organisasi</label>
-                  <input value={personForm.orgExperience} onChange={(e) => updateForm({ orgExperience: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-4 pt-2">
-                {(['pasFoto', 'kartuPelajar', 'suratSekolah', 'izinWali', 'suratKesediaan'] as const).map((k) => (
-                  <label key={k} className="inline-flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={personForm.docsChecklist[k]}
-                      onChange={(e) => updateForm({ docsChecklist: { ...personForm.docsChecklist, [k]: e.target.checked } })}
-                    />
-                    <span>{k}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={attemptCloseForm}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <div className="flex items-center gap-2">
-              {formStep > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setFormStep((prev) => (prev === 3 ? 2 : 1))}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-                >
-                  Sebelumnya
-                </button>
-              )}
-              {formStep < 3 ? (
-                <button
-                  type="button"
-                  onClick={() => setFormStep((prev) => (prev === 1 ? 2 : 3))}
-                  className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold"
-                >
-                  Lanjut
-                </button>
-              ) : (
-                <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-60">
-                  {saving ? 'Menyimpan...' : formMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Data Induk'}
-                </button>
-              )}
-            </div>
-          </div>
-        </form>
       </Modal>
 
       <ConfirmDialog

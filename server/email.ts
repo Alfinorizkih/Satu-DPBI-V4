@@ -1895,7 +1895,7 @@ export async function sendTransactionalEmail(
     actorId?: string;
     actorName?: string;
   }
-): Promise<{ ok: boolean; campaignId: string; status: string; mode: 'smtp_live' | 'sandbox_outbox' }> {
+): Promise<{ ok: boolean; campaignId: string; status: string; mode: 'smtp_live' | 'sandbox_outbox'; error?: string }> {
   const email = input.toEmail.trim().toLowerCase();
   if (!isValidEmailAddress(email)) {
     return { ok: false, campaignId: '', status: 'invalid_email', mode: 'sandbox_outbox' };
@@ -2010,7 +2010,7 @@ export async function sendTransactionalEmail(
     now
   );
 
-  return { ok: dispatchRes.ok, campaignId, status: dispatchRes.status, mode: dispatchRes.mode };
+  return { ok: dispatchRes.ok, campaignId, status: dispatchRes.status, mode: dispatchRes.mode, error: dispatchRes.error };
 }
 
 export async function retryCampaignFailedLogs(

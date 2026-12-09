@@ -17,6 +17,7 @@ import {
   inspectUploadedDocx,
   inspectUploadedPdf,
   InternalSatuDpbiSignatureProvider,
+  loadDefaultLetterheadConfig,
   type PdfInspectionResult,
 } from './docPdfService';
 import {
@@ -25,6 +26,7 @@ import {
   checkGenericThrottle,
   createNotificationIdempotent,
   idempotencyGuard,
+  inspectFileMagicBytes,
   requireAuth,
   sha256,
   verifyPassword,
@@ -83,7 +85,7 @@ function savePrivatePdfBuffer(
     buffer: Buffer;
     originalName: string;
     mimeType?: string;
-    moduleName: 'dokumen_resmi' | 'dokumen_batch_zip';
+    moduleName: 'dokumen_resmi' | 'dokumen_batch_zip' | 'public_media';
     uploadedBy: string;
     prefix?: string;
   }
@@ -274,6 +276,8 @@ function canUserAccessOfficialDoc(
   ) {
     return true;
   }
+  const classification = String(row.classification || 'internal');
+  if (classification === 'rahasia') return false;
   const scope = String(row.private_scope || 'organisasi');
   if (['sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
     return scope !== 'rahasia';
@@ -282,9 +286,10 @@ function canUserAccessOfficialDoc(
     if (user.provinceCode && String(row.province_code || '') === user.provinceCode && scope !== 'rahasia' && scope !== 'pribadi') {
       return true;
     }
-    return String(row.status) === 'diterbitkan' && scope === 'organisasi';
+    return String(row.status) === 'diterbitkan' && scope === 'organisasi' && classification !== 'terbatas';
   }
   // Duta & Alumni
+  if (classification === 'terbatas') return false;
   return String(row.status) === 'diterbitkan' && scope === 'organisasi';
 }
 
@@ -361,6 +366,14 @@ function mapOfficialDocRow(row: Record<string, unknown>, user?: NonNullable<Auth
     inspectionReport: parseJsonSafe<Partial<PdfInspectionResult>>(row.inspection_report_json, {}),
     publicPreviewAllowed: Number(row.public_preview_allowed ?? 1) === 1,
     privateScope: String(row.private_scope || 'organisasi'),
+    classification: (row.classification ? String(row.classification) : 'internal') as
+      | 'publik'
+      | 'internal'
+      | 'terbatas'
+      | 'rahasia',
+    documentOrigin: (row.document_origin === 'eksternal' ? 'eksternal' : 'internal') as 'internal' | 'eksternal',
+    fileKind: String(row.file_kind || 'pdf'),
+    watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
     ownerUserId: row.owner_user_id ? String(row.owner_user_id) : null,
     submittedAt: row.submitted_at ? String(row.submitted_at) : null,
     approvedById: row.approved_by_id ? String(row.approved_by_id) : null,
@@ -707,6 +720,8 @@ export async function processCertificateBatchAsync(
         letterheadTitle: tpl?.letterhead_title ? String(tpl.letterhead_title) : 'SERTIFIKAT PENGHARGAAN',
         footerText: officialFooterText,
         orientation: 'landscape',
+        db,
+        watermarkEnabled: true,
       });
 
       const signed = await tteProvider.signDocumentPdf(draftBuffer, {
@@ -1497,6 +1512,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       settings: {
         officialDocFooterText: getOfficialDocFooterText(db),
       },
+      defaultLetterhead: loadDefaultLetterheadConfig(db),
       recentAudit: recentAudit
         .filter((a) => user.role === 'super_admin' || ['sekretariat_nasional', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional'].includes(user.role) || (user.role === 'koordinator_wilayah' && visibleDocs.some((d) => String(d.id) === String(a.document_id))) || String(a.actor_user_id) === user.id)
         .slice(0, 12)
@@ -1843,10 +1859,128 @@ export function registerDocVerifyRoutes(app: Express): void {
       letterheadTitle: tpl.letterheadTitle,
       footerText: getOfficialDocFooterText(db),
       orientation: tpl.orientation,
+      db,
+      watermarkEnabled: true,
     });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="preview-${tpl.code}-v${tpl.version}.pdf"`);
     res.send(pdfBuf);
+  });
+
+  // Letterhead / Kop Surat & Watermark Management
+  app.get('/api/doc-center/letterheads', requireAuth, (_req, res: Response) => {
+    const db = getDb();
+    const defaultCfg = loadDefaultLetterheadConfig(db);
+    const rows = db.prepare('SELECT * FROM letterhead_configs ORDER BY is_default DESC, updated_at DESC').all() as Record<string, unknown>[];
+    res.json({
+      defaultLetterhead: defaultCfg,
+      letterheads: rows.map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        orgLine1: String(row.org_line_1),
+        orgLine2: String(row.org_line_2),
+        emailLine: String(row.email_line),
+        websiteLine: String(row.website_line),
+        logoUrl: String(row.logo_url),
+        borderStyle: String(row.border_style || 'double_black'),
+        headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
+        watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
+        watermarkOpacity: Number(row.watermark_opacity ?? 15),
+        isDefault: Number(row.is_default ?? 0) === 1,
+        updatedBy: String(row.updated_by || 'system'),
+        updatedAt: String(row.updated_at || ''),
+      })),
+    });
+  });
+
+  app.post(
+    '/api/doc-center/letterheads/upload-image',
+    requireAuth,
+    pdfUpload.single('file'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      if (!['super_admin', 'sekretariat_nasional'].includes(user.role)) {
+        res.status(403).json({ error: 'Hanya Super Admin atau Sekretariat Nasional yang dapat mengunggah gambar kop surat.', code: 403 });
+        return;
+      }
+      if (!req.file) {
+        res.status(422).json({ error: 'Berkas gambar kop surat wajib dilampirkan.', code: 422 });
+        return;
+      }
+      const insp = inspectFileMagicBytes(req.file.buffer, req.file.mimetype, req.file.originalname);
+      if (!insp.valid || !['image/png', 'image/jpeg', 'image/webp'].includes(insp.detectedMime)) {
+        res.status(422).json({ error: insp.reason || 'Gambar kop surat harus berformat PNG, JPG/JPEG, atau WebP.', code: 422 });
+        return;
+      }
+      const db = getDb();
+      const saved = savePrivatePdfBuffer(db, {
+        buffer: req.file.buffer,
+        originalName: req.file.originalname || 'kop-surat.png',
+        mimeType: insp.detectedMime,
+        moduleName: 'public_media',
+        uploadedBy: user.id,
+        prefix: 'kop',
+      });
+      writeAuditLog(db, user, 'UPLOAD_LETTERHEAD_IMAGE', 'letterhead_configs', saved.fileId, 'berhasil', req.file.originalname);
+      res.status(201).json({ ok: true, fileId: saved.fileId, mimeType: insp.detectedMime });
+    }
+  );
+
+  app.put('/api/doc-center/letterheads/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'sekretariat_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin atau Sekretariat Nasional yang dapat mengubah kop surat resmi.', code: 403 });
+      return;
+    }
+    const id = String(req.params.id || 'kop-dpbi-resmi').replace(/[^a-zA-Z0-9_-]/g, '');
+    const b = req.body ?? {};
+    const orgLine1 = String(b.orgLine1 ?? 'DUTA PELAJAR').trim();
+    const orgLine2 = String(b.orgLine2 ?? 'BERBUDAYA INDONESIA').trim();
+    const emailLine = String(b.emailLine ?? 'E-mail: dutapelajarberbudayaindonesia@gmail.com').trim();
+    const websiteLine = String(b.websiteLine ?? 'Website: linktr.ee/dutapelajarberbudaya').trim();
+    const borderStyle =
+      b.borderStyle === 'single_navy' || b.borderStyle === 'custom_image' ? b.borderStyle : 'double_black';
+    const watermarkText = String(b.watermarkText ?? 'RESMI SATU DPBI').trim().slice(0, 60) || 'RESMI SATU DPBI';
+    const watermarkOpacity = Math.max(5, Math.min(35, Math.round(Number(b.watermarkOpacity ?? 15) || 15)));
+    const headerImageFileId = b.headerImageFileId ? String(b.headerImageFileId).trim() : null;
+    if (!orgLine1 || !orgLine2) {
+      res.status(422).json({ error: 'Nama instansi pada Kop Surat wajib diisi.', code: 422 });
+      return;
+    }
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO letterhead_configs
+       (id, name, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, header_image_file_id, watermark_text, watermark_opacity, is_default, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, '/assets/aistudio/logotp_bf31c116.png', ?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         org_line_1 = excluded.org_line_1,
+         org_line_2 = excluded.org_line_2,
+         email_line = excluded.email_line,
+         website_line = excluded.website_line,
+         border_style = excluded.border_style,
+         header_image_file_id = excluded.header_image_file_id,
+         watermark_text = excluded.watermark_text,
+         watermark_opacity = excluded.watermark_opacity,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    ).run(
+      id,
+      String(b.name || 'Kop Surat Resmi Nasional DPBI').trim(),
+      orgLine1,
+      orgLine2,
+      emailLine,
+      websiteLine,
+      borderStyle,
+      headerImageFileId,
+      watermarkText,
+      watermarkOpacity,
+      user.fullName,
+      now
+    );
+    writeAuditLog(db, user, 'UPDATE_LETTERHEAD_CONFIG', 'letterhead_configs', id, 'berhasil', `${orgLine1} ${orgLine2} (WM ${watermarkOpacity}%)`);
+    res.json({ ok: true, letterhead: loadDefaultLetterheadConfig(db) });
   });
 
   // Numbering & Collision Check
@@ -2205,6 +2339,12 @@ export function registerDocVerifyRoutes(app: Express): void {
     let sourceDocxSaved: { fileId: string; fileSha256: string; originalName: string; sizeBytes: number } | null = null;
     let docxSummaryNote: string | null = null;
 
+    const watermarkEnabled = rawBody.watermarkEnabled !== false && rawBody.watermarkEnabled !== 'false';
+    const classification = ['publik', 'internal', 'terbatas', 'rahasia'].includes(String(rawBody.classification || ''))
+      ? String(rawBody.classification)
+      : 'internal';
+    const documentOrigin = rawBody.documentOrigin === 'eksternal' ? 'eksternal' : 'internal';
+
     if (req.file) {
       const isPdfUpload = req.file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
       const isDocxUpload =
@@ -2275,6 +2415,8 @@ export function registerDocVerifyRoutes(app: Express): void {
           footerText: getOfficialDocFooterText(db),
           orientation:
             (templateRow?.orientation as 'portrait' | 'landscape' | undefined) || def.defaultOrientation,
+          db,
+          watermarkEnabled,
         });
         fileName = `${safeDocxName.replace(/\.docx$/i, '')}-preview.pdf`;
       }
@@ -2310,6 +2452,8 @@ export function registerDocVerifyRoutes(app: Express): void {
         footerText: getOfficialDocFooterText(db),
         orientation:
           (templateRow?.orientation as 'portrait' | 'landscape' | undefined) || def.defaultOrientation,
+        db,
+        watermarkEnabled,
       });
       fileName = `generated-${verificationId.toLowerCase()}.pdf`;
     }
@@ -2366,8 +2510,8 @@ export function registerDocVerifyRoutes(app: Express): void {
         unit_or_region, province_code, recipient_name, batch_code, template_id, template_version,
         status, current_version, active_file_id, active_file_name, active_file_sha256,
         signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
-        public_preview_allowed, private_scope, owner_user_id, submitted_at, created_at, updated_at
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled, owner_user_id, submitted_at, created_at, updated_at
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       docId,
       verificationId,
@@ -2399,6 +2543,10 @@ export function registerDocVerifyRoutes(app: Express): void {
       JSON.stringify(enrichedInspection),
       publicPreviewAllowed ? 1 : 0,
       privateScope,
+      classification,
+      documentOrigin,
+      sourceDocxSaved ? 'docx' : 'pdf',
+      watermarkEnabled ? 1 : 0,
       user.id,
       submitImmediately ? nowIso : null,
       nowIso,
@@ -2992,6 +3140,8 @@ export function registerDocVerifyRoutes(app: Express): void {
           footerText: officialFooterText,
           orientation:
             (tplRow?.orientation as 'portrait' | 'landscape' | undefined) || def?.defaultOrientation || 'portrait',
+          db,
+          watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
         });
       } else {
         const loaded = loadStoredFileBuffer(db, String(row.active_file_id));
@@ -4054,4 +4204,189 @@ export function registerDocVerifyRoutes(app: Express): void {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(loaded.buffer);
   });
+
+  // Register External Official Document (surat / sertifikat eksternal untuk validasi /verify)
+  app.post(
+    '/api/doc-center/documents/register-external',
+    requireAuth,
+    pdfUpload.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      if (user.role === 'alumni') {
+        res.status(403).json({ error: 'Peran Alumni tidak diizinkan mendaftarkan dokumen eksternal.', code: 403 });
+        return;
+      }
+      const db = getDb();
+      const rawBody = req.body?.payloadJson
+        ? parseJsonSafe<Record<string, unknown>>(String(req.body.payloadJson), {})
+        : (req.body ?? {});
+
+      const title = String(rawBody.title || '').trim();
+      const externalNumber = String(rawBody.externalNumber || rawBody.documentNumber || '').trim();
+      const documentKind = String(rawBody.documentKind || 'sertifikat') as OfficialDocumentKind;
+      const def = DOC_TYPE_MAP.get(documentKind);
+      if (!def) {
+        res.status(400).json({ error: 'Jenis dokumen tidak dikenali.', code: 400 });
+        return;
+      }
+      if (!title || !externalNumber) {
+        res.status(422).json({ error: 'Judul dan nomor dokumen eksternal wajib diisi.', code: 422 });
+        return;
+      }
+
+      const duplicateNum = db
+        .prepare('SELECT id FROM official_documents WHERE UPPER(document_number) = UPPER(?) LIMIT 1')
+        .get(externalNumber);
+      if (duplicateNum) {
+        res.status(409).json({ error: `Nomor dokumen '${externalNumber}' sudah terdaftar di SATU DPBI.`, code: 409 });
+        return;
+      }
+
+      const issuerName = String(rawBody.issuerName || user.fullName).trim();
+      const recipientName = String(rawBody.recipientName || '').trim();
+      const issuedDate = String(rawBody.issuedDate || new Date().toISOString().slice(0, 10)).trim();
+      const expiresAt = rawBody.expiresAt ? String(rawBody.expiresAt).trim() : null;
+      const unitOrRegion = String(rawBody.unitOrRegion || user.provinceName || 'Nasional').trim();
+      const description = String(rawBody.description || '').trim();
+      const classification = ['publik', 'internal', 'terbatas', 'rahasia'].includes(String(rawBody.classification || ''))
+        ? String(rawBody.classification)
+        : 'internal';
+      const publicPreviewAllowed = rawBody.publicPreviewAllowed !== false && rawBody.publicPreviewAllowed !== 'false';
+
+      const docId = crypto.randomUUID();
+      const verificationId = generateVerificationId(documentKind);
+      const nowIso = new Date().toISOString();
+      const canAutoIssue = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(
+        user.role
+      );
+      const status: OfficialDocumentLifecycleStatus = canAutoIssue
+        ? 'diterbitkan'
+        : 'menunggu_persetujuan_super_admin';
+
+      let savedFileId: string | null = null;
+      let savedFileName: string | null = null;
+      let fileKind = 'metadata';
+      let hashSha256: string;
+
+      if (req.file) {
+        const insp = inspectFileMagicBytes(req.file.buffer, req.file.mimetype, req.file.originalname, {
+          allowRichDocumentMedia: true,
+        });
+        if (!insp.valid) {
+          res.status(422).json({ error: insp.reason || 'Berkas dokumen eksternal tidak lolos validasi keamanan.', code: 422 });
+          return;
+        }
+        const saved = savePrivatePdfBuffer(db, {
+          buffer: req.file.buffer,
+          originalName: req.file.originalname || `${verificationId}.pdf`,
+          mimeType: insp.detectedMime,
+          moduleName: 'dokumen_resmi',
+          uploadedBy: user.id,
+          prefix: 'extdoc',
+        });
+        savedFileId = saved.fileId;
+        savedFileName = req.file.originalname || `${verificationId}.pdf`;
+        fileKind = path.extname(savedFileName).replace('.', '').toLowerCase() || 'pdf';
+        hashSha256 = saved.fileSha256;
+      } else {
+        hashSha256 = sha256(
+          Buffer.from(
+            JSON.stringify({ externalNumber, title, documentKind, issuerName, issuedDate, recipientName }),
+            'utf8'
+          )
+        );
+      }
+
+      db.prepare(
+        `INSERT INTO official_documents (
+          id, verification_id, document_number, document_kind, type_code, title, subject, description,
+          issued_date, expires_at, issuer_user_id, issuer_name, signer_name, signer_title,
+          unit_or_region, province_code, recipient_name, status, current_version,
+          active_file_id, active_file_name, active_file_sha256,
+          final_file_id, final_file_name, final_pdf_sha256,
+          signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
+          public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled,
+          owner_user_id, approved_by_id, approved_by_name, approved_at, issued_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'internal_approval', ?, 'Teregistrasi Eksternal', ?, ?, 'organisasi', ?, 'eksternal', ?, 0, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        docId,
+        verificationId,
+        externalNumber,
+        documentKind,
+        def.defaultLetterCode,
+        title,
+        `Arsip Resmi Eksternal — ${issuerName}`,
+        description || `Dokumen eksternal bernomor ${externalNumber} diterbitkan oleh ${issuerName}.`,
+        issuedDate,
+        expiresAt,
+        user.id,
+        issuerName,
+        issuerName,
+        'Penerbit Eksternal / Terverifikasi SATU DPBI',
+        unitOrRegion,
+        user.provinceCode || null,
+        recipientName,
+        status,
+        savedFileId,
+        savedFileName,
+        hashSha256,
+        canAutoIssue && fileKind === 'pdf' ? savedFileId : null,
+        canAutoIssue && fileKind === 'pdf' ? savedFileName : null,
+        canAutoIssue ? hashSha256 : null,
+        JSON.stringify(DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT),
+        JSON.stringify({
+          status: 'Teregistrasi Eksternal',
+          summary: 'Dokumen eksternal dicatat beserta checksum SHA-256 keaslian.',
+        }),
+        publicPreviewAllowed ? 1 : 0,
+        classification,
+        fileKind,
+        user.id,
+        canAutoIssue ? user.id : null,
+        canAutoIssue ? user.fullName : null,
+        canAutoIssue ? nowIso : null,
+        canAutoIssue ? nowIso : null,
+        nowIso,
+        nowIso
+      );
+
+      db.prepare(
+        `INSERT INTO document_verifications (
+          id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        docId,
+        verificationId,
+        externalNumber,
+        buildVerificationUrl(verificationId),
+        hashSha256,
+        canAutoIssue ? 1 : 0,
+        nowIso,
+        nowIso
+      );
+
+      writeDocumentAudit(db, {
+        documentId: docId,
+        action: 'REGISTER_EXTERNAL_DOCUMENT',
+        toStatus: status,
+        versionNumber: 1,
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: `Registrasi dokumen eksternal ${externalNumber} (${issuerName})`,
+      });
+      writeAuditLog(db, user, 'REGISTER_EXTERNAL_DOCUMENT', 'official_documents', externalNumber, 'berhasil', verificationId);
+
+      res.status(201).json({
+        ok: true,
+        id: docId,
+        verificationId,
+        documentNumber: externalNumber,
+        status,
+        sha256: hashSha256,
+        verifyUrl: buildVerificationUrl(verificationId),
+      });
+    }
+  );
 }

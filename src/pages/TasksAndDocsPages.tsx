@@ -855,6 +855,7 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
   const [programs, setPrograms] = useState<FlagshipProgramRecord[]>([]);
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const [classFilter, setClassFilter] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -867,6 +868,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
     category: 'SK',
     version: '1.0',
     accessLevel: 'internal_semua',
+    classification: 'internal' as 'publik' | 'internal' | 'terbatas' | 'rahasia',
+    documentOrigin: 'internal' as 'internal' | 'eksternal',
     notes: '',
     sourceType: 'file' as 'file' | 'gdrive_link',
     externalUrl: '',
@@ -923,6 +926,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
     category: 'SK',
     version: '1.0',
     accessLevel: 'internal_semua',
+    classification: 'internal' as 'publik' | 'internal' | 'terbatas' | 'rahasia',
+    documentOrigin: 'internal' as 'internal' | 'eksternal',
     programId: '',
     parentDocumentId: '',
     notes: '',
@@ -934,6 +939,23 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
   };
 
   const [docForm, setDocForm] = useState(defaultDocForm);
+
+  const hasPublicClassificationWarning = (
+    classification: string,
+    title: string,
+    category: string,
+    fileName: string | null
+  ): string | null => {
+    if (classification !== 'publik') return null;
+    const ext = fileName?.split('.').pop()?.toLowerCase() || '';
+    if (['apk', 'zip', 'mp4', 'webm', 'mp3'].includes(ext)) {
+      return `Format .${ext.toUpperCase()} tidak boleh dipublikasikan sebagai dokumen Publik terbuka. Pilih klasifikasi Internal atau Terbatas.`;
+    }
+    if (/anggaran|rab|keuangan|dana/i.test(`${title} ${category}`)) {
+      return 'Dokumen yang menyebut anggaran, RAB, keuangan, atau dana tidak boleh diklasifikasikan sebagai Publik.';
+    }
+    return null;
+  };
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [tplTitle, setTplTitle] = useState('Sertifikat Penetapan & Pengabdian Duta Pelajar Berbudaya Indonesia');
@@ -993,6 +1015,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
       category: d.category,
       version: d.version,
       accessLevel: d.accessLevel,
+      classification: d.classification || 'internal',
+      documentOrigin: d.documentOrigin || 'internal',
       notes: d.notes || '',
       sourceType: (d.sourceType as 'file' | 'gdrive_link') || 'file',
       externalUrl: d.externalUrl || '',
@@ -1107,6 +1131,7 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
     if (tab === 'materi' && d.category !== 'Materi Pembekalan') return false;
     if (tab === 'arsip' && d.status !== 'diarsipkan') return false;
     if (catFilter && d.category !== catFilter) return false;
+    if (classFilter && (d.classification || 'internal') !== classFilter) return false;
     if (q) {
       return (
         d.title.toLowerCase().includes(q) ||
@@ -1234,6 +1259,21 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+            <select
+              value={classFilter}
+              onChange={(e) => {
+                setClassFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter klasifikasi dokumen"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
+            >
+              <option value="">Semua Klasifikasi</option>
+              <option value="publik">Publik</option>
+              <option value="internal">Internal</option>
+              <option value="terbatas">Terbatas</option>
+              <option value="rahasia">Rahasia</option>
+            </select>
           </div>
         )}
       </div>
@@ -1272,6 +1312,22 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                             <p className="font-semibold text-slate-900 dark:text-white">{d.title}</p>
                             <p className="text-[11px] text-slate-500">{d.notes || `Penerbit: ${d.issuerName}`}</p>
                             <div className="flex flex-wrap gap-1.5 mt-1">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                  d.classification === 'publik'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                    : d.classification === 'rahasia'
+                                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                    : d.classification === 'terbatas'
+                                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {d.classification || 'internal'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-mono uppercase">
+                                {d.documentOrigin === 'eksternal' ? 'Eksternal' : 'Internal'} · {d.fileKind || 'pdf'}
+                              </span>
                               {progName && (
                                 <span className="px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] text-[10px] font-semibold">
                                   Program: {progName}
@@ -1682,6 +1738,50 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
+              <label className="block font-semibold mb-1">Klasifikasi Keamanan Dokumen</label>
+              <select
+                value={docForm.classification}
+                onChange={(e) =>
+                  setDocForm({ ...docForm, classification: e.target.value as 'publik' | 'internal' | 'terbatas' | 'rahasia' })
+                }
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="publik">Publik (Dapat Diakses Terbuka)</option>
+                <option value="internal">Internal (Pengguna Terdaftar)</option>
+                <option value="terbatas">Terbatas (Koordinator &amp; Pimpinan)</option>
+                <option value="rahasia">Rahasia (Super Admin &amp; Pengurus Inti)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Asal Dokumen</label>
+              <select
+                value={docForm.documentOrigin}
+                onChange={(e) =>
+                  setDocForm({ ...docForm, documentOrigin: e.target.value as 'internal' | 'eksternal' })
+                }
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="internal">Terbitan Internal DPBI</option>
+                <option value="eksternal">Arsip / Surat Eksternal</option>
+              </select>
+            </div>
+          </div>
+          {(() => {
+            const warn = hasPublicClassificationWarning(
+              docForm.classification,
+              docForm.title,
+              docForm.category,
+              docForm.fileName
+            );
+            return warn ? (
+              <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{warn}</span>
+              </div>
+            ) : null;
+          })()}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
               <label className="block font-semibold mb-1">Program Unggulan Terkait (Opsional)</label>
               <select
                 value={docForm.programId}
@@ -1733,7 +1833,7 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               >
-                Unggah PDF / Gambar
+                Unggah Berkas Multi-Format
               </button>
               <button
                 type="button"
@@ -1751,8 +1851,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
 
           {docForm.sourceType === 'file' ? (
             <FileDropzone
-              label="Unggah Berkas Dokumen (PDF, JPG, JPEG, PNG, WebP)"
-              accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+              label="Unggah Berkas (PDF, Office, Gambar, Video/Audio, ZIP, APK, CSV)"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.mp3,.zip,.apk,.csv"
               moduleName="dokumen"
               uploadedFileName={docForm.fileName}
               onUploaded={(res) =>
@@ -1825,6 +1925,36 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
                 </select>
               </div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold mb-1">Klasifikasi Dokumen</label>
+                <select
+                  value={editForm.classification}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, classification: e.target.value as 'publik' | 'internal' | 'terbatas' | 'rahasia' })
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="publik">Publik</option>
+                  <option value="internal">Internal</option>
+                  <option value="terbatas">Terbatas</option>
+                  <option value="rahasia">Rahasia</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Asal Dokumen</label>
+                <select
+                  value={editForm.documentOrigin}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, documentOrigin: e.target.value as 'internal' | 'eksternal' })
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="internal">Internal DPBI</option>
+                  <option value="eksternal">Eksternal</option>
+                </select>
+              </div>
+            </div>
             <div>
               <label className="block font-semibold mb-1">Catatan Pembaruan (Audit Trail)</label>
               <input
@@ -1835,8 +1965,8 @@ export function DocumentsPage({ initialId }: { initialId?: string }) {
               />
             </div>
             <FileDropzone
-              label="Ganti Berkas (Opsional · PDF / Gambar)"
-              accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+              label="Ganti Berkas (Opsional · PDF, Office, Gambar, Video/Audio, ZIP, APK, CSV)"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.mp3,.zip,.apk,.csv"
               moduleName="dokumen"
               uploadedFileName={editForm.fileName}
               onUploaded={(res) =>

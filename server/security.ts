@@ -10,6 +10,8 @@ import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 
 const SESSION_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_sid' : 'satu_dpbi_sid';
 const TRUSTED_DEVICE_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_td' : 'satu_dpbi_td';
+const OTP_CHALLENGE_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_otp' : 'satu_dpbi_otp';
+const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString('hex');
 const LOGIN_ATTEMPTS = new Map<string, { count: number; lockedUntil: number; lastAttemptAt: number }>();
 const GENERIC_THROTTLES = new Map<string, number[]>();
 
@@ -169,6 +171,72 @@ export function getTrustedDeviceTokenFromReq(req: Request): string | null {
   return null;
 }
 
+export interface OtpChallengeCookiePayload {
+  challengeId: string;
+  adminAccessOnly: boolean;
+  allowTrustDevice: boolean;
+  maskedEmail: string;
+  sandboxOtpPreview?: string;
+}
+
+function getOtpSigningKey(db: DatabaseSync): string {
+  const envSecret = (process.env.OTP_COOKIE_SECRET || process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  try {
+    const existing = db
+      .prepare("SELECT value FROM system_settings WHERE key = 'otp_cookie_secret'")
+      .get() as { value?: string } | undefined;
+    if (existing?.value && existing.value.length >= 32) {
+      return existing.value;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    db.prepare(
+      'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING'
+    ).run('otp_cookie_secret', generated, new Date().toISOString());
+    const after = db
+      .prepare("SELECT value FROM system_settings WHERE key = 'otp_cookie_secret'")
+      .get() as { value?: string } | undefined;
+    return after?.value || generated;
+  } catch {
+    return EPHEMERAL_OTP_SECRET;
+  }
+}
+
+export function setOtpChallengeCookie(
+  res: Response,
+  db: DatabaseSync,
+  payload: OtpChallengeCookiePayload,
+  maxAgeMs = 10 * 60 * 1000
+): void {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getOtpSigningKey(db)).update(encoded).digest('base64url');
+  res.cookie(OTP_CHALLENGE_COOKIE_NAME, `${encoded}.${sig}`, resolveCookieOptions(maxAgeMs));
+}
+
+export function clearOtpChallengeCookie(res: Response): void {
+  res.clearCookie(OTP_CHALLENGE_COOKIE_NAME, resolveCookieOptions());
+}
+
+export function getOtpChallengeCookie(req: Request, db: DatabaseSync): OtpChallengeCookiePayload | null {
+  const raw = req.cookies?.[OTP_CHALLENGE_COOKIE_NAME];
+  if (typeof raw !== 'string' || !raw.includes('.')) return null;
+  const [encoded, sig] = raw.split('.');
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getOtpSigningKey(db)).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as OtpChallengeCookiePayload;
+    if (!parsed || typeof parsed.challengeId !== 'string' || !parsed.challengeId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function createTrustedDevice(
   db: DatabaseSync,
   userId: string,
@@ -273,6 +341,7 @@ export function hydrateAuthUser(db: DatabaseSync, userRow: Record<string, unknow
     provinceName: provName,
     batchId: userRow.batch_id ? String(userRow.batch_id) : null,
     personnelId: userRow.personnel_id ? String(userRow.personnel_id) : null,
+    avatarFileId: userRow.avatar_file_id ? String(userRow.avatar_file_id) : null,
     accountStatus: userRow.account_status as AuthUser['accountStatus'],
     alumniAccessExpiresAt: userRow.alumni_access_expires_at
       ? String(userRow.alumni_access_expires_at)
@@ -695,6 +764,23 @@ export function canAccessStoredFile(
     }
   }
 
+  if (mod === 'profile_avatar' || mod === 'personalia_avatar') {
+    const ownAvatar = db
+      .prepare('SELECT 1 FROM users WHERE avatar_file_id = ? AND id = ? LIMIT 1')
+      .get(fileId, user.id);
+    if (ownAvatar) {
+      return { exists: true, allowed: true, file };
+    }
+    if (user.personnelId) {
+      const ownPersAvatar = db
+        .prepare('SELECT 1 FROM personnel WHERE id = ? AND avatar_file_id = ? LIMIT 1')
+        .get(user.personnelId, fileId);
+      if (ownPersAvatar) {
+        return { exists: true, allowed: true, file };
+      }
+    }
+  }
+
   return { exists: true, allowed: false, file };
 }
 
@@ -702,12 +788,13 @@ export function inspectFileMagicBytes(
   buffer: Buffer,
   declaredMime: string,
   originalName: string,
-  options?: { allowVideo?: boolean }
+  options?: { allowVideo?: boolean; allowRichDocumentMedia?: boolean }
 ): { valid: boolean; detectedMime: string; reason?: string } {
   if (buffer.length < 4) {
     return { valid: false, detectedMime: 'application/octet-stream', reason: 'Berkas terlalu kecil atau rusak.' };
   }
   const ext = originalName.split('.').pop()?.toLowerCase() ?? '';
+  const allowVideo = Boolean(options?.allowVideo || options?.allowRichDocumentMedia);
 
   // PDF: %PDF-
   if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
@@ -747,7 +834,7 @@ export function inspectFileMagicBytes(
 
   // MP4: ISO Base Media File Format (ftyp at offset 4)
   if (
-    options?.allowVideo &&
+    allowVideo &&
     buffer.length >= 12 &&
     buffer.subarray(4, 8).toString('ascii') === 'ftyp'
   ) {
@@ -759,7 +846,7 @@ export function inspectFileMagicBytes(
 
   // WebM: EBML header 1A 45 DF A3
   if (
-    options?.allowVideo &&
+    allowVideo &&
     buffer[0] === 0x1a &&
     buffer[1] === 0x45 &&
     buffer[2] === 0xdf &&
@@ -771,6 +858,55 @@ export function inspectFileMagicBytes(
     return { valid: true, detectedMime: 'video/webm' };
   }
 
+  if (options?.allowRichDocumentMedia) {
+    // ZIP-based Office Open XML (DOCX, XLSX, PPTX), ZIP, APK: PK\x03\x04
+    if (buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05)) {
+      const zipMimeMap: Record<string, string> = {
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        zip: 'application/zip',
+        apk: 'application/vnd.android.package-archive',
+      };
+      if (zipMimeMap[ext]) {
+        return { valid: true, detectedMime: zipMimeMap[ext] };
+      }
+      return {
+        valid: false,
+        detectedMime: 'application/zip',
+        reason: 'Ekstensi arsip/dokumen OOXML tidak dikenali (gunakan DOCX, XLSX, PPTX, ZIP, atau APK).',
+      };
+    }
+
+    // Legacy OLE Compound Document (DOC, XLS, PPT): D0 CF 11 E0
+    if (buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0) {
+      const oleMimeMap: Record<string, string> = {
+        doc: 'application/msword',
+        xls: 'application/vnd.ms-excel',
+        ppt: 'application/vnd.ms-powerpoint',
+      };
+      if (oleMimeMap[ext]) {
+        return { valid: true, detectedMime: oleMimeMap[ext] };
+      }
+      return {
+        valid: false,
+        detectedMime: 'application/x-ole-storage',
+        reason: 'Ekstensi berkas Office klasik harus berupa DOC, XLS, atau PPT.',
+      };
+    }
+
+    // MP3 Audio: ID3 tag or MPEG Audio frame sync (FF FB / FF F3 / FF F2)
+    if (
+      buffer.subarray(0, 3).toString('ascii') === 'ID3' ||
+      (buffer[0] === 0xff && (buffer[1] === 0xfb || buffer[1] === 0xf3 || buffer[1] === 0xf2))
+    ) {
+      if (ext !== 'mp3') {
+        return { valid: false, detectedMime: 'audio/mpeg', reason: 'Ekstensi berkas audio harus .mp3.' };
+      }
+      return { valid: true, detectedMime: 'audio/mpeg' };
+    }
+  }
+
   // CSV plain text
   if (ext === 'csv' && (declaredMime === 'text/csv' || declaredMime === 'application/vnd.ms-excel' || declaredMime === 'text/plain')) {
     return { valid: true, detectedMime: 'text/csv' };
@@ -779,7 +915,9 @@ export function inspectFileMagicBytes(
   return {
     valid: false,
     detectedMime: 'unknown',
-    reason: options?.allowVideo
+    reason: options?.allowRichDocumentMedia
+      ? 'Format berkas ditolak. Hanya PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/JPEG/PNG/WebP, MP4/MP3, ZIP, APK, atau CSV yang lolos validasi keamanan.'
+      : options?.allowVideo
       ? 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, MP4, atau WebM yang lolos validasi keamanan.'
       : 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, atau CSV yang lolos validasi signature MIME.',
   };
@@ -903,6 +1041,7 @@ const MAINTENANCE_EXEMPT_EXACT_PATHS = new Set([
   '/auth/login',
   '/auth/verify-otp',
   '/auth/resend-otp',
+  '/auth/otp-challenge',
   '/auth/logout',
   '/auth/session',
   '/auth/forgot-password',
@@ -919,15 +1058,42 @@ function isMaintenanceExemptPath(cleanPath: string): boolean {
   return MAINTENANCE_EXEMPT_EXACT_PATHS.has(cleanPath);
 }
 
+export type MaintenanceScopeMode = 'all_app' | 'public_only' | 'specific_pages' | 'specific_modules';
+
 export interface MaintenanceSnapshot {
   maintenanceMode: boolean;
+  maintenanceActiveNow: boolean;
   maintenanceTitle: string;
   maintenanceMessage: string;
+  maintenanceDescription: string;
   maintenanceEta: string;
   maintenanceContact: string;
+  maintenancePhone: string;
+  maintenanceInfoUrl: string;
+  maintenanceLogoUrl: string;
+  maintenanceIllustration: string;
+  maintenanceTheme: string;
+  maintenanceScheduleStart: string;
+  maintenanceScheduleEnd: string;
+  maintenanceScopeMode: MaintenanceScopeMode;
+  maintenanceBlockedTargets: string[];
   maintenanceBlockPublic: boolean;
   maintenanceStartedAt: string;
   maintenanceStartedBy: string;
+}
+
+export function isMaintenanceWindowActive(snap: {
+  maintenanceMode: boolean;
+  maintenanceScheduleStart?: string;
+  maintenanceScheduleEnd?: string;
+}): boolean {
+  if (!snap.maintenanceMode) return false;
+  const now = Date.now();
+  const startMs = snap.maintenanceScheduleStart ? Date.parse(snap.maintenanceScheduleStart) : NaN;
+  const endMs = snap.maintenanceScheduleEnd ? Date.parse(snap.maintenanceScheduleEnd) : NaN;
+  if (Number.isFinite(startMs) && now < startMs) return false;
+  if (Number.isFinite(endMs) && now > endMs) return false;
+  return true;
 }
 
 export function getMaintenanceSnapshot(db: DatabaseSync): MaintenanceSnapshot {
@@ -938,8 +1104,18 @@ export function getMaintenanceSnapshot(db: DatabaseSync): MaintenanceSnapshot {
          'maintenance_mode',
          'maintenance_title',
          'maintenance_message',
+         'maintenance_description',
          'maintenance_eta',
          'maintenance_contact',
+         'maintenance_phone',
+         'maintenance_info_url',
+         'maintenance_logo_url',
+         'maintenance_illustration',
+         'maintenance_theme',
+         'maintenance_schedule_start',
+         'maintenance_schedule_end',
+         'maintenance_scope_mode',
+         'maintenance_blocked_targets',
          'maintenance_block_public',
          'maintenance_started_at',
          'maintenance_started_by'
@@ -947,15 +1123,47 @@ export function getMaintenanceSnapshot(db: DatabaseSync): MaintenanceSnapshot {
     )
     .all() as { key: string; value: string }[];
   const map = new Map(rows.map((r) => [r.key, r.value]));
+  const rawScope = (map.get('maintenance_scope_mode') || 'all_app').trim();
+  const scopeMode: MaintenanceScopeMode = ['all_app', 'public_only', 'specific_pages', 'specific_modules'].includes(rawScope)
+    ? (rawScope as MaintenanceScopeMode)
+    : 'all_app';
+  let blockedTargets: string[] = [];
+  try {
+    const parsed = JSON.parse(map.get('maintenance_blocked_targets') || '[]');
+    if (Array.isArray(parsed)) {
+      blockedTargets = parsed.map((v) => String(v).trim()).filter(Boolean);
+    }
+  } catch {
+    blockedTargets = [];
+  }
+  const maintenanceMode = map.get('maintenance_mode') === 'true';
+  const scheduleStart = (map.get('maintenance_schedule_start') || '').trim();
+  const scheduleEnd = (map.get('maintenance_schedule_end') || '').trim();
+
   return {
-    maintenanceMode: map.get('maintenance_mode') === 'true',
+    maintenanceMode,
+    maintenanceActiveNow: isMaintenanceWindowActive({
+      maintenanceMode,
+      maintenanceScheduleStart: scheduleStart,
+      maintenanceScheduleEnd: scheduleEnd,
+    }),
     maintenanceTitle:
       map.get('maintenance_title') || 'Portal Sedang Dalam Pemeliharaan Terjadwal',
     maintenanceMessage:
       map.get('maintenance_message') ||
       'SATU DPBI sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan sementara tidak tersedia.',
+    maintenanceDescription: (map.get('maintenance_description') || '').trim(),
     maintenanceEta: (map.get('maintenance_eta') || '').trim(),
     maintenanceContact: map.get('maintenance_contact') || 'sekretariat@dpbi.or.id',
+    maintenancePhone: (map.get('maintenance_phone') || '').trim(),
+    maintenanceInfoUrl: (map.get('maintenance_info_url') || '').trim(),
+    maintenanceLogoUrl: (map.get('maintenance_logo_url') || '/assets/aistudio/icon-app-sd_f7fda3a9.png').trim(),
+    maintenanceIllustration: (map.get('maintenance_illustration') || 'default').trim(),
+    maintenanceTheme: (map.get('maintenance_theme') || 'navy_official').trim(),
+    maintenanceScheduleStart: scheduleStart,
+    maintenanceScheduleEnd: scheduleEnd,
+    maintenanceScopeMode: scopeMode,
+    maintenanceBlockedTargets: blockedTargets,
     maintenanceBlockPublic: map.get('maintenance_block_public') === 'true',
     maintenanceStartedAt: map.get('maintenance_started_at') || '',
     maintenanceStartedBy: map.get('maintenance_started_by') || '',
@@ -1013,6 +1221,29 @@ export function computeRetryAfterSeconds(eta?: string | null): number | null {
   return null;
 }
 
+export function isMaintenancePathTargeted(snap: MaintenanceSnapshot, cleanPath: string, method = 'GET'): boolean {
+  if (!snap.maintenanceActiveNow) return false;
+  const isPublicApiCall =
+    (method === 'GET' && (cleanPath === '/public' || cleanPath.startsWith('/public/'))) ||
+    (method === 'POST' && cleanPath === '/public/verify/check-hash');
+  if (snap.maintenanceScopeMode === 'public_only') {
+    return isPublicApiCall;
+  }
+  if (snap.maintenanceScopeMode === 'specific_pages' || snap.maintenanceScopeMode === 'specific_modules') {
+    if (snap.maintenanceBlockedTargets.length === 0) return false;
+    const normalizedPath = cleanPath.toLowerCase();
+    return snap.maintenanceBlockedTargets.some((t) => {
+      const target = t.trim().toLowerCase().replace(/^\/+/, '');
+      if (!target) return false;
+      return normalizedPath === `/${target}` || normalizedPath.startsWith(`/${target}/`) || normalizedPath.includes(target);
+    });
+  }
+  if (!snap.maintenanceBlockPublic && isPublicApiCall) {
+    return false;
+  }
+  return true;
+}
+
 export function requireNotInMaintenance(req: Request, res: Response, next: NextFunction): void {
   if (['HEAD', 'OPTIONS'].includes(req.method)) {
     next();
@@ -1026,21 +1257,17 @@ export function requireNotInMaintenance(req: Request, res: Response, next: NextF
   try {
     const db = getDb();
     const snap = getMaintenanceSnapshot(db);
-    if (snap.maintenanceMode) {
+    if (snap.maintenanceActiveNow) {
       if (isActiveSuperAdminRequest(req, db)) {
         next();
         return;
       }
-      if (
-        !snap.maintenanceBlockPublic &&
-        ((req.method === 'GET' && (cleanPath === '/public' || cleanPath.startsWith('/public/'))) ||
-          (req.method === 'POST' && cleanPath === '/public/verify/check-hash'))
-      ) {
+      if (!isMaintenancePathTargeted(snap, cleanPath, req.method)) {
         next();
         return;
       }
 
-      const retryAfterSec = computeRetryAfterSeconds(snap.maintenanceEta);
+      const retryAfterSec = computeRetryAfterSeconds(snap.maintenanceEta || snap.maintenanceScheduleEnd);
       if (retryAfterSec !== null) {
         res.setHeader('Retry-After', String(retryAfterSec));
       }
@@ -1052,8 +1279,11 @@ export function requireNotInMaintenance(req: Request, res: Response, next: NextF
         maintenanceMode: true,
         maintenanceTitle: snap.maintenanceTitle,
         maintenanceMessage: snap.maintenanceMessage,
+        maintenanceDescription: snap.maintenanceDescription || null,
         maintenanceEta: snap.maintenanceEta || null,
         maintenanceContact: snap.maintenanceContact || null,
+        maintenancePhone: snap.maintenancePhone || null,
+        maintenanceInfoUrl: snap.maintenanceInfoUrl || null,
       });
       return;
     }

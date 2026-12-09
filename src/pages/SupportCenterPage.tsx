@@ -23,11 +23,13 @@ import {
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type {
   SupportTicketCategory,
+  SupportTicketEtaSummary,
   SupportTicketMessageRecord,
   SupportTicketPriority,
   SupportTicketRecord,
   SupportTicketRoutingRecord,
   SupportTicketStatus,
+  SupportTicketTypingUser,
 } from '../lib/types';
 import {
   EmptyState,
@@ -93,6 +95,7 @@ export function SupportCenterPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('semua');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'mine'>('all');
+  const [responseEta, setResponseEta] = useState<SupportTicketEtaSummary | null>(null);
 
   // Create Ticket State
   const initialQuery = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -116,9 +119,12 @@ export function SupportCenterPage() {
   const [messages, setMessages] = useState<SupportTicketMessageRecord[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [replyIsInternal, setReplyIsInternal] = useState(false);
   const [replyFile, setReplyFile] = useState<{ fileId: string; fileName: string; mimeType: string } | null>(null);
   const [uploadingReplyFile, setUploadingReplyFile] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
+  const [activeTypers, setActiveTypers] = useState<SupportTicketTypingUser[]>([]);
+  const lastTypingEmitRef = React.useRef<number>(0);
 
   // Admin Triage Controls
   const [triageStatus, setTriageStatus] = useState<SupportTicketStatus>('ditangani');
@@ -127,6 +133,7 @@ export function SupportCenterPage() {
   const [triageAdminNote, setTriageAdminNote] = useState('');
   const [triageResolution, setTriageResolution] = useState('');
   const [updatingTriage, setUpdatingTriage] = useState(false);
+  const [governanceBusy, setGovernanceBusy] = useState(false);
 
   const canEditRouting = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(
     user?.role || ''
@@ -144,12 +151,14 @@ export function SupportCenterPage() {
         systemErrors: { reference_code: string; http_status: number; route: string; created_at: string }[];
         handlers: { id: string; full_name: string; role: string }[];
         routingRules?: SupportTicketRoutingRecord[];
+        responseEta?: SupportTicketEtaSummary;
       }>(`/api/support-tickets${qs.toString() ? `?${qs.toString()}` : ''}`);
       setTickets(res.tickets);
       setCanManageAll(res.canManageAll);
       setSystemErrors(res.systemErrors || []);
       setHandlers(res.handlers || []);
       if (res.routingRules) setRoutingRules(res.routingRules);
+      if (res.responseEta) setResponseEta(res.responseEta);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat tiket kendala.', 'error');
     } finally {
@@ -177,14 +186,35 @@ export function SupportCenterPage() {
     }
   }, [notify]);
 
+  const loadTypingStatus = useCallback(async (ticketId: string) => {
+    try {
+      const res = await apiGet<{ activeTypers: SupportTicketTypingUser[] }>(
+        `/api/support-tickets/${ticketId}/typing`
+      );
+      setActiveTypers(res.activeTypers || []);
+    } catch {
+      // silent polling
+    }
+  }, []);
+
   useEffect(() => {
-    if (!selectedTicket) return;
+    if (!selectedTicket) {
+      setActiveTypers([]);
+      return;
+    }
     loadTicketMessages(selectedTicket.id);
-    const timer = window.setInterval(() => {
+    loadTypingStatus(selectedTicket.id);
+    const msgTimer = window.setInterval(() => {
       loadTicketMessages(selectedTicket.id, true);
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [selectedTicket?.id, loadTicketMessages]);
+    }, 5000);
+    const typingTimer = window.setInterval(() => {
+      loadTypingStatus(selectedTicket.id);
+    }, 3000);
+    return () => {
+      window.clearInterval(msgTimer);
+      window.clearInterval(typingTimer);
+    };
+  }, [selectedTicket?.id, loadTicketMessages, loadTypingStatus]);
 
   const handleUploadScreenshot = async (file: File) => {
     setUploading(true);
@@ -269,12 +299,21 @@ export function SupportCenterPage() {
     setSelectedTicket(t);
     setMessages([]);
     setReplyText('');
+    setReplyIsInternal(false);
     setReplyFile(null);
+    setActiveTypers([]);
     setTriageStatus(t.status);
     setTriagePriority(t.priority);
     setTriagePicId(t.assignedToId || '');
     setTriageAdminNote(t.adminNote || '');
     setTriageResolution(t.resolutionNote || '');
+  };
+
+  const emitTypingPing = (ticketId: string, active: boolean) => {
+    const now = Date.now();
+    if (active && now - lastTypingEmitRef.current < 2400) return;
+    lastTypingEmitRef.current = now;
+    apiPost(`/api/support-tickets/${ticketId}/typing`, { isTyping: active }).catch(() => {});
   };
 
   const handleSendReply = async (e: React.FormEvent) => {
@@ -290,12 +329,14 @@ export function SupportCenterPage() {
         `/api/support-tickets/${selectedTicket.id}/messages`,
         {
           message: replyText.trim(),
+          isInternal: canManageAll && replyIsInternal,
           attachmentFileId: replyFile?.fileId || null,
           attachmentFileName: replyFile?.fileName || null,
           attachmentMimeType: replyFile?.mimeType || null,
         }
       );
       setReplyText('');
+      setReplyIsInternal(false);
       setReplyFile(null);
       setTriageStatus(res.nextStatus);
       setSelectedTicket((prev) => (prev ? { ...prev, status: res.nextStatus } : prev));
@@ -305,6 +346,88 @@ export function SupportCenterPage() {
       notify(err instanceof Error ? err.message : 'Gagal mengirim balasan tiket.', 'error');
     } finally {
       setSendingReply(false);
+    }
+  };
+
+  const handleRequestCloseTicket = async () => {
+    if (!selectedTicket) return;
+    if (triageResolution.trim().length < 5) {
+      notify('Isi catatan penyelesaian minimal 5 karakter sebelum mengajukan penutupan tiket.', 'warning');
+      return;
+    }
+    setGovernanceBusy(true);
+    try {
+      const res = await apiPost<{ closeRequestedAt: string; closeRequestedBy: string }>(
+        `/api/support-tickets/${selectedTicket.id}/request-close`,
+        { resolutionNote: triageResolution.trim() }
+      );
+      notify('Permintaan konfirmasi penutupan tiket dikirim ke pelapor.', 'success');
+      setSelectedTicket((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'menunggu_informasi_pengguna',
+              resolutionNote: triageResolution.trim(),
+              closeRequestedAt: res.closeRequestedAt,
+              closeRequestedBy: res.closeRequestedBy,
+            }
+          : prev
+      );
+      await loadTickets();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan penutupan tiket.', 'error');
+    } finally {
+      setGovernanceBusy(false);
+    }
+  };
+
+  const handleApproveCloseTicket = async () => {
+    if (!selectedTicket) return;
+    setGovernanceBusy(true);
+    try {
+      const res = await apiPost<{ closeApprovedAt: string }>(
+        `/api/support-tickets/${selectedTicket.id}/approve-close`,
+        { resolutionNote: triageResolution.trim() || selectedTicket.resolutionNote }
+      );
+      notify(`Tiket ${selectedTicket.ticketNumber} resmi ditutup.`, 'success');
+      setSelectedTicket((prev) =>
+        prev ? { ...prev, status: 'ditutup', closeApprovedAt: res.closeApprovedAt } : prev
+      );
+      await loadTickets();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyetujui penutupan tiket.', 'error');
+    } finally {
+      setGovernanceBusy(false);
+    }
+  };
+
+  const handleReopenTicket = async () => {
+    if (!selectedTicket) return;
+    setGovernanceBusy(true);
+    try {
+      const res = await apiPost<{ reopenedAt: string }>(
+        `/api/support-tickets/${selectedTicket.id}/reopen`,
+        { reason: replyText.trim() || 'Pelapor/Pengelola membuka kembali tiket untuk tindak lanjut lanjutan.' }
+      );
+      notify(`Tiket ${selectedTicket.ticketNumber} dibuka kembali.`, 'info');
+      setSelectedTicket((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'ditangani',
+              closeRequestedAt: null,
+              closeRequestedBy: null,
+              closeApprovedAt: null,
+              reopenedAt: res.reopenedAt,
+            }
+          : prev
+      );
+      await loadTicketMessages(selectedTicket.id, true);
+      await loadTickets();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuka kembali tiket.', 'error');
+    } finally {
+      setGovernanceBusy(false);
     }
   };
 
@@ -352,6 +475,13 @@ export function SupportCenterPage() {
       <PageHeader
         title="Pusat Kendala & Pemulihan Operasional"
         description="Laporkan gangguan aplikasi, kendala akses, atau perbedaan data secara terstruktur tanpa memaparkan informasi teknis sensitif."
+        actions={
+          responseEta ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200">
+              {responseEta.label}
+            </span>
+          ) : undefined
+        }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -808,6 +938,50 @@ export function SupportCenterPage() {
               )}
             </div>
 
+            {/* Closure Request / Reopen Governance Banner */}
+            {(selectedTicket.closeRequestedAt || ['selesai', 'ditutup', 'ditolak'].includes(selectedTicket.status)) && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-amber-900 dark:text-amber-200">
+                    {selectedTicket.status === 'ditutup'
+                      ? 'Tiket Resmi Ditutup'
+                      : selectedTicket.closeRequestedAt
+                      ? `Konfirmasi Penutupan Diajukan oleh ${selectedTicket.closeRequestedBy || 'Pengelola'}`
+                      : 'Tiket Berstatus Selesai'}
+                  </p>
+                  {selectedTicket.resolutionNote && (
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      Solusi: {selectedTicket.resolutionNote}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedTicket.closeRequestedAt &&
+                    selectedTicket.status !== 'ditutup' &&
+                    (selectedTicket.userId === user?.id || ['super_admin', 'wakil_super_admin'].includes(user?.role || '')) && (
+                      <button
+                        type="button"
+                        disabled={governanceBusy}
+                        onClick={handleApproveCloseTicket}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                      >
+                        Konfirmasi & Tutup Tiket
+                      </button>
+                    )}
+                  {(selectedTicket.closeRequestedAt || ['selesai', 'ditutup', 'ditolak'].includes(selectedTicket.status)) && (
+                    <button
+                      type="button"
+                      disabled={governanceBusy}
+                      onClick={handleReopenTicket}
+                      className="px-3 py-1.5 rounded-lg border border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 font-semibold disabled:opacity-50"
+                    >
+                      Buka Kembali Tiket
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 2-Way Thread */}
             <div className="space-y-2.5">
               <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -823,14 +997,21 @@ export function SupportCenterPage() {
                     <div
                       key={m.id}
                       className={`rounded-xl p-2.5 ${
-                        m.isStaff
+                        m.isInternal
+                          ? 'bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700'
+                          : m.isStaff
                           ? 'bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/70'
                           : 'bg-slate-100/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                        <span className="font-bold text-slate-900 dark:text-white">
+                        <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
                           {m.senderName} <span className="font-normal text-slate-500">({m.senderRole})</span>
+                          {m.isInternal && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-200 text-[10px] font-semibold">
+                              Catatan Internal Staf
+                            </span>
+                          )}
                         </span>
                         <span className="font-mono text-slate-400 tabular-nums">
                           {formatTanggalIndonesia(m.createdAt, true)}
@@ -863,14 +1044,37 @@ export function SupportCenterPage() {
                 )}
               </div>
 
+              {activeTypers.length > 0 && (
+                <p className="text-[11px] italic text-[#0284C7] dark:text-sky-400">
+                  {activeTypers.map((t) => t.userName).join(', ')} sedang mengetik...
+                </p>
+              )}
+
               <form onSubmit={handleSendReply} className="space-y-2">
                 <textarea
                   rows={2}
                   value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Tulis balasan atau klarifikasi tambahan..."
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setReplyText(val);
+                    if (selectedTicket) {
+                      emitTypingPing(selectedTicket.id, val.trim().length > 0);
+                    }
+                  }}
+                  placeholder={replyIsInternal ? 'Tulis catatan internal tim dukungan (tidak terlihat pelapor)...' : 'Tulis balasan atau klarifikasi tambahan...'}
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
+                {canManageAll && (
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={replyIsInternal}
+                      onChange={(e) => setReplyIsInternal(e.target.checked)}
+                      className="rounded border-amber-400 text-amber-600"
+                    />
+                    <span>Catatan Internal Staf (Rahasia tim, tidak tampil pada halaman pelapor)</span>
+                  </label>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer hover:border-[#0284C7]">
                     <Paperclip className="w-3.5 h-3.5" />
@@ -900,7 +1104,7 @@ export function SupportCenterPage() {
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    {sendingReply ? 'Mengirim...' : 'Kirim Balasan'}
+                    {sendingReply ? 'Mengirim...' : replyIsInternal ? 'Simpan Catatan Internal' : 'Kirim Balasan'}
                   </button>
                 </div>
               </form>
@@ -985,7 +1189,7 @@ export function SupportCenterPage() {
                   />
                 </div>
 
-                <div className="flex justify-end gap-2 pt-1">
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setSelectedTicket(null)}
@@ -993,6 +1197,16 @@ export function SupportCenterPage() {
                   >
                     Tutup
                   </button>
+                  {selectedTicket.status !== 'ditutup' && !selectedTicket.closeRequestedAt && (
+                    <button
+                      type="button"
+                      disabled={governanceBusy}
+                      onClick={handleRequestCloseTicket}
+                      className="px-4 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-50"
+                    >
+                      Ajukan Penutupan Tiket
+                    </button>
+                  )}
                   <button
                     type="submit"
                     disabled={updatingTriage}

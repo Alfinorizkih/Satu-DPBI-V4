@@ -14,6 +14,11 @@ export interface PublicBannerRecord {
   sortOrder: number;
   startsAt: string | null;
   endsAt: string | null;
+  objectFit?: 'cover' | 'contain';
+  objectPosition?: 'center' | 'top' | 'bottom';
+  transitionStyle?: 'slide' | 'fade';
+  intervalMs?: number;
+  fallbackUrl?: string | null;
   createdBy: string | null;
   updatedBy: string | null;
   createdAt: string;

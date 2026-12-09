@@ -1740,7 +1740,18 @@ test('v4.5.0 Final Audit: 2-Step OTP Lifecycle (Attempts, Resend Cooldown, Singl
   });
   assert.equal(otpLogin1.status, 200);
   assert.equal(otpLogin1.json?.requiresOtp, true);
-  assert.equal(otpLogin1.setCookie, null, 'Session cookie must NOT be issued before OTP verification');
+  assert.equal(
+    otpLogin1.cookies.some((c) => /^satu_dpbi(_demo)?_session=/.test(c)),
+    false,
+    'Session cookie must NOT be issued before OTP verification'
+  );
+  assert.ok(
+    otpLogin1.cookies.some((c) => /^satu_dpbi(_demo)?_otp=/.test(c)),
+    'Signed HttpOnly OTP challenge cookie should be issued so refresh preserves OTP step'
+  );
+  const restoredChallenge = await requestApi('/api/auth/otp-challenge', { cookie: otpLogin1.setCookie || undefined });
+  assert.equal(restoredChallenge.status, 200);
+  assert.equal(restoredChallenge.json?.hasChallenge, true);
   const ch1 = String(otpLogin1.json?.challengeId);
   const code1 = String(otpLogin1.json?.sandboxOtpPreview);
   assert.equal(code1.length, 6);
