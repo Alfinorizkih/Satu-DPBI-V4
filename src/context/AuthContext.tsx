@@ -155,7 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const p = normalizePathname(window.location.pathname || '/');
     return matchPrivateRoute(p) ? p : null;
   });
-  const [appVersion, setAppVersion] = useState('4.4.0');
+  const [appVersion, setAppVersion] = useState('4.5.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');

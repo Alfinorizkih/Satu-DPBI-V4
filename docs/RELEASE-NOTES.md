@@ -1,56 +1,56 @@
-# Catatan Rilis Resmi — SATU DPBI v4.4.0
+# Catatan Rilis Resmi — SATU DPBI v4.5.0
 
-**Tanggal Rilis:** Desember 2026  
-**Versi Aplikasi:** `4.4.0` (diperiksa via `/api/system/version`, `/api/health`, `/api/ready` serta ditampilkan pada Pusat Kendali Sistem)
-
----
-
-## Sorotan Pembaruan Utama (v4.4.0 — Audit Forensik & Penyempurnaan Menyeluruh)
-
-1. **P1: Persistensi OTP, Supremasi 1-Klik Super Admin, Undangan & Fokus Modal Stabil**
-   - Tantangan OTP disimpan ter-hash bersama *signed cookie* (`GET/DELETE /api/auth/otp-challenge`) agar tidak hilang saat refresh halaman; Super Admin dapat menangguhkan/mengaktifkan akun dan mengubah peran dalam 1 klik.
-   - Pengelola dapat memperpanjang masa berlaku (`extend`) dan mencoba ulang pengiriman undangan (`retry`), serta perbaikan *focus trap* pada `Overlay.tsx` memastikan fokus mengetik di dalam modal tetap stabil.
-   - Pembersihan *Zero Exposure*: nol tautan/petunjuk `/admin-access` atau `/superadmin-access` pada layar Maintenance HTTP 503.
-
-2. **P2: Personalia Lengkap, Persyaratan Dokumen Per-Peran & Batch CSV**
-   - Halaman khusus `/personalia/tambah` dan `/personalia/:id/ubah`, konfigurasi dokumen wajib per peran (`role_document_requirements`), verifikasi unggahan dokumen & tautan Google Drive tervalidasi, penomoran anggota `DPBI-YYYY-XXXX` khusus Duta/Alumni vs `STAF-...`, serta dispatch massal undangan impor CSV.
-
-3. **P3: Siklus Hidup CMS, Carousel Multi-Banner, Maintenance 503 Terkendali & Pusat Dokumen Resmi**
-   - CMS publik mendukung `draft`, `terbit`, `terjadwal`, `arsip`, riwayat versi, dan pemulihan versi; banner promosi mendukung carousel multi-slide; Mode Maintenance mendukung header `Retry-After` serta cakupan `all_app`, `public_only`, `specific_pages`, dan `specific_modules`.
-   - Pusat Dokumen dilengkapi Kop Surat resmi DPBI (logo bundar, tipografi resmi, garis ganda hitam, watermark diagonal ~15% opacity), Berita Acara, klasifikasi keamanan dokumen (`publik`/`internal`/`terbatas`/`rahasia`), dan registrasi dokumen eksternal ke `/verify/:id`.
-
-4. **P4: Halaman Profil Pribadi (`/profil`) & Pusat Kendala Real-Time (`/kendala`)**
-   - Halaman `/profil` baru dengan *avatar cropper* kanvas (512×512), penguncian identitas organisasi + alur Permintaan Koreksi Data, serta ubah email dengan **verifikasi OTP 2-langkah**.
-   - `/kendala` kini memiliki indikator *"sedang mengetik..."*, sinkronisasi percakapan otomatis, **Catatan Internal Staf** terisolasi dari pelapor, ETA respons historis jujur berbasis SQLite, serta alur *request-close / approve-close / reopen*.
+**Tanggal Rilis:** 10 Desember 2026  
+**Versi Aplikasi:** `4.5.0` (terverifikasi konsisten pada `package.json`, `GET /api/health`, `GET /api/system/version`, UI footer publik, dan halaman `/sistem`)  
+**Commit:** `N/A (container workspace non-git)`  
+**Prinsip Pengembangan:** **IMPROVE, DON'T REPLACE** (mempertahankan identitas visual *Floating Cards* + *Glassmorphism*, struktur navigasi, dan seluruh modul operasional yang sudah mapan).
 
 ---
 
-## Sorotan Pembaruan Sebelumnya (v4.2.0)
+## 1. Ringkasan Pembaruan (`4.4.0` → `4.5.0`)
 
-1. **Identitas Visual, Login & Komposisi Karakter Presisi (`v4.2.0`)**
-   - Penyempurnaan halaman masuk (`/login`) satu kolom rapi di ponsel serta panel ganda berilustrasi karakter presisi (*bottom-flush*), tombol lihat/sembunyikan kata sandi, alur lupa/reset kata sandi, serta verifikasi OTP/perangkat tepercaya.
-   - Kartu hero sapaan pada `/beranda`, `/dashboard`, dan halaman publik menampilkan maskot/karakter sejajar tanpa celah maupun pemotongan teks, serta footer publik ringkas yang hanya memuat teks hak cipta resmi.
+Rilis minor **v4.5.0** menyelesaikan seluruh temuan keamanan, integrasi alur bisnis, konsistensi UI/aksesibilitas, dan kesiapan rilis hasil audit forensik menyeluruh:
 
-2. **Mode Pemeliharaan Dedikasi (`HTTP 503`) Tanpa ETA Palsu**
-   - Mengaktifkan Mode Pemeliharaan menampilkan halaman khusus **HTTP 503** bermerek SATU DPBI untuk akses publik/non-Super Admin, **tanpa** estimasi waktu selesai palsu ketika kolom ETA dikosongkan.
-   - Rute pemulihan `/admin-access`, `/superadmin-access`, `/pemeliharaan`, `/api/auth/*`, `/api/health`, `/api/ready`, `/api/system/version`, dan `/api/system/maintenance` tetap tersedia agar Super Admin selalu dapat memulihkan sistem.
+1. **Keamanan Penyajian Berkas Biner/Arsip (`/api/files/:id/preview` & `/download`)**
+   - `serveStoredFile` (`server/routes.ts`) kini selalu mengirim `X-Content-Type-Options: nosniff` dan memaksa `Content-Disposition: attachment` walaupun dipanggil melalui rute `/preview` untuk berkas `.apk`, `.zip`, `.exe`, `.html`, `.htm`, dan `application/octet-stream`.
+   - Gambar/PDF aman tetap dapat dipratinjau secara `inline` di dalam portal terautentikasi dengan perlindungan IDOR & traversal jalur.
 
-3. **Pusat Email HTML Dark Hero + Dual Logos + Floating Card & Penjadwal Persisten (`Asia/Jakarta`)**
-   - Templat HTML email menggunakan tata letak berbasis tabel (*Dark Hero `#0F172A`*, *Dual Logos* DPBI, *Overlapping Floating White Card `#FFFFFF`*, *Dark Footer* dengan pemberitahuan otomatis & keamanan akun), mendukung **25 variabel aman** (termasuk `nomor_dokumen`, `judul_kegiatan`, `tautan_aksi`) berproteksi *HTML escape* dan nol kebocoran `{{...}}`.
-   - Penjadwal antrean email berbasis SQLite (Migrasi 18) mendukung zona waktu **`Asia/Jakarta`**, pemulihan *stale lock*, penguncian atomik, *exponential retry backoff*, penjadwalan ulang (`PATCH /api/email/campaigns/:id/schedule`), pembatalan aman, `GET /api/email/scheduler/status`, dan `POST /api/email/scheduler/tick`.
+2. **Tata Kelola Penutupan Angkatan (Batch Closure RBAC + Two-Person Approval)**
+   - **Sekretariat Nasional** kini memiliki tombol **"Ajukan Tutup Resmi"** di `/angkatan` (`OrganizationAndBatchesPages.tsx`) yang mengirim pengajuan `batch_closure` melalui `POST /api/two-person-approvals` (`routes_modules.ts`).
+   - **Super Admin** dan **Wakil Super Admin** tetap memiliki otoritas final (penutupan langsung atau persetujuan/penolakan di `/persetujuan`); penolakan wajib menyertakan catatan ≥ 5 karakter dan mengirim notifikasi ke pemohon menuju `/angkatan`.
+   - Tindakan sensitif lain (`role_elevation`, `permanent_delete_personnel`, `backup_restore`) tetap dikunci khusus untuk `super_admin` / `wakil_super_admin`.
 
-4. **Pembersihan Aman Modul Integrasi Kemendikdasmen & CMS Banner Publik**
-   - Modul Integrasi Data Pendidikan Kemendikdasmen telah dihapus bersih dari antarmuka `/sistem`, ringkasan `/api/system/overview`, skrip *seed*, pengujian, dan dokumentasi aktif tanpa migrasi destruktif `DELETE`.
-   - `PublicPromoBanner` kini langsung dapat diklik tanpa tombol *Pause/Play*, sementara `BannerManager` menampilkan metadata ukuran berkas (byte), dimensi piksel (`width×height`), rasio aspek, dan *fallback* gambar rusak tanpa URL contoh kementerian.
+3. **Pusat Kendala (`/kendala`): Pesan Sambutan Tersimpan, Deep-Link & Mutual Close**
+   - Pembuatan tiket baru (`POST /api/support-tickets`) otomatis menyisipkan **pesan sambutan sistem** ke `ticket_messages`, menautkan seluruh notifikasi & email ke `/kendala?tiket=<id>`, serta mengirim pemberitahuan ke admin aktif jika aturan routing kategori belum memiliki PIC.
+   - Halaman `/kendala` mendukung pembukaan otomatis modal percakapan via `?tiket=<id>`, pemisah tanggal kalender di riwayat chat, dan pengguliran otomatis ke pesan terbaru.
+   - Alur penutupan kini bersifat dua arah: pelapor dapat menekan **"Minta Penutupan Tiket"** (`menunggu_tindak_lanjut`), sedangkan pelapor maupun tim helpdesk dapat menolak permintaan penutupan melalui `POST /api/support-tickets/:id/reject-close` dengan alasan wajib min. 5 karakter (`HTTP 422` bila kurang), memulihkan status menjadi `ditangani`.
 
-5. **Aksesibilitas, Kejujuran Draft Lokal & Kinerja Bundel**
-   - Dialog/Modal (`Overlay.tsx`) mendukung *focus trap*, tombol `Escape`, pemulihan fokus awal, penguncian *scroll* halaman, serta bilah konfirmasi perubahan belum disimpan (`hasUnsavedChanges`).
-   - Peta Nusantara (`IndonesiaMap.tsx`) dilengkapi toggle tabel data provinsi/kabupaten yang sepenuhnya aksesibel bagi pembaca layar dan keyboard.
-   - Pelaporan draft lokal (`offlineDraft.ts`, `GuidedStepperForm.tsx`, `CoordinatorReportsPage.tsx`) menampilkan status sinkronisasi jujur (`Tersimpan lokal (belum dikirim)` vs tersinkron ke server).
-   - Pemisahan kode (*code splitting*) `React.lazy` + `<Suspense>`, konfigurasi *manualChunks* di Vite, perbaikan query N+1 pada `GET /api/tasks`, dan endpoint kesiapan `GET /api/ready`.
+4. **Formulir Personel Tahap 3 — Mode Satu Tautan Folder Google Drive**
+   - Admin/Korwil/Sekretariat dapat memilih antara **"Unggah Per Dokumen"** atau **"Satu Tautan Folder Google Drive"** (`folder_berkas_lengkap`) pada Tahap 3 wizard tambah/ubah personel (`PersonnelPage.tsx`).
+   - Dilengkapi validasi URL HTTPS `drive.google.com` / `docs.google.com` di frontend & backend (`POST /api/personnel`), kotak konfirmasi izin berbagi akses folder, serta dukungan tinjau dan verifikasi (`Sah`/`Revisi`/`Tolak`) pada modal detail personel.
 
-6. **Pengujian & Validasi Kualitas (`42/42 LULUS`)**
-   - **42/42** sub-tes otomatis lulus (`src/lib/domain.test.ts` 25 tes, `server/api.security.test.ts` 14 tes, `server/email.scheduler.test.ts` 2 tes, `server/migration.verify.test.ts` 1 tes).
-   - `tsc --noEmit` lulus dengan `0` galat, build produksi terverifikasi, serta uji peramban Chromium *headless* Desktop & Mobile.
+5. **Konsistensi Keyboard (`Escape`), Klik Backdrop & Scroll Lock pada Seluruh Overlay**
+   - Penyeragaman perilaku penutupan dengan `Escape`, klik di luar panel, dan penguncian scroll halaman pada `CommandPalette`, `ContextualHelpDrawer`, `RoleTourModal`, `AnimatedModal`, `A4PrintModal`, serta `Escape` untuk memperpanjang sesi pada dialog peringatan idle `AppShell`.
 
+---
 
+## 2. Perubahan Skema Database & Migrasi
+
+- **Tidak ada perubahan destruktif atau penghapusan kolom/tabel produksi.**
+- Seluruh 22 migrasi skema SQLite WAL (`server/db.ts`) dan keselarasan skema MySQL (`database/schema_mysql.sql`) tetap utuh dan tervalidasi oleh `server/migration.verify.test.ts`.
+- Dokumen mode folder Google Drive disimpan menggunakan struktur tabel existing `personnel_documents` (`doc_key = 'folder_berkas_lengkap'`, `source_type = 'drive'`).
+
+---
+
+## 3. Ringkasan Pengujian & Risiko
+
+- **Pengujian Otomatis:** **76/76 lulus** (`0` gagal, `0` skipped) mencakup unit test domain/verifikasi (`35` sub-tes) dan integrasi API, keamanan, migrasi, penjadwal email, & forensik v4.5 (`41` sub-tes).
+- **Build & Type Check:** `npm run lint` (`tsc --noEmit`) **0 galat**; `npm run build` menghasilkan `dist/` dan `server.js` tanpa peringatan blokir.
+- **Verifikasi Browser (Chromium Headless):** Terverifikasi pada desktop (`1440×900`) dan mobile (`390×844`) melintasi beranda publik, login cepat, `/beranda`, `/kendala` (termasuk pembuatan tiket, tampilan pesan sambutan di modal, dan penutupan via `Escape`), `/angkatan`, `/personalia` (Tahap 3 folder Google Drive), `/sistem`, serta Help Drawer (`?` → `Escape`).
+- **Catatan Lingkungan Kontainer:** Workspace ini non-git dan tidak terhubung ke SMTP eksternal maupun server staging/produksi cPanel secara langsung; pengiriman email diuji menggunakan `sandbox_outbox` internal dan prosedur rilis ke staging/produksi disiapkan dalam `docs/DEPLOYMENT_GUIDE.md` serta `docs/ROLLBACK_GUIDE.md`.
+
+---
+
+## 4. Referensi Rilis Sebelumnya (`v4.4.0` & `v4.2.0`)
+
+- Riwayat lengkap perubahan terdahulu tersedia pada `CHANGELOG.md`.

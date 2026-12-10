@@ -725,7 +725,7 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
                       Selesaikan Langsung
                     </button>
                   )}
-                {['super_admin', 'wakil_super_admin'].includes(user?.role || '') &&
+                {['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '') &&
                   b.status !== 'selesai' &&
                   b.status !== 'diarsipkan' && (
                     <button
@@ -736,7 +736,7 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
                       }}
                       className="px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
                     >
-                      Tutup Resmi (2 Orang)
+                      {user?.role === 'sekretariat_nasional' ? 'Ajukan Tutup Resmi' : 'Tutup Resmi (2 Orang)'}
                     </button>
                   )}
                 {can('angkatan', 'edit') && (

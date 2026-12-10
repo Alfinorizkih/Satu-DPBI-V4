@@ -4,6 +4,37 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.5.0] — Keamanan Penyajian Berkas, Alur Mutual-Close Helpdesk, Mode Folder Google Drive, RBAC Penutupan Batch & Konsistensi Aksesibilitas Overlay
+
+**Tanggal Rilis:** 10 Desember 2026  
+**Commit:** `N/A (container workspace non-git)`  
+**Upgrade:** `4.4.0` → `4.5.0` (Minor release, kompatibel penuh ke belakang)
+
+### Keamanan & Integritas Penyajian Berkas
+- **Proteksi Unduhan Biner/Arsip (`server/routes.ts` — `serveStoredFile`)**: Memaksa `Content-Disposition: attachment` dan `X-Content-Type-Options: nosniff` bahkan pada endpoint `/api/files/:id/preview` untuk tipe `.apk`, `.zip`, `.exe`, `.html`, `.htm`, dan `application/octet-stream` guna mencegah rendering atau eksekusi inline di browser.
+
+### Tata Kelola Organisasi & RBAC Penutupan Batch
+- **Pengajuan `batch_closure` untuk Sekretariat Nasional (`server/routes_modules.ts`, `OrganizationAndBatchesPages.tsx`, `ApprovalCenterPage.tsx`)**:
+  - `sekretariat_nasional` kini dapat mengajukan penutupan resmi angkatan (`POST /api/two-person-approvals` khusus `actionType === 'batch_closure'`) melalui tombol **"Ajukan Tutup Resmi"** di `/angkatan`, sementara tindakan kritikal lain (`role_elevation`, `permanent_delete_personnel`, `backup_restore`) tetap dikunci untuk `super_admin` / `wakil_super_admin`.
+  - Super Admin/Wakil Super Admin tetap dapat menutup angkatan langsung maupun meninjau pengajuan di `/persetujuan`; penolakan mewajibkan catatan min. 5 karakter dan mengirim notifikasi balik otomatis dengan target `/angkatan`.
+
+### Pusat Kendala (Helpdesk) Real-Time & Deep-Link Tiket
+- **Pesan Sambutan Sistem Otomatis & Deep-Link (`server/routes_addendum.ts`, `SupportCenterPage.tsx`)**:
+  - `POST /api/support-tickets` menyisipkan pesan sambutan otomatis resmi dari sistem (`sender_user_id = 'system-helpdesk'`) ke tabel `ticket_messages`, menyertakan tautan `/kendala?tiket=<id>` di seluruh notifikasi/email helpdesk, serta melakukan fallback notifikasi ke admin aktif bila kategori belum memiliki PIC.
+  - Halaman `/kendala` otomatis membuka modal percakapan untuk query `?tiket=<id>`, menampilkan pembatas tanggal antarhari, serta menggulirkan percakapan otomatis ke pesan terbaru.
+- **Alur Penutupan Dua Arah (`request-close`, `reject-close`, `approve-close`)**:
+  - Pelapor dapat meminta penutupan tiket dari modal percakapan; penolakan penutupan melalui `POST /api/support-tickets/:id/reject-close` mewajibkan alasan min. 5 karakter (`HTTP 422` bila kurang), memulihkan status ke `ditangani`, serta mencatat pesan riwayat `[Penutupan Tiket Ditolak]` ke percakapan.
+
+### Formulir Personel Terintegrasi — Mode Satu Tautan Folder Google Drive
+- **Tahap 3 Formulir Personel (`src/pages/PersonnelPage.tsx`, `server/routes.ts`)**:
+  - Menambahkan opsi **Unggah Per Dokumen** vs **Satu Tautan Folder Google Drive** (`docKey: 'folder_berkas_lengkap'`) lengkap dengan validasi HTTPS `drive.google.com` / `docs.google.com` di klien dan backend, konfirmasi izin akses folder, serta verifikasi (`Sah` / `Revisi` / `Tolak`) di modal detail personel.
+
+### Konsistensi Keyboard, Overlay & Standarisasi Versi `4.5.0`
+- **Standarisasi Tutup `Escape`, Klik Backdrop & Scroll Lock**: Diterapkan seragam pada `CommandPalette.tsx`, `HelpTourDrawer.tsx` (`ContextualHelpDrawer` & `RoleTourModal`), `MotionPrimitives.tsx` (`AnimatedModal`), `A4PrintEngine.tsx` (`A4PrintModal`), serta `AppShell.tsx` (tombol `Escape` pada dialog peringatan sesi).
+- **Konsistensi SemVer `4.5.0` & Pengujian**: Penyelarasan nomor versi di `package.json`, `server/security.ts`, `AuthContext.tsx`, `PublicChrome.tsx`, `SystemAndSettingsPages.tsx`, dan penambahan suite uji integrasi `server/v45.forensic.test.ts` (**76/76** test otomatis lulus, `tsc --noEmit` 0 galat, build sukses, verifikasi desktop & mobile Chromium lulus).
+
+---
+
 ## [4.4.0] — Penyempurnaan Menyeluruh UI/UX, Pusat Verifikasi Kanonik & Audit Kesiapan Peluncuran
 
 ### Pusat Dokumen Resmi, TTE Internal & Portal Verifikasi Publik (`/verify`)

@@ -801,7 +801,7 @@ export function ApprovalCenterPage() {
                           type="text"
                           value={tpaNoteMap[req.id] || ''}
                           onChange={(e) => setTpaNoteMap((prev) => ({ ...prev, [req.id]: e.target.value }))}
-                          placeholder="Catatan keputusan pimpinan kedua (opsional)..."
+                          placeholder="Catatan keputusan pimpinan kedua (wajib min. 5 karakter saat menolak)..."
                           className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
                         />
                         {isSelfRequester ? (

@@ -262,6 +262,7 @@ export function PersonnelPage({
     >
   >({});
   const [driveDrafts, setDriveDrafts] = useState<Record<string, { url: string; confirmed: boolean }>>({});
+  const [docUploadMode, setDocUploadMode] = useState<'per_item' | 'single_folder'>('per_item');
   const [detailDocs, setDetailDocs] = useState<{
     requirements: RoleDocumentRequirement[];
     documents: PersonnelDocumentRecord[];
@@ -463,6 +464,7 @@ export function PersonnelPage({
     setPersonForm(emptyPersonForm);
     setStagedDocs({});
     setDriveDrafts({});
+    setDocUploadMode('per_item');
     setManualLocation(false);
     setSelectedDistrictCode('');
     setDuplicates([]);
@@ -519,6 +521,7 @@ export function PersonnelPage({
     });
     setStagedDocs({});
     setDriveDrafts({});
+    setDocUploadMode('per_item');
     setManualLocation(!p.regencyCode && Boolean(p.regency));
     setSelectedDistrictCode('');
     setDuplicates([]);
@@ -544,6 +547,9 @@ export function PersonnelPage({
           };
         }
         setStagedDocs(mapped);
+        if (mapped['folder_berkas_lengkap']) {
+          setDocUploadMode('single_folder');
+        }
       })
       .catch(() => {});
     if (updateUrl) navigate(`/personalia/${p.id}/ubah`);
@@ -1100,7 +1106,10 @@ export function PersonnelPage({
   if (formMode) {
     const activeRoleReqs = allRoleRequirements.filter((r) => r.roleCode === personForm.roleCode);
     const activeProvinceName = INDONESIA_PROVINCES.find((pr) => pr.code === personForm.provinceCode)?.name || personForm.provinceCode;
-    const reqCompletedCount = activeRoleReqs.filter((r) => Boolean(stagedDocs[r.docKey])).length;
+    const hasCompleteDriveFolder = Boolean(stagedDocs['folder_berkas_lengkap']);
+    const reqCompletedCount = hasCompleteDriveFolder
+      ? activeRoleReqs.length
+      : activeRoleReqs.filter((r) => Boolean(stagedDocs[r.docKey])).length;
 
     return (
       <div className="max-w-6xl mx-auto space-y-6">
@@ -1490,15 +1499,149 @@ export function PersonnelPage({
                           <FileText className="w-4 h-4 text-[#0284C7]" /> Dokumen Persyaratan Peran ({ROLE_LABELS[personForm.roleCode]})
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          Unggah berkas langsung (PDF/JPG/PNG) atau lampirkan tautan Google Drive dengan izin akses terbuka (&quot;Siapa saja yang memiliki link dapat melihat&quot;).
+                          Pilih unggah berkas satu per satu atau lampirkan satu tautan Folder Google Drive yang berisi seluruh berkas persyaratan.
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] font-semibold">
-                        {reqCompletedCount} / {activeRoleReqs.length} terlampir
+                        {hasCompleteDriveFolder ? 'Folder Drive Terlampir' : `${reqCompletedCount} / ${activeRoleReqs.length} terlampir`}
                       </span>
                     </div>
 
-                    {activeRoleReqs.map((reqDoc) => {
+                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => setDocUploadMode('per_item')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                          docUploadMode === 'per_item'
+                            ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Unggah Per Dokumen ({activeRoleReqs.length} Item)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDocUploadMode('single_folder')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                          docUploadMode === 'single_folder'
+                            ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Satu Tautan Folder Google Drive
+                      </button>
+                    </div>
+
+                    {docUploadMode === 'single_folder' && (() => {
+                      const folderKey = 'folder_berkas_lengkap';
+                      const attachedFolder = stagedDocs[folderKey];
+                      const folderDraft = driveDrafts[folderKey] || {
+                        url: attachedFolder?.driveUrl || '',
+                        confirmed: Boolean(attachedFolder?.driveAccessConfirmed),
+                      };
+                      return (
+                        <div className="rounded-xl border border-sky-200 dark:border-sky-800/80 p-4 space-y-3 bg-sky-50/50 dark:bg-sky-950/20">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <Link2 className="w-4 h-4 text-[#0284C7]" /> Tautan Folder Berkas Lengkap (Google Drive)
+                              </p>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                Pastikan seluruh dokumen wajib ({activeRoleReqs.filter((r) => r.isRequired).map((r) => r.label).join(', ') || 'dokumen peran'}) telah tersusun rapi di dalam satu folder Google Drive.
+                              </p>
+                            </div>
+                            {attachedFolder ? (
+                              <StatusIndicator status="terverifikasi" customLabel="Folder Drive Terpasang" />
+                            ) : (
+                              <StatusIndicator status="menunggu_verifikasi" customLabel="Belum Dilampirkan" />
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor="pers-drive-folder" className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                              URL Folder Google Drive (HTTPS resmi drive.google.com)
+                            </label>
+                            <input
+                              id="pers-drive-folder"
+                              type="url"
+                              value={folderDraft.url}
+                              onChange={(e) =>
+                                setDriveDrafts((prev) => ({
+                                  ...prev,
+                                  [folderKey]: { ...folderDraft, url: e.target.value },
+                                }))
+                              }
+                              placeholder="https://drive.google.com/drive/folders/..."
+                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <label className="flex items-start gap-2 text-[11px] text-amber-800 dark:text-amber-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={folderDraft.confirmed}
+                              onChange={(e) =>
+                                setDriveDrafts((prev) => ({
+                                  ...prev,
+                                  [folderKey]: { ...folderDraft, confirmed: e.target.checked },
+                                }))
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>
+                              Saya memastikan pengaturan berbagi Folder Google Drive sudah dibuka (&quot;Siapa saja yang memiliki link dapat melihat&quot; / dibagikan kepada pemeriksa DPBI).
+                            </span>
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const trimmedUrl = folderDraft.url.trim();
+                                try {
+                                  const parsed = new URL(trimmedUrl);
+                                  if (parsed.protocol !== 'https:' || !['drive.google.com', 'docs.google.com'].includes(parsed.hostname.toLowerCase())) {
+                                    notify('Gunakan tautan HTTPS resmi Google Drive (drive.google.com / docs.google.com).', 'error');
+                                    return;
+                                  }
+                                } catch {
+                                  notify('Format URL Folder Google Drive tidak valid.', 'error');
+                                  return;
+                                }
+                                if (!folderDraft.confirmed) {
+                                  notify('Centang konfirmasi izin akses Folder Google Drive terlebih dahulu.', 'error');
+                                  return;
+                                }
+                                setFormDirty(true);
+                                setStagedDocs((prev) => ({
+                                  ...prev,
+                                  [folderKey]: {
+                                    docKey: folderKey,
+                                    label: 'Folder Berkas Persyaratan Lengkap (Google Drive)',
+                                    sourceType: 'drive',
+                                    driveUrl: trimmedUrl,
+                                    driveAccessConfirmed: true,
+                                  },
+                                }));
+                                notify('Tautan Folder Google Drive berkas lengkap berhasil disiapkan.', 'success');
+                              }}
+                              className="px-3.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+                            >
+                              Pasang Folder Google Drive
+                            </button>
+                            {attachedFolder?.driveUrl && (
+                              <a
+                                href={attachedFolder.driveUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan Terpasang
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {docUploadMode === 'per_item' && activeRoleReqs.map((reqDoc) => {
                       const attached = stagedDocs[reqDoc.docKey];
                       const driveDraft = driveDrafts[reqDoc.docKey] || { url: attached?.driveUrl || '', confirmed: Boolean(attached?.driveAccessConfirmed) };
                       return (
@@ -2972,6 +3115,63 @@ export function PersonnelPage({
                     })}
                   </div>
                 )}
+
+                {(() => {
+                  const folderDoc = detailDocs.documents.find((d) => d.docKey === 'folder_berkas_lengkap');
+                  if (!folderDoc) return null;
+                  return (
+                    <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/20 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Link2 className="w-3.5 h-3.5 text-[#0284C7]" /> {folderDoc.label}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Diunggah oleh {folderDoc.uploadedBy} · {formatTanggalIndonesia(folderDoc.updatedAt, true)}
+                          </p>
+                        </div>
+                        <StatusIndicator status={folderDoc.verificationStatus} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-slate-900/60 px-3 py-2 text-[11px]">
+                        {folderDoc.driveUrl && (
+                          <a
+                            href={folderDoc.driveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Buka Folder Berkas Google Drive
+                          </a>
+                        )}
+                        {can('personalia', 'review') && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'terverifikasi')}
+                              className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
+                            >
+                              Sah
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'perlu_perbaikan')}
+                              className="px-2 py-1 rounded bg-amber-500 text-white font-semibold"
+                            >
+                              Revisi
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'tidak_valid')}
+                              className="px-2 py-1 rounded bg-rose-600 text-white font-semibold"
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {selected.verificationNote && (
                   <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-slate-600 dark:text-slate-300">

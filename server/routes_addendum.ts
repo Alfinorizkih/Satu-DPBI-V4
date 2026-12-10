@@ -1196,16 +1196,54 @@ export function registerAddendumRoutes(app: Express): void {
       now
     );
 
+    // Persist automatic welcome message inside conversation history
+    db.prepare(
+      `INSERT INTO ticket_messages (
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message, created_at
+      ) VALUES (?, ?, 'system-helpdesk', 'Sistem Pusat Kendala SATU DPBI', 'Sistem Otomatis', 1, 0, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      id,
+      `Terima kasih telah menghubungi Pusat Kendala dan Pemulihan Operasional SATU DPBI. Laporan Anda (${ticketNumber}) telah diterima${
+        assignedToName ? ` dan ditugaskan kepada ${assignedToName}` : ''
+      }. Tim pengelola akan meninjau kendala ini dan memberikan pembaruan melalui ruang percakapan ini.`,
+      now
+    );
+
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
     if (assignedToId) {
       createNotificationIdempotent(db, {
         userId: assignedToId,
         title: `Tiket Kendala ${ticketNumber} Ditugaskan`,
         message: `${user.fullName} mengirim laporan "${title.slice(0, 80)}".`,
         category: 'Dukungan',
-        targetPath: '/kendala',
+        targetPath: ticketPath,
         eventKey: `ticket-assign:${id}:${assignedToId}`,
       });
+    } else {
+      const staffAlerts = db
+        .prepare("SELECT id FROM users WHERE account_status = 'aktif' AND role IN ('super_admin', 'sekretariat_nasional') AND id != ? LIMIT 6")
+        .all(user.id) as { id: string }[];
+      for (const stf of staffAlerts) {
+        createNotificationIdempotent(db, {
+          userId: stf.id,
+          title: `Tiket Kendala Baru ${ticketNumber}`,
+          message: `${user.fullName} melaporkan "${title.slice(0, 80)}" (menunggu penugasan).`,
+          category: 'Dukungan',
+          targetPath: ticketPath,
+          eventKey: `ticket-new:${id}:${stf.id}`,
+        });
+      }
     }
+
+    createNotificationIdempotent(db, {
+      userId: user.id,
+      title: `Tiket Kendala ${ticketNumber} Tercatat`,
+      message: `Laporan "${title.slice(0, 80)}" masuk antrean Pusat Kendala.`,
+      category: 'Dukungan',
+      targetPath: ticketPath,
+      eventKey: `ticket-created-self:${id}`,
+    });
 
     const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
     const reporterRow = db.prepare('SELECT email FROM users WHERE id = ?').get(user.id) as { email: string } | undefined;
@@ -1218,16 +1256,16 @@ export function registerAddendumRoutes(app: Express): void {
         role: user.roleLabel,
         provinsi: user.provinceName || 'Nasional',
         referenceCode: ticketNumber,
-        tautan: `${appUrl}/kendala`,
+        tautan: `${appUrl}${ticketPath}`,
         fallbackSubject: `[SATU DPBI] Laporan Kendala ${ticketNumber} Diterima`,
-        fallbackBody: `Yth. ${user.fullName},\n\nLaporan kendala Anda (${ticketNumber} — ${title}) telah diterima dan tercatat di Pusat Kendala SATU DPBI.\n\nPantau tindak lanjutnya melalui: ${appUrl}/kendala`,
+        fallbackBody: `Yth. ${user.fullName},\n\nLaporan kendala Anda (${ticketNumber} — ${title}) telah diterima dan tercatat di Pusat Kendala SATU DPBI.\n\nBuka ruang percakapan tiket melalui: ${appUrl}${ticketPath}`,
         actorId: user.id,
         actorName: user.fullName,
       });
     }
 
     writeAuditLog(db, user, 'CREATE_SUPPORT_TICKET', 'support_ticket', ticketNumber, 'berhasil', title.slice(0, 80));
-    writeActivityTimeline(db, 'Dukungan', `Tiket Kendala ${ticketNumber}`, `${user.fullName} melaporkan kendala pada ${pagePath}.`, user.fullName, user.provinceCode, user.batchId, '/kendala');
+    writeActivityTimeline(db, 'Dukungan', `Tiket Kendala ${ticketNumber}`, `${user.fullName} melaporkan kendala pada ${pagePath}.`, user.fullName, user.provinceCode, user.batchId, ticketPath);
     res.status(201).json({ ok: true, id, ticketNumber, status: initialStatus, assignedToName });
   });
 
@@ -1351,13 +1389,14 @@ export function registerAddendumRoutes(app: Express): void {
     }
 
     if (!isInternal) {
+      const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
       if (isStaffReply) {
         createNotificationIdempotent(db, {
           userId: String(ticket.user_id),
           title: `Balasan Tim pada Tiket ${String(ticket.ticket_number)}`,
           message: messageText ? messageText.slice(0, 140) : 'Tim dukungan melampirkan pembaruan bukti.',
           category: 'Dukungan',
-          targetPath: '/kendala',
+          targetPath: ticketPath,
           eventKey: `ticket-reply:${msgId}`,
         });
       } else if (ticket.assigned_to_id) {
@@ -1366,7 +1405,7 @@ export function registerAddendumRoutes(app: Express): void {
           title: `Pelapor Membalas Tiket ${String(ticket.ticket_number)}`,
           message: messageText ? messageText.slice(0, 140) : 'Pelapor mengunggah lampiran tambahan.',
           category: 'Dukungan',
-          targetPath: '/kendala',
+          targetPath: ticketPath,
           eventKey: `ticket-reply:${msgId}`,
         });
       }
@@ -1456,43 +1495,159 @@ export function registerAddendumRoutes(app: Express): void {
   app.post('/api/support-tickets/:id/request-close', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
-    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
-    if (!canManageAll) {
-      res.status(403).json({ error: 'Hanya pengelola dukungan yang dapat mengajukan penutupan tiket.' });
-      return;
-    }
     const id = String(req.params.id);
     const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     if (!ticket) {
       res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
       return;
     }
-    const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? '').trim();
-    if (note.length < 5) {
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    const isReporter = String(ticket.user_id) === user.id;
+    if (!canManageAll && !isReporter) {
+      res.status(403).json({ error: 'Anda tidak berwenang mengajukan penutupan untuk tiket ini.' });
+      return;
+    }
+    if (String(ticket.status) === 'ditutup') {
+      res.status(409).json({ error: 'Tiket ini sudah berstatus ditutup.' });
+      return;
+    }
+
+    const isStaffInitiated = canManageAll && !isReporter;
+    const rawNote = String(req.body?.resolutionNote ?? req.body?.reason ?? ticket.resolution_note ?? '').trim();
+    const note = isStaffInitiated
+      ? rawNote
+      : rawNote || 'Pelapor mengonfirmasi kendala telah teratasi dan mengajukan penutupan tiket.';
+    if (isStaffInitiated && note.length < 5) {
       res.status(422).json({ error: 'Catatan penyelesaian minimal 5 karakter wajib diisi sebelum mengajukan penutupan.' });
       return;
     }
+
+    const nextStatus = isStaffInitiated ? 'menunggu_informasi_pengguna' : 'menunggu_tindak_lanjut';
     const now = new Date().toISOString();
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+
     db.prepare(
       `UPDATE support_tickets SET
-         status = 'menunggu_informasi_pengguna',
+         status = ?,
          resolution_note = ?,
          close_requested_at = ?,
          close_requested_by = ?,
          updated_at = ?
        WHERE id = ?`
-    ).run(note, now, user.fullName, now, id);
+    ).run(nextStatus, note.slice(0, 1000), now, user.fullName, now, id);
 
-    createNotificationIdempotent(db, {
-      userId: String(ticket.user_id),
-      title: `Konfirmasi Penutupan Tiket ${String(ticket.ticket_number)}`,
-      message: `${user.fullName} menandai tiket siap ditutup. Mohon tinjau catatan solusi dan konfirmasi penutupan.`,
-      category: 'Dukungan',
-      targetPath: '/kendala',
-      eventKey: `ticket-req-close:${id}:${now}`,
-    });
+    db.prepare(
+      `INSERT INTO ticket_messages (
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      id,
+      user.id,
+      user.fullName,
+      ROLE_LABELS[user.role] ?? user.role,
+      isStaffInitiated ? 1 : 0,
+      `[Permintaan Penutupan Tiket] ${note.slice(0, 500)}`,
+      now
+    );
+
+    if (isStaffInitiated) {
+      createNotificationIdempotent(db, {
+        userId: String(ticket.user_id),
+        title: `Konfirmasi Penutupan Tiket ${String(ticket.ticket_number)}`,
+        message: `${user.fullName} menandai tiket siap ditutup. Mohon tinjau catatan solusi dan konfirmasi penutupan.`,
+        category: 'Dukungan',
+        targetPath: ticketPath,
+        eventKey: `ticket-req-close:${id}:${now}`,
+      });
+    } else {
+      const targetAdmins = ticket.assigned_to_id
+        ? [{ id: String(ticket.assigned_to_id) }]
+        : (db
+            .prepare("SELECT id FROM users WHERE account_status = 'aktif' AND role IN ('super_admin', 'sekretariat_nasional') AND id != ? LIMIT 4")
+            .all(user.id) as { id: string }[]);
+      for (const adm of targetAdmins) {
+        createNotificationIdempotent(db, {
+          userId: adm.id,
+          title: `Pelapor Meminta Penutupan Tiket ${String(ticket.ticket_number)}`,
+          message: `${user.fullName} mengajukan penutupan tiket. Silakan tinjau untuk menyetujui atau menolak dengan alasan.`,
+          category: 'Dukungan',
+          targetPath: ticketPath,
+          eventKey: `ticket-req-close:${id}:${adm.id}:${now}`,
+        });
+      }
+    }
+
     writeAuditLog(db, user, 'REQUEST_CLOSE_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', note.slice(0, 100));
-    res.json({ ok: true, status: 'menunggu_informasi_pengguna', closeRequestedAt: now, closeRequestedBy: user.fullName });
+    res.json({ ok: true, status: nextStatus, closeRequestedAt: now, closeRequestedBy: user.fullName });
+  });
+
+  app.post('/api/support-tickets/:id/reject-close', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const ticket = db.prepare('SELECT * FROM support_tickets WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    const isReporter = String(ticket.user_id) === user.id;
+    if (!canManageAll && !isReporter) {
+      res.status(403).json({ error: 'Anda tidak berwenang menolak permintaan penutupan tiket ini.' });
+      return;
+    }
+    if (!ticket.close_requested_at) {
+      res.status(409).json({ error: 'Tidak ada permintaan penutupan aktif pada tiket ini.' });
+      return;
+    }
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 5) {
+      res.status(422).json({ error: 'Alasan penolakan penutupan tiket minimal 5 karakter wajib diisi.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    db.prepare(
+      `UPDATE support_tickets SET
+         status = 'ditangani',
+         close_requested_at = NULL,
+         close_requested_by = NULL,
+         closed_reason = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(`Penutupan ditolak oleh ${user.fullName}: ${reason.slice(0, 400)}`, now, id);
+
+    db.prepare(
+      `INSERT INTO ticket_messages (
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      id,
+      user.id,
+      user.fullName,
+      ROLE_LABELS[user.role] ?? user.role,
+      canManageAll && !isReporter ? 1 : 0,
+      `[Penutupan Tiket Ditolak] ${reason.slice(0, 500)}`,
+      now
+    );
+
+    const notifyUserId = isReporter ? (ticket.assigned_to_id ? String(ticket.assigned_to_id) : null) : String(ticket.user_id);
+    if (notifyUserId && notifyUserId !== user.id) {
+      createNotificationIdempotent(db, {
+        userId: notifyUserId,
+        title: `Penutupan Tiket ${String(ticket.ticket_number)} Ditolak`,
+        message: `${user.fullName} menolak penutupan tiket: ${reason.slice(0, 120)}`,
+        category: 'Dukungan',
+        targetPath: ticketPath,
+        eventKey: `ticket-reject-close:${id}:${now}`,
+      });
+    }
+
+    writeAuditLog(db, user, 'REJECT_CLOSE_SUPPORT_TICKET', 'support_ticket', String(ticket.ticket_number), 'berhasil', reason.slice(0, 120));
+    res.json({ ok: true, status: 'ditangani', closedReason: reason });
   });
 
   app.post('/api/support-tickets/:id/approve-close', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -1505,23 +1660,52 @@ export function registerAddendumRoutes(app: Express): void {
       return;
     }
     const isReporter = String(ticket.user_id) === user.id;
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
     const isSeniorAdmin = ['super_admin', 'wakil_super_admin'].includes(user.role);
-    if (!isReporter && !isSeniorAdmin) {
-      res.status(403).json({ error: 'Penutupan tiket hanya dapat disetujui oleh pelapor atau Super Admin / Wakil Super Admin.' });
+    const reporterRequestedClose = Boolean(ticket.close_requested_at) && String(ticket.status) === 'menunggu_tindak_lanjut';
+    if (!isReporter && !isSeniorAdmin && !(canManageAll && reporterRequestedClose)) {
+      res.status(403).json({ error: 'Penutupan tiket hanya dapat disetujui oleh pelapor atau pengelola yang berwenang.' });
       return;
     }
-    const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? 'Kendala terkonfirmasi selesai oleh pelapor.').trim();
+    const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? 'Kendala terkonfirmasi selesai.').trim();
     const now = new Date().toISOString();
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
     db.prepare(
       `UPDATE support_tickets SET
          status = 'ditutup',
          resolution_note = ?,
          close_approved_at = ?,
          resolved_at = COALESCE(resolved_at, ?),
-         closed_reason = COALESCE(closed_reason, ?),
+         closed_reason = ?,
          updated_at = ?
        WHERE id = ?`
-    ).run(note, now, now, `Disetujui oleh ${user.fullName}`, now, id);
+    ).run(note, now, now, `Disetujui tutup oleh ${user.fullName}`, now, id);
+
+    db.prepare(
+      `INSERT INTO ticket_messages (
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      id,
+      user.id,
+      user.fullName,
+      ROLE_LABELS[user.role] ?? user.role,
+      canManageAll && !isReporter ? 1 : 0,
+      `[Tiket Resmi Ditutup] ${note.slice(0, 500)}`,
+      now
+    );
+
+    if (!isReporter) {
+      createNotificationIdempotent(db, {
+        userId: String(ticket.user_id),
+        title: `Tiket ${String(ticket.ticket_number)} Resmi Ditutup`,
+        message: `${user.fullName} menyetujui penutupan tiket Anda.`,
+        category: 'Dukungan',
+        targetPath: ticketPath,
+        eventKey: `ticket-approved-close:${id}:${now}`,
+      });
+    }
 
     const reporter = db.prepare('SELECT email, full_name, role, province_code FROM users WHERE id = ?').get(String(ticket.user_id)) as
       | { email: string; full_name: string; role: string; province_code: string | null }
@@ -1537,9 +1721,9 @@ export function registerAddendumRoutes(app: Express): void {
         provinsi: reporter.province_code ? PROVINCE_BY_CODE.get(reporter.province_code)?.name ?? 'Nasional' : 'Nasional',
         referenceCode: String(ticket.ticket_number),
         catatanPemeriksa: note,
-        tautan: `${appUrl}/kendala`,
+        tautan: `${appUrl}${ticketPath}`,
         fallbackSubject: `[SATU DPBI] Tiket Kendala ${String(ticket.ticket_number)} Resmi Ditutup`,
-        fallbackBody: `Yth. ${reporter.full_name},\n\nTiket kendala ${String(ticket.ticket_number)} telah resmi ditutup.\nCatatan Penyelesaian: ${note}`,
+        fallbackBody: `Yth. ${reporter.full_name},\n\nTiket kendala ${String(ticket.ticket_number)} telah resmi ditutup.\nCatatan Penyelesaian: ${note}\n\nLihat detail tiket: ${appUrl}${ticketPath}`,
         actorId: user.id,
         actorName: user.fullName,
       });
@@ -1565,6 +1749,7 @@ export function registerAddendumRoutes(app: Express): void {
     }
     const reason = String(req.body?.reason || '').trim();
     const now = new Date().toISOString();
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
     db.prepare(
       `UPDATE support_tickets SET
          status = 'ditangani',
@@ -1600,7 +1785,7 @@ export function registerAddendumRoutes(app: Express): void {
         title: `Tiket ${String(ticket.ticket_number)} Dibuka Kembali`,
         message: reason ? reason.slice(0, 140) : `${user.fullName} meminta peninjauan lanjutan.`,
         category: 'Dukungan',
-        targetPath: '/kendala',
+        targetPath: ticketPath,
         eventKey: `ticket-reopen:${id}:${now}`,
       });
     }
@@ -1696,17 +1881,16 @@ export function registerAddendumRoutes(app: Express): void {
       id
     );
 
+    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
     if (['selesai', 'ditutup', 'diproses', 'ditangani', 'menunggu_informasi_pengguna', 'ditolak'].includes(nextStatus)) {
-      db.prepare(
-        `INSERT OR IGNORE INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at)
-         VALUES (?, ?, ?, ?, 'dukungan', '/kendala', 0, ?)`
-      ).run(
-        crypto.randomUUID(),
-        String(ticket.user_id),
-        `Tiket ${String(ticket.ticket_number)} berstatus ${nextStatus.replace(/_/g, ' ')}`,
-        String(b.resolutionNote || ticket.title || 'Pembaruan penanganan tiket kendala Anda.'),
-        now
-      );
+      createNotificationIdempotent(db, {
+        userId: String(ticket.user_id),
+        title: `Tiket ${String(ticket.ticket_number)} berstatus ${nextStatus.replace(/_/g, ' ')}`,
+        message: String(b.resolutionNote || ticket.title || 'Pembaruan penanganan tiket kendala Anda.'),
+        category: 'Dukungan',
+        targetPath: ticketPath,
+        eventKey: `ticket-patch:${id}:${nextStatus}:${now}`,
+      });
     }
 
     if (nextStatus === 'selesai' || nextStatus === 'ditutup') {
@@ -1724,9 +1908,9 @@ export function registerAddendumRoutes(app: Express): void {
           provinsi: reporter.province_code ? PROVINCE_BY_CODE.get(reporter.province_code)?.name ?? 'Nasional' : 'Nasional',
           referenceCode: String(ticket.ticket_number),
           catatanPemeriksa: effectiveResolution,
-          tautan: `${appUrl}/kendala`,
+          tautan: `${appUrl}${ticketPath}`,
           fallbackSubject: `[SATU DPBI] Tiket Kendala ${String(ticket.ticket_number)} Selesai Ditangani`,
-          fallbackBody: `Yth. ${reporter.full_name},\n\nTiket kendala ${String(ticket.ticket_number)} telah diperbarui menjadi ${nextStatus}.\nCatatan Penyelesaian: ${effectiveResolution}\n\nLihat detailnya di ${appUrl}/kendala`,
+          fallbackBody: `Yth. ${reporter.full_name},\n\nTiket kendala ${String(ticket.ticket_number)} telah diperbarui menjadi ${nextStatus}.\nCatatan Penyelesaian: ${effectiveResolution}\n\nLihat detailnya di ${appUrl}${ticketPath}`,
           actorId: user.id,
           actorName: user.fullName,
         });

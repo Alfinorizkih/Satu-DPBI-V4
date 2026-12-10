@@ -1914,10 +1914,26 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     writeAuditLog(db, user, forceDownload ? 'DOWNLOAD_FILE' : 'PREVIEW_FILE', 'file', fileId, 'berhasil', String(row.original_name));
+    const mimeStr = String(row.mime_type || 'application/octet-stream').toLowerCase();
+    const origNameLower = String(row.original_name || '').toLowerCase();
+    const isUnsafeInline =
+      mimeStr === 'application/vnd.android.package-archive' ||
+      mimeStr === 'application/zip' ||
+      mimeStr === 'application/x-zip-compressed' ||
+      mimeStr === 'application/octet-stream' ||
+      mimeStr === 'application/x-msdownload' ||
+      mimeStr === 'text/html' ||
+      origNameLower.endsWith('.apk') ||
+      origNameLower.endsWith('.zip') ||
+      origNameLower.endsWith('.exe') ||
+      origNameLower.endsWith('.html') ||
+      origNameLower.endsWith('.htm');
+    const mustAttach = forceDownload || isUnsafeInline;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', String(row.mime_type));
     res.setHeader(
       'Content-Disposition',
-      `${forceDownload ? 'attachment' : 'inline'}; filename="${encodeURIComponent(String(row.original_name))}"`
+      `${mustAttach ? 'attachment' : 'inline'}; filename="${encodeURIComponent(String(row.original_name))}"`
     );
     res.sendFile(fullPath);
   };
@@ -3032,7 +3048,19 @@ export function registerCoreRoutes(app: Express): void {
           const sourceType = docItem.sourceType === 'drive' ? 'drive' : 'file';
           if (!docKey) continue;
           if (sourceType === 'file' && !docItem.fileId) continue;
-          if (sourceType === 'drive' && (!docItem.driveUrl || !docItem.driveAccessConfirmed)) continue;
+          let validatedDriveUrl: string | null = null;
+          if (sourceType === 'drive') {
+            if (!docItem.driveUrl || !docItem.driveAccessConfirmed) continue;
+            try {
+              const parsed = new URL(String(docItem.driveUrl).trim());
+              if (parsed.protocol !== 'https:' || !['drive.google.com', 'docs.google.com'].includes(parsed.hostname.toLowerCase())) {
+                continue;
+              }
+              validatedDriveUrl = parsed.toString();
+            } catch {
+              continue;
+            }
+          }
           db.prepare(
             `INSERT INTO personnel_documents (
               id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type, drive_url,
@@ -3048,8 +3076,8 @@ export function registerCoreRoutes(app: Express): void {
             sourceType === 'file' ? String(docItem.fileId) : null,
             sourceType === 'file' ? String(docItem.fileName || '') : null,
             sourceType === 'file' ? String(docItem.mimeType || '') : null,
-            sourceType === 'drive' ? String(docItem.driveUrl) : null,
-            sourceType === 'drive' ? (docItem.driveAccessConfirmed ? 1 : 0) : 0,
+            validatedDriveUrl,
+            sourceType === 'drive' && docItem.driveAccessConfirmed ? 1 : 0,
             user.fullName,
             now,
             now

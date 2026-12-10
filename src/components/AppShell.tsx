@@ -882,6 +882,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           role="alertdialog"
           aria-modal="true"
           aria-label="Peringatan Batas Waktu Tidak Aktif"
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') extendSession();
+          }}
         >
           <div className="max-w-md w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
             <div className="flex items-center gap-3">

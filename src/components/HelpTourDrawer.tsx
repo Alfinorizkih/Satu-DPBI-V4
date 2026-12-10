@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -23,6 +23,20 @@ export function ContextualHelpDrawer() {
     setTourOpen,
   } = useAuth();
 
+  useEffect(() => {
+    if (!helpDrawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [helpDrawerOpen, setHelpDrawerOpen]);
+
   if (!helpDrawerOpen) return null;
 
   const guide = resolvePageHelp(currentPath);
@@ -33,6 +47,9 @@ export function ContextualHelpDrawer() {
       role="dialog"
       aria-modal="true"
       aria-label="Bantuan Kontekstual Halaman"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setHelpDrawerOpen(false);
+      }}
     >
       <div className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col">
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
@@ -169,6 +186,20 @@ export function RoleTourModal() {
   const { user, tourOpen, setTourOpen, navigate, markTourCompleted, notify } = useAuth();
   const [stepIdx, setStepIdx] = useState(0);
 
+  useEffect(() => {
+    if (!tourOpen || !user) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTourOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tourOpen, user, setTourOpen]);
+
   if (!tourOpen || !user) return null;
 
   const tour = ROLE_TOURS[user.role] || ROLE_TOURS.duta;
@@ -188,6 +219,9 @@ export function RoleTourModal() {
       role="dialog"
       aria-modal="true"
       aria-label="Tur Interaktif Berdasarkan Peran"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setTourOpen(false);
+      }}
     >
       <div className="max-w-lg w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">

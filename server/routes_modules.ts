@@ -3312,10 +3312,6 @@ export function registerModuleRoutes(app: Express): void {
 
   app.post('/api/two-person-approvals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
-    if (!['super_admin', 'wakil_super_admin'].includes(user.role)) {
-      res.status(403).json({ error: 'Hanya Super Admin atau Wakil Super Admin yang dapat mengajukan permohonan aksi kritis.' });
-      return;
-    }
     const b = req.body ?? {};
     const validActions = new Set(['role_elevation', 'batch_closure', 'permanent_delete_personnel', 'backup_restore']);
     const actionType = String(b.actionType || '').trim();
@@ -3323,6 +3319,20 @@ export function registerModuleRoutes(app: Express): void {
     const targetId = String(b.targetId || '').trim();
     const targetLabel = String(b.targetLabel || targetId).trim();
     const reason = String(b.reason || '').trim();
+
+    const canRequestAction =
+      ['super_admin', 'wakil_super_admin'].includes(user.role) ||
+      (user.role === 'sekretariat_nasional' && actionType === 'batch_closure');
+    if (!canRequestAction) {
+      res.status(403).json({
+        error:
+          actionType === 'batch_closure'
+            ? 'Hanya Super Admin, Wakil Super Admin, atau Sekretariat Nasional yang dapat mengajukan penutupan angkatan.'
+            : 'Hanya Super Admin atau Wakil Super Admin yang dapat mengajukan permohonan aksi kritis ini.',
+      });
+      return;
+    }
+
     if (!validActions.has(actionType) || !targetType || !targetId || reason.length < 8) {
       res.status(422).json({ error: 'Jenis aksi kritis, objek target, dan alasan minimal 8 karakter wajib diisi.' });
       return;
@@ -3335,7 +3345,7 @@ export function registerModuleRoutes(app: Express): void {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu', ?)`
     ).run(id, actionType, targetType, targetId, targetLabel.slice(0, 160), JSON.stringify(b.payload || {}), reason.slice(0, 500), user.id, user.fullName, user.role, now);
 
-    // Notify co-approvers (super_admin, wakil_super_admin, penanggung_jawab except requester)
+    // Notify approvers (super_admin, wakil_super_admin, penanggung_jawab except requester)
     const reviewers = db
       .prepare("SELECT id FROM users WHERE account_status = 'aktif' AND role IN ('super_admin', 'wakil_super_admin', 'penanggung_jawab') AND id != ?")
       .all(user.id) as { id: string }[];
@@ -3379,6 +3389,10 @@ export function registerModuleRoutes(app: Express): void {
     const decisionNote = String(req.body?.decisionNote || '').trim();
     if (!['disetujui', 'ditolak'].includes(decision)) {
       res.status(422).json({ error: 'Keputusan harus berupa disetujui atau ditolak.' });
+      return;
+    }
+    if (decision === 'ditolak' && decisionNote.length < 5) {
+      res.status(422).json({ error: 'Alasan penolakan minimal 5 karakter wajib diisi saat menolak pengajuan.' });
       return;
     }
     const now = new Date().toISOString();
@@ -3425,6 +3439,15 @@ export function registerModuleRoutes(app: Express): void {
     db.prepare(
       `UPDATE two_person_approvals SET status = ?, approved_by_id = ?, approved_by_name = ?, decision_note = ?, decided_at = ? WHERE id = ?`
     ).run(decision, user.id, user.fullName, decisionNote || executionSummary || 'Diputuskan', now, id);
+
+    createNotificationIdempotent(db, {
+      userId: String(reqRow.requested_by_id),
+      title: `Pengajuan ${String(reqRow.target_label)} ${decision === 'disetujui' ? 'Disetujui' : 'Ditolak'}`,
+      message: `${user.fullName} memutuskan "${decision}" (${decisionNote || executionSummary || 'Diputuskan'}).`,
+      category: 'persetujuan',
+      targetPath: String(reqRow.action_type) === 'batch_closure' ? '/angkatan' : '/persetujuan',
+      eventKey: `tpa-decide:${id}:${decision}`,
+    });
 
     writeAuditLog(db, user, 'DECIDE_TWO_PERSON_APPROVAL', 'two_person_approval', id, 'berhasil', `${decision} — ${executionSummary || decisionNote}`);
     res.json({ ok: true, status: decision, executionSummary });

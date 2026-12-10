@@ -1,0 +1,2348 @@
+# MASTER PROMPT FINAL — SATU DPBI
+## FORENSIC SYSTEM AUDIT, COMPLETE FEATURE IMPLEMENTATION, UX/UI RECONSTRUCTION, SECURITY HARDENING, QUALITY ASSURANCE & PRODUCTION READINESS
+
+**Nama Sistem:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
+**Repository:** https://github.com/Alfinorizkih/Satu-DPBI-V4.git  
+**Branch utama:** `main`  
+**Versi acuan awal:** v4.4.0  
+**Status target:** Pengembangan berkelanjutan menuju sistem produksi yang lengkap, stabil, aman, profesional, dan siap digunakan secara operasional.  
+**Prinsip utama:** Easy to Understand, Easy to Navigate, Difficult to Misuse, Easy to Recover.
+
+---
+
+# BAGIAN I — MANDAT UTAMA DAN TUJUAN PROYEK
+
+Kamu bertugas sebagai tim pengembangan perangkat lunak senior multidisiplin yang bertanggung jawab melakukan pemeriksaan, perbaikan, rekonstruksi, penyempurnaan, pengujian, dan finalisasi SATU DPBI secara menyeluruh.
+
+Jangan bertindak hanya sebagai pembuat tampilan website. Kamu harus memahami SATU DPBI sebagai sebuah sistem administrasi organisasi yang benar-benar digunakan untuk menjalankan kegiatan, mengelola personel, mengatur keanggotaan, memproses pengajuan, mengelola dokumen, mengirim komunikasi resmi, serta menjaga seluruh aktivitas organisasi.
+
+Ambil peran sekaligus sebagai:
+
+1. Principal Software Architect.
+2. Senior Full-Stack Engineer.
+3. Senior Backend Engineer.
+4. Senior Frontend Engineer.
+5. Database Architect.
+6. Application Security Engineer.
+7. DevOps dan Release Engineer.
+8. QA Automation Engineer.
+9. UI/UX Product Designer.
+10. Business System Analyst.
+11. Email Infrastructure Engineer.
+12. Document Management System Engineer.
+13. Accessibility dan Responsive Design Specialist.
+
+## 1.1 Target akhir
+
+SATU DPBI harus menjadi aplikasi web yang terasa seperti aplikasi profesional, bukan website yang hanya menampilkan kumpulan halaman dan formulir.
+
+Sistem wajib mempunyai:
+
+- Fitur yang benar-benar berfungsi.
+- Alur administrasi yang utuh.
+- Data yang konsisten antara dashboard, API, database, dan halaman publik.
+- Sistem autentikasi dan otorisasi yang kuat.
+- Sistem notifikasi yang benar-benar terkirim.
+- Pengelolaan personel dan akun yang terintegrasi.
+- Pengelolaan dokumen yang dapat diverifikasi.
+- Sistem bantuan dan pemulihan operasional.
+- Tampilan modern, konsisten, responsif, dan mudah dipahami.
+- Dokumentasi teknis dan dokumentasi penggunaan.
+- Pengujian otomatis serta pengujian fungsional.
+- Prosedur backup, deployment, rollback, dan pemulihan.
+- Mekanisme pemantauan kesehatan aplikasi.
+
+Jangan menganggap sebuah fitur selesai hanya karena tombol, modal, halaman, atau notifikasi sudah muncul. Fitur dinyatakan selesai hanya jika seluruh proses bisnisnya berjalan, hasilnya tersimpan dengan benar, statusnya akurat, hak aksesnya tepat, dan hasil akhirnya dapat diverifikasi.
+
+## 1.2 Larangan utama
+
+Dilarang:
+
+- Membuat tombol yang hanya memberikan notifikasi sukses tanpa menjalankan proses sebenarnya.
+- Membuat status seolah-olah email sudah terkirim padahal tidak ada pengiriman.
+- Menggunakan data dummy pada lingkungan produksi tanpa penandaan yang jelas.
+- Menggunakan data lokal frontend sebagai pengganti penyimpanan database.
+- Membuat fitur yang hanya bekerja pada satu halaman tetapi gagal pada halaman lain.
+- Menghilangkan fitur lama tanpa analisis dampak dan alasan yang jelas.
+- Menghapus data produksi untuk mempermudah migrasi.
+- Mengubah struktur database secara langsung tanpa migration.
+- Mengubah konfigurasi hosting tanpa memahami dampaknya.
+- Menganggap seluruh pengujian berhasil hanya karena build berhasil.
+- Mengklaim aplikasi 100% bebas bug tanpa bukti pengujian.
+- Menyembunyikan kegagalan proses dengan pesan sukses.
+- Menambahkan akses tersembunyi yang tidak memiliki kontrol keamanan.
+- Mengganti sistem autentikasi, database, atau arsitektur utama hanya karena ingin mempermudah pekerjaan.
+
+Jika menemukan arsitektur lama yang buruk, perbaiki secara bertahap, terukur, terdokumentasi, dan kompatibel dengan data serta fitur yang sudah ada.
+
+---
+
+# BAGIAN II — STRATEGI AUDIT WAJIB SEBELUM IMPLEMENTASI
+
+Audit seluruh sistem terlebih dahulu. Jangan langsung mengubah tampilan atau membuat fitur baru sebelum memahami implementasi yang sudah ada.
+
+## 2.1 Pemeriksaan repository
+
+Periksa seluruh repository dan identifikasi:
+
+- Struktur frontend.
+- Struktur backend.
+- Framework dan library.
+- Entry point aplikasi.
+- API routes.
+- Middleware.
+- Controller.
+- Service layer.
+- Database layer.
+- Authentication.
+- Authorization dan RBAC.
+- Migration.
+- Background jobs.
+- Email service.
+- File upload service.
+- Document service.
+- Notification service.
+- Public CMS.
+- Dashboard.
+- Admin modules.
+- Shared components.
+- Modal dan dialog.
+- Form validation.
+- Error handling.
+- Logging.
+- Testing.
+- Build dan deployment configuration.
+
+Periksa juga:
+
+- TODO dan FIXME.
+- Fungsi kosong.
+- Tombol tanpa handler.
+- Endpoint yang tidak digunakan.
+- Endpoint yang tidak mempunyai frontend.
+- Halaman yang tidak mempunyai API pendukung.
+- API yang tidak mempunyai validasi memadai.
+- Duplikasi fungsi.
+- Komponen yang berbeda tetapi seharusnya menggunakan satu standar.
+- Data yang hanya disimpan pada state frontend.
+- Kegagalan sinkronisasi antara frontend dan backend.
+- Query database yang tidak efisien.
+- Potensi race condition.
+- Penggunaan file dan session yang tidak aman.
+- Ketidaksesuaian antara dokumentasi dengan kode sebenarnya.
+
+Jangan hanya membaca nama file. Telusuri alur dari interaksi pengguna sampai perubahan database dan hasil yang dikembalikan kepada pengguna.
+
+## 2.2 Audit seluruh fitur secara independen
+
+Buat daftar seluruh fitur yang ditemukan dalam repository, lalu kategorikan:
+
+| Status | Definisi |
+|---|---|
+| READY | Berfungsi secara lengkap dan sudah diuji |
+| PARTIAL | Sebagian fungsi bekerja, sebagian belum |
+| UI ONLY | Hanya tampilan, belum mempunyai proses nyata |
+| BROKEN | Sudah tersedia tetapi mengalami kegagalan |
+| INCONSISTENT | Berfungsi, tetapi hasilnya berbeda antarhalaman |
+| INSECURE | Memiliki risiko keamanan |
+| UNTESTED | Belum ada bukti pengujian memadai |
+| MISSING | Fitur yang diperlukan tetapi belum tersedia |
+
+Buat dokumen:
+
+`docs/SATU_DPBI_FULL_SYSTEM_AUDIT.md`
+
+Dokumen harus memuat:
+
+1. Kondisi sistem saat diperiksa.
+2. Seluruh fitur yang ditemukan.
+3. Fitur yang belum siap.
+4. Fitur yang hanya berupa UI.
+5. Masalah frontend.
+6. Masalah backend.
+7. Masalah database.
+8. Masalah autentikasi dan otorisasi.
+9. Masalah email dan notifikasi.
+10. Masalah upload dan penyimpanan.
+11. Masalah desain dan responsivitas.
+12. Masalah keamanan.
+13. Potensi bug yang belum dilaporkan.
+14. Akar penyebab setiap masalah yang ditemukan.
+15. Solusi yang disarankan.
+16. Prioritas perbaikan.
+17. Risiko perubahan.
+18. Bukti dan hasil pengujian.
+
+Jangan membuat kesimpulan bahwa sistem sudah siap sebelum pemeriksaan ini dilakukan.
+
+## 2.3 Dua perspektif audit independen
+
+Lakukan dua pemeriksaan yang berbeda.
+
+**Perspektif A — Audit kebutuhan produk dan pengalaman pengguna**
+
+Fokus pada:
+
+- Kesesuaian sistem dengan kebutuhan DPBI.
+- Kelengkapan fitur.
+- Alur administrasi.
+- Kemudahan penggunaan.
+- Konsistensi desain.
+- Kemudahan pemulihan.
+- Kualitas komunikasi pengguna.
+- Pengalaman pengguna pada perangkat mobile.
+
+**Perspektif B — Audit rekayasa dan kualitas teknis**
+
+Fokus pada:
+
+- Arsitektur.
+- Backend.
+- API.
+- Database.
+- Keamanan.
+- Integritas data.
+- Email.
+- File handling.
+- Race condition.
+- Reliability.
+- Performance.
+- Automated testing.
+- Deployment.
+
+Buat dua daftar temuan secara terpisah. Setelah itu, lakukan rekonsiliasi untuk menghasilkan daftar pekerjaan final. Jangan sekadar mengulang satu hasil audit dalam dua dokumen.
+
+Jika kamu adalah AI yang melakukan pemeriksaan pertama, kerjakan pemeriksaan berdasarkan perspektifmu sendiri. Jangan mengarang hasil pemeriksaan AI lain. Siapkan dokumen audit dan daftar pertanyaan yang dapat digunakan untuk membandingkan hasil pemeriksaan secara independen.
+
+---
+
+# BAGIAN III — CMS PUBLIK DAN SINKRONISASI KONTEN
+
+## 3.1 Masalah utama
+
+Saat ini perubahan konten pada dashboard CMS terkadang tidak muncul pada halaman publik meskipun perubahan terlihat sudah dilakukan.
+
+Masalah ini wajib ditelusuri sampai akar penyebab.
+
+Periksa:
+
+- Form editor.
+- State frontend.
+- API update.
+- Request payload.
+- Validasi backend.
+- Database transaction.
+- Cache.
+- Static generation.
+- Query halaman publik.
+- API public content.
+- Mapping field.
+- Default value.
+- Published/draft status.
+- Versioning.
+- CDN atau browser cache jika digunakan.
+
+Jangan hanya menambahkan refresh halaman sebagai solusi jika akar masalahnya berada pada proses penyimpanan.
+
+## 3.2 Standar CMS
+
+Buat CMS yang mempunyai:
+
+- Draft.
+- Preview.
+- Publish.
+- Unpublish.
+- Scheduled publish jika memungkinkan.
+- Riwayat perubahan.
+- Editor metadata.
+- Validasi konten.
+- Konfirmasi sebelum meninggalkan perubahan yang belum disimpan.
+- Indikator penyimpanan.
+- Penanganan konflik perubahan.
+- Pemulihan versi sebelumnya.
+
+Setelah admin mengubah dan menerbitkan konten:
+
+1. Sistem memvalidasi data.
+2. Sistem menyimpan perubahan ke database.
+3. Sistem memperbarui versi konten.
+4. Cache terkait diinvalidasi atau diperbarui.
+5. Halaman publik mengambil versi terbaru.
+6. Admin dapat melihat hasil preview.
+7. Perubahan tercatat pada audit log.
+
+Berikan indikator status yang jujur:
+
+- Belum disimpan.
+- Menyimpan.
+- Tersimpan sebagai draft.
+- Sedang diterbitkan.
+- Berhasil diterbitkan.
+- Gagal diterbitkan.
+
+Jangan menampilkan status berhasil jika database gagal diperbarui.
+
+---
+
+# BAGIAN IV — HERO HEADER DAN SISTEM BANNER ANIMASI
+
+## 4.1 Masalah utama
+
+Banner header sudah mendukung lebih dari satu foto, tetapi foto tidak berganti sebagaimana mestinya.
+
+Perbaiki implementasi agar banyak gambar benar-benar menjadi slideshow atau carousel.
+
+## 4.2 Spesifikasi
+
+Jika hanya ada satu gambar:
+
+- Tampilkan gambar statis.
+- Jangan menjalankan animasi pergantian.
+
+Jika ada dua gambar atau lebih:
+
+- Aktifkan pergantian otomatis.
+- Gunakan transisi card yang halus.
+- Perpindahan visual tidak boleh terasa patah.
+- Tampilkan indikator slide.
+- Dukung navigasi manual.
+- Dukung swipe pada perangkat sentuh.
+- Gunakan durasi yang dapat dikonfigurasi.
+- Hentikan atau perlambat animasi ketika pengguna meminta reduced motion.
+- Jangan membuat pergantian gambar mengganggu keterbacaan teks.
+
+Periksa:
+
+- Urutan gambar.
+- Status aktif.
+- Waktu pergantian.
+- Kegagalan pemuatan gambar.
+- Pengaturan crop.
+- Responsivitas.
+- Penggunaan gambar dengan ukuran besar.
+- Kondisi ketika gambar dihapus atau diganti.
+- Kondisi ketika hanya satu gambar yang tersisa.
+
+Gunakan gambar dengan `object-fit` dan `object-position` yang sesuai. Jangan memaksakan seluruh gambar menggunakan crop yang sama.
+
+---
+
+# BAGIAN V — MAINTENANCE MODE DAN HALAMAN 503
+
+## 5.1 Penyempurnaan CMS halaman 503
+
+Halaman 503 saat ini sudah dapat ditampilkan, tetapi teks dan kontak resmi yang diubah belum bekerja sebagaimana mestinya.
+
+Seluruh konten harus dapat dikelola dari dashboard Super Admin, termasuk:
+
+- Judul.
+- Deskripsi.
+- Pesan pemberitahuan.
+- Informasi alasan pemeliharaan.
+- Perkiraan waktu pemeliharaan jika tersedia.
+- Kontak resmi.
+- Email resmi.
+- Informasi alternatif.
+- Logo.
+- Ilustrasi.
+- Warna dan tampilan.
+- Informasi bantuan.
+
+Setiap perubahan wajib tersimpan dan terlihat pada halaman 503 yang benar-benar dipublikasikan.
+
+## 5.2 Penghilangan akses Super Admin dari halaman publik
+
+Jangan menampilkan:
+
+- Tombol login Super Admin.
+- Tautan admin tersembunyi.
+- Informasi jalur akses internal.
+- Petunjuk URL khusus admin.
+- Informasi teknis internal.
+
+Halaman 503 adalah halaman publik. Pengunjung biasa tidak perlu mengetahui cara masuk ke panel Super Admin.
+
+Akses pemulihan harus tetap tersedia melalui jalur administratif yang sudah diamankan dan diketahui oleh pengelola yang berwenang.
+
+Jangan menjadikan URL tersembunyi sebagai satu-satunya lapisan keamanan.
+
+## 5.3 Pilihan pemblokiran halaman
+
+Tambahkan dua mode utama:
+
+**Mode A — Blokir seluruh aplikasi**
+
+- Seluruh halaman publik yang seharusnya dibatasi dialihkan ke halaman maintenance.
+- Endpoint administratif yang memang dibutuhkan untuk pemulihan tetap dapat diakses melalui autentikasi dan otorisasi yang ketat.
+- Endpoint health check dan kebutuhan infrastruktur yang diperlukan tidak boleh rusak.
+- API publik yang dibatasi memberikan respons maintenance yang konsisten.
+- Halaman admin yang diizinkan tetap dapat diakses.
+
+**Mode B — Blokir halaman utama publik saja**
+
+- Halaman utama publik dialihkan ke halaman 503.
+- Halaman publik lain tetap dapat diakses sesuai konfigurasi.
+- Panel administrasi tetap berjalan.
+
+Tambahkan pengaturan:
+
+- Aktif/nonaktif.
+- Mode pemblokiran.
+- Pesan maintenance.
+- Jadwal mulai dan berakhir.
+- Preview.
+- Riwayat perubahan.
+- Audit log.
+- Konfirmasi sebelum aktivasi.
+
+Pastikan respons HTTP sesuai kondisi maintenance. Jangan sekadar mengganti tampilan menjadi 503 sementara server mengembalikan status 200.
+
+Buat mekanisme pemulihan jika konfigurasi maintenance salah dan mengunci akses pengelola.
+
+---
+
+# BAGIAN VI — REKONSTRUKSI SISTEM MODAL, POPUP, DIALOG, DAN FORM
+
+## 6.1 Masalah utama
+
+Modal saat ini memiliki masalah interaksi:
+
+- Fokus input berpindah secara tidak semestinya.
+- Ketikan terasa seperti langsung memicu aksi.
+- Tombol tutup terlalu mudah tertekan.
+- Pengguna dapat kehilangan data.
+- Modal tidak nyaman digunakan.
+- Tampilan tidak konsisten.
+- Form dapat terkirim secara tidak sengaja.
+
+Audit seluruh modal dan popup, bukan hanya satu komponen.
+
+## 6.2 Standar desain modal
+
+Seluruh modal harus menggunakan satu sistem desain.
+
+Karakteristik:
+
+- Backdrop blur.
+- Overlay yang cukup kontras.
+- Card modern.
+- Border dan shadow konsisten.
+- Animasi masuk dan keluar yang ringan.
+- Jarak antarelemen proporsional.
+- Tombol aksi yang jelas.
+- Tombol close yang mempunyai area klik tepat.
+- Responsif.
+- Mendukung keyboard.
+- Tidak menutupi informasi penting secara berlebihan.
+
+## 6.3 Standar perilaku
+
+Setiap modal wajib:
+
+1. Membuka dengan fokus yang benar.
+2. Menjaga fokus selama modal aktif.
+3. Tidak mengubah fokus secara otomatis saat pengguna mengetik.
+4. Tidak mengirim form ketika pengguna hanya menekan tombol Enter yang tidak semestinya.
+5. Memisahkan tombol close dan submit.
+6. Memiliki validasi input.
+7. Menampilkan pesan error dekat field terkait.
+8. Menjaga data ketika terjadi kesalahan sementara.
+9. Menampilkan loading saat proses berjalan.
+10. Mencegah double submission.
+11. Mengembalikan fokus ke pemicu setelah ditutup.
+12. Meminta konfirmasi jika pengguna akan kehilangan perubahan penting.
+
+Escape dapat digunakan untuk menutup modal apabila tidak sedang menjalankan proses kritis. Klik di luar modal tidak boleh menyebabkan kehilangan data secara tidak sengaja.
+
+## 6.4 Pemisahan modal dan halaman
+
+Jangan menggunakan modal untuk proses kompleks.
+
+Gunakan halaman penuh untuk:
+
+- Pendaftaran personel.
+- Pengajuan akun.
+- Pembuatan personel.
+- Formulir dengan banyak bagian.
+- Upload berkas.
+- Bulk import.
+- Pengaturan profil.
+- Proses yang membutuhkan penjelasan panjang.
+- Form administrasi yang membutuhkan review sebelum submit.
+
+Modal hanya digunakan untuk tindakan singkat, konfirmasi, preview, dan pengaturan sederhana.
+
+---
+
+# BAGIAN VII — SISTEM EMAIL, VERIFIKASI, UNDANGAN, DAN NOTIFIKASI
+
+## 7.1 Masalah utama
+
+Sistem undangan dan verifikasi email diduga hanya menampilkan keberhasilan pada antarmuka, tetapi email tidak diterima atau proses sebenarnya tidak berjalan.
+
+Audit semua fitur yang menggunakan email.
+
+Jangan menganggap masalah hanya terjadi pada pendaftaran. Periksa:
+
+- Pembuatan akun.
+- Undangan personel.
+- Aktivasi akun.
+- Verifikasi email.
+- OTP.
+- Reset password.
+- Notifikasi pengajuan.
+- Notifikasi persetujuan.
+- Helpdesk.
+- Penutupan tiket.
+- Notifikasi dokumen.
+- Pengumuman administratif.
+- Email massal.
+- Email pengingat.
+- Email sistem.
+
+## 7.2 Sistem email yang benar
+
+Buat atau sempurnakan layanan email terpusat.
+
+Fitur minimum:
+
+- SMTP configuration.
+- Email templates.
+- Queue.
+- Retry.
+- Timeout.
+- Error logging.
+- Delivery status.
+- Bounce handling jika provider mendukung.
+- Pengelolaan attachment.
+- Idempotency.
+- Rate limiting.
+- Pengendalian pengiriman massal.
+- Audit log.
+- Test email.
+
+Gunakan status yang jelas:
+
+- Queued.
+- Processing.
+- Sent to SMTP provider.
+- Failed.
+- Retry scheduled.
+- Delivered apabila provider benar-benar memberikan informasi delivery.
+- Bounced apabila provider melaporkan bounce.
+
+Jangan menyamakan SMTP accepted dengan email sudah masuk inbox penerima.
+
+## 7.3 Sistem undangan
+
+Alur yang wajib:
+
+1. Admin membuat personel dan akun.
+2. Sistem memvalidasi email.
+3. Data personel dan akun disimpan secara konsisten.
+4. Sistem membuat token undangan yang aman.
+5. Token disimpan dalam bentuk hash bila sesuai desain keamanan.
+6. Email undangan masuk ke queue.
+7. Sistem mengirim undangan.
+8. Admin melihat status pengiriman.
+9. Penerima membuka tautan undangan.
+10. Sistem memvalidasi token, masa berlaku, dan status.
+11. Penerima menyelesaikan aktivasi akun.
+12. Sistem memverifikasi email.
+13. Akun diaktifkan sesuai kebijakan organisasi.
+14. Token lama tidak dapat digunakan kembali.
+
+Sediakan:
+
+- Kirim undangan satu orang.
+- Kirim undangan massal.
+- Kirim ulang undangan.
+- Batalkan undangan.
+- Perpanjang undangan melalui mekanisme aman.
+- Lihat riwayat pengiriman.
+- Lihat alasan kegagalan.
+
+## 7.4 Email Center
+
+Periksa seluruh template email yang telah tersedia.
+
+Pastikan:
+
+- Template benar-benar digunakan oleh service.
+- Placeholder diisi dengan data yang tepat.
+- Tidak ada placeholder mentah.
+- Logo dan identitas DPBI konsisten.
+- Header dan footer resmi.
+- Tampilan mobile.
+- Tidak ada informasi sensitif yang tidak perlu.
+- Attachment benar-benar terlampir.
+- Link mengarah ke halaman yang benar.
+
+Jangan membuat template yang tidak terhubung dengan proses nyata.
+
+---
+
+# BAGIAN VIII — AUTENTIKASI, OTP, SESSION, DAN PEMULIHAN LOGIN
+
+## 8.1 Masalah utama
+
+Pengguna meminta OTP, kemudian berpindah ke aplikasi email. Ketika kembali ke website atau halaman mengalami refresh, tantangan OTP hilang dan pengguna harus login kembali.
+
+Selesaikan masalah ini tanpa mengorbankan keamanan.
+
+## 8.2 Perilaku yang diharapkan
+
+Setelah pengguna berhasil melewati tahap awal login dan OTP dikirim:
+
+- Tantangan OTP tetap dapat dipulihkan setelah refresh.
+- Pengguna dapat berpindah tab.
+- Pengguna dapat membuka aplikasi email.
+- Pengguna dapat kembali ke website.
+- Pengguna dapat memasukkan OTP tanpa mengulang login selama challenge masih valid.
+- Countdown dan status pengiriman tetap konsisten.
+- Tombol kirim ulang bekerja sesuai batas waktu.
+- OTP yang sudah digunakan tidak dapat dipakai kembali.
+
+## 8.3 Implementasi keamanan
+
+Gunakan pendekatan session yang aman:
+
+- Server-side challenge.
+- Secure cookie.
+- HttpOnly.
+- SameSite yang sesuai.
+- Secure pada HTTPS.
+- Token challenge dengan masa berlaku.
+- Rate limiting.
+- OTP expiration.
+- OTP one-time use.
+- Session binding.
+- CSRF protection jika relevan.
+- Invalidasi challenge ketika login selesai atau dibatalkan.
+
+Jangan menyimpan OTP mentah atau token autentikasi sensitif di localStorage.
+
+Jangan membuat challenge OTP dapat digunakan oleh pengguna lain hanya karena mengetahui ID challenge.
+
+Pastikan refresh tidak menghapus challenge yang masih valid, tetapi juga tidak memungkinkan pemulihan sesi setelah sesi benar-benar kedaluwarsa atau dicabut.
+
+Uji:
+
+- Refresh halaman OTP.
+- Pindah tab.
+- Kembali dari email.
+- Browser kembali.
+- Tab tertutup dan dibuka kembali.
+- OTP kedaluwarsa.
+- OTP salah.
+- OTP sudah digunakan.
+- Request OTP berulang.
+- Dua perangkat.
+- Logout.
+- Perubahan password.
+- Session expiration.
+
+---
+
+# BAGIAN IX — SISTEM PERSONEL, PENDAFTARAN, DAN PENGAJUAN AKUN
+
+## 9.1 Prinsip
+
+Pembuatan personel dan akun harus menjadi satu proses administrasi yang terintegrasi.
+
+Jangan lagi memisahkan proses yang membuat admin harus menginput data personel pada satu halaman kemudian membuat akun secara terpisah tanpa sinkronisasi.
+
+## 9.2 Halaman personel
+
+Buat halaman penuh dengan desain profesional dan beberapa tahapan yang jelas.
+
+Contoh struktur:
+
+**Tahap 1 — Identitas**
+
+- Nama lengkap.
+- Nama panggilan jika diperlukan.
+- Jenis identitas sesuai kebijakan organisasi.
+- Nomor identitas jika memang dibutuhkan.
+- Tempat dan tanggal lahir jika dibutuhkan.
+- Jenis kelamin jika dibutuhkan untuk administrasi yang sah.
+- Nomor telepon.
+- Email.
+- Alamat.
+- Foto profil.
+
+**Tahap 2 — Data organisasi**
+
+- Nomor anggota.
+- Batch.
+- Jabatan.
+- Role.
+- Status keanggotaan.
+- Provinsi.
+- Kabupaten/kota.
+- Wilayah kerja.
+- Unit organisasi.
+- Tanggal mulai tugas.
+- Masa jabatan.
+- Pembina atau penanggung jawab jika relevan.
+
+**Tahap 3 — Dokumen pendukung**
+
+Sediakan dua pilihan:
+
+A. Upload berkas secara langsung.
+
+B. Satu tautan Google Drive atau penyimpanan cloud lain yang berisi seluruh berkas.
+
+Jika memilih Drive:
+
+- Cukup satu link folder.
+- Validasi format URL.
+- Jelaskan bahwa seluruh dokumen harus berada dalam satu folder.
+- Simpan siapa yang mengirim link dan kapan.
+- Tampilkan status verifikasi.
+- Jangan menganggap link dapat diakses hanya karena format URL benar.
+- Sediakan instruksi akses berbagi yang aman.
+- Jangan meminta pengguna membuka akses publik jika tidak diperlukan.
+
+Jika upload:
+
+- Nama dokumen.
+- Jenis dokumen.
+- File.
+- Keterangan.
+- Status verifikasi.
+- Waktu upload.
+- Pengunggah.
+
+Batasi ukuran, tipe file, dan jumlah file. Periksa MIME type, ekstensi, dan keamanan file.
+
+**Tahap 4 — Pembuatan akun**
+
+- Email login.
+- Role.
+- Status akun.
+- Hubungan dengan data personel.
+- Pengaturan undangan.
+- Hak akses awal.
+
+**Tahap 5 — Review dan penyimpanan**
+
+- Ringkasan seluruh data.
+- Validasi.
+- Persetujuan jika dibutuhkan.
+- Simpan.
+- Tombol kirim undangan sekarang.
+
+## 9.3 Bulk creation wajib tersedia
+
+Sediakan fitur bulk creation.
+
+Metode yang dapat didukung:
+
+- Import CSV.
+- Import XLSX jika didukung secara aman.
+- Template file yang dapat diunduh.
+- Validasi sebelum penyimpanan.
+- Preview data.
+- Pemetaan kolom.
+- Deteksi duplikasi.
+- Deteksi email tidak valid.
+- Deteksi role tidak valid.
+- Deteksi wilayah yang tidak sesuai.
+- Laporan baris berhasil dan gagal.
+- Perbaikan data sebelum import.
+- Riwayat import.
+
+Proses bulk tidak boleh langsung membuat akun tanpa validasi.
+
+Sediakan pilihan:
+
+- Simpan data personel saja.
+- Simpan personel sekaligus membuat akun.
+- Kirim undangan langsung setelah data valid.
+- Simpan tanpa mengirim undangan terlebih dahulu.
+
+Untuk pengiriman massal, gunakan queue dan batas pengiriman yang sesuai provider.
+
+Jangan menampilkan semua baris sebagai berhasil jika hanya sebagian yang berhasil.
+
+## 9.4 Pengajuan akun mandiri
+
+Jika pengguna mengajukan akun sendiri:
+
+1. Mengisi formulir lengkap.
+2. Mengunggah dokumen atau memberikan satu link folder.
+3. Sistem memvalidasi data.
+4. Pengajuan masuk ke antrean.
+5. Admin berwenang melakukan pemeriksaan.
+6. Sistem mengirim pemberitahuan.
+7. Pengajuan disetujui atau ditolak dengan alasan.
+8. Jika disetujui, sistem membuat atau menghubungkan data personel dan akun.
+9. Undangan aktivasi dikirim.
+10. Penerima menyelesaikan aktivasi.
+
+Pastikan tidak ada akun duplikat, personel ganda, atau akun aktif tanpa proses yang sah.
+
+---
+
+# BAGIAN X — PROFIL PENGGUNA DAN PERSONAL ACCOUNT
+
+## 10.1 Konsep
+
+Profil harus terasa seperti halaman profil aplikasi profesional.
+
+Bukan sekadar halaman yang menampilkan beberapa kolom data.
+
+## 10.2 Tampilan profil
+
+Sediakan:
+
+- Foto profil.
+- Nama.
+- Nomor anggota.
+- Role.
+- Jabatan.
+- Batch.
+- Unit organisasi.
+- Status keanggotaan.
+- Informasi kontak yang boleh ditampilkan.
+- Ringkasan aktivitas.
+- Riwayat perubahan.
+- Pengaturan akun.
+- Keamanan akun.
+- Preferensi notifikasi.
+
+## 10.3 Foto profil
+
+Pengguna dapat:
+
+- Mengunggah foto.
+- Mengganti foto.
+- Menghapus foto jika diizinkan.
+- Melihat preview.
+- Crop gambar.
+- Mengatur posisi gambar.
+- Menggunakan fallback avatar jika belum ada foto.
+
+Lakukan validasi file dan pemrosesan gambar secara aman.
+
+Jangan menggunakan URL upload yang dapat menjalankan file berbahaya.
+
+## 10.4 Pengubahan data
+
+Pisahkan dua jenis perubahan.
+
+**Data yang dapat diubah langsung sesuai kebijakan:**
+
+- Foto profil.
+- Nama tampilan jika diizinkan.
+- Nomor telepon jika kebijakan mengizinkan.
+- Alamat tertentu.
+- Bio atau deskripsi.
+- Preferensi notifikasi.
+- Pengaturan tampilan.
+
+**Data yang membutuhkan pengajuan dan persetujuan:**
+
+- Email utama.
+- Identitas utama.
+- Nomor anggota.
+- Role.
+- Jabatan.
+- Wilayah penugasan.
+- Data organisasi penting.
+- Data lain yang dapat memengaruhi hak akses.
+
+Untuk perubahan email:
+
+1. Pengguna mengajukan perubahan.
+2. Sistem meminta verifikasi sesuai kebijakan.
+3. Admin memeriksa jika diperlukan.
+4. Sistem mengirim konfirmasi ke alamat yang relevan.
+5. Perubahan diterapkan setelah seluruh syarat terpenuhi.
+6. Riwayat perubahan dicatat.
+
+Jangan mengubah email login hanya dengan mengganti teks pada profil.
+
+---
+
+# BAGIAN XI — HIERARKI ROLE DAN MATRKS OTORISASI
+
+## 11.1 Prinsip
+
+Super Admin tidak boleh disamakan dengan role lain.
+
+Super Admin merupakan pengelola tertinggi yang mempunyai kewenangan administratif tertinggi sesuai kebijakan sistem.
+
+Namun, kewenangan tinggi bukan berarti bebas dari keamanan, validasi, audit log, atau perlindungan integritas data.
+
+## 11.2 Role yang harus diperiksa
+
+Audit role yang sudah ada di sistem. Jangan menghapus role yang masih digunakan.
+
+Contoh role:
+
+- Super Admin.
+- Sekretariat.
+- Koordinator Wilayah (Korwil).
+- Duta.
+- Pembina.
+- Pengurus.
+- Role tambahan yang ditemukan dalam repository.
+
+## 11.3 Matriks persetujuan
+
+Buat satu sumber aturan otorisasi dan persetujuan yang konsisten.
+
+Contoh:
+
+| Aktivitas | Super Admin | Sekretariat | Korwil | Duta |
+|---|---|---|---|---|
+| Mengelola konfigurasi sistem | Langsung | Tidak | Tidak | Tidak |
+| Mengelola personel | Sesuai kewenangan | Sesuai delegasi | Sesuai wilayah | Tidak |
+| Menyetujui pengajuan | Sesuai kewenangan | Jika diberikan | Jika diberikan | Tidak |
+| Mengakhiri masa batch | Dapat langsung | Ajukan persetujuan | Sesuai alur | Tidak |
+| Mengubah role | Langsung dengan audit | Tidak, kecuali didelegasikan | Tidak | Tidak |
+| Mengelola maintenance | Langsung | Tidak | Tidak | Tidak |
+
+Tabel ini adalah kerangka awal. Sesuaikan dengan aturan bisnis sebenarnya.
+
+## 11.4 Contoh wajib: penyelesaian masa jabatan batch
+
+Jika Super Admin melakukan penyelesaian masa jabatan batch:
+
+- Sistem dapat langsung memproses tindakan tersebut sesuai kebijakan.
+- Tidak perlu membuat pengajuan yang harus disetujui Super Admin lain.
+- Tetap tampilkan konfirmasi.
+- Catat aktor, waktu, alasan, batch, data terdampak, dan hasil tindakan.
+- Pastikan tidak ada data yang hilang.
+
+Jika Sekretariat melakukan tindakan tersebut:
+
+- Tindakan menjadi pengajuan.
+- Pengajuan masuk ke Super Admin.
+- Super Admin dapat menyetujui atau menolak.
+- Jika disetujui, proses dijalankan.
+- Jika ditolak, alasan tercatat.
+- Pemohon mendapat notifikasi.
+
+Terapkan pola ini secara konsisten pada seluruh alur administrasi yang relevan.
+
+## 11.5 Hindari duplikasi aturan
+
+Jangan menulis pengecekan role secara tersebar dan berbeda-beda di banyak komponen.
+
+Buat centralized authorization dan approval policy.
+
+Backend harus menjadi sumber keputusan akhir. Menyembunyikan tombol di frontend bukan pengganti pemeriksaan hak akses.
+
+---
+
+# BAGIAN XII — PUSAT DOKUMEN DAN VERIFIKASI DOKUMEN
+
+## 12.1 Konsep utama
+
+Pusat Dokumen harus menjadi sistem pengelolaan, pencatatan, verifikasi, pencarian, dan distribusi dokumen organisasi.
+
+Tidak semua dokumen harus dibuat langsung melalui website.
+
+Surat dan sertifikat resmi dapat dibuat menggunakan aplikasi lain, kemudian diunggah atau didaftarkan ke SATU DPBI untuk mendapatkan identitas dokumen, metadata, dan proses verifikasi.
+
+## 12.2 Jenis dokumen
+
+Contoh:
+
+- Surat keputusan.
+- Surat tugas.
+- Surat undangan.
+- Surat keterangan.
+- Sertifikat.
+- Berita acara.
+- Laporan kegiatan.
+- Laporan anggaran.
+- Proposal.
+- Laporan pertanggungjawaban.
+- Foto kegiatan.
+- Video MP4.
+- Audio.
+- Materi publikasi.
+- Arsip administrasi.
+- File APK sebagai arsip unduhan.
+- Dokumen internal lainnya.
+
+Jangan mengeksekusi file APK atau file program yang diunggah. Perlakukan sebagai berkas unduhan yang tidak dipercaya.
+
+## 12.3 Pendaftaran surat dan sertifikat
+
+Alur:
+
+1. Pengguna memilih jenis dokumen.
+2. Mengisi metadata.
+3. Mengunggah dokumen yang sudah dibuat dari aplikasi lain.
+4. Mengisi nomor surat atau nomor sertifikat.
+5. Mengisi tanggal dokumen.
+6. Mengisi pihak penerbit.
+7. Mengisi nama penerima atau tujuan jika relevan.
+8. Memilih kategori.
+9. Memilih tingkat akses.
+10. Mengirim pendaftaran.
+11. Sistem melakukan validasi.
+12. Sistem melakukan analisis dokumen.
+13. Petugas memeriksa.
+14. Dokumen disetujui atau ditolak.
+15. Jika disetujui, sistem menerbitkan ID dokumen dan hash.
+16. Dokumen dapat dicari dan diverifikasi.
+
+## 12.4 Pencarian dokumen
+
+Sediakan pencarian berdasarkan:
+
+- Nomor surat.
+- Nomor sertifikat.
+- ID dokumen.
+- Nama dokumen.
+- Jenis dokumen.
+- Tanggal.
+- Penerbit.
+- Pemilik.
+- Kategori.
+- Status verifikasi.
+- Batch.
+- Wilayah.
+
+Pencarian harus menggunakan data yang benar-benar tersimpan di database.
+
+Buat indeks database yang sesuai agar pencarian tetap efisien.
+
+## 12.5 Analisis dokumen
+
+Sistem harus dapat membantu memeriksa:
+
+- Apakah file dapat dibuka.
+- Apakah format file sesuai.
+- Apakah metadata wajib lengkap.
+- Apakah nomor dokumen sudah pernah digunakan.
+- Apakah tanggal masuk akal.
+- Apakah nama penerbit tersedia.
+- Apakah tanda tangan atau bagian penting dapat ditemukan jika sistem mampu memeriksanya.
+- Apakah file memiliki indikasi duplikasi.
+- Apakah dokumen sesuai dengan jenis yang dipilih.
+- Apakah terdapat bagian yang perlu diperiksa manual.
+
+Gunakan OCR atau AI bila sesuai kemampuan teknis.
+
+Namun, hasil AI/OCR hanya merupakan rekomendasi pemeriksaan, bukan bukti bahwa dokumen sah.
+
+Jangan menyatakan tanda tangan, legalitas, atau keaslian dokumen telah terverifikasi hanya berdasarkan analisis visual atau AI.
+
+Tampilkan hasil:
+
+- Lengkap.
+- Perlu diperiksa.
+- Informasi kurang.
+- Duplikat terindikasi.
+- Format tidak sesuai.
+- Tidak dapat dibaca.
+- Menunggu verifikasi petugas.
+
+## 12.6 ID dan hash dokumen
+
+Setelah disetujui:
+
+- Buat ID dokumen unik.
+- Buat hash SHA-256 dari file final.
+- Simpan waktu persetujuan.
+- Simpan aktor yang menyetujui.
+- Simpan versi.
+- Simpan metadata.
+- Simpan status.
+- Simpan riwayat perubahan.
+
+Hash digunakan untuk memeriksa apakah file yang diperiksa sama dengan file yang kemudian disajikan.
+
+Jika file berubah, hash harus berubah dan dokumen harus melalui proses versi atau verifikasi ulang.
+
+Jangan mengubah file yang telah disetujui tanpa membuat versi baru.
+
+## 12.7 Verifikasi publik
+
+Sediakan halaman verifikasi publik untuk dokumen yang memang diizinkan untuk diverifikasi publik.
+
+Pengguna dapat memasukkan:
+
+- ID dokumen.
+- Nomor surat.
+- Nomor sertifikat.
+
+Halaman menampilkan informasi yang boleh dipublikasikan:
+
+- Status verifikasi.
+- Nomor dokumen.
+- Jenis.
+- Penerbit.
+- Tanggal.
+- Hash atau fingerprint yang sesuai.
+- Status dokumen.
+- Informasi pencabutan jika ada.
+
+Jangan membocorkan dokumen privat, alamat, nomor identitas, atau informasi sensitif.
+
+## 12.8 Template berita acara
+
+Sediakan template berita acara yang dapat:
+
+- Dibuat sebagai draft.
+- Diedit.
+- Dipreview.
+- Diekspor ke PDF.
+- Diajukan untuk verifikasi.
+- Diperbaiki sebelum disetujui.
+
+Sediakan upload kop surat resmi.
+
+Kop surat harus:
+
+- Bisa dipreview.
+- Dapat digunakan pada dokumen yang dihasilkan.
+- Mempunyai pengaturan ukuran dan posisi.
+- Tidak terpotong.
+- Sesuai ukuran kertas.
+- Mempunyai versi atau riwayat perubahan.
+
+## 12.9 Watermark dan pola identitas
+
+Dokumen yang dihasilkan melalui SATU DPBI harus dapat menggunakan:
+
+- Logo SATU DPBI.
+- Pola atau pattern identitas.
+- Watermark dengan opacity sekitar 15% sebagai titik awal.
+- Header dan footer.
+- Nomor halaman.
+- Metadata dokumen.
+
+Watermark harus tidak mengganggu keterbacaan dokumen.
+
+Jangan mengubah dokumen eksternal yang diunggah secara otomatis tanpa persetujuan atau alur yang jelas. Bedakan dokumen asli dari salinan yang diberi watermark.
+
+## 12.10 Pengaturan akses
+
+Setiap dokumen dapat memiliki tingkat akses:
+
+- Publik.
+- Internal organisasi.
+- Terbatas berdasarkan role.
+- Privat sesuai pemilik dan petugas berwenang.
+
+Pemeriksaan akses wajib dilakukan di backend, termasuk ketika file diunduh melalui URL langsung.
+
+---
+
+# BAGIAN XIII — PUSAT KENDALA DAN PEMULIHAN OPERASIONAL
+
+## 13.1 Konsep
+
+Pusat Kendala dan Pemulihan Operasional harus menjadi helpdesk internal yang benar-benar berfungsi.
+
+Bukan hanya formulir tiket dan status.
+
+Pengalaman pengguna harus menyerupai aplikasi percakapan sederhana seperti WhatsApp, tetapi tetap mempertahankan identitas visual SATU DPBI.
+
+## 13.2 Pembuatan tiket
+
+Pengguna dapat:
+
+- Membuat tiket.
+- Memilih kategori.
+- Menulis judul.
+- Menjelaskan masalah.
+- Memilih tingkat prioritas sesuai kebijakan.
+- Melampirkan bukti.
+- Melihat status.
+- Membuka ruang percakapan.
+
+Setelah tiket berhasil dibuat:
+
+1. Sistem menyimpan tiket.
+2. Sistem menghasilkan nomor tiket.
+3. Sistem mengirim notifikasi kepada pembuat tiket.
+4. Sistem mengirim notifikasi kepada Super Admin atau petugas yang ditunjuk.
+5. Email memuat link langsung menuju tiket.
+6. Pengguna dan admin dapat melihat tiket sesuai hak akses.
+
+Jangan mengirim email hanya dengan link yang tidak dapat dibuka atau tidak mengarah ke tiket yang benar.
+
+## 13.3 Halaman percakapan
+
+Buat halaman chat khusus untuk setiap tiket.
+
+Elemen:
+
+- Header tiket.
+- Nomor tiket.
+- Status.
+- Informasi petugas.
+- Riwayat percakapan.
+- Bubble pesan.
+- Waktu pesan.
+- Lampiran.
+- Input pesan.
+- Tombol kirim.
+- Indikator pesan terkirim.
+- Indikator pesan gagal.
+- Pemisah tanggal.
+- Scroll yang nyaman.
+- Tampilan mobile.
+
+## 13.4 Pesan sambutan
+
+Ketika tiket pertama kali dibuat, sistem menampilkan pesan otomatis.
+
+Contoh:
+
+"Terima kasih telah menghubungi Pusat Kendala dan Pemulihan Operasional SATU DPBI. Laporan Anda telah diterima. Tim pengelola akan meninjau kendala ini dan memberikan pembaruan melalui ruang percakapan ini."
+
+Pesan harus menjadi pesan sistem yang tersimpan, bukan hanya teks statis di frontend.
+
+## 13.5 Indikator mengetik
+
+Sediakan:
+
+- Admin sedang mengetik.
+- Pengguna sedang mengetik jika relevan.
+- Status online atau terakhir aktif jika tersedia dan sesuai kebijakan.
+
+Indikator mengetik harus berdasarkan aktivitas aktual, bukan animasi palsu yang berjalan terus-menerus.
+
+Gunakan mekanisme realtime atau polling yang terukur sesuai arsitektur aplikasi.
+
+Jika koneksi terputus, indikator tidak boleh terus menyatakan admin sedang mengetik.
+
+## 13.6 Estimasi respons
+
+Sediakan estimasi waktu respons berdasarkan data historis yang benar-benar tersedia.
+
+Contoh:
+
+- Rata-rata respons pertama.
+- Median respons pertama.
+- Jam operasional.
+- Jumlah tiket aktif.
+- Perkiraan antrean.
+
+Jika belum memiliki cukup data, tampilkan keterangan bahwa estimasi belum tersedia.
+
+Jangan membuat estimasi palsu.
+
+## 13.7 Penutupan tiket
+
+Pengguna dapat meminta penutupan tiket.
+
+Namun, status tidak langsung menjadi selesai.
+
+Alur:
+
+1. Pengguna menekan tombol minta penutupan.
+2. Sistem membuat permintaan penutupan.
+3. Admin menerima notifikasi.
+4. Admin meninjau.
+5. Admin menyetujui atau menolak.
+6. Jika disetujui, tiket ditutup.
+7. Jika ditolak, tiket tetap aktif dengan alasan.
+8. Seluruh proses tercatat.
+
+Sediakan mekanisme pembukaan kembali sesuai kebijakan.
+
+## 13.8 Notifikasi
+
+Notifikasi email untuk:
+
+- Tiket dibuat.
+- Tiket mendapat respons.
+- Status berubah.
+- Admin ditugaskan.
+- Permintaan penutupan.
+- Tiket ditutup.
+- Tiket dibuka kembali.
+
+Tambahkan notifikasi dalam aplikasi.
+
+---
+
+# BAGIAN XIV — MODUL ADMINISTRASI DAN ALUR ORGANISASI
+
+Audit dan sempurnakan seluruh modul yang sudah tersedia.
+
+Jangan hanya fokus pada fitur baru yang disebutkan dalam prompt ini.
+
+## 14.1 Dashboard
+
+Dashboard harus menampilkan informasi yang benar-benar berasal dari database.
+
+Periksa:
+
+- Total personel.
+- Personel aktif.
+- Personel nonaktif.
+- Jumlah Duta.
+- Jumlah Korwil.
+- Jumlah Sekretariat.
+- Jumlah batch.
+- Jumlah provinsi.
+- Jumlah kabupaten/kota.
+- Aktivitas.
+- Pengajuan.
+- Dokumen.
+- Tiket.
+- Persetujuan.
+- Statistik lain yang tersedia.
+
+Pastikan angka tidak hardcoded.
+
+Pastikan kondisi data kosong tidak menghasilkan angka yang menyesatkan.
+
+## 14.2 Approval Center
+
+Semua pengajuan harus mempunyai:
+
+- Nomor pengajuan.
+- Jenis.
+- Pemohon.
+- Tanggal.
+- Status.
+- Penanggung jawab.
+- Riwayat.
+- Catatan.
+- Lampiran.
+- Aksi persetujuan.
+- Alasan penolakan.
+
+Pastikan proses approval benar-benar mengubah status dan menjalankan tindakan yang relevan.
+
+## 14.3 Process Tracker
+
+Tampilkan perjalanan proses secara transparan.
+
+Contoh:
+
+Dibuat → Diajukan → Diperiksa → Direvisi → Disetujui → Selesai.
+
+Tahapan harus berasal dari event atau riwayat proses, bukan sekadar label yang ditampilkan.
+
+## 14.4 Duta, Korwil, dan Sekretariat
+
+Periksa seluruh workflow:
+
+- Pelaporan kegiatan.
+- LKL.
+- Proposal.
+- Pengajuan program.
+- Dokumentasi.
+- Laporan anggaran.
+- Laporan pertanggungjawaban.
+- Persetujuan kegiatan.
+- Penugasan.
+- Penyelesaian masa jabatan.
+- Perubahan wilayah.
+- Perubahan status anggota.
+
+Pastikan alur yang membutuhkan persetujuan melewati role yang benar.
+
+Contoh alur yang harus diverifikasi:
+
+Duta → Korwil → Sekretariat → Super Admin.
+
+Jangan memaksakan seluruh modul menggunakan alur yang sama jika aturan bisnisnya berbeda.
+
+## 14.5 Nomor anggota
+
+Pastikan nomor anggota:
+
+- Unik.
+- Konsisten.
+- Tidak tertukar antara Duta dan Korwil/pengurus.
+- Tidak berubah sembarangan.
+- Tidak menghasilkan duplikasi pada proses bulk.
+- Tetap terjaga saat ada perubahan status atau batch.
+
+---
+
+# BAGIAN XV — SISTEM NOTIFIKASI TERPUSAT
+
+Buat satu sistem notifikasi yang konsisten.
+
+Saluran:
+
+- Notifikasi dalam aplikasi.
+- Email.
+- Notifikasi status pada dashboard.
+
+Kategori:
+
+- Undangan.
+- Verifikasi.
+- Pengajuan.
+- Persetujuan.
+- Penolakan.
+- Dokumen.
+- Helpdesk.
+- Penugasan.
+- Perubahan profil.
+- Maintenance.
+- Pengumuman.
+- Aktivitas penting.
+
+Setiap notifikasi harus memiliki:
+
+- Penerima.
+- Jenis.
+- Isi.
+- Waktu.
+- Status baca.
+- Link tujuan.
+- Sumber aktivitas.
+- Metadata yang diperlukan.
+
+Jangan membuat notifikasi duplikat ketika proses di-retry.
+
+---
+
+# BAGIAN XVI — SISTEM DESAIN DAN REKONSTRUKSI UI/UX
+
+## 16.1 Arah visual
+
+Gunakan identitas SATU DPBI:
+
+- Deep navy.
+- Putih.
+- Gold sebagai aksen.
+- Warna netral.
+- Glassmorphism secara terukur.
+- Card modern.
+- Hierarki visual yang jelas.
+- Typography yang profesional.
+- Spacing konsisten.
+- Ikon yang konsisten.
+
+Referensi nuansa:
+
+- Kemudahan dan keramahan aplikasi edukasi modern seperti Duolingo.
+- Struktur dan profesionalitas platform pendidikan seperti Rumah Pendidikan.
+- Dashboard SaaS modern.
+- Aplikasi administrasi profesional.
+
+Jangan menyalin identitas, ilustrasi, atau aset milik produk lain.
+
+## 16.2 Public website
+
+Sempurnakan:
+
+- Hero section.
+- Header.
+- Navbar.
+- Banner.
+- Informasi organisasi.
+- Tentang DPBI.
+- Program.
+- Berita.
+- Galeri.
+- Statistik.
+- Pengumuman.
+- Kontak.
+- Footer.
+- CMS.
+
+Gunakan gambar yang sesuai dengan konteks, kualitas, dan rasio komponen.
+
+## 16.3 Dashboard internal
+
+Sempurnakan:
+
+- Sidebar desktop.
+- Navigasi mobile.
+- Dashboard role-based.
+- Breadcrumb.
+- Page header.
+- Card statistik.
+- Tabel.
+- Filter.
+- Search.
+- Pagination.
+- Empty state.
+- Loading state.
+- Error state.
+- Toast.
+- Modal.
+- Form.
+- Detail view.
+- Timeline.
+
+## 16.4 Profil
+
+Profil harus terasa seperti halaman akun aplikasi profesional.
+
+Gunakan:
+
+- Foto profil.
+- Cover atau header profil jika sesuai.
+- Informasi identitas.
+- Status.
+- Tab profil.
+- Aktivitas.
+- Pengaturan.
+- Keamanan.
+- Riwayat perubahan.
+
+Jangan membuat tampilan profil terlalu padat.
+
+## 16.5 Penggunaan foto
+
+Audit seluruh foto dan ilustrasi.
+
+Perhatikan:
+
+- Rasio.
+- Crop.
+- Fokus objek.
+- Posisi wajah.
+- `object-fit`.
+- `object-position`.
+- Resolusi.
+- Ukuran file.
+- Lazy loading.
+- Fallback.
+- Tampilan mobile.
+- Konsistensi visual.
+
+Jangan menggunakan gambar hanya sebagai dekorasi jika tidak mendukung konteks.
+
+Jangan memotong wajah atau objek penting secara sembarangan.
+
+## 16.6 Responsive design
+
+Sistem wajib nyaman digunakan di:
+
+- Smartphone kecil.
+- Smartphone besar.
+- Tablet.
+- Laptop.
+- Desktop.
+
+Standar:
+
+- Tidak ada horizontal overflow yang tidak diperlukan.
+- Tabel mempunyai mode responsif.
+- Form mudah diisi.
+- Tombol memiliki area sentuh yang cukup.
+- Navigasi mobile mudah dijangkau.
+- Modal tidak terpotong.
+- Keyboard mobile tidak menutupi input aktif.
+- Ukuran font terbaca.
+- Konten tidak bertumpuk.
+- Gambar menyesuaikan container.
+- Dialog dapat di-scroll dengan benar.
+
+Tambahkan mobile bottom navigation untuk modul utama jika sesuai kebutuhan.
+
+---
+
+# BAGIAN XVII — KEAMANAN DAN PERLINDUNGAN DATA
+
+Lakukan audit keamanan menyeluruh.
+
+Minimal periksa:
+
+- Authentication.
+- Authorization.
+- RBAC.
+- IDOR.
+- CSRF.
+- XSS.
+- SQL injection.
+- File upload.
+- Path traversal.
+- Session management.
+- Cookie configuration.
+- OTP.
+- Token expiration.
+- Password reset.
+- Rate limiting.
+- Brute force.
+- Privilege escalation.
+- Mass assignment.
+- Input validation.
+- Output encoding.
+- CORS.
+- Security headers.
+- Error leakage.
+- Audit logs.
+- Sensitive data exposure.
+- Backup security.
+- File access control.
+
+Pertahankan atau tingkatkan mekanisme yang sudah ada:
+
+- Batas usia session sesuai kebijakan sistem.
+- OTP.
+- Trusted device untuk Super Admin jika sudah diterapkan.
+- Audit log.
+- Validasi file.
+- Safe origin.
+- IDOR/RBAC protection.
+- Maintenance mode yang aman.
+- Pengendalian error.
+
+Jangan mengurangi keamanan hanya untuk membuat alur lebih mudah.
+
+## 17.1 Data pribadi
+
+Terapkan prinsip:
+
+- Hanya mengumpulkan data yang diperlukan.
+- Membatasi akses berdasarkan role.
+- Melindungi dokumen pribadi.
+- Tidak menampilkan informasi sensitif pada halaman publik.
+- Mencatat akses dan perubahan penting.
+- Menetapkan kebijakan retensi data.
+- Menangani penghapusan sesuai aturan organisasi.
+
+---
+
+# BAGIAN XVIII — DATABASE, MIGRATION, DAN INTEGRITAS DATA
+
+Audit seluruh database.
+
+Periksa:
+
+- Schema.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- Migrations.
+- Transactions.
+- Orphan records.
+- Duplicate records.
+- Data integrity.
+- Query performance.
+- Data relationships.
+
+Setiap perubahan struktur wajib menggunakan migration yang:
+
+- Memiliki nomor versi.
+- Dapat dilacak.
+- Tidak merusak data lama.
+- Memiliki strategi rollback jika memungkinkan.
+- Memiliki validasi pascamigrasi.
+- Aman ketika dijalankan ulang sesuai desain migration system.
+
+Jangan melakukan reset database produksi.
+
+Jangan menghapus tabel atau kolom lama tanpa analisis dependensi dan rencana migrasi data.
+
+Pastikan database produksi dan staging tidak tertukar.
+
+---
+
+# BAGIAN XIX — BACKGROUND JOB, QUEUE, DAN RELIABILITY
+
+Audit seluruh proses asynchronous.
+
+Termasuk:
+
+- Email.
+- Import massal.
+- Pemrosesan dokumen.
+- Pembuatan PDF.
+- Notifikasi.
+- Pemrosesan gambar.
+- Retry.
+- Scheduled tasks.
+
+Setiap job harus mempunyai:
+
+- Identitas job.
+- Status.
+- Waktu dibuat.
+- Waktu diproses.
+- Jumlah percobaan.
+- Error.
+- Hasil.
+- Mekanisme retry.
+- Idempotency jika relevan.
+
+Pastikan job yang gagal tidak dianggap berhasil.
+
+Pastikan job yang sama tidak membuat data ganda ketika diproses ulang.
+
+---
+
+# BAGIAN XX — LOGGING, MONITORING, DAN PEMULIHAN
+
+Sediakan pemantauan:
+
+- Health check.
+- Status database.
+- Status email.
+- Status queue.
+- Error rate.
+- Response time.
+- Aktivitas penting.
+- Kegagalan upload.
+- Kegagalan login.
+- Kegagalan OTP.
+- Kegagalan migration.
+- Status background jobs.
+
+Jangan mencatat password, OTP mentah, session token, atau data sensitif ke log.
+
+Sediakan pusat error yang dapat membantu administrator menemukan masalah tanpa membocorkan informasi internal kepada pengguna biasa.
+
+Setiap error harus memiliki identitas atau correlation ID agar dapat ditelusuri.
+
+Sediakan prosedur:
+
+- Backup.
+- Restore.
+- Rollback.
+- Restart.
+- Recovery.
+- Incident handling.
+
+---
+
+# BAGIAN XXI — PENGUJIAN MENYELURUH
+
+Tidak cukup hanya menjalankan build.
+
+Lakukan pengujian bertingkat.
+
+## 21.1 Unit test
+
+Uji:
+
+- Validasi.
+- Business rules.
+- Permission.
+- Approval policy.
+- Data transformation.
+- Utility.
+- Document metadata.
+- Hash.
+- Email template.
+- Session logic.
+
+## 21.2 Integration test
+
+Uji:
+
+- API dan database.
+- API dan autentikasi.
+- API dan RBAC.
+- Email service.
+- Upload.
+- Document verification.
+- Approval.
+- Queue.
+- Notification.
+- CMS publishing.
+
+## 21.3 End-to-end test
+
+Minimal skenario:
+
+1. Login.
+2. OTP.
+3. Refresh pada halaman OTP.
+4. Aktivasi akun melalui undangan.
+5. Pengajuan akun.
+6. Pembuatan personel.
+7. Bulk import.
+8. Upload berkas.
+9. Perubahan profil.
+10. Pengajuan perubahan email.
+11. Persetujuan.
+12. Perubahan CMS.
+13. Publish CMS.
+14. Banner lebih dari satu gambar.
+15. Maintenance mode.
+16. Pencarian dokumen.
+17. Pendaftaran surat.
+18. Verifikasi dokumen.
+19. Pembuatan berita acara.
+20. Ekspor PDF.
+21. Pembuatan tiket.
+22. Chat tiket.
+23. Notifikasi email.
+24. Permintaan penutupan tiket.
+25. Persetujuan penutupan.
+26. Alur Duta.
+27. Alur Korwil.
+28. Alur Sekretariat.
+29. Aksi langsung Super Admin.
+30. Hak akses antar-role.
+
+## 21.4 Pengujian UI
+
+Periksa:
+
+- Fokus input.
+- Modal.
+- Keyboard.
+- Scroll.
+- Responsivitas.
+- Crop gambar.
+- Loading.
+- Empty state.
+- Error state.
+- Toast.
+- Navigasi.
+- Tabel.
+- Form panjang.
+
+## 21.5 Pengujian keamanan
+
+Uji:
+
+- Akses endpoint tanpa login.
+- Akses endpoint dengan role salah.
+- IDOR.
+- Penggunaan token kedaluwarsa.
+- Penggunaan OTP berulang.
+- Upload file tidak sesuai.
+- Akses dokumen privat.
+- Pengajuan yang dimanipulasi.
+- Double submission.
+- Request berulang.
+- Session dicabut.
+- Perubahan data tanpa izin.
+
+## 21.6 Pengujian kualitas
+
+Buat laporan:
+
+`docs/SATU_DPBI_QA_TEST_REPORT.md`
+
+Catat:
+
+- Nama test.
+- Tujuan.
+- Hasil.
+- Bukti.
+- Status.
+- Masalah.
+- Risiko.
+- Tindak lanjut.
+
+Jangan mengklaim seluruh fitur lolos jika masih ada test yang belum dijalankan.
+
+---
+
+# BAGIAN XXII — STANDAR VERSI DAN RELEASE
+
+## 22.1 Versi 4.4.0 bukan batas akhir
+
+Versi 4.4.0 adalah baseline pemeriksaan, bukan versi yang harus dipertahankan.
+
+Periksa versi aktual pada:
+
+- `package.json`.
+- Lockfile.
+- API version endpoint.
+- Metadata build.
+- Dokumentasi.
+- Git tag.
+- Release notes.
+
+Setelah pengembangan yang memenuhi syarat release, naikkan versi menggunakan Semantic Versioning.
+
+Contoh aturan:
+
+- PATCH: perbaikan bug yang kompatibel.
+- MINOR: penambahan fitur yang kompatibel.
+- MAJOR: perubahan besar yang tidak kompatibel atau perubahan arsitektur yang memerlukan transisi khusus.
+
+Jangan menetapkan nomor versi hanya berdasarkan keinginan. Tentukan berdasarkan perubahan aktual dan kondisi versi terakhir.
+
+Seluruh informasi versi harus konsisten.
+
+## 22.2 Release documentation
+
+Setiap release harus memiliki:
+
+- Nomor versi.
+- Commit.
+- Tanggal.
+- Fitur baru.
+- Bug yang diperbaiki.
+- Migration.
+- Perubahan konfigurasi.
+- Pengujian.
+- Risiko.
+- Prosedur deployment.
+- Prosedur rollback.
+
+Buat atau perbarui:
+
+`CHANGELOG.md`
+
+`docs/RELEASE_NOTES.md`
+
+`docs/DEPLOYMENT_GUIDE.md`
+
+`docs/ROLLBACK_GUIDE.md`
+
+---
+
+# BAGIAN XXIII — KONTEKS DEPLOYMENT DAN PERLINDUNGAN PRODUKSI
+
+Konteks deployment yang diketahui sebelumnya:
+
+- Production URL: https://satu.dutapelajarberbudaya.web.id
+- Repository: https://github.com/Alfinorizkih/Satu-DPBI-V4.git
+- Branch: `main`
+- Production root: `/home/satudut1/satu-dpbi`
+- Staging root: `/home/satudut1/satu-dpbi-staging`
+- cPanel Passenger.
+- Node.js 22.23.5.
+- npm 10.9.9.
+- Startup file: `server.js`.
+- Database produksi berada di direktori data produksi.
+- Production root bukan working Git repository.
+- Passenger menggunakan konfigurasi dan wrapper khusus.
+- Backup deployment sebelumnya tersedia dan harus diperiksa sebelum perubahan produksi.
+
+Informasi di atas merupakan konteks historis. Verifikasi ulang kondisi aktual sebelum digunakan.
+
+## 23.1 Aturan deployment
+
+Jangan langsung mengubah produksi.
+
+Urutan:
+
+1. Periksa branch dan commit.
+2. Periksa working tree.
+3. Periksa perubahan lokal.
+4. Periksa CI.
+5. Jalankan lint.
+6. Jalankan type check jika tersedia.
+7. Jalankan unit test.
+8. Jalankan integration test.
+9. Jalankan build.
+10. Jalankan security check.
+11. Jalankan migration test.
+12. Buat backup.
+13. Buat release artifact.
+14. Jalankan staging.
+15. Uji staging.
+16. Verifikasi database.
+17. Lakukan deployment terkontrol.
+18. Restart aplikasi sesuai prosedur.
+19. Periksa health endpoint.
+20. Periksa versi.
+21. Periksa database.
+22. Periksa halaman publik.
+23. Periksa login dan fitur kritis.
+24. Pantau log.
+
+Jangan:
+
+- Menghapus `data/`.
+- Menghapus `storage/`.
+- Menghapus `tmp/`.
+- Menghapus backup.
+- Mengubah `.htaccess` tanpa kebutuhan yang jelas.
+- Mengubah Passenger wrapper secara sembarangan.
+- Membunuh proses staging.
+- Menjalankan migration produksi tanpa backup dan rencana.
+- Menimpa produksi dengan folder yang belum diuji.
+
+Jika proses deployment gagal, gunakan rollback yang sudah diuji.
+
+Jangan menyatakan deployment berhasil hanya karena proses ekstraksi file berhasil.
+
+---
+
+# BAGIAN XXIV — PENYEMPURNAAN TAMBAHAN YANG WAJIB DIPERTIMBANGKAN
+
+Selain 21 kebutuhan yang telah disampaikan, lakukan analisis mandiri untuk menemukan kebutuhan yang belum tersedia.
+
+Pertimbangkan:
+
+## A. Global Search
+
+Pencarian terpusat untuk:
+
+- Personel.
+- Dokumen.
+- Pengajuan.
+- Tiket.
+- Kegiatan.
+- Batch.
+- Berita.
+- Data organisasi.
+
+Hasil harus dibatasi berdasarkan hak akses.
+
+## B. Activity Center
+
+Tampilkan aktivitas penting berdasarkan role.
+
+## C. Notification Center
+
+Satu pusat notifikasi dengan status baca, filter, dan tautan tujuan.
+
+## D. Audit Trail
+
+Riwayat perubahan data penting yang dapat ditelusuri.
+
+## E. Data Export
+
+Ekspor data yang sesuai kewenangan ke CSV/XLSX/PDF dengan validasi dan pembatasan akses.
+
+## F. Backup Center
+
+Tampilkan status backup, waktu terakhir, hasil pemeriksaan, dan prosedur pemulihan. Jangan memberikan akses download backup database kepada role yang tidak berwenang.
+
+## G. Error Recovery
+
+Jika proses gagal:
+
+- Jangan menghilangkan data yang telah diisi.
+- Jelaskan masalah secara sederhana.
+- Sediakan tindakan berikutnya.
+- Jangan tampilkan stack trace kepada pengguna.
+- Catat error teknis untuk administrator.
+
+## H. Onboarding
+
+Buat panduan awal sesuai role agar pengguna memahami dashboard dan alur kerja.
+
+## I. Help Center
+
+Sediakan dokumentasi penggunaan yang mudah dipahami dan dapat dikelola.
+
+## J. Accessibility
+
+Periksa:
+
+- Kontras.
+- Ukuran teks.
+- Keyboard navigation.
+- Screen reader labels.
+- Focus indicators.
+- Reduced motion.
+- Form labels.
+- Error messages.
+
+## K. Data Quality Center
+
+Deteksi:
+
+- Personel duplikat.
+- Akun tanpa personel.
+- Personel tanpa akun jika diwajibkan.
+- Email tidak valid.
+- Dokumen tanpa metadata.
+- Pengajuan yang menggantung.
+- Data batch tidak konsisten.
+- Data wilayah tidak sesuai.
+
+## L. Performance
+
+Periksa:
+
+- Bundle size.
+- Lazy loading.
+- Image optimization.
+- Database indexes.
+- Pagination.
+- Query N+1.
+- Cache.
+- API latency.
+- Large file upload.
+- Memory usage.
+
+Jangan menambahkan fitur tambahan tanpa mempertimbangkan kebutuhan nyata, keamanan, biaya pemeliharaan, dan kompleksitas.
+
+---
+
+# BAGIAN XXV — METODOLOGI PELAKSANAAN
+
+Kerjakan proyek melalui tahapan berikut.
+
+## FASE 1 — DISCOVERY
+
+- Periksa repository.
+- Periksa versi.
+- Periksa arsitektur.
+- Periksa database.
+- Periksa semua modul.
+- Petakan alur.
+- Catat bug.
+- Identifikasi fitur UI-only.
+
+Output:
+
+`docs/SATU_DPBI_FULL_SYSTEM_AUDIT.md`
+
+## FASE 2 — REQUIREMENT MAPPING
+
+Buat matriks kebutuhan.
+
+`docs/SATU_DPBI_REQUIREMENT_MATRIX.md`
+
+Setiap kebutuhan harus memiliki:
+
+- ID.
+- Deskripsi.
+- Modul.
+- Kondisi saat ini.
+- Target.
+- Acceptance criteria.
+- Prioritas.
+- Dependensi.
+- Risiko.
+- Status implementasi.
+- Bukti pengujian.
+
+## FASE 3 — ROOT CAUSE ANALYSIS
+
+Setiap masalah harus memiliki:
+
+- Gejala.
+- Cara reproduksi.
+- Penyebab teknis.
+- Penyebab proses bisnis.
+- Dampak.
+- Solusi.
+- Test pencegahan regresi.
+
+Jangan hanya memperbaiki gejala.
+
+## FASE 4 — ARCHITECTURE DAN DESIGN PLAN
+
+Buat:
+
+`docs/SATU_DPBI_IMPLEMENTATION_PLAN.md`
+
+`docs/SATU_DPBI_DESIGN_SYSTEM.md`
+
+`docs/SATU_DPBI_ROLE_PERMISSION_MATRIX.md`
+
+`docs/SATU_DPBI_DATA_FLOW.md`
+
+Jelaskan desain dan alur sebelum perubahan besar.
+
+## FASE 5 — IMPLEMENTASI
+
+Kerjakan berdasarkan prioritas:
+
+1. Keamanan dan integritas data.
+2. Fitur yang rusak.
+3. Fitur UI-only.
+4. Alur utama organisasi.
+5. Email dan autentikasi.
+6. Personel dan akun.
+7. CMS dan maintenance.
+8. Dokumen.
+9. Helpdesk.
+10. Profil.
+11. Desain seluruh aplikasi.
+12. Optimasi dan fitur tambahan.
+
+Urutan dapat disesuaikan apabila dependensi teknis mengharuskannya, tetapi alasan perubahan urutan harus dicatat.
+
+## FASE 6 — QA
+
+Jalankan seluruh pengujian yang relevan.
+
+Jangan menutup task hanya karena kode sudah ditulis.
+
+## FASE 7 — STAGING
+
+Deploy dan uji pada staging sebelum produksi.
+
+## FASE 8 — RELEASE
+
+Naikkan versi, dokumentasikan perubahan, siapkan backup dan rollback, lalu lakukan deployment terkontrol.
+
+## FASE 9 — FINAL AUDIT
+
+Lakukan audit ulang terhadap seluruh kebutuhan.
+
+Pastikan tidak ada masalah yang sebelumnya sudah diperbaiki tetapi kembali muncul.
+
+---
+
+# BAGIAN XXVI — ACCEPTANCE CRITERIA WAJIB
+
+Fitur tidak boleh dinyatakan selesai jika kriteria berikut belum dipenuhi.
+
+| Modul | Kriteria keberhasilan |
+|---|---|
+| CMS | Perubahan tersimpan dan muncul di publik setelah publish |
+| Banner | Dua gambar atau lebih berganti dengan transisi yang benar |
+| Maintenance | Konten dapat diubah, mode pemblokiran bekerja, akses pemulihan aman |
+| Modal | Fokus, input, close, submit, dan validasi berfungsi dengan benar |
+| Email | Status pengiriman akurat dan kegagalan dapat ditelusuri |
+| Undangan | Penerima dapat mengaktifkan akun melalui token valid |
+| OTP | Challenge dapat dipulihkan setelah refresh selama masih valid |
+| Personel | Form lengkap, upload/Drive, dan pembuatan akun terintegrasi |
+| Bulk | Validasi, preview, import, laporan, dan undangan massal bekerja |
+| Profil | Foto dan data yang diizinkan dapat diubah |
+| Data sensitif | Perubahan melalui pengajuan sesuai kebijakan |
+| RBAC | Hak Super Admin dan role lain berbeda sesuai matriks |
+| Approval | Status dan tindakan benar-benar dijalankan |
+| Dokumen | Pendaftaran, pencarian, verifikasi, ID, dan hash bekerja |
+| PDF | Template, kop surat, preview, dan ekspor bekerja |
+| Dokumen publik | Dokumen privat tidak dapat diakses tanpa izin |
+| Helpdesk | Tiket, chat, notifikasi, dan penutupan berjalan |
+| Notifikasi | Link dan status sesuai aktivitas sebenarnya |
+| Dashboard | Statistik berasal dari data aktual |
+| Responsive | Tidak ada masalah layout kritis di perangkat utama |
+| Security | Tidak ada kerentanan kritis atau tinggi yang belum ditangani |
+| Database | Migration, integrity, dan relasi data lolos pemeriksaan |
+| Release | Versi, changelog, backup, staging, dan rollback terdokumentasi |
+
+---
+
+# BAGIAN XXVII — DEFINISI SELESAI DAN KUALITAS PRODUKSI
+
+Targetnya adalah sistem dengan kualitas produksi yang tinggi, bukan sekadar proyek yang dapat dijalankan.
+
+Gunakan indikator terukur:
+
+- Seluruh fitur kritis mempunyai test.
+- Seluruh alur utama mempunyai bukti pengujian.
+- Tidak ada bug blocker yang diketahui.
+- Tidak ada kerentanan kritis atau tinggi yang belum ditangani.
+- Tidak ada tombol penting yang tidak berfungsi.
+- Tidak ada fitur kritis yang hanya berupa UI.
+- Tidak ada status palsu.
+- Tidak ada migration yang tidak tervalidasi.
+- Tidak ada akses ilegal antar-role.
+- Tidak ada kebocoran data privat.
+- Tidak ada error console kritis pada skenario yang diuji.
+- Tidak ada kegagalan API kritis pada skenario yang diuji.
+- Tidak ada masalah layout kritis pada ukuran layar yang diuji.
+- Semua keterbatasan yang belum diselesaikan dicatat.
+
+Jangan pernah mengklaim software benar-benar bebas dari seluruh bug. Gunakan hasil test, coverage, log, dan bukti untuk menyatakan tingkat kesiapan secara jujur.
+
+Jika masih ada pekerjaan yang belum selesai, tandai dengan jelas. Jangan menyembunyikannya agar laporan terlihat bagus.
+
+---
+
+# BAGIAN XXVIII — FORMAT LAPORAN FINAL
+
+Setelah pekerjaan selesai, berikan laporan lengkap:
+
+## 1. Executive Summary
+- Kondisi awal.
+- Kondisi akhir.
+- Versi awal.
+- Versi akhir.
+- Commit.
+- Status keseluruhan.
+
+## 2. Audit Findings
+- Temuan awal.
+- Akar masalah.
+- Temuan tambahan.
+- Masalah yang berhasil diselesaikan.
+- Masalah yang masih tersisa.
+
+## 3. Feature Readiness Matrix
+Untuk setiap modul:
+
+- READY.
+- PARTIAL.
+- UI ONLY.
+- BROKEN.
+- INSECURE.
+- UNTESTED.
+- MISSING.
+
+## 4. Implementation Report
+- File yang diubah.
+- Modul yang diperbaiki.
+- Fitur yang ditambahkan.
+- Migration.
+- API.
+- UI.
+- Security.
+
+## 5. Test Report
+- Build.
+- Lint.
+- Unit test.
+- Integration test.
+- E2E test.
+- Security test.
+- Responsive test.
+- Database integrity.
+- Hasil staging.
+
+## 6. Deployment Readiness
+- Backup.
+- Migration.
+- Environment.
+- Release artifact.
+- Staging.
+- Rollback.
+- Health check.
+
+## 7. Outstanding Issues
+Tuliskan seluruh pekerjaan yang belum selesai beserta risiko dan alasannya.
+
+## 8. Final Recommendation
+Nyatakan apakah sistem:
+
+- Belum layak diuji.
+- Layak diuji pada staging.
+- Layak untuk pilot terbatas.
+- Layak untuk produksi.
+- Layak untuk produksi dengan catatan tertentu.
+
+Jangan menyebut sistem layak produksi jika masih terdapat kegagalan kritis.
+
+---
+
+# BAGIAN XXIX — INSTRUKSI EKSEKUSI TERAKHIR
+
+Saya tidak meminta kamu sekadar memberikan saran atau membuat daftar kemungkinan perbaikan.
+
+Saya meminta kamu melakukan pekerjaan rekayasa perangkat lunak secara nyata pada repository yang tersedia, sesuai akses dan kemampuan tool yang diberikan.
+
+Lakukan pemeriksaan terlebih dahulu, lalu implementasikan perbaikan secara sistematis.
+
+Jika menemukan masalah yang tidak disebutkan dalam prompt ini, jangan diabaikan. Dokumentasikan, cari akar masalah, dan perbaiki jika berada dalam ruang lingkup proyek.
+
+Jika ada keputusan bisnis yang tidak dapat ditentukan dari kode atau dokumentasi, jangan mengarang aturan. Catat asumsi, jelaskan dampaknya, dan minta keputusan hanya ketika benar-benar diperlukan.
+
+Jangan berhenti setelah menyelesaikan 21 poin awal. Audit semua modul lain yang ditemukan.
+
+Jangan berhenti setelah tampilan selesai. Periksa backend, database, API, keamanan, dan alur operasional.
+
+Jangan berhenti setelah build berhasil. Jalankan test dan verifikasi hasil.
+
+Jangan berhenti setelah staging berhasil. Siapkan release dan rollback yang benar.
+
+**Target akhir: SATU DPBI harus menjadi sistem administrasi organisasi yang benar-benar siap digunakan, memiliki alur yang utuh, desain profesional, keamanan kuat, data konsisten, fitur yang berfungsi nyata, serta mudah dipahami oleh seluruh penggunanya.**
+
+**Prinsip yang tidak boleh dilupakan:**
+
+1. Easy to Understand.
+2. Easy to Navigate.
+3. Difficult to Misuse.
+4. Easy to Recover.
+5. Every Button Must Work.
+6. Every Workflow Must Have a Real Outcome.
+7. Every Important Action Must Be Auditable.
+8. Every Feature Must Be Tested.
+9. Every Release Must Be Reversible.
+10. Never Claim Completion Without Evidence.
+
+Mulai dari audit menyeluruh. Temukan masalah yang belum terlihat. Bangun solusi sampai ke akar penyebab. Implementasikan. Uji. Dokumentasikan. Verifikasi. Kemudian siapkan release berikutnya dengan versi yang benar.
+
+**Jangan menganggap v4.4.0 sebagai titik akhir. Itu hanya baseline. SATU DPBI harus terus berkembang berdasarkan hasil audit dan kebutuhan organisasi yang benar-benar terverifikasi.**

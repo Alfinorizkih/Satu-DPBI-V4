@@ -83,10 +83,19 @@ export function A4PrintModal({
     } else {
       document.body.classList.remove('a4-printing-active');
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (open && e.key === 'Escape') {
+        onClose();
+      }
+    };
+    if (open) {
+      window.addEventListener('keydown', onKeyDown);
+    }
     return () => {
       document.body.classList.remove('a4-printing-active');
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, onClose]);
 
   if (!open || !config) return null;
 
@@ -98,6 +107,9 @@ export function A4PrintModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Pratinjau Cetak A4 ${config.title}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       {/* Print orientation style override */}
       <style>

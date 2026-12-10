@@ -883,7 +883,7 @@ test('v4.4.0 Redesign: Hyphen slug lookup, Cache-Control no-store, PDF FlateDeco
 
   const adminReadiness = await requestRaw('/api/system/launch-readiness', { cookie: superCookie });
   assert.equal(adminReadiness.status, 200, adminReadiness.text);
-  assert.equal(adminReadiness.json?.version, '4.4.0');
+  assert.equal(adminReadiness.json?.version, '4.5.0');
   assert.equal(adminReadiness.json?.goNoGo, 'BERSYARAT');
   const checks = adminReadiness.json?.checks as Array<{ id: string; result: string; auditStatus?: string }>;
   assert.ok(Array.isArray(checks) && checks.length >= 12);
