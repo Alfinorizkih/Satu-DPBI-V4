@@ -4,6 +4,24 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.5.1] — Security Dependency Patch & Compatibility Hardening
+
+**Tanggal Rilis:** 10 Desember 2026
+**Branch:** `release/v4.5.1`
+**Upgrade:** `4.5.0` → `4.5.1` (Patch release)
+
+### Penguatan Keamanan Dependensi
+- **Pembaruan dependensi transitif:** Menetapkan `glob` versi `14.0.6`, `unzipper` versi `0.12.5`, dan `uuid` versi `11.1.1` melalui npm overrides tanpa menurunkan versi ExcelJS.
+- **Audit dependensi:** `npm audit` menghasilkan 0 vulnerabilities setelah pembaruan lockfile.
+- **Validasi kompatibilitas:** Menambahkan regression test untuk `glob.sync`, `archiver-utils`, serta proses tulis-baca XLSX menggunakan ExcelJS.
+
+### Konsistensi Versi & Pengujian
+- Menyelaraskan versi aplikasi menjadi `4.5.1` pada metadata paket, backend, frontend, footer publik, dan endpoint informasi sistem.
+- Memperbarui ekspektasi versi pada pengujian API dan launch-readiness.
+- **Hasil validasi:** TypeScript lint lulus, 78/78 tes otomatis lulus, production build berhasil, dan audit dependensi menunjukkan 0 vulnerabilities.
+
+---
+
 ## [4.5.0] — Keamanan Penyajian Berkas, Alur Mutual-Close Helpdesk, Mode Folder Google Drive, RBAC Penutupan Batch & Konsistensi Aksesibilitas Overlay
 
 **Tanggal Rilis:** 10 Desember 2026  
