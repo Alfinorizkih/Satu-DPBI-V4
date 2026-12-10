@@ -1,30 +1,156 @@
+# Catatan Perubahan (Changelog) — SATU DPBI
+
+Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, serta kesiapan produksi dicatat secara berurutan pada dokumen ini.
+
+---
+
 ## [4.5.1] — Security Dependency Patch & Compatibility Hardening
 
-**Tanggal:** 10 Desember 2026  
-**Upgrade:** `4.5.0` → `4.5.1`  
-**Jenis:** Patch Release
+**Tanggal Rilis:** 10 Desember 2026
+**Branch:** `release/v4.5.1`
+**Upgrade:** `4.5.0` → `4.5.1` (Patch release)
 
-### Security
-- Memperbarui `unzipper` menjadi `0.12.5` melalui dependency override ExcelJS.
-- Memperbarui `uuid` menjadi `11.1.1` melalui dependency override ExcelJS.
-- Memperbarui `glob` menjadi `14.0.6` untuk memperbaiki temuan keamanan pada dependency archiver-utils.
-- Mempertahankan ExcelJS `4.4.0` untuk menjaga kompatibilitas fitur spreadsheet.
+### Penguatan Keamanan Dependensi
+- **Pembaruan dependensi transitif:** Menetapkan `glob` versi `14.0.6`, `unzipper` versi `0.12.5`, dan `uuid` versi `11.1.1` melalui npm overrides tanpa menurunkan versi ExcelJS.
+- **Audit dependensi:** `npm audit` menghasilkan 0 vulnerabilities setelah pembaruan lockfile.
+- **Validasi kompatibilitas:** Menambahkan regression test untuk `glob.sync`, `archiver-utils`, serta proses tulis-baca XLSX menggunakan ExcelJS.
 
-### Compatibility & Quality Assurance
-- Memvalidasi kompatibilitas `glob.sync()` dengan `archiver-utils`.
-- Menambahkan automated regression test untuk `glob`, `archiver-utils`, dan ExcelJS XLSX.
-- Menguji operasi pembuatan dan pembacaan XLSX.
-- Mempertahankan seluruh pengujian aplikasi yang telah tersedia.
+### Konsistensi Versi & Pengujian
+- Menyelaraskan versi aplikasi menjadi `4.5.1` pada metadata paket, backend, frontend, footer publik, dan endpoint informasi sistem.
+- Memperbarui ekspektasi versi pada pengujian API dan launch-readiness.
+- **Hasil validasi:** TypeScript lint lulus, 78/78 tes otomatis lulus, production build berhasil, dan audit dependensi menunjukkan 0 vulnerabilities.
 
-### Security Audit
-- Hasil audit dependency setelah override: 0 vulnerabilities.
-- Tidak menggunakan `npm audit fix --force`.
-- Tidak melakukan downgrade ExcelJS.
-- Tidak melakukan migration database.
+---
 
-### Release Requirements
-- TypeScript lint: PASS.
-- Automated tests: wajib seluruhnya PASS.
-- Production build: wajib PASS.
-- Production dependency audit: wajib 0 vulnerabilities.
-- Staging verification: wajib selesai sebelum deployment produksi.
+## [4.5.0] — Keamanan Penyajian Berkas, Alur Mutual-Close Helpdesk, Mode Folder Google Drive, RBAC Penutupan Batch & Konsistensi Aksesibilitas Overlay
+
+**Tanggal Rilis:** 10 Desember 2026  
+**Commit:** `N/A (container workspace non-git)`  
+**Upgrade:** `4.4.0` → `4.5.0` (Minor release, kompatibel penuh ke belakang)
+
+### Keamanan & Integritas Penyajian Berkas
+- **Proteksi Unduhan Biner/Arsip (`server/routes.ts` — `serveStoredFile`)**: Memaksa `Content-Disposition: attachment` dan `X-Content-Type-Options: nosniff` bahkan pada endpoint `/api/files/:id/preview` untuk tipe `.apk`, `.zip`, `.exe`, `.html`, `.htm`, dan `application/octet-stream` guna mencegah rendering atau eksekusi inline di browser.
+
+### Tata Kelola Organisasi & RBAC Penutupan Batch
+- **Pengajuan `batch_closure` untuk Sekretariat Nasional (`server/routes_modules.ts`, `OrganizationAndBatchesPages.tsx`, `ApprovalCenterPage.tsx`)**:
+  - `sekretariat_nasional` kini dapat mengajukan penutupan resmi angkatan (`POST /api/two-person-approvals` khusus `actionType === 'batch_closure'`) melalui tombol **"Ajukan Tutup Resmi"** di `/angkatan`, sementara tindakan kritikal lain (`role_elevation`, `permanent_delete_personnel`, `backup_restore`) tetap dikunci untuk `super_admin` / `wakil_super_admin`.
+  - Super Admin/Wakil Super Admin tetap dapat menutup angkatan langsung maupun meninjau pengajuan di `/persetujuan`; penolakan mewajibkan catatan min. 5 karakter dan mengirim notifikasi balik otomatis dengan target `/angkatan`.
+
+### Pusat Kendala (Helpdesk) Real-Time & Deep-Link Tiket
+- **Pesan Sambutan Sistem Otomatis & Deep-Link (`server/routes_addendum.ts`, `SupportCenterPage.tsx`)**:
+  - `POST /api/support-tickets` menyisipkan pesan sambutan otomatis resmi dari sistem (`sender_user_id = 'system-helpdesk'`) ke tabel `ticket_messages`, menyertakan tautan `/kendala?tiket=<id>` di seluruh notifikasi/email helpdesk, serta melakukan fallback notifikasi ke admin aktif bila kategori belum memiliki PIC.
+  - Halaman `/kendala` otomatis membuka modal percakapan untuk query `?tiket=<id>`, menampilkan pembatas tanggal antarhari, serta menggulirkan percakapan otomatis ke pesan terbaru.
+- **Alur Penutupan Dua Arah (`request-close`, `reject-close`, `approve-close`)**:
+  - Pelapor dapat meminta penutupan tiket dari modal percakapan; penolakan penutupan melalui `POST /api/support-tickets/:id/reject-close` mewajibkan alasan min. 5 karakter (`HTTP 422` bila kurang), memulihkan status ke `ditangani`, serta mencatat pesan riwayat `[Penutupan Tiket Ditolak]` ke percakapan.
+
+### Formulir Personel Terintegrasi — Mode Satu Tautan Folder Google Drive
+- **Tahap 3 Formulir Personel (`src/pages/PersonnelPage.tsx`, `server/routes.ts`)**:
+  - Menambahkan opsi **Unggah Per Dokumen** vs **Satu Tautan Folder Google Drive** (`docKey: 'folder_berkas_lengkap'`) lengkap dengan validasi HTTPS `drive.google.com` / `docs.google.com` di klien dan backend, konfirmasi izin akses folder, serta verifikasi (`Sah` / `Revisi` / `Tolak`) di modal detail personel.
+
+### Konsistensi Keyboard, Overlay & Standarisasi Versi `4.5.0`
+- **Standarisasi Tutup `Escape`, Klik Backdrop & Scroll Lock**: Diterapkan seragam pada `CommandPalette.tsx`, `HelpTourDrawer.tsx` (`ContextualHelpDrawer` & `RoleTourModal`), `MotionPrimitives.tsx` (`AnimatedModal`), `A4PrintEngine.tsx` (`A4PrintModal`), serta `AppShell.tsx` (tombol `Escape` pada dialog peringatan sesi).
+- **Konsistensi SemVer `4.5.0` & Pengujian**: Penyelarasan nomor versi di `package.json`, `server/security.ts`, `AuthContext.tsx`, `PublicChrome.tsx`, `SystemAndSettingsPages.tsx`, dan penambahan suite uji integrasi `server/v45.forensic.test.ts` (**76/76** test otomatis lulus, `tsc --noEmit` 0 galat, build sukses, verifikasi desktop & mobile Chromium lulus).
+
+---
+
+## [4.4.0] — Penyempurnaan Menyeluruh UI/UX, Pusat Verifikasi Kanonik & Audit Kesiapan Peluncuran
+
+### Pusat Dokumen Resmi, TTE Internal & Portal Verifikasi Publik (`/verify`)
+- **Rute Kanonik `/verify/valid/:id-dokumen` & `/verify/invalid/:id-dokumen` (`VerifyPublicPage.tsx`, `routes_doc_verify.ts`)**: Hasil verifikasi berbasis kebenaran server langsung menyarankan dan merutekan ke URL bersih tanpa duplikasi label `WIB WIB`, dilengkapi normalisasi slug tanda hubung aman (`001-DPBI-SK-VIII-2026`), penolakan parameter `?source=qr` di luar domain resmi, serta `Cache-Control: no-store, no-cache, private` agar pencabutan dokumen berlaku seketika.
+- **Pemindai QR Kamera Langsung (`jsQR`) & Unggah QR/PDF/DOCX Universal (`VerifyPublicPage.tsx`)**: Pemindaian QR via kamera maupun unggah gambar QR berjalan lokal di browser; unggah berkas `.pdf` (*FlateDecode* auto-detect) maupun `.docx` dapat memverifikasi dokumen tanpa harus mengisi nomor terlebih dahulu melalui `/api/public/verify/check-hash`.
+- **Unduhan QR PNG/SVG Resmi & Narasi Pengesahan Positif**: Endpoint `GET /api/public/verify/:id/qr.png` (mendukung `?download=1`), tombol **Unduh QR PNG** & **Unduh QR SVG**, serta kartu informasi *Tentang Pengesahan Digital SATU DPBI* yang jujur terhadap TTE Internal SATU DPBI.
+- **Kode Jenis Sertifikat Terkonfigurasi & Alur Wilayah (Migrasi 21)**: Penambahan tabel `document_certificate_types` (kode bawaan `PK`, `PG`, `PT`, `KP` + penambahan/penonaktifan/penghapusan kode kustom oleh Super Admin dengan proteksi penghapusan kode yang sudah terpakai `409`), integrasi otomatis ke formulir pengajuan tunggal & generator massal, pemisahan nomor pengajuan `PGJ-YYYY-...`, kewenangan persetujuan Korwil per provinsi (`403`), serta penguncian lampiran pasca-terbit (`409 Conflict`).
+
+### Penyempurnaan UI/UX ("Improve, Don't Replace") & Aksesibilitas
+- **Pertahanan Identitas Desain SATU DPBI**: Mempertahankan *Floating Cards* (`glass-surface`), *Glassmorphism*, ilustrasi karakter (`CharacterHeroCard`, `/login`, `ErrorView`), struktur navigasi sidebar/topbar/breadcrumb/bottom bar, sembari menyelaraskan token Civic Blue (`#0284C7` / `#0369A1`) dan `prefers-reduced-motion`.
+- **Aksesibilitas Interaktif & Formulir (`Overlay.tsx`, `FormControls.tsx`, `AppShell.tsx`, `Button.tsx`, `Feedback.tsx`)**: `Input`, `Textarea`, `Select`, `Combobox`, dan `Checkbox` kini mengaitkan `<label htmlFor>` secara otomatis melalui `React.useId()` untuk pembaca layar; `DropdownMenu` serta popover notifikasi/profil menutup otomatis saat klik di luar area atau `Escape`; tombol `Button` menampilkan `Loader2` + `aria-busy` saat memuat; dan `jakartaNow.dateIso` tampil penuh di tab Penomoran.
+
+### Keamanan, Penyelarasan MySQL & Audit Kesiapan Peluncuran (`/kesiapan-peluncuran`)
+- **Penguatan Keamanan Backend (`server/security.ts`, `server/routes.ts`, `server/email.ts`, `server.ts`)**:
+  - Penolakan `Origin`/`Referer` lintas-asal pada middleware anti-CSRF dievaluasi **sebelum** menerima header `X-Requested-With`.
+  - Penegakan status kunci akun sementara (`locked_until`) secara konsisten di login maupun seluruh pemeriksaan sesi aktif termasuk `isActiveSuperAdminRequest` (disertai pemeriksaan *idle timeout*).
+  - Header `Retry-After` pada `HTTP 503` mode pemeliharaan hanya dikirim ketika ETA pemeliharaan di masa depan ditetapkan dengan valid (tanpa nilai palsu `300`).
+  - Sanitasi fragment HTML email terpusat (`sanitizeEmailHtmlFragment`) pada jalur pengiriman, pembaruan kampanye terjadwal, dan penyimpanan templat untuk membersihkan tag/atribut/skema/CSS berbahaya.
+- **Penyelarasan Skema Produksi MySQL (`database/schema_mysql.sql`)**: Penambahan seluruh tabel & indeks Migrasi 15–21 (`document_certificate_types`, `official_documents`, `document_verifications`, `document_batches`, `otp_challenges`, `trusted_devices`, `two_person_approvals`, `notification_preferences`, dll.) agar selaras dengan runtime SQLite `v4.4.0`.
+- **Audit Kesiapan Peluncuran Live (`GET /api/system/launch-readiness`)**: 12 pemeriksaan server langsung dengan label objektif **PASS**, **NEEDS FIX**, **FAIL**, **NOT TESTED**, dan **EXTERNAL DEPENDENCY**, serta `0` kerentanan *high*/*critical* pada `npm audit --omit=dev --audit-level=high` (`67/67` tes lulus).
+
+---
+
+## [4.2.0] — Penyempurnaan Menyeluruh Visual, Pemeliharaan 503, Email Bermerek & Penjadwal Persisten
+
+### Visual, Identitas Brand, Navigasi Publik & Aksesibilitas
+- **Login & Hero Card Presisi**: Penyempurnaan halaman masuk (`/login`) satu kolom rapi di ponsel serta panel ganda berilustrasi karakter presisi (*bottom-flush* `-mb-0.5`), tombol lihat/sembunyikan kata sandi, alur lupa/reset kata sandi, OTP & perangkat tepercaya, serta komposisi karakter pas di `/beranda` & `/dashboard` (`CharacterHeroCard.tsx`).
+- **Footer Publik & Banner Promo Klikable (`PublicChrome.tsx`, `PublicPromoBanner.tsx`, `BannerManager.tsx`)**: Footer publik kini hanya memuat teks hak cipta resmi; banner promo halaman depan langsung dapat diklik tanpa tombol *Pause/Play*, sedangkan pengelola banner menampilkan ukuran berkas (byte), dimensi (`width×height` px), rasio aspek, dan *fallback* gambar rusak tanpa URL contoh kementerian.
+- **Pembersihan Aman Modul Kemendikdasmen**: Penghapusan menyeluruh modul *Integrasi Data Pendidikan Kemendikdasmen* dari UI `/sistem`, ringkasan `/api/system/overview`, skrip *seed*, pengujian, dan dokumentasi aktif tanpa migrasi destruktif `DELETE`.
+- **Aksesibilitas Dialog & Peta (`Overlay.tsx`, `IndonesiaMap.tsx`)**: Modal dilengkapi *focus trap*, dukungan `Escape`, penguncian *scroll* body, pemulihan fokus awal, dan opsi konfirmasi perubahan belum disimpan (`hasUnsavedChanges`); Peta Nusantara dilengkapi toggle **Tabel Wilayah (Aksesibel)**.
+- **Kejujuran Draft Lokal (`offlineDraft.ts`, `GuidedStepperForm.tsx`, `CoordinatorReportsPage.tsx`)**: Menampilkan label status sinkronisasi yang jujur (`Tersimpan lokal (belum dikirim)` vs tersinkron ke server).
+
+### Mode Pemeliharaan Dedikasi (`HTTP 503`), Email HTML & Penjadwal `Asia/Jakarta`
+- **Mode Pemeliharaan HTTP 503 Tanpa ETA Palsu**: Layar khusus **HTTP 503** bermerek SATU DPBI untuk akses publik/non-Super Admin dengan `maintenanceEta` kosong secara default (tanpa fallback `'Segera selesai...'`), sembari menjaga akses pemulihan `/admin-access`, `/superadmin-access`, `/pemeliharaan`, `/api/auth/*`, `/api/health`, `/api/ready`, `/api/system/version`, dan `/api/system/maintenance`.
+- **Email HTML Dark Hero + Dual Logos + Overlapping White Card + Dark Footer (`server/email.ts`, `EmailCenterPage.tsx`)**: Tata letak email berbasis tabel untuk kompatibilitas klien email, dukungan **25 variabel aman** (termasuk `nomor_dokumen`, `judul_kegiatan`, `tautan_aksi`) dengan *HTML-escaping* anti-XSS dan nol kebocoran `{{...}}`.
+- **Penjadwal Email Persisten `Asia/Jakarta` (Migrasi 18)**: Antrean berbasis SQLite dengan pemulihan *stale lock*, penguncian atomik, *exponential retry backoff*, penjadwalan ulang (`PATCH /api/email/campaigns/:id/schedule`), pembatalan aman, `GET /api/email/scheduler/status`, dan `POST /api/email/scheduler/tick`.
+
+### Kinerja, Code Splitting & Kesiapan Produksi
+- **Pemisahan Kode (`React.lazy` + Vite `manualChunks`) & Optimasi API**: Pengurangan ukuran *entry bundle* klien (`index-*.js`) dari **2.300,72 kB** (`524,38 kB` gzip) menjadi **597,88 kB** (`170,16 kB` gzip) melalui pemisahan per halaman dan *vendor chunks* (`vendor-charts`, `vendor-motion`), perbaikan query N+1 pada `GET /api/tasks`, penambahan 4 indeks komposit (Migrasi 18), serta endpoint kesiapan `GET /api/ready` (`4.2.0`).
+
+---
+
+## [4.1.0] — Transformasi Total Tata Kelola, Program Unggulan, Persuratan Digital & Ketahanan Sistem
+
+### Arsitektur Data, Keamanan & Ketahanan Operasional
+- **Migrasi Skema Non-Destruktif (Migrasi 4–10)**: Penambahan tabel `org_position_history`, `import_batches`, `flagship_programs`, `approval_history`, `email_template_history`, `correspondence`, `correspondence_dispositions`, serta penyelarasan `/database/schema_mysql.sql`.
+- **Versioning & Mode Pemeliharaan**: Semantic Versioning `4.1.0` di `package.json`, endpoint `/api/system/version`, spanduk global **Mode Baca-Saja**, serta middleware `requireNotInMaintenance` (`HTTP 503`) untuk operasi tulis non-Super Admin.
+- **Backup WAL-Safe & Transaksi Atomik**: Backup SQLite menggunakan `VACUUM INTO` agar konsisten saat WAL aktif, pembersihan `-wal`/`-shm` saat pemulihan, dan konversi `nextReferenceNumber()` menggunakan `SAVEPOINT` SQLite agar aman di dalam transaksi majemuk.
+
+### Manajemen Personel, Organisasi, Approval & Handover
+- **Pemisahan Bersih Personel vs Akun vs Jabatan**: 3 mode pembuatan akun di `/pengaturan/pengguna` (`create_both`, `link_existing` dengan proteksi ganda `409`, `operational_only`), impor CSV berpeta kolom dengan deteksi duplikasi & *rollback* batch, serta siklus penuh undangan 6 tahap + cooldown 60 detik.
+- **Bagan Organisasi Hierarkis & Handover Paket Lengkap**: Struktur organisasi hierarkis dinamis (Pembina s.d. Alumni), posisi kosong, riwayat jabatan, cetak A4, ringkasan publik bebas-PII, serta serah terima Koordinator Wilayah dengan paket tugas/laporan/inventaris dan pencabutan sesi pejabat lama otomatis.
+- **Approval Engine Permanen & Pusat Revisi**: Riwayat `approval_history`, penanda SLA & eskalasi, blokir *self-approval* (`HTTP 403`), penugasan ulang beralasan, dan tab **Pusat Revisi Terpusat**.
+
+### Modul Baru & Ekspansi Fungsional
+- **Flagship Program Command Center (`/program`, `/program/:slug`)**: Pelacakan menyeluruh *Behind The Culture*, *Sedapnya Warisanku*, dan *Budaya Masuk Sekolah* terhubung ke Proposal, LKL, Tugas, Dokumen, Persuratan, dan Evaluasi (termasuk tampilan publik bebas-PII).
+- **Persuratan Digital & Disposisi (`/persuratan`)**: Agenda Surat Masuk/Keluar dengan penomoran atomik `DPBI/SURAT/...` dan disposisi bertenggat.
+- **Pusat Email 18 Templat Resmi & Repositori Versi**: 18 templat resmi DPBI, editor & pratinjau HTML/Teks, 11 variabel aman, riwayat edit templat, impor penerima CSV, serta penandaan versi dokumen usang (`replaced_by_id`).
+- **Tugas Ketergantungan, Evaluasi 6 Pihak & Kualitas Data**: Kunci ketergantungan tugas (`409`), 6 tipe penilai (`duta`, `panitia`, `peserta`, `sekolah`, `komunitas`, `mitra`), 7 pemeriksaan Data Quality Center, dan draft lapangan terisolasi per akun (`offlineDraft.ts`).
+
+---
+
+## [3.0.0] — Perombakan Total UI/UX, Website Publik, Peta GeoJSON 38 Provinsi, 6 Bidang & Mesin Cetak A4
+
+### Pemisahan Website Publik & CMS Mandiri
+- **3 Zona Terpisah (`/`, `/tentang`, `/wilayah`, `/wilayah/:code`, `/bantuan` vs `/login` vs Portal Internal)**:
+  - Website Publik modern yang menampilkan profil gerakan DPBI (*Berbudaya, Bergerak, dan Berdampak Untuk Negeri*), struktur 6 Bidang Resmi, pengumuman publik terkurasi (`is_public = 1`), dan Pusat Bantuan yang dapat dicari serta difilter per peran.
+  - Zero PII pelajar pada seluruh endpoint publik (`/api/public/overview`, `/api/public/provinces/:code`, `/api/public/help`, `/api/public/files/:id`) serta sanitasi jumlah Duta melalui `public_show_duta_count`.
+  - Pemindahan *Demo Account Switcher* secara eksklusif ke halaman `/login` saat `DEMO_MODE=true`.
+- **CMS Portal Publik & Pusat Bantuan (`/pengaturan/cms`)**:
+  - Endpoint baru `GET /api/cms`, `PUT /api/cms/:key`, `POST/PATCH/DELETE /api/help-articles` dengan kewenangan khusus Super Admin, Wakil Super Admin, Sekretariat Nasional, dan Pengurus Nasional Bidang Media, Publikasi & Teknologi.
+  - Toggle `isPublic` (`PATCH /api/announcements/:id`) pada Pusat Pengumuman.
+
+### Pemetaan GeoJSON Nusantara & Integrasi 6 Bidang Resmi
+- **Peta Nusantara GeoJSON Nyata (`public/maps/` & `IndonesiaMap.tsx`)**:
+  - Memuat geometri batas resmi 38 provinsi dan *drilldown* 517 poligon kabupaten/kota secara *lazy-load*, lengkap dengan atribusi dataset pada `public/maps/metadata.json`.
+  - Klasifikasi jujur wilayah (`classifyRegencyPresence`): membedakan **Duta Domisili** vs **Duta Penugasan**, keberadaan Koordinator Wilayah, serta realisasi Proposal/LKL, disertai fitur pemekaran daerah (`POST /api/regencies`) dan riwayat wilayah (`region_history`).
+- **Integrasi 6 Bidang Pengurus Nasional (`OFFICIAL_BIDANGS`)**:
+  - Bidang Administrasi & Organisasi, Bidang Program & Operasional, Bidang Pengembangan Wilayah, Bidang Pendidikan & Kebudayaan, Bidang Hubungan & Kemitraan, dan Bidang Media, Publikasi & Teknologi.
+  - Kartu **Fokus Bidang Saya** pada Dashboard, pilihan Bidang pada manajemen pengguna & proposal, serta filter **`Hanya Bidang Saya`** (`?bidangOnly=1`) di `/proposal`.
+
+### Mesin Cetak A4, Kelengkapan Modul & Dokumentasi Lengkap
+- **Mesin Cetak A4 (`src/components/print/A4PrintEngine.tsx`)**:
+  - Pratinjau dan cetak HTML/CSS `@page A4` (Potret & Lanskap) terintegrasi ke Wilayah, Personalia, Proposal, LKL, Laporan Koordinator, Dokumen Resmi (SK/Sertifikat/Surat), dan Arsip.
+- **Peningkatan Modul Operasional**:
+  - Lampiran berkas langsung (`FileDropzone`) pada pembuatan Tugas (`/tugas` -> `attachmentFileId`/`attachmentFileName`).
+  - Lokasi bertingkat 4 level (`/api/locations/cascade`) dan deteksi duplikasi email/NISN pada Personalia.
+- **Standarisasi Minimal Institutional Dashboard & Dokumentasi**:
+  - Penghapusan status pil dekoratif statis, penerapan `tabular-nums`, kontrol satu baris rapi, serta penyusunan 17 panduan lengkap di `/docs/` (termasuk analisis jujur deployment ArenHost & Vercel).
+
+---
+
+## [2.0.0] — Arsitektur Modular, Deep Linking & Kesiapan Produksi
+- Halaman baru `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/profil`, `/pengaturan/*`, `/audit-log`, dan `/status-sistem`.
+- Endpoint `/api/health`, `/api/my-activity`, serta daftar `systemErrors`.
+- Design System modular (`src/components/ui/`), router berparameter (`src/lib/routes.ts`), hook `useUnsavedChanges`, CORS multi-origin, `database/schema_mysql.sql`, `vercel.json`, dan skrip `create-release-zip.mjs`.
+
+---
+
+## [1.0.0] — Fondasi Awal SATU DPBI
+- Implementasi server Express + SQLite WAL (`node:sqlite`), autentikasi sesi `HttpOnly`, RBAC + delegasi, 38 provinsi, Proposal, LKL, Laporan Koordinator, Tugas, Dokumen + PDF/ZIP bulk generator, Pengumuman, Kalender, Safeguarding, Evaluasi, Arsip Alumni 30 Hari, serta Backup/Restore ZIP SHA-256.

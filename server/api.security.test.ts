@@ -1530,7 +1530,7 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
 
     const sysOverview = await requestApi('/api/system/overview', { cookie: superCookie });
     assert.equal(sysOverview.status, 200);
-    assert.equal(sysOverview.json?.version, '4.5.0');
+    assert.equal(sysOverview.json?.version, '4.5.1');
     assert.equal(sysOverview.json?.maintenanceMode, true);
     assert.equal(sysOverview.json?.maintenanceBlockPublic, true);
     assert.equal(sysOverview.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
@@ -2509,7 +2509,7 @@ test('v4.4.0 Finalization: DOCX Inspection & Macro Blocking, Health Disk Stats v
   // 2. System Health reports real disk bytes and version 4.5.0
   const healthRes = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(healthRes.status, 200);
-  assert.equal(healthRes.json?.version, '4.5.0');
+  assert.equal(healthRes.json?.version, '4.5.1');
   const storageObj = healthRes.json?.storage as Record<string, unknown>;
   assert.equal(typeof storageObj.diskFreeBytes, 'number');
   assert.equal(typeof storageObj.diskTotalBytes, 'number');

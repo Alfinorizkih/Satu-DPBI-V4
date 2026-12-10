@@ -430,7 +430,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.5.0'}
+              v{data.version || '4.5.1'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -713,7 +713,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.5.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.5.1'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>

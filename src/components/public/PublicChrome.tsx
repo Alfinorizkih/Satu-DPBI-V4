@@ -208,7 +208,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.5.0</p>
+          <p className="font-mono">SATU DPBI v4.5.1</p>
         </div>
       </div>
     </footer>
