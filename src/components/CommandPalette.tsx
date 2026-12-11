@@ -3,6 +3,7 @@ import { ArrowRight, Clock, Command, Search, Star, X } from 'lucide-react';
 import { apiGet } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import type { ModuleCode } from '../lib/types';
+import { useAccessibleOverlay } from './ui/Overlay';
 
 const QUICK_ROUTES: { label: string; path: string; module?: ModuleCode }[] = [
   { label: 'Beranda Saya (Ruang Kerja Pribadi)', path: '/beranda', module: 'dashboard' },
@@ -73,21 +74,10 @@ export function CommandPalette({
     return () => clearTimeout(timer);
   }, [query, open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, onClose]);
+  const { containerRef, requestClose } = useAccessibleOverlay({
+    open,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -99,16 +89,20 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-slate-950/50 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[10vh] px-3 sm:px-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Pencarian Global dan Command Palette"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+      <div
+        ref={containerRef}
+        tabIndex={-1}
+        className="w-full max-w-xl max-h-[85dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden outline-none"
+      >
+        <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             autoFocus
@@ -116,13 +110,13 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cari personel, nomor referensi DPBI, provinsi, proposal, dokumen, atau menu..."
-            className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+            className="w-full min-h-[40px] bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
           />
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Tutup Command Palette"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+            className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

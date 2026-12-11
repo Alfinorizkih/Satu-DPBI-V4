@@ -5,6 +5,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
+  ExternalLink,
   Globe,
   Megaphone,
   Plus,
@@ -25,13 +27,14 @@ const TARGETABLE_ROLES: RoleCode[] = [
 ];
 
 export function AnnouncementsPage() {
-  const { user, can, notify } = useAuth();
+  const { user, can, notify, navigate } = useAuth();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [scopeTab, setScopeTab] = useState<'semua' | 'nasional' | 'wilayah' | 'angkatan'>('semua');
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     title: '',
+    slug: '',
     body: '',
     scope: 'nasional',
     provinceCode: '',
@@ -65,8 +68,9 @@ export function AnnouncementsPage() {
     }
     try {
       const scheduledIso = form.scheduledAtLocal ? new Date(form.scheduledAtLocal).toISOString() : null;
-      const res = await apiPost<{ ok: boolean; status?: string; notifiedCount?: number }>('/api/announcements', {
+      const res = await apiPost<{ ok: boolean; slug?: string; status?: string; notifiedCount?: number }>('/api/announcements', {
         title: form.title,
+        slug: form.slug.trim() || undefined,
         body: form.body,
         scope: form.scope,
         provinceCode: form.scope === 'wilayah' && form.provinceCode ? form.provinceCode : null,
@@ -90,6 +94,7 @@ export function AnnouncementsPage() {
       setOpen(false);
       setForm({
         title: '',
+        slug: '',
         body: '',
         scope: 'nasional',
         provinceCode: '',
@@ -209,6 +214,34 @@ export function AnnouncementsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <p className="text-slate-400">Diterbitkan oleh: {String(a.author_name)}</p>
                   <div className="flex flex-wrap items-center gap-3">
+                    {isPub && annStatus === 'terbit' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/pengumuman/${encodeURIComponent(String(a.slug || a.id))}`)}
+                          className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Buka Halaman Publik
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const url = `${window.location.origin}/pengumuman/${encodeURIComponent(String(a.slug || a.id))}`;
+                            try {
+                              await navigator.clipboard?.writeText(url);
+                              notify('Tautan pengumuman publik disalin.', 'success');
+                            } catch {
+                              notify(url, 'info');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-semibold hover:underline"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          Salin Link
+                        </button>
+                      </>
+                    )}
                     {annStatus !== 'terbit' && can('pengumuman', 'edit') && (
                       <button
                         type="button"
@@ -342,14 +375,27 @@ export function AnnouncementsPage() {
           </label>
 
           {canPublishPublic && (
-            <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={form.isPublic}
-                onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
-              />
-              <span>Tampilkan di Pengumuman Publik Website (tanpa data internal/PII)</span>
-            </label>
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={form.isPublic}
+                  onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
+                />
+                <span>Tampilkan di Pengumuman Publik Website (tanpa data internal/PII)</span>
+              </label>
+              {form.isPublic && (
+                <div>
+                  <label className="block font-semibold mb-1">Slug URL Publik (Opsional — otomatis dari judul jika kosong)</label>
+                  <input
+                    value={form.slug}
+                    onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                    placeholder="contoh: pengumuman-resmi-penerimaan-2026"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

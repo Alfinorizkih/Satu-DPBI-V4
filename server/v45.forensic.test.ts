@@ -176,18 +176,18 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.5.0 R1: Version alignment (4.5.0) across readAppVersion, overview, and launch-readiness + maintenance off', async () => {
-  assert.equal(readAppVersion(), '4.5.1');
+test('v4.6.0 R1: Version alignment (4.6.0) across readAppVersion, overview, and launch-readiness + maintenance off', async () => {
+  assert.equal(readAppVersion(), '4.6.0');
 
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const overview = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(overview.status, 200);
-  assert.equal(overview.json?.version, '4.5.1');
+  assert.equal(overview.json?.version, '4.6.0');
   assert.equal(overview.json?.maintenanceMode, false);
 
   const readiness = await requestApi('/api/system/launch-readiness', { cookie: superCookie });
   assert.equal(readiness.status, 200);
-  assert.equal(readiness.json?.version, '4.5.1');
+  assert.equal(readiness.json?.version, '4.6.0');
 });
 
 test('v4.5.0 R2: serveStoredFile forces X-Content-Type-Options nosniff & attachment for APK/ZIP/HTML on preview', async () => {
@@ -330,9 +330,11 @@ test('v4.5.0 R4: Helpdesk auto-welcome message, ?tiket= deep-link notifications,
   // 3. Notifications carry ?tiket=<ticketId> deep-link
   const db = getDb();
   const routedNotif = db
-    .prepare('SELECT target_path FROM notifications WHERE target_path = ? LIMIT 1')
-    .get(`/kendala?tiket=${encodeURIComponent(ticketId)}`) as { target_path?: string } | undefined;
-  assert.ok(routedNotif, 'Expected notification target_path to deep-link to /kendala?tiket=<id>');
+    .prepare('SELECT target_path FROM notifications WHERE target_path IN (?, ?) LIMIT 1')
+    .get(`/kendala/${encodeURIComponent(ticketId)}`, `/kendala?tiket=${encodeURIComponent(ticketId)}`) as
+    | { target_path?: string }
+    | undefined;
+  assert.ok(routedNotif, 'Expected notification target_path to deep-link to /kendala/<id>');
 
   // 4. Reporter requests ticket closure
   const reqClose = await requestApi(`/api/support-tickets/${ticketId}/request-close`, {

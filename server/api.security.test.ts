@@ -1227,12 +1227,13 @@ test('v4.2.0 Personnel Lifecycle, CSV Role Guard, Last Super Admin Guard, 2-Path
   ).c;
   assert.equal(activeSuperCount, 1);
 
+  // 2. Super Admin accounts are unconditionally locked against disabling/downgrading (403)
   const disableLastSuper = await requestApi(`/api/settings/users/${superUserRow.id}/status`, {
     method: 'PATCH',
     cookie: superCookie,
     body: { accountStatus: 'nonaktif', suspendedReason: 'Uji proteksi super admin terakhir' },
   });
-  assert.equal(disableLastSuper.status, 409);
+  assert.equal(disableLastSuper.status, 403);
 
   // 3. Personnel Archive -> includeArchived=1 -> Restore, Duta forbidden, Permanent Delete 409 (linked) vs 200 (unlinked)
   const unlinkedRow = db
@@ -1530,7 +1531,7 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
 
     const sysOverview = await requestApi('/api/system/overview', { cookie: superCookie });
     assert.equal(sysOverview.status, 200);
-    assert.equal(sysOverview.json?.version, '4.5.1');
+    assert.equal(sysOverview.json?.version, '4.6.0');
     assert.equal(sysOverview.json?.maintenanceMode, true);
     assert.equal(sysOverview.json?.maintenanceBlockPublic, true);
     assert.equal(sysOverview.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
@@ -2509,7 +2510,7 @@ test('v4.4.0 Finalization: DOCX Inspection & Macro Blocking, Health Disk Stats v
   // 2. System Health reports real disk bytes and version 4.5.0
   const healthRes = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(healthRes.status, 200);
-  assert.equal(healthRes.json?.version, '4.5.1');
+  assert.equal(healthRes.json?.version, '4.6.0');
   const storageObj = healthRes.json?.storage as Record<string, unknown>;
   assert.equal(typeof storageObj.diskFreeBytes, 'number');
   assert.equal(typeof storageObj.diskTotalBytes, 'number');

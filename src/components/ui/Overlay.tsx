@@ -16,7 +16,7 @@ function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-function useAccessibleOverlay({
+export function useAccessibleOverlay({
   open,
   hasUnsavedChanges = false,
   onClose,
@@ -149,7 +149,7 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -162,18 +162,18 @@ export function Modal({
       <div
         ref={containerRef}
         tabIndex={-1}
-        className={`w-full ${maxWidth} rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-8 outline-none`}
+        className={`w-full ${maxWidth} max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto outline-none transition-all duration-150`}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
           <div className="min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">{title}</h2>
+            {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={requestClose}
             aria-label={`Tutup dialog ${title}`}
-            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+            className="min-w-[44px] min-h-[44px] -mr-2 -my-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -182,7 +182,7 @@ export function Modal({
         {confirmDiscardOpen && (
           <div
             role="alert"
-            className="mx-6 mt-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            className="mx-4 sm:mx-6 mt-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shrink-0"
           >
             <p className="font-semibold text-amber-900 dark:text-amber-200">
               Ada perubahan yang belum disimpan. Tetap tutup dialog?
@@ -191,7 +191,7 @@ export function Modal({
               <button
                 type="button"
                 onClick={() => setConfirmDiscardOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200"
+                className="px-3 py-2 min-h-[40px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-200"
               >
                 Lanjut Mengedit
               </button>
@@ -201,7 +201,7 @@ export function Modal({
                   setConfirmDiscardOpen(false);
                   onClose();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                className="px-3 py-2 min-h-[40px] rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold"
               >
                 Tutup Tanpa Simpan
               </button>
@@ -209,7 +209,7 @@ export function Modal({
           </div>
         )}
 
-        <div className="p-6 max-h-[80vh] overflow-y-auto">{children}</div>
+        <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">{children}</div>
       </div>
     </div>
   );
@@ -299,13 +299,13 @@ export function Drawer({
         tabIndex={-1}
         className="relative w-full max-w-lg h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col z-10 outline-none"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">{title}</h2>
           <button
             type="button"
             onClick={requestClose}
             aria-label={`Tutup panel ${title}`}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -430,7 +430,7 @@ export function Tabs({
   return (
     <div
       role="tablist"
-      className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-slate-800"
+      className="flex items-center gap-1 overflow-x-auto md:flex-wrap no-scrollbar max-w-full min-w-0 border-b border-slate-200 dark:border-slate-800"
     >
       {tabs.map((t) => {
         const active = t.id === activeTab;
@@ -441,7 +441,7 @@ export function Tabs({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(t.id)}
-            className={`relative px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
+            className={`relative shrink-0 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
               active
                 ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'

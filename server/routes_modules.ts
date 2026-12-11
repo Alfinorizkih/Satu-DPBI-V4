@@ -5,7 +5,7 @@ import type { Express, Response } from 'express';
 import multer from 'multer';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
-import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection } from './db';
+import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, ensureUniqueAnnouncementSlug, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection } from './db';
 import { getEmailSchedulerStatus, getLastSmtpVerificationSnapshot } from './email';
 import {
   type AuthenticatedRequest,
@@ -700,7 +700,7 @@ export function registerModuleRoutes(app: Express): void {
   });
 
   app.post('/api/announcements', requireAuth, requirePermission('pengumuman', 'create'), async (req: AuthenticatedRequest, res: Response) => {
-    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail, status: reqStatus, scheduledAt } = req.body ?? {};
+    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail, status: reqStatus, scheduledAt, slug: reqSlug } = req.body ?? {};
     if (!title || !body) {
       res.status(422).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
       return;
@@ -727,12 +727,15 @@ export function registerModuleRoutes(app: Express): void {
     const cleanRoles: string[] = Array.isArray(roleTargets) ? roleTargets.map(String).filter(Boolean) : [];
     const targetProv = provinceCode ? String(provinceCode) : null;
     const targetBatch = batchId ? String(batchId) : 'batch-3';
+    const slugSource = typeof reqSlug === 'string' && reqSlug.trim() ? reqSlug.trim() : String(title);
+    const uniqueSlug = ensureUniqueAnnouncementSlug(db, slugSource);
 
     db.prepare(
-      `INSERT INTO announcements (id, title, body, scope, province_code, batch_id, priority, author_name, published_at, scheduled_at, status, is_public, role_targets_json, send_email)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO announcements (id, slug, title, body, scope, province_code, batch_id, priority, author_name, published_at, scheduled_at, status, is_public, role_targets_json, send_email, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
+      uniqueSlug,
       String(title),
       String(body),
       String(scope || 'nasional'),
@@ -745,7 +748,8 @@ export function registerModuleRoutes(app: Express): void {
       desiredStatus,
       allowPublic ? 1 : 0,
       cleanRoles.length > 0 ? JSON.stringify(cleanRoles) : null,
-      sendEmail ? 1 : 0
+      sendEmail ? 1 : 0,
+      now
     );
 
     let notifiedCount = 0;
@@ -800,24 +804,41 @@ export function registerModuleRoutes(app: Express): void {
       writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, targetProv, null, '/pengumuman');
     }
 
-    writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${desiredStatus} · Target: ${notifiedCount} akun`);
-    res.status(201).json({ ok: true, id, status: desiredStatus, notifiedCount });
+    writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${desiredStatus} · Slug: ${uniqueSlug} · Target: ${notifiedCount} akun`);
+    res.status(201).json({ ok: true, id, slug: uniqueSlug, status: desiredStatus, notifiedCount });
   });
 
   app.patch('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), (req: AuthenticatedRequest, res: Response) => {
-    const { isPublic, status, title, body, scheduledAt } = req.body ?? {};
+    const { isPublic, status, title, body, scheduledAt, slug: reqSlug } = req.body ?? {};
     const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT id, title, slug FROM announcements WHERE id = ?').get(id) as
+      | { id: string; title: string; slug: string | null }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
+      return;
+    }
     if (scheduledAt && !Number.isFinite(Date.parse(String(scheduledAt)))) {
       res.status(422).json({ error: 'Format jadwal pengumuman tidak valid.' });
       return;
     }
     const validStatus = status && ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(status)) ? String(status) : null;
+    const now = new Date().toISOString();
+    let finalSlug = existing.slug || null;
+    if (typeof reqSlug === 'string' && reqSlug.trim()) {
+      finalSlug = ensureUniqueAnnouncementSlug(db, reqSlug.trim(), existing.id);
+    } else if (!finalSlug) {
+      finalSlug = ensureUniqueAnnouncementSlug(db, title !== undefined ? String(title) : existing.title, existing.id);
+    }
     db.prepare(
       `UPDATE announcements SET
          is_public = COALESCE(?, is_public),
          status = COALESCE(?, status),
          title = COALESCE(?, title),
          body = COALESCE(?, body),
+         slug = ?,
+         updated_at = ?,
          scheduled_at = CASE WHEN ? IS NOT NULL THEN ? ELSE scheduled_at END
        WHERE id = ?`
     ).run(
@@ -825,12 +846,14 @@ export function registerModuleRoutes(app: Express): void {
       validStatus,
       title !== undefined ? String(title) : null,
       body !== undefined ? String(body) : null,
+      finalSlug,
+      now,
       scheduledAt !== undefined ? '1' : null,
       scheduledAt ? new Date(String(scheduledAt)).toISOString() : null,
-      String(req.params.id)
+      id
     );
-    writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', String(req.params.id));
-    res.json({ ok: true });
+    writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', id);
+    res.json({ ok: true, slug: finalSlug });
   });
 
   app.get('/api/calendar', requireAuth, (_req, res: Response) => {
@@ -2377,19 +2400,26 @@ export function registerModuleRoutes(app: Express): void {
     const currentStatus = String(target.account_status);
     const nextRole = role ? String(role) : currentRole;
     const nextStatus = accountStatus ? String(accountStatus) : currentStatus;
+    const actor = req.authUser!;
 
-    // Hard safeguard: never allow disabling/suspending/downgrading the last active super_admin
-    if (currentRole === 'super_admin' && currentStatus === 'aktif' && (nextRole !== 'super_admin' || nextStatus !== 'aktif')) {
-      const activeSuperCount = (
-        db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND account_status = 'aktif'").get() as { c: number }
-      ).c;
-      if (activeSuperCount <= 1) {
-        res.status(409).json({
-          error: 'Tidak dapat menonaktifkan, menangguhkan, atau menurunkan peran Super Admin aktif terakhir di sistem.',
-          code: 409,
-        });
-        return;
-      }
+    // Hard security safeguard: strictly protect all super_admin accounts from role demotion, suspension, or disabling
+    if (currentRole === 'super_admin' && (nextRole !== 'super_admin' || nextStatus !== 'aktif')) {
+      writeAuditLog(db, actor, 'BLOCKED_SUPER_ADMIN_MUTATION', 'user', targetId, 'ditolak', `nextRole=${nextRole} nextStatus=${nextStatus}`);
+      res.status(403).json({
+        error: 'Akun Super Admin dilindungi penuh oleh kebijakan keamanan dan tidak dapat diturunkan perannya, ditangguhkan, atau dinonaktifkan.',
+        code: 403,
+      });
+      return;
+    }
+
+    // Only an active super_admin may grant or elevate an account to super_admin
+    if (role && nextRole === 'super_admin' && currentRole !== 'super_admin' && actor.role !== 'super_admin') {
+      writeAuditLog(db, actor, 'BLOCKED_SUPER_ADMIN_ELEVATION', 'user', targetId, 'ditolak', `actorRole=${actor.role}`);
+      res.status(403).json({
+        error: 'Hanya Super Admin yang berwenang menetapkan peran Super Admin.',
+        code: 403,
+      });
+      return;
     }
 
     const reasonText = suspendedReason !== undefined ? String(suspendedReason).trim() : (nextStatus === 'aktif' ? null : (target.suspended_reason ? String(target.suspended_reason) : null));
@@ -3338,6 +3368,39 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
     const db = getDb();
+    if (actionType === 'role_elevation') {
+      const targetUser = db.prepare('SELECT id, role, full_name FROM users WHERE id = ? LIMIT 1').get(targetId) as
+        | { id: string; role: string; full_name: string }
+        | undefined;
+      if (!targetUser) {
+        res.status(404).json({ error: 'Akun pengguna target tidak ditemukan.' });
+        return;
+      }
+      if (targetUser.id === user.id) {
+        writeAuditLog(db, user, 'BLOCKED_SELF_ROLE_ELEVATION', 'two_person_approval', targetId, 'ditolak', reason);
+        res.status(403).json({ error: 'Anda tidak diperbolehkan mengajukan perubahan peran untuk akun Anda sendiri.', code: 403 });
+        return;
+      }
+      if (targetUser.role === 'super_admin') {
+        writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_ROLE_CHANGE', 'two_person_approval', targetId, 'ditolak', reason);
+        res.status(403).json({
+          error: 'Akun Super Admin dilindungi sistem dan tidak dapat diubah perannya melalui pengajuan persetujuan ganda.',
+          code: 403,
+        });
+        return;
+      }
+      const requestedRole = String((b.payload as Record<string, unknown> | undefined)?.role || '');
+      if (!ROLE_LABELS[requestedRole as RoleCode]) {
+        res.status(422).json({ error: 'Peran target tidak valid.' });
+        return;
+      }
+      if (requestedRole === 'super_admin' && user.role !== 'super_admin') {
+        writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_ESCALATION', 'two_person_approval', targetId, 'ditolak', `actor=${user.role}`);
+        res.status(403).json({ error: 'Hanya Super Admin yang dapat mengajukan peningkatan peran ke Super Admin.', code: 403 });
+        return;
+      }
+    }
+
     const id = `tpa-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
     db.prepare(
@@ -3405,6 +3468,29 @@ export function registerModuleRoutes(app: Express): void {
         const nextRole = String(payload.role || '');
         if (!ROLE_LABELS[nextRole as RoleCode]) {
           res.status(422).json({ error: 'Target peran tidak valid.' });
+          return;
+        }
+        const targetUser = db.prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1').get(targetId) as
+          | { id: string; role: string }
+          | undefined;
+        if (!targetUser) {
+          res.status(404).json({ error: 'Akun target tidak lagi ditemukan.' });
+          return;
+        }
+        if (targetUser.role === 'super_admin') {
+          writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_DECIDE', 'two_person_approval', targetId, 'ditolak', id);
+          res.status(403).json({
+            error: 'Eksekusi diblokir: akun Super Admin tidak dapat diubah perannya.',
+            code: 403,
+          });
+          return;
+        }
+        if (nextRole === 'super_admin' && user.role !== 'super_admin') {
+          writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_ESCALATION_DECIDE', 'two_person_approval', targetId, 'ditolak', id);
+          res.status(403).json({
+            error: 'Hanya Super Admin yang dapat mengesahkan peningkatan peran ke Super Admin.',
+            code: 403,
+          });
           return;
         }
         db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, targetId);

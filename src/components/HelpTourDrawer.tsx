@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_TOURS, resolvePageHelp } from '../lib/guidance';
+import { useAccessibleOverlay } from './ui/Overlay';
 
 export function ContextualHelpDrawer() {
   const {
@@ -23,19 +24,10 @@ export function ContextualHelpDrawer() {
     setTourOpen,
   } = useAuth();
 
-  useEffect(() => {
-    if (!helpDrawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHelpDrawerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [helpDrawerOpen, setHelpDrawerOpen]);
+  const { containerRef, requestClose } = useAccessibleOverlay({
+    open: helpDrawerOpen,
+    onClose: () => setHelpDrawerOpen(false),
+  });
 
   if (!helpDrawerOpen) return null;
 
@@ -47,12 +39,16 @@ export function ContextualHelpDrawer() {
       role="dialog"
       aria-modal="true"
       aria-label="Bantuan Kontekstual Halaman"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) setHelpDrawerOpen(false);
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+      <div
+        ref={containerRef}
+        tabIndex={-1}
+        className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col outline-none"
+      >
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
             <HelpCircle className="w-4 h-4 text-[#0284C7] shrink-0" aria-hidden="true" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -61,9 +57,9 @@ export function ContextualHelpDrawer() {
           </div>
           <button
             type="button"
-            onClick={() => setHelpDrawerOpen(false)}
+            onClick={requestClose}
             aria-label="Tutup panel bantuan"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -186,19 +182,10 @@ export function RoleTourModal() {
   const { user, tourOpen, setTourOpen, navigate, markTourCompleted, notify } = useAuth();
   const [stepIdx, setStepIdx] = useState(0);
 
-  useEffect(() => {
-    if (!tourOpen || !user) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTourOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [tourOpen, user, setTourOpen]);
+  const { containerRef, requestClose } = useAccessibleOverlay({
+    open: Boolean(tourOpen && user),
+    onClose: () => setTourOpen(false),
+  });
 
   if (!tourOpen || !user) return null;
 
@@ -215,15 +202,19 @@ export function RoleTourModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs no-print"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs no-print overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Tur Interaktif Berdasarkan Peran"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) setTourOpen(false);
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="max-w-lg w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5">
+      <div
+        ref={containerRef}
+        tabIndex={-1}
+        className="max-w-lg w-full max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 space-y-5 outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">
@@ -236,9 +227,9 @@ export function RoleTourModal() {
           </div>
           <button
             type="button"
-            onClick={() => setTourOpen(false)}
+            onClick={requestClose}
             aria-label="Tutup tur peran"
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[44px] min-h-[44px] -mr-2 -mt-1.5 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

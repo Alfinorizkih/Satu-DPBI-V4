@@ -963,36 +963,60 @@ export function registerAddendumRoutes(app: Express): void {
   // ==================== 5. GLOBAL ERROR & SUPPORT CENTER (/kendala) ====================
   app.get('/api/support-tickets/routing', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
-    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role)) {
-      res.status(403).json({ error: 'Hanya Pengelola Nasional yang dapat melihat aturan routing tiket kendala.' });
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang melihat dan mengatur routing otomatis tiket kendala.' });
       return;
     }
     const db = getDb();
     const rows = db.prepare('SELECT * FROM support_ticket_routing ORDER BY category ASC').all() as Record<string, unknown>[];
+    const historyRows = db
+      .prepare('SELECT * FROM support_ticket_routing_history ORDER BY created_at DESC LIMIT 30')
+      .all() as Record<string, unknown>[];
     res.json({
       routingRules: rows.map((r) => ({
         category: String(r.category) as SupportTicketCategory,
         assigneeUserId: r.assignee_user_id ? String(r.assignee_user_id) : null,
         assigneeName: r.assignee_name ? String(r.assignee_name) : null,
+        backupAssigneeUserId: r.backup_assignee_user_id ? String(r.backup_assignee_user_id) : null,
+        backupAssigneeName: r.backup_assignee_name ? String(r.backup_assignee_name) : null,
         targetRole: String(r.target_role || 'sekretariat_nasional'),
         slaHours: Number(r.sla_hours || 24),
+        priority: String(r.priority || 'sedang') as SupportTicketPriority,
+        isActive: r.is_active === undefined || r.is_active === null ? true : Boolean(r.is_active),
         updatedBy: r.updated_by ? String(r.updated_by) : null,
         updatedAt: String(r.updated_at),
+      })),
+      history: historyRows.map((h) => ({
+        id: String(h.id),
+        category: String(h.category) as SupportTicketCategory,
+        assigneeUserId: h.assignee_user_id ? String(h.assignee_user_id) : null,
+        assigneeName: h.assignee_name ? String(h.assignee_name) : null,
+        backupAssigneeUserId: h.backup_assignee_user_id ? String(h.backup_assignee_user_id) : null,
+        backupAssigneeName: h.backup_assignee_name ? String(h.backup_assignee_name) : null,
+        targetRole: String(h.target_role || 'sekretariat_nasional'),
+        slaHours: Number(h.sla_hours || 24),
+        priority: String(h.priority || 'sedang'),
+        isActive: Boolean(h.is_active),
+        actorName: String(h.actor_name),
+        createdAt: String(h.created_at),
       })),
     });
   });
 
   app.put('/api/support-tickets/routing', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
-    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role)) {
-      res.status(403).json({ error: 'Hanya Super Admin, Wakil Super Admin, atau Sekretariat Nasional yang dapat mengubah routing kategori.' });
+    if (user.role !== 'super_admin') {
+      writeAuditLog(dbFromReq(), user, 'UPDATE_SUPPORT_ROUTING', 'support_ticket_routing', 'rules', 'ditolak', 'Role bukan super_admin');
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang mengatur routing kategori dan penanggung jawab tiket.' });
       return;
     }
     const db = getDb();
     const rules = Array.isArray(req.body?.rules) ? (req.body.rules as Record<string, unknown>[]) : [];
     const validCategories = new Set(['bug_fungsional', 'kesalahan_akses', 'data_tidak_sesuai', 'kendala_unggah', 'kinerja_lambat', 'saran_perbaikan']);
+    const validPriorities = new Set(['rendah', 'sedang', 'tinggi', 'kritis']);
     const now = new Date().toISOString();
 
+    let updatedCount = 0;
     for (const rule of rules) {
       const cat = String(rule.category || '').trim();
       if (!validCategories.has(cat)) continue;
@@ -1007,24 +1031,68 @@ export function registerAddendumRoutes(app: Express): void {
           assigneeName = pic.full_name;
         }
       }
+      let backupAssigneeUserId: string | null = null;
+      let backupAssigneeName: string | null = null;
+      if (rule.backupAssigneeUserId) {
+        const bpic = db
+          .prepare("SELECT id, full_name FROM users WHERE id = ? AND account_status = 'aktif'")
+          .get(String(rule.backupAssigneeUserId)) as { id: string; full_name: string } | undefined;
+        if (bpic) {
+          backupAssigneeUserId = bpic.id;
+          backupAssigneeName = bpic.full_name;
+        }
+      }
       const targetRole = String(rule.targetRole || 'sekretariat_nasional').slice(0, 64);
       const slaHours = Math.max(1, Math.min(168, Number(rule.slaHours) || 24));
+      const priority = validPriorities.has(String(rule.priority)) ? String(rule.priority) : 'sedang';
+      const isActive = rule.isActive === false || rule.isActive === 0 ? 0 : 1;
+
       db.prepare(
-        `INSERT INTO support_ticket_routing (category, assignee_user_id, assignee_name, target_role, sla_hours, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO support_ticket_routing (category, assignee_user_id, assignee_name, backup_assignee_user_id, backup_assignee_name, target_role, sla_hours, priority, is_active, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(category) DO UPDATE SET
            assignee_user_id = excluded.assignee_user_id,
            assignee_name = excluded.assignee_name,
+           backup_assignee_user_id = excluded.backup_assignee_user_id,
+           backup_assignee_name = excluded.backup_assignee_name,
            target_role = excluded.target_role,
            sla_hours = excluded.sla_hours,
+           priority = excluded.priority,
+           is_active = excluded.is_active,
            updated_by = excluded.updated_by,
            updated_at = excluded.updated_at`
-      ).run(cat, assigneeUserId, assigneeName, targetRole, slaHours, user.fullName, now);
+      ).run(cat, assigneeUserId, assigneeName, backupAssigneeUserId, backupAssigneeName, targetRole, slaHours, priority, isActive, user.fullName, now);
+
+      db.prepare(
+        `INSERT INTO support_ticket_routing_history (
+           id, category, assignee_user_id, assignee_name, backup_assignee_user_id, backup_assignee_name,
+           target_role, sla_hours, priority, is_active, actor_user_id, actor_name, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        cat,
+        assigneeUserId,
+        assigneeName,
+        backupAssigneeUserId,
+        backupAssigneeName,
+        targetRole,
+        slaHours,
+        priority,
+        isActive,
+        user.id,
+        user.fullName,
+        now
+      );
+      updatedCount += 1;
     }
 
-    writeAuditLog(db, user, 'UPDATE_SUPPORT_ROUTING', 'support_ticket_routing', 'rules', 'berhasil', `${rules.length} aturan diperbarui`);
-    res.json({ ok: true });
+    writeAuditLog(db, user, 'UPDATE_SUPPORT_ROUTING', 'support_ticket_routing', 'rules', 'berhasil', `${updatedCount} aturan diperbarui`);
+    res.json({ ok: true, updatedCount });
   });
+
+  function dbFromReq() {
+    return getDb();
+  }
 
   app.get('/api/support-tickets', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
@@ -1109,21 +1177,112 @@ export function registerAddendumRoutes(app: Express): void {
           .all() as { id: string; full_name: string; role: string }[])
       : [];
 
-    const routingRules = canManageAll
+    const routingRules = user.role === 'super_admin'
       ? (db.prepare('SELECT * FROM support_ticket_routing ORDER BY category ASC').all() as Record<string, unknown>[]).map((r) => ({
           category: String(r.category) as SupportTicketCategory,
           assigneeUserId: r.assignee_user_id ? String(r.assignee_user_id) : null,
           assigneeName: r.assignee_name ? String(r.assignee_name) : null,
+          backupAssigneeUserId: r.backup_assignee_user_id ? String(r.backup_assignee_user_id) : null,
+          backupAssigneeName: r.backup_assignee_name ? String(r.backup_assignee_name) : null,
           targetRole: String(r.target_role || 'sekretariat_nasional'),
           slaHours: Number(r.sla_hours || 24),
+          priority: String(r.priority || 'sedang') as SupportTicketPriority,
+          isActive: r.is_active === undefined || r.is_active === null ? true : Boolean(r.is_active),
           updatedBy: r.updated_by ? String(r.updated_by) : null,
           updatedAt: String(r.updated_at),
         }))
       : [];
 
+    const routingHistory = user.role === 'super_admin'
+      ? (db.prepare('SELECT * FROM support_ticket_routing_history ORDER BY created_at DESC LIMIT 20').all() as Record<string, unknown>[]).map((h) => ({
+          id: String(h.id),
+          category: String(h.category) as SupportTicketCategory,
+          assigneeUserId: h.assignee_user_id ? String(h.assignee_user_id) : null,
+          assigneeName: h.assignee_name ? String(h.assignee_name) : null,
+          backupAssigneeUserId: h.backup_assignee_user_id ? String(h.backup_assignee_user_id) : null,
+          backupAssigneeName: h.backup_assignee_name ? String(h.backup_assignee_name) : null,
+          slaHours: Number(h.sla_hours || 24),
+          priority: String(h.priority || 'sedang'),
+          isActive: Boolean(h.is_active),
+          actorName: String(h.actor_name),
+          createdAt: String(h.created_at),
+        }))
+      : [];
+
     const responseEta = computeSupportEta(db);
 
-    res.json({ tickets, canManageAll, systemErrors, handlers, routingRules, responseEta });
+    res.json({ tickets, canManageAll, canEditRouting: user.role === 'super_admin', systemErrors, handlers, routingRules, routingHistory, responseEta });
+  });
+
+  app.get('/api/support-tickets/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const r = db.prepare('SELECT * FROM support_tickets WHERE id = ? OR ticket_number = ? LIMIT 1').get(id, id) as Record<string, unknown> | undefined;
+    if (!r) {
+      res.status(404).json({ error: 'Tiket kendala tidak ditemukan.' });
+      return;
+    }
+    const canManageAll = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role);
+    if (!canManageAll && String(r.user_id) !== user.id) {
+      res.status(403).json({ error: 'Anda tidak berwenang mengakses ruang percakapan tiket ini.' });
+      return;
+    }
+    const countRow = db
+      .prepare(
+        canManageAll
+          ? 'SELECT COUNT(*) AS c FROM ticket_messages WHERE ticket_id = ?'
+          : 'SELECT COUNT(*) AS c FROM ticket_messages WHERE ticket_id = ? AND COALESCE(is_internal, 0) = 0'
+      )
+      .get(String(r.id)) as { c: number } | undefined;
+
+    const handlers = canManageAll
+      ? (db
+          .prepare("SELECT id, full_name, role FROM users WHERE account_status = 'aktif' AND role IN ('super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'penanggung_jawab') ORDER BY full_name ASC")
+          .all() as { id: string; full_name: string; role: string }[])
+      : [];
+
+    res.json({
+      ticket: {
+        id: String(r.id),
+        ticketNumber: String(r.ticket_number),
+        userId: String(r.user_id),
+        userName: String(r.user_name),
+        userRole: String(r.user_role),
+        provinceCode: r.province_code ? String(r.province_code) : null,
+        provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? null : null,
+        pagePath: String(r.page_path),
+        moduleName: String(r.module_name),
+        category: String(r.category) as SupportTicketCategory,
+        title: String(r.title || ''),
+        description: String(r.description),
+        screenshotFileId: r.screenshot_file_id ? String(r.screenshot_file_id) : null,
+        screenshotFileName: r.screenshot_file_name ? String(r.screenshot_file_name) : null,
+        videoFileId: r.video_file_id ? String(r.video_file_id) : null,
+        videoFileName: r.video_file_name ? String(r.video_file_name) : null,
+        errorRefCode: r.error_ref_code ? String(r.error_ref_code) : null,
+        priority: String(r.priority) as SupportTicketPriority,
+        status: String(r.status) as SupportTicketStatus,
+        assignedToId: r.assigned_to_id ? String(r.assigned_to_id) : null,
+        assignedToName: r.assigned_to_name ? String(r.assigned_to_name) : null,
+        adminNote: canManageAll ? String(r.admin_note || '') : '',
+        resolutionNote: String(r.resolution_note || ''),
+        closedReason: r.closed_reason ? String(r.closed_reason) : null,
+        closeRequestedAt: r.close_requested_at ? String(r.close_requested_at) : null,
+        closeRequestedBy: r.close_requested_by ? String(r.close_requested_by) : null,
+        closeApprovedAt: r.close_approved_at ? String(r.close_approved_at) : null,
+        firstStaffReplyAt: r.first_staff_reply_at ? String(r.first_staff_reply_at) : null,
+        reopenedAt: r.reopened_at ? String(r.reopened_at) : null,
+        lastMessageAt: r.last_message_at ? String(r.last_message_at) : null,
+        messageCount: Number(countRow?.c || 0),
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+        resolvedAt: r.resolved_at ? String(r.resolved_at) : null,
+      },
+      canManageAll,
+      handlers,
+      responseEta: computeSupportEta(db),
+    });
   });
 
   app.post('/api/support-tickets', requireAuth, idempotencyGuard, async (req: AuthenticatedRequest, res: Response) => {
@@ -1148,12 +1307,22 @@ export function registerAddendumRoutes(app: Express): void {
     const now = new Date().toISOString();
 
     const routeRule = db
-      .prepare('SELECT assignee_user_id, assignee_name FROM support_ticket_routing WHERE category = ?')
-      .get(category) as { assignee_user_id: string | null; assignee_name: string | null } | undefined;
+      .prepare('SELECT assignee_user_id, assignee_name, backup_assignee_user_id, backup_assignee_name, priority, is_active FROM support_ticket_routing WHERE category = ?')
+      .get(category) as
+      | {
+          assignee_user_id: string | null;
+          assignee_name: string | null;
+          backup_assignee_user_id: string | null;
+          backup_assignee_name: string | null;
+          priority: string | null;
+          is_active: number | null;
+        }
+      | undefined;
 
     let assignedToId: string | null = null;
     let assignedToName: string | null = null;
-    if (routeRule?.assignee_user_id) {
+    const ruleIsActive = !routeRule || routeRule.is_active === null || routeRule.is_active === undefined || Number(routeRule.is_active) === 1;
+    if (ruleIsActive && routeRule?.assignee_user_id) {
       const pic = db
         .prepare("SELECT id, full_name FROM users WHERE id = ? AND account_status = 'aktif'")
         .get(routeRule.assignee_user_id) as { id: string; full_name: string } | undefined;
@@ -1162,6 +1331,20 @@ export function registerAddendumRoutes(app: Express): void {
         assignedToName = pic.full_name;
       }
     }
+    if (ruleIsActive && !assignedToId && routeRule?.backup_assignee_user_id) {
+      const backupPic = db
+        .prepare("SELECT id, full_name FROM users WHERE id = ? AND account_status = 'aktif'")
+        .get(routeRule.backup_assignee_user_id) as { id: string; full_name: string } | undefined;
+      if (backupPic) {
+        assignedToId = backupPic.id;
+        assignedToName = backupPic.full_name;
+      }
+    }
+    const effectivePriority = b.priority && validPriority.has(String(b.priority))
+      ? String(b.priority)
+      : routeRule?.priority && validPriority.has(String(routeRule.priority))
+      ? String(routeRule.priority)
+      : priority;
     const initialStatus = assignedToId ? 'ditangani' : 'menunggu_penugasan';
 
     db.prepare(
@@ -1187,7 +1370,7 @@ export function registerAddendumRoutes(app: Express): void {
       b.videoFileId ? String(b.videoFileId) : null,
       b.videoFileName ? String(b.videoFileName) : null,
       b.errorRefCode ? String(b.errorRefCode).slice(0, 64) : null,
-      priority,
+      effectivePriority,
       initialStatus,
       assignedToId,
       assignedToName,
@@ -1204,13 +1387,13 @@ export function registerAddendumRoutes(app: Express): void {
     ).run(
       crypto.randomUUID(),
       id,
-      `Terima kasih telah menghubungi Pusat Kendala dan Pemulihan Operasional SATU DPBI. Laporan Anda (${ticketNumber}) telah diterima${
-        assignedToName ? ` dan ditugaskan kepada ${assignedToName}` : ''
-      }. Tim pengelola akan meninjau kendala ini dan memberikan pembaruan melalui ruang percakapan ini.`,
+      `Terima kasih telah menghubungi Pusat Kendala SATU DPBI. Laporan Anda (${ticketNumber}) telah kami terima dan sedang ditinjau oleh tim pengelola${
+        assignedToName ? ` (PIC: ${assignedToName})` : ''
+      }. Silakan sertakan detail atau lampiran tambahan melalui ruang percakapan ini.`,
       now
     );
 
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
     if (assignedToId) {
       createNotificationIdempotent(db, {
         userId: assignedToId,
@@ -1288,22 +1471,35 @@ export function registerAddendumRoutes(app: Express): void {
       ? 'SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC'
       : 'SELECT * FROM ticket_messages WHERE ticket_id = ? AND COALESCE(is_internal, 0) = 0 ORDER BY created_at ASC';
     const rows = db.prepare(msgSql).all(id) as Record<string, unknown>[];
+    const msgById = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
+      msgById.set(String(row.id), row);
+    }
 
     res.json({
-      messages: rows.map((m) => ({
-        id: String(m.id),
-        ticketId: String(m.ticket_id),
-        senderUserId: String(m.sender_user_id),
-        senderName: String(m.sender_name),
-        senderRole: String(m.sender_role),
-        isStaff: Boolean(m.is_staff),
-        isInternal: Boolean(m.is_internal),
-        message: String(m.message),
-        attachmentFileId: m.attachment_file_id ? String(m.attachment_file_id) : null,
-        attachmentFileName: m.attachment_file_name ? String(m.attachment_file_name) : null,
-        attachmentMimeType: m.attachment_mime_type ? String(m.attachment_mime_type) : null,
-        createdAt: String(m.created_at),
-      })),
+      messages: rows.map((m) => {
+        const replyId = m.reply_to_message_id ? String(m.reply_to_message_id) : null;
+        const parentMsg = replyId ? msgById.get(replyId) : undefined;
+        return {
+          id: String(m.id),
+          ticketId: String(m.ticket_id),
+          senderUserId: String(m.sender_user_id),
+          senderName: String(m.sender_name),
+          senderRole: String(m.sender_role),
+          isStaff: Boolean(m.is_staff),
+          isInternal: Boolean(m.is_internal),
+          replyToMessageId: replyId,
+          replyToSenderName: parentMsg ? String(parentMsg.sender_name) : null,
+          replyToSnippet: parentMsg
+            ? String(parentMsg.message || parentMsg.attachment_file_name || '').slice(0, 120)
+            : null,
+          message: String(m.message),
+          attachmentFileId: m.attachment_file_id ? String(m.attachment_file_id) : null,
+          attachmentFileName: m.attachment_file_name ? String(m.attachment_file_name) : null,
+          attachmentMimeType: m.attachment_mime_type ? String(m.attachment_mime_type) : null,
+          createdAt: String(m.created_at),
+        };
+      }),
     });
   });
 
@@ -1328,12 +1524,22 @@ export function registerAddendumRoutes(app: Express): void {
     const attachmentFileName = b.attachmentFileName ? String(b.attachmentFileName).trim() : null;
     const attachmentMimeType = b.attachmentMimeType ? String(b.attachmentMimeType).trim() : null;
     const requestedInternal = Boolean(b.isInternal);
+    let replyToMessageId: string | null = b.replyToMessageId ? String(b.replyToMessageId).trim() : null;
 
     if (requestedInternal && !canManageAll) {
       res.status(403).json({ error: 'Hanya pengelola dukungan yang dapat menambahkan catatan internal staf.' });
       return;
     }
     const isInternal = requestedInternal && canManageAll;
+
+    if (replyToMessageId) {
+      const parentRow = db
+        .prepare('SELECT id, is_internal FROM ticket_messages WHERE id = ? AND ticket_id = ?')
+        .get(replyToMessageId, id) as { id: string; is_internal: number } | undefined;
+      if (!parentRow || (Boolean(parentRow.is_internal) && !canManageAll)) {
+        replyToMessageId = null;
+      }
+    }
 
     if (!messageText && !attachmentFileId) {
       res.status(422).json({ error: 'Pesan balasan atau lampiran bukti wajib diisi.' });
@@ -1346,9 +1552,9 @@ export function registerAddendumRoutes(app: Express): void {
 
     db.prepare(
       `INSERT INTO ticket_messages (
-        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, message,
+        id, ticket_id, sender_user_id, sender_name, sender_role, is_staff, is_internal, reply_to_message_id, message,
         attachment_file_id, attachment_file_name, attachment_mime_type, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       msgId,
       id,
@@ -1357,6 +1563,7 @@ export function registerAddendumRoutes(app: Express): void {
       ROLE_LABELS[user.role] ?? user.role,
       isStaffReply ? 1 : 0,
       isInternal ? 1 : 0,
+      replyToMessageId,
       messageText.slice(0, 2500),
       attachmentFileId,
       attachmentFileName,
@@ -1389,7 +1596,7 @@ export function registerAddendumRoutes(app: Express): void {
     }
 
     if (!isInternal) {
-      const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+      const ticketPath = `/kendala/${encodeURIComponent(id)}`;
       if (isStaffReply) {
         createNotificationIdempotent(db, {
           userId: String(ticket.user_id),
@@ -1524,7 +1731,7 @@ export function registerAddendumRoutes(app: Express): void {
 
     const nextStatus = isStaffInitiated ? 'menunggu_informasi_pengguna' : 'menunggu_tindak_lanjut';
     const now = new Date().toISOString();
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
 
     db.prepare(
       `UPDATE support_tickets SET
@@ -1608,7 +1815,7 @@ export function registerAddendumRoutes(app: Express): void {
     }
 
     const now = new Date().toISOString();
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
     db.prepare(
       `UPDATE support_tickets SET
          status = 'ditangani',
@@ -1669,7 +1876,7 @@ export function registerAddendumRoutes(app: Express): void {
     }
     const note = String(req.body?.resolutionNote ?? ticket.resolution_note ?? 'Kendala terkonfirmasi selesai.').trim();
     const now = new Date().toISOString();
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
     db.prepare(
       `UPDATE support_tickets SET
          status = 'ditutup',
@@ -1749,7 +1956,7 @@ export function registerAddendumRoutes(app: Express): void {
     }
     const reason = String(req.body?.reason || '').trim();
     const now = new Date().toISOString();
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
     db.prepare(
       `UPDATE support_tickets SET
          status = 'ditangani',
@@ -1881,7 +2088,7 @@ export function registerAddendumRoutes(app: Express): void {
       id
     );
 
-    const ticketPath = `/kendala?tiket=${encodeURIComponent(id)}`;
+    const ticketPath = `/kendala/${encodeURIComponent(id)}`;
     if (['selesai', 'ditutup', 'diproses', 'ditangani', 'menunggu_informasi_pengguna', 'ditolak'].includes(nextStatus)) {
       createNotificationIdempotent(db, {
         userId: String(ticket.user_id),

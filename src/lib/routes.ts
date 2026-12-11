@@ -29,7 +29,7 @@ export type MatchedPrivateRoute =
   | { kind: 'profile'; title: string }
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms' }
   | { kind: 'help'; title: string }
-  | { kind: 'support'; title: string }
+  | { kind: 'support'; title: string; id?: string }
   | { kind: 'legal'; section: 'privasi' | 'ketentuan'; title: string };
 
 export const VALID_ERROR_CODES: HttpErrorCode[] = [400, 401, 403, 404, 419, 422, 429, 500, 502, 503];
@@ -51,6 +51,7 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p.startsWith('/wilayah/') ||
     p === '/program' ||
     p.startsWith('/program/') ||
+    p.startsWith('/pengumuman/') ||
     p === '/bantuan' ||
     p === '/pusat-bantuan' ||
     p === '/privasi' ||
@@ -115,6 +116,10 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   }
   if (p === '/bantuan' || p === '/pusat-bantuan') return { kind: 'help', title: 'Pusat Bantuan & Panduan' };
   if (p === '/kendala' || p === '/lapor-error') return { kind: 'support', title: 'Pusat Kendala & Laporan Error' };
+  if (p.startsWith('/kendala/')) {
+    const id = safeSegment(p.slice('/kendala/'.length));
+    return id ? { kind: 'support', title: 'Ruang Percakapan Tiket Kendala', id } : null;
+  }
   if (p === '/privasi') return { kind: 'legal', section: 'privasi', title: 'Kebijakan Privasi & Data Pelajar' };
   if (p === '/ketentuan' || p === '/hak-cipta') return { kind: 'legal', section: 'ketentuan', title: 'Ketentuan Penggunaan & Tata Kelola' };
 
@@ -221,7 +226,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/alumni') return '/alumni';
   if (p === '/audit-log') return '/audit-log';
   if (p === '/status-sistem' || p === '/kesiapan-peluncuran') return '/status-sistem';
-  if (p === '/kendala' || p === '/lapor-error') return '/kendala';
+  if (p === '/kendala' || p.startsWith('/kendala/') || p === '/lapor-error') return '/kendala';
   if (p === '/profil') return '/profil';
   if (p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi') return '/pengaturan';
   if (p === '/pengaturan/pengguna') return '/pengaturan/pengguna';

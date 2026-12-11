@@ -169,7 +169,7 @@ export function SystemAdminPage({
   const [maintContactDraft, setMaintContactDraft] = useState('sekretariat@dpbi.or.id');
   const [maintPhoneDraft, setMaintPhoneDraft] = useState('');
   const [maintInfoUrlDraft, setMaintInfoUrlDraft] = useState('');
-  const [maintLogoUrlDraft, setMaintLogoUrlDraft] = useState('/assets/aistudio/icon-app-sd_f7fda3a9.png');
+  const [maintLogoUrlDraft, setMaintLogoUrlDraft] = useState('/assets/optimized/icon-app-sd_f7fda3a9.webp');
   const [maintIllustrationDraft, setMaintIllustrationDraft] = useState('default');
   const [maintThemeDraft, setMaintThemeDraft] = useState('navy_official');
   const [maintScheduleStartDraft, setMaintScheduleStartDraft] = useState('');
@@ -220,7 +220,7 @@ export function SystemAdminPage({
         );
         setMaintPhoneDraft(res?.maintenancePhone || '');
         setMaintInfoUrlDraft(res?.maintenanceInfoUrl || '');
-        setMaintLogoUrlDraft(res?.maintenanceLogoUrl || '/assets/aistudio/icon-app-sd_f7fda3a9.png');
+        setMaintLogoUrlDraft(res?.maintenanceLogoUrl || '/assets/optimized/icon-app-sd_f7fda3a9.webp');
         setMaintIllustrationDraft(res?.maintenanceIllustration || 'default');
         setMaintThemeDraft(res?.maintenanceTheme || 'navy_official');
         setMaintScheduleStartDraft(res?.maintenanceScheduleStart || '');
@@ -430,7 +430,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.5.1'}
+              v{data.version || '4.6.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -713,7 +713,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.5.1'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.6.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -2745,7 +2745,12 @@ export function SettingsPage({
                       >
                         Sesi Aktif
                       </button>
-                      {u.id !== user?.id && user?.role === 'super_admin' && (
+                      {u.role === 'super_admin' && u.id !== user?.id && (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                          Dilindungi Sistem
+                        </span>
+                      )}
+                      {u.id !== user?.id && u.role !== 'super_admin' && user?.role === 'super_admin' && (
                         <select
                           aria-label={`Ubah peran langsung ${u.fullName}`}
                           value={u.role}
@@ -2759,7 +2764,7 @@ export function SettingsPage({
                           ))}
                         </select>
                       )}
-                      {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                      {u.id !== user?.id && u.role !== 'super_admin' && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
                         <button
                           type="button"
                           onClick={() => {
@@ -2777,7 +2782,7 @@ export function SettingsPage({
                           Ubah Peran (2 Orang)
                         </button>
                       )}
-                      {u.id !== user?.id && (
+                      {u.id !== user?.id && u.role !== 'super_admin' && (
                         <button
                           type="button"
                           onClick={() =>
@@ -2818,7 +2823,12 @@ export function SettingsPage({
                   >
                     Sesi Aktif
                   </button>
-                  {u.id !== user?.id && user?.role === 'super_admin' && (
+                  {u.role === 'super_admin' && u.id !== user?.id && (
+                    <span className="inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold">
+                      Dilindungi Sistem
+                    </span>
+                  )}
+                  {u.id !== user?.id && u.role !== 'super_admin' && user?.role === 'super_admin' && (
                     <select
                       aria-label={`Ubah peran langsung ${u.fullName}`}
                       value={u.role}
@@ -2832,7 +2842,7 @@ export function SettingsPage({
                       ))}
                     </select>
                   )}
-                  {u.id !== user?.id && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                  {u.id !== user?.id && u.role !== 'super_admin' && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2850,7 +2860,7 @@ export function SettingsPage({
                       Ubah Peran (2 Orang)
                     </button>
                   )}
-                  {u.id !== user?.id && (
+                  {u.id !== user?.id && u.role !== 'super_admin' && (
                     <button
                       type="button"
                       onClick={() =>
@@ -3526,9 +3536,11 @@ export function SettingsPage({
                 onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleCode })}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
               >
-                {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>{lbl}</option>
-                ))}
+                {Object.entries(ROLE_LABELS)
+                  .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
+                  .map(([k, lbl]) => (
+                    <option key={k} value={k}>{lbl}</option>
+                  ))}
               </select>
             </div>
             <div>
@@ -3699,11 +3711,13 @@ export function SettingsPage({
               onChange={(e) => setRoleTpaNextRole(e.target.value as RoleCode)}
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
             >
-              {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
-                <option key={k} value={k}>
-                  {lbl}
-                </option>
-              ))}
+              {Object.entries(ROLE_LABELS)
+                .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
+                .map(([k, lbl]) => (
+                  <option key={k} value={k}>
+                    {lbl}
+                  </option>
+                ))}
             </select>
           </div>
           <div>

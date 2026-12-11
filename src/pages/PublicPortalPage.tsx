@@ -8,8 +8,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   Eye,
   EyeOff,
+  Globe,
   HelpCircle,
   KeyRound,
   Lock,
@@ -37,6 +39,7 @@ import { PublicPromoBanner } from '../components/public/PublicPromoBanner';
 import { DPBI_EASE } from '../components/ui/MotionPrimitives';
 import { GlassCard, StatusIndicator } from '../components/ui/Primitives';
 import heroBudayaImg from '../assets/images/hero_dpbi_budaya_1794822751932.jpg';
+import heroBudayaWebp from '../assets/images/hero_dpbi_budaya_1794822751932.webp';
 
 interface PublicOverviewPayload {
   isDemoMode: boolean;
@@ -56,11 +59,13 @@ interface PublicOverviewPayload {
   cms?: Record<string, { title: string; body: string; updatedAt?: string }>;
   publicAnnouncements?: {
     id: string;
+    slug?: string;
     title: string;
     body: string;
     scope: string;
     priority: string;
     publishedAt: string;
+    updatedAt?: string;
   }[];
   provinces?: (ProvinceRecord & { approvedLklCount?: number })[];
   publicBanners?: PublicBannerRecord[];
@@ -135,9 +140,11 @@ function getBrowserDeviceLabel(): string {
 export function PublicPortalPage({
   mode = 'home',
   initialAuthTab = 'login',
+  announcementSlug,
 }: {
-  mode?: 'home' | 'auth' | 'admin_access';
+  mode?: 'home' | 'auth' | 'admin_access' | 'announcement_detail';
   initialAuthTab?: 'login' | 'forgot' | 'reset' | 'invite';
+  announcementSlug?: string;
 }) {
   const {
     refreshUser,
@@ -203,6 +210,24 @@ export function PublicPortalPage({
   } | null>(null);
   const [verifyingInvite, setVerifyingInvite] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [announcementDetail, setAnnouncementDetail] = useState<{
+    id: string;
+    slug: string;
+    title: string;
+    body: string;
+    scope: string;
+    provinceCode: string | null;
+    provinceName: string | null;
+    priority: string;
+    authorName: string;
+    publishedAt: string;
+    updatedAt: string;
+  } | null>(null);
+  const [announcementRelated, setAnnouncementRelated] = useState<
+    { id: string; slug: string; title: string; scope: string; priority: string; publishedAt: string }[]
+  >([]);
+  const [announcementLoading, setAnnouncementLoading] = useState(false);
+  const [announcementError, setAnnouncementError] = useState<string | null>(null);
 
   const validateResetToken = async (tokVal: string) => {
     const clean = tokVal.trim();
@@ -256,7 +281,8 @@ export function PublicPortalPage({
     }
 
     let cancelled = false;
-    if ((mode === 'auth' && initialAuthTab === 'login') || mode === 'admin_access') {
+    const syncOtpChallenge = () => {
+      if (!((mode === 'auth' && initialAuthTab === 'login') || mode === 'admin_access')) return;
       apiGet<{
         hasChallenge: boolean;
         challengeId?: string;
@@ -284,14 +310,29 @@ export function PublicPortalPage({
           }
         })
         .catch(() => {
-          if (!cancelled) setOtpChallenge(null);
+          // Keep current state cleanly on transient offline/network jitter while switching apps
         });
+    };
+
+    if ((mode === 'auth' && initialAuthTab === 'login') || mode === 'admin_access') {
+      syncOtpChallenge();
     } else {
       setOtpChallenge(null);
     }
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncOtpChallenge();
+      }
+    };
+    const onPageShow = () => syncOtpChallenge();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, [mode, initialAuthTab]);
 
@@ -348,6 +389,55 @@ export function PublicPortalPage({
         .catch(() => {});
     }
   }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'announcement_detail') return;
+    const cleanSlug = (announcementSlug || '').trim();
+    if (!cleanSlug) {
+      setAnnouncementDetail(null);
+      setAnnouncementError('Pengumuman publik tidak ditemukan.');
+      return;
+    }
+    let cancelled = false;
+    setAnnouncementLoading(true);
+    setAnnouncementError(null);
+    apiGet<{
+      announcement: {
+        id: string;
+        slug: string;
+        title: string;
+        body: string;
+        scope: string;
+        provinceCode: string | null;
+        provinceName: string | null;
+        priority: string;
+        authorName: string;
+        publishedAt: string;
+        updatedAt: string;
+      };
+      related: { id: string; slug: string; title: string; scope: string; priority: string; publishedAt: string }[];
+    }>(`/api/public/announcements/${encodeURIComponent(cleanSlug)}`, true)
+      .then((res) => {
+        if (cancelled) return;
+        setAnnouncementDetail(res.announcement);
+        setAnnouncementRelated(res.related || []);
+        if (res.announcement?.title) {
+          document.title = `${res.announcement.title} — SATU DPBI`;
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setAnnouncementDetail(null);
+        setAnnouncementRelated([]);
+        setAnnouncementError(err instanceof Error ? err.message : 'Pengumuman publik tidak ditemukan atau belum diterbitkan.');
+      })
+      .finally(() => {
+        if (!cancelled) setAnnouncementLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, announcementSlug]);
 
   const handleVerifyInvitationToken = async (tokVal?: string) => {
     const clean = (tokVal ?? token).trim();
@@ -696,12 +786,19 @@ export function PublicPortalPage({
 
               <div className="lg:col-span-6">
                 <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm bg-slate-900 aspect-[16/9]">
-                  <img
-                    src={heroBudayaImg}
-                    alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                  <picture className="block w-full h-full">
+                    <source type="image/webp" srcSet={heroBudayaWebp} />
+                    <img
+                      src={heroBudayaImg}
+                      alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
+                      width={1280}
+                      height={720}
+                      fetchPriority="high"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </picture>
                   <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent px-5 pt-8 pb-3 text-white">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
@@ -712,7 +809,7 @@ export function PublicPortalPage({
                       </p>
                     </div>
                     <img
-                      src="/assets/aistudio/assets-sayhai_01bf1f0f.png"
+                      src="/assets/optimized/assets-sayhai_01bf1f0f.webp"
                       alt="Maskot sapaan pelajar DPBI"
                       width={56}
                       height={56}
@@ -1007,18 +1104,45 @@ export function PublicPortalPage({
               </div>
               {overview?.publicAnnouncements && overview.publicAnnouncements.length > 0 ? (
                 <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                  {overview.publicAnnouncements.slice(0, 3).map((ann) => (
-                    <article key={ann.id} className="py-3 first:pt-0 last:pb-0">
-                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="uppercase tracking-wider font-semibold text-[#0284C7]">{ann.scope}</span>
-                        <span className="tabular-nums">{formatTanggalIndonesia(ann.publishedAt)}</span>
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{ann.title}</h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-2 leading-relaxed">
-                        {ann.body}
-                      </p>
-                    </article>
-                  ))}
+                  {overview.publicAnnouncements.slice(0, 3).map((ann) => {
+                    const targetSlug = ann.slug || ann.id;
+                    return (
+                      <article key={ann.id} className="py-3 first:pt-0 last:pb-0">
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="uppercase tracking-wider font-semibold text-[#0284C7]">{ann.scope}</span>
+                          <span className="tabular-nums">{formatTanggalIndonesia(ann.publishedAt)}</span>
+                        </div>
+                        <a
+                          href={`/pengumuman/${encodeURIComponent(targetSlug)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate(`/pengumuman/${encodeURIComponent(targetSlug)}`);
+                          }}
+                          className="block group mt-0.5"
+                        >
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7] transition-colors">
+                            {ann.title}
+                          </h3>
+                        </a>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-2 leading-relaxed">
+                          {ann.body}
+                        </p>
+                        <div className="mt-1.5">
+                          <a
+                            href={`/pengumuman/${encodeURIComponent(targetSlug)}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate(`/pengumuman/${encodeURIComponent(targetSlug)}`);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
+                          >
+                            <span>Baca Selengkapnya</span>
+                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
@@ -1086,13 +1210,158 @@ export function PublicPortalPage({
     );
   }
 
+  if (mode === 'announcement_detail') {
+    const shareUrl =
+      typeof window !== 'undefined' ? window.location.href : `/pengumuman/${encodeURIComponent(announcementSlug || '')}`;
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+        <PublicNavbar />
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 motion-page-enter">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kembali ke Beranda Portal</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(shareUrl);
+                  notify('Tautan pengumuman berhasil disalin.', 'success');
+                } catch {
+                  notify('Salin tautan secara manual dari bilah alamat browser.', 'info');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
+              <span>Salin Tautan</span>
+            </button>
+          </div>
+
+          {announcementLoading ? (
+            <GlassCard className="p-6 sm:p-8 space-y-4">
+              <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+              <div className="h-8 w-3/4 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+              <div className="space-y-2 pt-2">
+                <div className="h-4 w-full rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+                <div className="h-4 w-full rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+                <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+              </div>
+            </GlassCard>
+          ) : announcementError || !announcementDetail ? (
+            <GlassCard className="p-6 sm:p-8 text-center space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <Megaphone className="w-5 h-5" />
+              </div>
+              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                Pengumuman Tidak Tersedia (404)
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                {announcementError || 'Pengumuman publik tidak ditemukan, bersifat internal, atau belum diterbitkan.'}
+              </p>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="px-4 py-2 rounded-lg bg-[#0284C7] text-white text-xs font-semibold"
+                >
+                  Lihat Beranda Publik
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/program')}
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+                >
+                  Program Unggulan
+                </button>
+              </div>
+            </GlassCard>
+          ) : (
+            <article>
+              <GlassCard className="p-6 sm:p-8 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800 pb-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#0284C7] uppercase tracking-wider">
+                      <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Pengumuman Resmi · {announcementDetail.scope}</span>
+                    </span>
+                    {announcementDetail.provinceName && (
+                      <span>· {announcementDetail.provinceName}</span>
+                    )}
+                    {announcementDetail.priority !== 'normal' && (
+                      <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-semibold uppercase">
+                        Prioritas {announcementDetail.priority}
+                      </span>
+                    )}
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{formatTanggalIndonesia(announcementDetail.publishedAt, true)}</span>
+                  </span>
+                </div>
+
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
+                  {announcementDetail.title}
+                </h1>
+
+                <div className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                  {announcementDetail.body}
+                </div>
+
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span>Diterbitkan oleh: <strong className="text-slate-800 dark:text-slate-200">{announcementDetail.authorName}</strong></span>
+                  <span className="font-mono">/pengumuman/{announcementDetail.slug}</span>
+                </div>
+              </GlassCard>
+            </article>
+          )}
+
+          {announcementRelated.length > 0 && (
+            <GlassCard className="p-6 space-y-3">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Pengumuman Publik Lainnya</h2>
+              <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                {announcementRelated.map((rel) => (
+                  <a
+                    key={rel.id}
+                    href={`/pengumuman/${encodeURIComponent(rel.slug)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(`/pengumuman/${encodeURIComponent(rel.slug)}`);
+                    }}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 group"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white group-hover:text-[#0284C7] truncate">
+                        {rel.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 uppercase">
+                        {rel.scope} · {formatTanggalIndonesia(rel.publishedAt)}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#0284C7] shrink-0" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+            </GlassCard>
+          )}
+        </main>
+        <PublicFooter footerCopyright={overview?.cms?.footer_copyright} />
+      </div>
+    );
+  }
+
   // ==================== PORTAL AUTHENTICATION (/login, /admin-access, /forgot-password, /reset-password, /aktivasi-undangan) ====================
   const isAdminAccess = mode === 'admin_access';
   const isSecurityVisual =
     isAdminAccess || Boolean(otpChallenge) || authTab === 'forgot' || authTab === 'reset' || authTab === 'invite';
   const showcaseImage = isSecurityVisual
-    ? '/assets/aistudio/assets-keamananotp_7609a919.png'
-    : '/assets/aistudio/assets-bersama_e0ffac58.png';
+    ? '/assets/optimized/assets-keamananotp_7609a919.webp'
+    : '/assets/optimized/assets-bersama_e0ffac58.webp';
   const showcaseAlt = isSecurityVisual
     ? 'Ilustrasi keamanan verifikasi OTP dan pemulihan akses akun'
     : 'Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia';
@@ -1313,15 +1582,33 @@ export function PublicPortalPage({
                         type="text"
                         inputMode="numeric"
                         autoComplete="one-time-code"
+                        pattern="[0-9]*"
                         maxLength={6}
                         required
                         autoFocus
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData?.getData('text') || '';
+                          const digits = pasted.replace(/\D/g, '').slice(0, 6);
+                          if (digits) {
+                            e.preventDefault();
+                            setOtpCode(digits);
+                          }
+                        }}
                         placeholder="000000"
                         className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-slate-900 dark:text-white"
                       />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                        Anda dapat beralih ke aplikasi email lalu kembali ke halaman ini—sesi OTP tetap tersimpan dengan aman selama masa berlaku.
+                      </p>
                     </div>
+
+                    {otpRemainingSec === 0 && (
+                      <div role="alert" className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                        Sesi OTP telah berakhir. Klik tombol <strong>Kirim Ulang Kode</strong> atau <strong>Masuk Ulang</strong> di bawah untuk mendapatkan kode baru.
+                      </div>
+                    )}
 
                     {otpChallenge.allowTrustDevice && (
                       <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">

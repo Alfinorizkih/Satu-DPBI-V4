@@ -7,12 +7,14 @@ import {
   Eye,
   FileBadge,
   FilePlus2,
+  FileText,
   Hash,
   History,
   Layers,
   Pencil,
   Plus,
   QrCode,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
@@ -71,6 +73,7 @@ interface OverviewResponse {
     canSignInternalTte: boolean;
     canRevokeDocs: boolean;
     canManageTemplates: boolean;
+    canManageKopRegional?: boolean;
     canManageNumbering: boolean;
     canCreateDocs: boolean;
     canRunBulkCertificates: boolean;
@@ -122,6 +125,7 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
     issuedDate: new Date().toISOString().slice(0, 10),
     expiresAt: '',
     templateId: 'dtpl-sk-nasional-v1',
+    letterheadId: '',
     signerUserId: '',
     signerName: '',
     signerTitle: '',
@@ -133,10 +137,36 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
   const [uploadPdfFile, setUploadPdfFile] = useState<File | null>(null);
   const [creatingDoc, setCreatingDoc] = useState(false);
 
+  // Berita Acara generator state
+  const [baForm, setBaForm] = useState({
+    title: 'Berita Acara Rapat Koordinasi & Pengesahan Kegiatan',
+    hariTanggalWaktu: `${formatTanggalIndonesia(new Date().toISOString())}, Pukul 13.00 WIB`,
+    tempat: user?.provinceName ? `Sekretariat DPBI Wilayah ${user.provinceName}` : 'Sekretariat Nasional DPBI',
+    agenda: 'Koordinasi Program & Penetapan Langkah Strategis Duta Pelajar Berbudaya Indonesia',
+    pimpinan: user?.fullName || '',
+    provinceCode: user?.provinceCode || '',
+    unitOrRegion: user?.provinceName || 'Nasional',
+    pesertaText: '',
+    hasilKeputusan: '',
+    catatan: '',
+    issuedDate: new Date().toISOString().slice(0, 10),
+    letterheadId: '',
+    signerUserId: '',
+    signerName: '',
+    signerTitle: '',
+    watermarkEnabled: true,
+    publicPreviewAllowed: false,
+    submitImmediately: true,
+  });
+  const [savingBa, setSavingBa] = useState(false);
+  const [exportingBaDocx, setExportingBaDocx] = useState(false);
+
   // Letterhead / Kop Surat & Watermark state
+  const [letterheads, setLetterheads] = useState<LetterheadConfigRecord[]>([]);
   const [letterhead, setLetterhead] = useState<LetterheadConfigRecord | null>(null);
   const [savingLetterhead, setSavingLetterhead] = useState(false);
   const [uploadingKopImg, setUploadingKopImg] = useState(false);
+  const [parsingKopDocx, setParsingKopDocx] = useState(false);
 
   // External document registration state
   const [extRegOpen, setExtRegOpen] = useState(false);
@@ -242,13 +272,26 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
         apiGet<{ documents: OfficialDocumentRecord[] }>('/api/doc-center/documents'),
         apiGet<{ templates: DocumentTemplateRecord[] }>('/api/doc-center/templates'),
         apiGet<NumberingResponse>('/api/doc-center/numbering'),
-        apiGet<{ defaultLetterhead?: LetterheadConfigRecord }>('/api/doc-center/letterheads').catch(() => ({
+        apiGet<{ defaultLetterhead?: LetterheadConfigRecord; letterheads?: LetterheadConfigRecord[] }>(
+          '/api/doc-center/letterheads'
+        ).catch(() => ({
           defaultLetterhead: undefined,
+          letterheads: [],
         })),
       ]);
       setOverview(ov);
-      if (lhRes?.defaultLetterhead) {
-        setLetterhead(lhRes.defaultLetterhead);
+      const lhList = lhRes?.letterheads || (lhRes?.defaultLetterhead ? [lhRes.defaultLetterhead] : []);
+      setLetterheads(lhList);
+      if (lhRes?.defaultLetterhead || lhList.length > 0) {
+        const preferred =
+          (user?.role === 'koordinator_wilayah' && user.provinceCode
+            ? lhList.find((l) => l.provinceCode === user.provinceCode)
+            : undefined) ||
+          lhRes.defaultLetterhead ||
+          lhList[0];
+        setLetterhead((prev) => (prev && lhList.some((l) => l.id === prev.id) ? lhList.find((l) => l.id === prev.id)! : preferred));
+        setCreateForm((prev) => ({ ...prev, letterheadId: prev.letterheadId || preferred.id }));
+        setBaForm((prev) => ({ ...prev, letterheadId: prev.letterheadId || preferred.id }));
       }
       if (ov.settings?.officialDocFooterText) {
         setFooterEditorText(ov.settings.officialDocFooterText);
@@ -256,20 +299,34 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
       setDocuments(docsRes.documents || []);
       setTemplates(tplsRes.templates || []);
       setNumbering(numRes);
-      if (!createForm.signerUserId && ov.signerCandidates.length > 0) {
-        setCreateForm((prev) => ({
-          ...prev,
-          signerUserId: ov.signerCandidates[0].userId,
-          signerName: ov.signerCandidates[0].fullName,
-          signerTitle: ov.signerCandidates[0].positionTitle,
-        }));
+      if (ov.signerCandidates.length > 0) {
+        setCreateForm((prev) =>
+          prev.signerUserId
+            ? prev
+            : {
+                ...prev,
+                signerUserId: ov.signerCandidates[0].userId,
+                signerName: ov.signerCandidates[0].fullName,
+                signerTitle: ov.signerCandidates[0].positionTitle,
+              }
+        );
+        setBaForm((prev) =>
+          prev.signerUserId
+            ? prev
+            : {
+                ...prev,
+                signerUserId: ov.signerCandidates[0].userId,
+                signerName: ov.signerCandidates[0].fullName,
+                signerTitle: ov.signerCandidates[0].positionTitle,
+              }
+        );
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat Pusat Dokumen Resmi.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, user?.provinceCode, user?.role]);
 
   useEffect(() => {
     void loadAll();
@@ -536,6 +593,50 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
     }
   };
 
+  const handleParseKopDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !letterhead) return;
+    setParsingKopDocx(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(apiUrl('/api/doc-center/letterheads/parse-docx'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'SATU-DPBI' },
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Gagal mengekstrak Kop Surat dari file DOCX.');
+      const ext = json.extracted || {};
+      setLetterhead((prev) =>
+        prev
+          ? {
+              ...prev,
+              orgLine1: ext.orgLine1 || prev.orgLine1,
+              orgLine2: ext.orgLine2 || prev.orgLine2,
+              unitName: ext.unitName ?? prev.unitName,
+              addressLine: ext.addressLine ?? prev.addressLine,
+              phoneLine: ext.phoneLine ?? prev.phoneLine,
+              emailLine: ext.emailLine || prev.emailLine,
+              websiteLine: ext.websiteLine || prev.websiteLine,
+              headerImageFileId: json.logoFileId || prev.headerImageFileId,
+              borderStyle: prev.borderStyle === 'custom_image' ? 'double_black' : prev.borderStyle,
+            }
+          : prev
+      );
+      notify(
+        `Struktur Kop Surat berhasil diekstrak dari "${file.name}". Periksa pratinjau lalu klik Simpan.`,
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membaca berkas DOCX Kop Surat.', 'error');
+    } finally {
+      setParsingKopDocx(false);
+    }
+  };
+
   const handleSaveLetterhead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!letterhead) return;
@@ -552,6 +653,149 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
       notify(err instanceof Error ? err.message : 'Gagal menyimpan kop surat resmi.', 'error');
     } finally {
       setSavingLetterhead(false);
+    }
+  };
+
+  const handleStartNewLetterhead = () => {
+    const isKorwil = user?.role === 'koordinator_wilayah';
+    const provCode = isKorwil ? user?.provinceCode || '' : '';
+    const provName = isKorwil ? user?.provinceName || 'Wilayah' : 'Unit';
+    const suffix = Date.now().toString(36).slice(-4);
+    const newId = isKorwil && provCode ? `kop-korwil-${provCode.toLowerCase()}` : `kop-custom-${suffix}`;
+    setLetterhead({
+      id: newId,
+      name: isKorwil ? `Kop Surat Wilayah ${provName}` : 'Kop Surat Khusus DPBI',
+      scope: isKorwil ? 'korwil' : 'sekretariat',
+      provinceCode: isKorwil ? provCode || null : null,
+      orgLine1: 'DUTA PELAJAR',
+      orgLine2: 'BERBUDAYA INDONESIA',
+      unitName: isKorwil ? `KOORDINATOR WILAYAH ${provName.toUpperCase()}` : 'SEKRETARIAT NASIONAL DPBI',
+      addressLine: '',
+      phoneLine: '',
+      emailLine: 'E-mail: dutapelajarberbudayaindonesia@gmail.com',
+      websiteLine: 'Website: linktr.ee/dutapelajarberbudaya',
+      logoUrl: '/assets/aistudio/logotp_bf31c116.png',
+      borderStyle: 'double_black',
+      fontFamily: 'TimesRoman',
+      fontSize: 17,
+      spacingPx: 6,
+      textAlign: 'center',
+      dividerThickness: 2,
+      headerImageFileId: null,
+      watermarkEnabled: true,
+      watermarkText: 'RESMI SATU DPBI',
+      watermarkOpacity: 15,
+      watermarkSize: 36,
+      watermarkPosition: 'diagonal',
+      watermarkSpacing: 140,
+      watermarkRepeat: true,
+      isDefault: false,
+      updatedBy: user?.fullName || 'system',
+      updatedAt: '',
+    });
+  };
+
+  const handleSaveBeritaAcara = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!baForm.title.trim()) {
+      notify('Judul Berita Acara wajib diisi.', 'error');
+      return;
+    }
+    setSavingBa(true);
+    try {
+      const pesertaList = baForm.pesertaText
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await apiPost<{ ok: boolean; verificationId?: string; status?: string }>('/api/doc-center/documents', {
+        documentKind: 'berita_acara',
+        typeCode: 'BA',
+        title: baForm.title.trim(),
+        subject: baForm.agenda.trim() || baForm.title.trim(),
+        provinceCode: user?.role === 'koordinator_wilayah' ? user.provinceCode : baForm.provinceCode || null,
+        unitOrRegion: baForm.unitOrRegion.trim() || 'Nasional',
+        issuedDate: baForm.issuedDate,
+        letterheadId: baForm.letterheadId || null,
+        signerUserId: baForm.signerUserId || null,
+        signerName: baForm.signerName || user?.fullName || 'Pejabat DPBI',
+        signerTitle: baForm.signerTitle || 'Pejabat Berwenang DPBI',
+        watermarkEnabled: baForm.watermarkEnabled,
+        publicPreviewAllowed: baForm.publicPreviewAllowed,
+        submitImmediately: baForm.submitImmediately,
+        beritaAcaraData: {
+          hariTanggalWaktu: baForm.hariTanggalWaktu.trim(),
+          tempat: baForm.tempat.trim(),
+          agenda: baForm.agenda.trim(),
+          pimpinan: baForm.pimpinan.trim(),
+          pesertaList,
+          hasilKeputusan: baForm.hasilKeputusan.trim(),
+          catatan: baForm.catatan.trim(),
+        },
+      });
+      notify(
+        res.status === 'menunggu_persetujuan_super_admin'
+          ? `Berita Acara ${res.verificationId || ''} tersimpan & diajukan ke antrean persetujuan.`
+          : `Draf Berita Acara ${res.verificationId || ''} berhasil disimpan.`,
+        'success'
+      );
+      await loadAll();
+      setActiveTab('arsip');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan Berita Acara.', 'error');
+    } finally {
+      setSavingBa(false);
+    }
+  };
+
+  const handleExportBeritaAcaraDocx = async () => {
+    setExportingBaDocx(true);
+    try {
+      const pesertaList = baForm.pesertaText
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch(apiUrl('/api/doc-center/berita-acara/export-docx'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'SATU-DPBI',
+        },
+        body: JSON.stringify({
+          title: baForm.title.trim() || 'Berita Acara Resmi DPBI',
+          hariTanggalWaktu: baForm.hariTanggalWaktu.trim(),
+          tempat: baForm.tempat.trim(),
+          agenda: baForm.agenda.trim(),
+          pimpinan: baForm.pimpinan.trim(),
+          provinceCode: user?.role === 'koordinator_wilayah' ? user.provinceCode : baForm.provinceCode || null,
+          unitOrRegion: baForm.unitOrRegion.trim() || 'Nasional',
+          pesertaList,
+          hasilKeputusan: baForm.hasilKeputusan.trim(),
+          catatan: baForm.catatan.trim(),
+          issuedDate: baForm.issuedDate,
+          letterheadId: baForm.letterheadId || null,
+          signerName: baForm.signerName || user?.fullName,
+          signerTitle: baForm.signerTitle || 'Pejabat Berwenang DPBI',
+        }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || 'Gagal mengekspor berkas DOCX.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `berita-acara-${baForm.issuedDate || 'dpbi'}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Berkas Berita Acara (.docx) berhasil diunduh.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengekspor Berita Acara ke DOCX.', 'error');
+    } finally {
+      setExportingBaDocx(false);
     }
   };
 
@@ -737,9 +981,10 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
           { id: 'ringkasan', label: 'Ringkasan' },
           { id: 'antrean', label: `Antrean Persetujuan (${overview.stats.waitingSuperAdmin})` },
           { id: 'buat', label: 'Buat Dokumen' },
+          { id: 'berita_acara', label: 'Berita Acara (PDF & DOCX)' },
           { id: 'sertifikat', label: `Sertifikat Massal (${overview.stats.totalBatches})` },
           { id: 'arsip', label: `Arsip & Pencarian (${documents.length})` },
-          { id: 'template', label: `Templat Resmi (${templates.length})` },
+          { id: 'template', label: `Templat & Kop (${templates.length})` },
           { id: 'penomoran', label: 'Penomoran & Collision' },
           { id: 'audit', label: 'Riwayat Audit' },
         ]}
@@ -786,7 +1031,7 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Seluruh dokumen resmi menggunakan URL verifikasi tunggal{' '}
-                <span className="font-mono font-semibold text-[#0284C7]">
+                <span className="font-mono font-semibold text-[#0284C7] break-all">
                   https://satu.dutapelajarberbudaya.web.id/verify/[ID_VERIFIKASI]
                 </span>
                 . Nomor urut diproses terpusat pada zona waktu Asia/Jakarta dan tidak pernah dipakai ulang meskipun
@@ -1000,6 +1245,17 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                   </option>
                 ))}
               </Select>
+              <Select
+                label="Kop Surat yang Digunakan"
+                value={createForm.letterheadId}
+                onChange={(e) => setCreateForm({ ...createForm, letterheadId: e.target.value })}
+              >
+                {letterheads.map((lhItem) => (
+                  <option key={lhItem.id} value={lhItem.id}>
+                    {lhItem.name} ({lhItem.scope})
+                  </option>
+                ))}
+              </Select>
               <Input
                 label="Tanggal Rencana Terbit"
                 type="date"
@@ -1077,6 +1333,297 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
             </div>
           </form>
         </Card>
+      )}
+
+      {/* TAB 3B: BERITA ACARA DEDICATED GENERATOR (PDF & DOCX + LIVE PREVIEW) */}
+      {activeTab === 'berita_acara' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <Card className="xl:col-span-7 p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#0284C7]" /> Generator Berita Acara Resmi (PDF &amp; Word .docx)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Susun Berita Acara rapat, kegiatan lapangan, atau serah terima jabatan dengan Kop Surat terpilih, penomoran otomatis, serta ekspor langsung ke Word (.docx) dan PDF resmi.
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveBeritaAcara} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Judul Berita Acara *"
+                  required
+                  value={baForm.title}
+                  onChange={(e) => setBaForm({ ...baForm, title: e.target.value })}
+                />
+                <Select
+                  label="Kop Surat yang Digunakan"
+                  value={baForm.letterheadId}
+                  onChange={(e) => setBaForm({ ...baForm, letterheadId: e.target.value })}
+                >
+                  {letterheads.map((lhItem) => (
+                    <option key={lhItem.id} value={lhItem.id}>
+                      {lhItem.name} ({lhItem.scope})
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  label="Hari / Tanggal / Waktu Pelaksanaan *"
+                  required
+                  value={baForm.hariTanggalWaktu}
+                  onChange={(e) => setBaForm({ ...baForm, hariTanggalWaktu: e.target.value })}
+                  placeholder="Mis. Jumat, 11 Desember 2026, Pukul 14.00 WIB"
+                />
+                <Input
+                  label="Tempat / Lokasi *"
+                  required
+                  value={baForm.tempat}
+                  onChange={(e) => setBaForm({ ...baForm, tempat: e.target.value })}
+                  placeholder="Mis. Aula Sekretariat DPBI / Daring Zoom"
+                />
+                <Input
+                  label="Agenda / Nama Kegiatan *"
+                  required
+                  value={baForm.agenda}
+                  onChange={(e) => setBaForm({ ...baForm, agenda: e.target.value })}
+                />
+                <Input
+                  label="Pimpinan Rapat / Penanggung Jawab *"
+                  required
+                  value={baForm.pimpinan}
+                  onChange={(e) => setBaForm({ ...baForm, pimpinan: e.target.value })}
+                />
+                <Select
+                  label="Cakupan Wilayah"
+                  disabled={user?.role === 'koordinator_wilayah'}
+                  value={baForm.provinceCode}
+                  onChange={(e) => {
+                    const pCode = e.target.value;
+                    const prov = INDONESIA_PROVINCES.find((p) => p.code === pCode);
+                    setBaForm({
+                      ...baForm,
+                      provinceCode: pCode,
+                      unitOrRegion: prov ? prov.name : 'Nasional',
+                    });
+                  }}
+                >
+                  <option value="">Tingkat Nasional</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      Wilayah: {p.name}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  label="Unit / Wilayah Penerbit"
+                  value={baForm.unitOrRegion}
+                  onChange={(e) => setBaForm({ ...baForm, unitOrRegion: e.target.value })}
+                />
+                <Select
+                  label="Penandatangan Resmi"
+                  value={baForm.signerUserId}
+                  onChange={(e) => {
+                    const found = overview.signerCandidates.find((s) => s.userId === e.target.value);
+                    setBaForm({
+                      ...baForm,
+                      signerUserId: e.target.value,
+                      signerName: found?.fullName || baForm.signerName,
+                      signerTitle: found?.positionTitle || baForm.signerTitle,
+                    });
+                  }}
+                >
+                  {overview.signerCandidates.map((s) => (
+                    <option key={s.userId} value={s.userId}>
+                      {s.fullName} — {s.positionTitle}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  label="Tanggal Berita Acara"
+                  type="date"
+                  value={baForm.issuedDate}
+                  onChange={(e) => setBaForm({ ...baForm, issuedDate: e.target.value })}
+                />
+              </div>
+
+              <Textarea
+                label="Daftar Peserta / Pihak yang Hadir (satu nama per baris)"
+                rows={3}
+                value={baForm.pesertaText}
+                onChange={(e) => setBaForm({ ...baForm, pesertaText: e.target.value })}
+                placeholder={'Ketua Umum DPBI\nSekretaris Jenderal DPBI\nKoordinator Wilayah Jawa Barat'}
+              />
+              <Textarea
+                label="Hasil Pembahasan & Keputusan *"
+                rows={4}
+                required
+                value={baForm.hasilKeputusan}
+                onChange={(e) => setBaForm({ ...baForm, hasilKeputusan: e.target.value })}
+                placeholder="Tuliskan poin keputusan resmi yang disepakati..."
+              />
+              <Textarea
+                label="Catatan Tambahan (Opsional)"
+                rows={2}
+                value={baForm.catatan}
+                onChange={(e) => setBaForm({ ...baForm, catatan: e.target.value })}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 cursor-pointer font-medium">
+                    <input
+                      type="checkbox"
+                      checked={baForm.watermarkEnabled}
+                      onChange={(e) => setBaForm({ ...baForm, watermarkEnabled: e.target.checked })}
+                    />
+                    <span>Sertakan watermark resmi (~15% opasitas) pada PDF</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-900 dark:text-white">
+                    <input
+                      type="checkbox"
+                      checked={baForm.submitImmediately}
+                      onChange={(e) => setBaForm({ ...baForm, submitImmediately: e.target.checked })}
+                    />
+                    <span>Langsung ajukan ke antrean pengesahan berwenang</span>
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={exportingBaDocx}
+                    onClick={handleExportBeritaAcaraDocx}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Unduh Word (.docx)
+                  </Button>
+                  <Button type="submit" loading={savingBa}>
+                    <Send className="w-3.5 h-3.5" /> Simpan &amp; Proses PDF
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </Card>
+
+          {/* Live A4 Preview Berita Acara */}
+          <Card className="xl:col-span-5 p-5 space-y-3 bg-slate-50 dark:bg-slate-950/60">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                Pratinjau Dokumen Berita Acara
+              </p>
+              <span className="text-[11px] font-mono text-slate-500">A4 Portrait</span>
+            </div>
+            {(() => {
+              const previewLh =
+                letterheads.find((l) => l.id === baForm.letterheadId) || letterhead || letterheads[0] || null;
+              const peserta = baForm.pesertaText
+                .split(/\r?\n/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const alignCls = previewLh?.textAlign === 'left' ? 'text-left' : 'text-center';
+              const fontCls = previewLh?.fontFamily === 'Helvetica' ? 'font-sans' : 'font-serif';
+              return (
+                <div className="relative rounded-xl bg-white text-slate-900 border border-slate-200 shadow-sm p-5 text-[11px] leading-relaxed overflow-hidden">
+                  {baForm.watermarkEnabled && previewLh?.watermarkEnabled !== false && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
+                      style={{ opacity: Math.min(0.35, Math.max(0.05, (previewLh?.watermarkOpacity ?? 15) / 100)) }}
+                    >
+                      <span className="-rotate-30 font-display text-2xl font-extrabold tracking-widest text-slate-500 uppercase">
+                        {previewLh?.watermarkText || 'RESMI SATU DPBI'}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    className={`relative pb-3 mb-3 ${
+                      previewLh?.borderStyle === 'single_navy'
+                        ? 'border-b-2 border-slate-900'
+                        : 'border-b-4 border-double border-slate-900'
+                    }`}
+                  >
+                    <div className={`flex items-center gap-3 ${previewLh?.textAlign === 'left' ? 'justify-start' : 'justify-center'}`}>
+                      <img
+                        src={
+                          previewLh?.headerImageFileId
+                            ? apiUrl(`/api/files/${encodeURIComponent(previewLh.headerImageFileId)}/preview`)
+                            : '/assets/aistudio/logotp_bf31c116.png'
+                        }
+                        alt="Logo Kop Surat"
+                        className="w-11 h-11 object-contain shrink-0"
+                      />
+                      <div className={`${alignCls} ${fontCls} min-w-0`}>
+                        <p className="font-bold text-xs tracking-wide uppercase">
+                          {previewLh?.orgLine1 || 'DUTA PELAJAR'}
+                        </p>
+                        <p className="font-bold text-xs tracking-wide uppercase">
+                          {previewLh?.orgLine2 || 'BERBUDAYA INDONESIA'}
+                        </p>
+                        {previewLh?.unitName && (
+                          <p className="text-[10px] font-bold text-[#0284C7] uppercase">{previewLh.unitName}</p>
+                        )}
+                        {previewLh?.addressLine && <p className="text-[9px] text-slate-600">{previewLh.addressLine}</p>}
+                        <p className="text-[9px] italic text-blue-700">
+                          {[previewLh?.phoneLine, previewLh?.emailLine || 'E-mail: dutapelajarberbudayaindonesia@gmail.com']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="relative space-y-2.5">
+                    <div className="text-center">
+                      <p className="font-bold text-xs tracking-wider uppercase">BERITA ACARA</p>
+                      <p className="font-semibold text-slate-800">{baForm.title || 'Judul Berita Acara'}</p>
+                      <p className="text-[10px] text-slate-500 font-mono">Nomor: [Dialokasikan saat pengesahan]</p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 divide-y divide-slate-200 text-[10px]">
+                      <div className="grid grid-cols-3 p-1.5 gap-2">
+                        <span className="font-semibold text-slate-500">Hari/Tanggal</span>
+                        <span className="col-span-2">{baForm.hariTanggalWaktu || '-'}</span>
+                      </div>
+                      <div className="grid grid-cols-3 p-1.5 gap-2">
+                        <span className="font-semibold text-slate-500">Tempat</span>
+                        <span className="col-span-2">{baForm.tempat || '-'}</span>
+                      </div>
+                      <div className="grid grid-cols-3 p-1.5 gap-2">
+                        <span className="font-semibold text-slate-500">Agenda</span>
+                        <span className="col-span-2">{baForm.agenda || '-'}</span>
+                      </div>
+                      <div className="grid grid-cols-3 p-1.5 gap-2">
+                        <span className="font-semibold text-slate-500">Pimpinan / PJ</span>
+                        <span className="col-span-2">{baForm.pimpinan || '-'}</span>
+                      </div>
+                    </div>
+                    {peserta.length > 0 && (
+                      <div>
+                        <p className="font-bold text-[10px] uppercase text-slate-600">Peserta Hadir:</p>
+                        <ol className="list-decimal list-inside text-[10px] text-slate-700">
+                          {peserta.slice(0, 6).map((p, idx) => (
+                            <li key={idx}>{p}</li>
+                          ))}
+                          {peserta.length > 6 && <li>... +{peserta.length - 6} peserta lainnya</li>}
+                        </ol>
+                      </div>
+                    )}
+                    <div>
+                      <p className="font-bold text-[10px] uppercase text-slate-600">Hasil &amp; Keputusan:</p>
+                      <p className="text-[10px] text-slate-700 whitespace-pre-line">
+                        {baForm.hasilKeputusan || 'Hasil pembahasan dan keputusan akan tampil di sini.'}
+                      </p>
+                    </div>
+                    <div className="pt-4 text-right text-[10px]">
+                      <p>
+                        {baForm.unitOrRegion || 'Jakarta'}, {formatTanggalIndonesia(baForm.issuedDate)}
+                      </p>
+                      <p className="font-semibold">{baForm.signerTitle || 'Pejabat Berwenang DPBI'}</p>
+                      <p className="font-bold mt-6 underline">{baForm.signerName || user?.fullName}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </Card>
+        </div>
       )}
 
       {/* TAB 4: SERTIFIKAT MASSAL */}
@@ -1219,95 +1766,413 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
             )}
           </div>
 
-          {overview.capabilities.canManageTemplates && letterhead && (
-            <Card className="p-5 space-y-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Konfigurasi Kop Surat Resmi DPBI &amp; Watermark PDF Otomatis
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Atur teks Kop Surat standar (logo lingkaran kiri, judul tengah, email &amp; situs web, garis ganda hitam), unggah gambar kop kustom, serta opasitas watermark (5%–35%).
-                </p>
-              </div>
-              <form onSubmit={handleSaveLetterhead} className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input
-                    label="Baris Judul Kop Surat 1 *"
-                    required
-                    value={letterhead.orgLine1}
-                    onChange={(e) => setLetterhead({ ...letterhead, orgLine1: e.target.value })}
-                  />
-                  <Input
-                    label="Baris Judul Kop Surat 2 *"
-                    required
-                    value={letterhead.orgLine2}
-                    onChange={(e) => setLetterhead({ ...letterhead, orgLine2: e.target.value })}
-                  />
-                  <Input
-                    label="Baris E-mail Kop Surat"
-                    value={letterhead.emailLine}
-                    onChange={(e) => setLetterhead({ ...letterhead, emailLine: e.target.value })}
-                  />
-                  <Input
-                    label="Baris Situs Web Kop Surat"
-                    value={letterhead.websiteLine}
-                    onChange={(e) => setLetterhead({ ...letterhead, websiteLine: e.target.value })}
-                  />
-                  <Select
-                    label="Gaya Garis / Header Kop"
-                    value={letterhead.borderStyle}
-                    onChange={(e) =>
-                      setLetterhead({
-                        ...letterhead,
-                        borderStyle: e.target.value as 'double_black' | 'single_navy' | 'custom_image',
-                      })
-                    }
-                  >
-                    <option value="double_black">Kop Surat Standar DPBI (Garis Ganda Hitam)</option>
-                    <option value="single_navy">Garis Tunggal Navy</option>
-                    <option value="custom_image">Gambar Banner Kop Surat Kustom</option>
-                  </Select>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input
-                      label="Teks Watermark"
-                      value={letterhead.watermarkText}
-                      onChange={(e) => setLetterhead({ ...letterhead, watermarkText: e.target.value })}
+          {(overview.capabilities.canManageKopRegional || overview.capabilities.canManageTemplates) && letterhead && (
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    Editor Kop Surat Multi-Tingkat &amp; Pengaturan Watermark Resmi
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Kelola Kop Surat tingkat Nasional, Sekretariat, Koordinator Wilayah, atau Khusus, unggah template{' '}
+                    <span className="font-mono font-semibold">.docx</span> untuk mengekstrak Kop otomatis, serta atur gaya watermark dengan pratinjau langsung.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#0284C7]/40 bg-[#0284C7]/5 text-[#0284C7] cursor-pointer text-xs font-semibold hover:bg-[#0284C7]/10">
+                    <Upload className="w-3.5 h-3.5" />
+                    {parsingKopDocx ? 'Mengekstrak DOCX...' : 'Upload .docx sebagai Kop Surat'}
+                    <input
+                      type="file"
+                      accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      onChange={handleParseKopDocx}
+                      className="hidden"
                     />
+                  </label>
+                  <Button type="button" size="sm" variant="outline" onClick={handleStartNewLetterhead}>
+                    <Plus className="w-3.5 h-3.5" /> Buat Konfigurasi Kop Baru
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                <form onSubmit={handleSaveLetterhead} className="xl:col-span-7 space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Select
+                      label="Pilih Profil Kop Surat Aktif"
+                      value={letterhead.id}
+                      onChange={(e) => {
+                        const found = letterheads.find((item) => item.id === e.target.value);
+                        if (found) setLetterhead(found);
+                      }}
+                    >
+                      {letterheads.map((lhItem) => (
+                        <option key={lhItem.id} value={lhItem.id}>
+                          {lhItem.name} ({lhItem.scope}
+                          {lhItem.provinceCode ? ` · ${lhItem.provinceCode}` : ''})
+                        </option>
+                      ))}
+                      {!letterheads.some((item) => item.id === letterhead.id) && (
+                        <option value={letterhead.id}>{letterhead.name} (Baru)</option>
+                      )}
+                    </Select>
                     <Input
-                      label="Opasitas (%)"
-                      type="number"
-                      min={5}
-                      max={35}
-                      value={letterhead.watermarkOpacity}
+                      label="Nama Profil Kop Surat *"
+                      required
+                      value={letterhead.name}
+                      onChange={(e) => setLetterhead({ ...letterhead, name: e.target.value })}
+                    />
+
+                    <Select
+                      label="Tingkat / Cakupan Kop Surat"
+                      disabled={user?.role === 'koordinator_wilayah'}
+                      value={letterhead.scope}
                       onChange={(e) =>
                         setLetterhead({
                           ...letterhead,
-                          watermarkOpacity: Math.max(5, Math.min(35, Number(e.target.value) || 15)),
+                          scope: e.target.value as LetterheadConfigRecord['scope'],
+                        })
+                      }
+                    >
+                      {user?.role !== 'koordinator_wilayah' && <option value="nasional">Tingkat Nasional (Default)</option>}
+                      {user?.role !== 'koordinator_wilayah' && <option value="sekretariat">Sekretariat Nasional</option>}
+                      <option value="korwil">Koordinator Wilayah (Korwil)</option>
+                      <option value="wilayah">Unit Wilayah Provinsi</option>
+                      {user?.role !== 'koordinator_wilayah' && <option value="khusus">Kegiatan / Khusus</option>}
+                    </Select>
+
+                    {['korwil', 'wilayah'].includes(letterhead.scope) && (
+                      <Select
+                        label="Provinsi Kop Wilayah *"
+                        disabled={user?.role === 'koordinator_wilayah'}
+                        value={letterhead.provinceCode || ''}
+                        onChange={(e) => setLetterhead({ ...letterhead, provinceCode: e.target.value || null })}
+                      >
+                        <option value="">-- Pilih Provinsi --</option>
+                        {INDONESIA_PROVINCES.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+
+                    <Input
+                      label="Baris Judul Kop Surat 1 *"
+                      required
+                      value={letterhead.orgLine1}
+                      onChange={(e) => setLetterhead({ ...letterhead, orgLine1: e.target.value })}
+                    />
+                    <Input
+                      label="Baris Judul Kop Surat 2 *"
+                      required
+                      value={letterhead.orgLine2}
+                      onChange={(e) => setLetterhead({ ...letterhead, orgLine2: e.target.value })}
+                    />
+                    <Input
+                      label="Sub-Judul / Unit Wilayah (Opsional)"
+                      value={letterhead.unitName || ''}
+                      onChange={(e) => setLetterhead({ ...letterhead, unitName: e.target.value })}
+                      placeholder="Mis. KOORDINATOR WILAYAH JAWA BARAT"
+                    />
+                    <Input
+                      label="Alamat Sekretariat (Opsional)"
+                      value={letterhead.addressLine || ''}
+                      onChange={(e) => setLetterhead({ ...letterhead, addressLine: e.target.value })}
+                      placeholder="Mis. Jl. Merdeka No. 10, Bandung"
+                    />
+                    <Input
+                      label="Kontak / Telepon (Opsional)"
+                      value={letterhead.phoneLine || ''}
+                      onChange={(e) => setLetterhead({ ...letterhead, phoneLine: e.target.value })}
+                      placeholder="Mis. Telp/WA: +62 812-xxxx-xxxx"
+                    />
+                    <Input
+                      label="Baris E-mail Kop Surat"
+                      value={letterhead.emailLine}
+                      onChange={(e) => setLetterhead({ ...letterhead, emailLine: e.target.value })}
+                    />
+                    <Input
+                      label="Baris Situs Web Kop Surat"
+                      value={letterhead.websiteLine}
+                      onChange={(e) => setLetterhead({ ...letterhead, websiteLine: e.target.value })}
+                    />
+                    <Select
+                      label="Gaya Garis / Header Kop"
+                      value={letterhead.borderStyle}
+                      onChange={(e) =>
+                        setLetterhead({
+                          ...letterhead,
+                          borderStyle: e.target.value as 'double_black' | 'single_navy' | 'custom_image',
+                        })
+                      }
+                    >
+                      <option value="double_black">Kop Surat Standar DPBI (Garis Ganda Hitam)</option>
+                      <option value="single_navy">Garis Tunggal Navy</option>
+                      <option value="custom_image">Gambar Banner Kop Surat Penuh</option>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    <Select
+                      label="Jenis Huruf Kop"
+                      value={letterhead.fontFamily || 'TimesRoman'}
+                      onChange={(e) =>
+                        setLetterhead({ ...letterhead, fontFamily: e.target.value === 'Helvetica' ? 'Helvetica' : 'TimesRoman' })
+                      }
+                    >
+                      <option value="TimesRoman">Times New Roman (Resmi)</option>
+                      <option value="Helvetica">Sans-Serif Modern</option>
+                    </Select>
+                    <Input
+                      label="Ukuran Font (pt)"
+                      type="number"
+                      min={12}
+                      max={22}
+                      value={letterhead.fontSize ?? 17}
+                      onChange={(e) =>
+                        setLetterhead({ ...letterhead, fontSize: Math.max(12, Math.min(22, Number(e.target.value) || 17)) })
+                      }
+                    />
+                    <Select
+                      label="Perataan Teks Kop"
+                      value={letterhead.textAlign || 'center'}
+                      onChange={(e) => setLetterhead({ ...letterhead, textAlign: e.target.value === 'left' ? 'left' : 'center' })}
+                    >
+                      <option value="center">Rata Tengah</option>
+                      <option value="left">Rata Kiri</option>
+                    </Select>
+                    <Input
+                      label="Ketebalan Garis (pt)"
+                      type="number"
+                      min={1}
+                      max={4}
+                      value={letterhead.dividerThickness ?? 2}
+                      onChange={(e) =>
+                        setLetterhead({
+                          ...letterhead,
+                          dividerThickness: Math.max(1, Math.min(4, Number(e.target.value) || 2)),
                         })
                       }
                     />
                   </div>
+
+                  {/* Watermark Controls */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">Pengaturan Watermark PDF</span>
+                      <label className="flex items-center gap-2 cursor-pointer font-medium">
+                        <input
+                          type="checkbox"
+                          checked={letterhead.watermarkEnabled !== false}
+                          onChange={(e) => setLetterhead({ ...letterhead, watermarkEnabled: e.target.checked })}
+                        />
+                        <span>Aktifkan Watermark Resmi</span>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <Input
+                        label="Teks Watermark"
+                        value={letterhead.watermarkText}
+                        onChange={(e) => setLetterhead({ ...letterhead, watermarkText: e.target.value })}
+                      />
+                      <Input
+                        label="Opasitas (%)"
+                        type="number"
+                        min={5}
+                        max={35}
+                        value={letterhead.watermarkOpacity}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkOpacity: Math.max(5, Math.min(35, Number(e.target.value) || 15)),
+                          })
+                        }
+                      />
+                      <Select
+                        label="Pola Posisi"
+                        value={letterhead.watermarkPosition || 'diagonal'}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkPosition: e.target.value as 'diagonal' | 'center' | 'tile',
+                          })
+                        }
+                      >
+                        <option value="diagonal">Diagonal Tengah</option>
+                        <option value="center">Tengah Horisontal</option>
+                        <option value="tile">Pola Ubin Berulang</option>
+                      </Select>
+                      <Input
+                        label="Ukuran Teks WM"
+                        type="number"
+                        min={20}
+                        max={64}
+                        value={letterhead.watermarkSize ?? 36}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkSize: Math.max(20, Math.min(64, Number(e.target.value) || 36)),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Jarak Pola (px)"
+                        type="number"
+                        min={80}
+                        max={280}
+                        value={letterhead.watermarkSpacing ?? 140}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkSpacing: Math.max(80, Math.min(280, Number(e.target.value) || 140)),
+                          })
+                        }
+                      />
+                      <label className="flex items-center gap-2 cursor-pointer font-medium self-end pb-2">
+                        <input
+                          type="checkbox"
+                          checked={letterhead.watermarkRepeat !== false}
+                          onChange={(e) => setLetterhead({ ...letterhead, watermarkRepeat: e.target.checked })}
+                        />
+                        <span>Ulangi Motif Pattern</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+                        <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                        {uploadingKopImg
+                          ? 'Mengunggah...'
+                          : letterhead.headerImageFileId
+                          ? 'Ganti Logo / Gambar Kop (PNG/JPG)'
+                          : 'Unggah Logo / Gambar Kop Kustom'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleUploadLetterheadImage}
+                          className="hidden"
+                        />
+                      </label>
+                      {letterhead.headerImageFileId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setLetterhead({ ...letterhead, headerImageFileId: null, borderStyle: 'double_black' })
+                          }
+                        >
+                          <RotateCcw className="w-3 h-3" /> Pakai Logo DPBI Bawaan
+                        </Button>
+                      )}
+                    </div>
+                    <Button type="submit" size="sm" loading={savingLetterhead}>
+                      Simpan Kop Surat &amp; Watermark
+                    </Button>
+                  </div>
+                </form>
+
+                {/* Live Kop Surat & Watermark Preview */}
+                <div className="xl:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-950/60 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900 dark:text-white">Pratinjau Kop Surat &amp; Watermark</span>
+                    <span className="font-mono text-[11px] text-[#0284C7]">{letterhead.scope}</span>
+                  </div>
+                  <div className="relative bg-white text-slate-900 rounded-lg border border-slate-200 shadow-xs p-4 min-h-[280px] overflow-hidden text-[11px]">
+                    {letterhead.watermarkEnabled !== false && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
+                        style={{ opacity: Math.min(0.35, Math.max(0.05, (letterhead.watermarkOpacity ?? 15) / 100)) }}
+                      >
+                        <div
+                          className={`${
+                            letterhead.watermarkPosition === 'center' ? '' : '-rotate-24'
+                          } font-display font-extrabold tracking-widest text-slate-500 uppercase text-center`}
+                          style={{ fontSize: `${Math.min(28, Math.max(14, (letterhead.watermarkSize ?? 36) * 0.55))}px` }}
+                        >
+                          {letterhead.watermarkText || 'RESMI SATU DPBI'}
+                        </div>
+                      </div>
+                    )}
+                    {letterhead.borderStyle === 'custom_image' && letterhead.headerImageFileId ? (
+                      <img
+                        src={apiUrl(`/api/files/${encodeURIComponent(letterhead.headerImageFileId)}/preview`)}
+                        alt="Pratinjau Banner Kop Surat"
+                        className="w-full max-h-24 object-contain mb-3"
+                      />
+                    ) : (
+                      <div
+                        className={`relative pb-2.5 mb-3 ${
+                          letterhead.borderStyle === 'single_navy'
+                            ? 'border-b border-slate-900'
+                            : 'border-b-4 border-double border-slate-900'
+                        }`}
+                        style={{
+                          borderBottomWidth:
+                            letterhead.borderStyle === 'single_navy'
+                              ? `${letterhead.dividerThickness ?? 2}px`
+                              : `${Math.max(3, (letterhead.dividerThickness ?? 2) + 2)}px`,
+                        }}
+                      >
+                        <div
+                          className={`flex items-center gap-3 ${
+                            letterhead.textAlign === 'left' ? 'justify-start' : 'justify-center'
+                          }`}
+                        >
+                          <img
+                            src={
+                              letterhead.headerImageFileId
+                                ? apiUrl(`/api/files/${encodeURIComponent(letterhead.headerImageFileId)}/preview`)
+                                : '/assets/aistudio/logotp_bf31c116.png'
+                            }
+                            alt="Logo Kop Surat"
+                            className="w-12 h-12 object-contain shrink-0"
+                          />
+                          <div
+                            className={`${letterhead.textAlign === 'left' ? 'text-left' : 'text-center'} ${
+                              letterhead.fontFamily === 'Helvetica' ? 'font-sans' : 'font-serif'
+                            } min-w-0`}
+                          >
+                            <p
+                              className="font-bold uppercase leading-tight"
+                              style={{ fontSize: `${Math.min(16, Math.max(11, (letterhead.fontSize ?? 17) * 0.78))}px` }}
+                            >
+                              {letterhead.orgLine1}
+                            </p>
+                            <p
+                              className="font-bold uppercase leading-tight"
+                              style={{ fontSize: `${Math.min(16, Math.max(11, (letterhead.fontSize ?? 17) * 0.78))}px` }}
+                            >
+                              {letterhead.orgLine2}
+                            </p>
+                            {letterhead.unitName && (
+                              <p className="text-[10px] font-bold text-[#0284C7] uppercase mt-0.5">{letterhead.unitName}</p>
+                            )}
+                            {letterhead.addressLine && (
+                              <p className="text-[9px] text-slate-600">{letterhead.addressLine}</p>
+                            )}
+                            <p className="text-[9px] italic text-blue-700 mt-0.5">
+                              {[letterhead.phoneLine, letterhead.emailLine].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="text-[9px] italic text-slate-700">{letterhead.websiteLine}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <div className="relative space-y-1.5 text-[10px] text-slate-600">
+                      <p className="font-bold text-slate-800 text-center uppercase">CONTOH DOKUMEN RESMI DPBI</p>
+                      <p className="text-center font-mono text-[9px] text-slate-500">Nomor: 001/DPBI/BA/XII/2026</p>
+                      <p className="pt-2 leading-relaxed">
+                        Pratinjau ini menampilkan tata letak Kop Surat dan lapisan watermark yang akan dicetak otomatis ke berkas PDF dan ekspor Word resmi.
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
-                    <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-                    {uploadingKopImg
-                      ? 'Mengunggah...'
-                      : letterhead.headerImageFileId
-                      ? 'Ganti Gambar Banner Kop (PNG/JPG)'
-                      : 'Unggah Gambar Kop Kustom (Opsional)'}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleUploadLetterheadImage}
-                      className="hidden"
-                    />
-                  </label>
-                  <Button type="submit" size="sm" loading={savingLetterhead}>
-                    Simpan Kop Surat &amp; Watermark
-                  </Button>
-                </div>
-              </form>
+              </div>
             </Card>
           )}
 
@@ -1684,6 +2549,14 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                   >
                     <Download className="w-3.5 h-3.5" /> Unduh PDF
                   </a>
+                  {docDetail.document.documentKind === 'berita_acara' && (
+                    <a
+                      href={apiUrl(`/api/doc-center/documents/${docDetail.document.id}/docx`)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0284C7] font-semibold"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Word (.docx)
+                    </a>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"

@@ -272,13 +272,13 @@ export function registerCoreRoutes(app: Express): void {
     // Approved Public Announcements Only (never leaks internal operational notices)
     const publicAnnouncements = db
       .prepare(
-        `SELECT id, title, body, scope, priority, published_at
+        `SELECT id, slug, title, body, scope, priority, published_at, updated_at
          FROM announcements
          WHERE is_public = 1 AND status = 'terbit'
          ORDER BY published_at DESC
          LIMIT 6`
       )
-      .all() as { id: string; title: string; body: string; scope: string; priority: string; published_at: string }[];
+      .all() as { id: string; slug: string | null; title: string; body: string; scope: string; priority: string; published_at: string; updated_at: string | null }[];
 
     // Public-safe province aggregate summary (ZERO PII: no email, phone, home address, or personal ID)
     const provRows = db
@@ -339,14 +339,105 @@ export function registerCoreRoutes(app: Express): void {
       publicBanners,
       publicAnnouncements: publicAnnouncements.map((a) => ({
         id: a.id,
+        slug: a.slug || a.id,
         title: a.title,
         body: a.body,
         scope: a.scope,
         priority: a.priority,
         publishedAt: a.published_at,
+        updatedAt: a.updated_at || a.published_at,
       })),
       provinces: publicProvinces,
       demoAccounts,
+    });
+  });
+
+  app.get('/api/public/announcements', (_req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT id, slug, title, body, scope, province_code, priority, author_name, published_at, updated_at
+         FROM announcements
+         WHERE is_public = 1 AND status = 'terbit'
+         ORDER BY published_at DESC
+         LIMIT 30`
+      )
+      .all() as Record<string, unknown>[];
+    res.json({
+      announcements: rows.map((r) => ({
+        id: String(r.id),
+        slug: r.slug ? String(r.slug) : String(r.id),
+        title: String(r.title),
+        body: String(r.body),
+        scope: String(r.scope || 'nasional'),
+        provinceCode: r.province_code ? String(r.province_code) : null,
+        provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? null : null,
+        priority: String(r.priority || 'normal'),
+        authorName: String(r.author_name || 'Sekretariat Nasional DPBI'),
+        publishedAt: String(r.published_at),
+        updatedAt: String(r.updated_at || r.published_at),
+      })),
+    });
+  });
+
+  app.get('/api/public/announcements/:slug', (req, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const rawSlug = decodeURIComponent(String(req.params.slug || '')).trim();
+    if (!rawSlug || rawSlug.length > 160) {
+      res.status(404).json({ error: 'Pengumuman publik tidak ditemukan.' });
+      return;
+    }
+    const db = getDb();
+    const row = db
+      .prepare(
+        `SELECT id, slug, title, body, scope, province_code, priority, author_name, published_at, updated_at
+         FROM announcements
+         WHERE (slug = ? OR id = ?)
+           AND is_public = 1
+           AND status = 'terbit'
+         LIMIT 1`
+      )
+      .get(rawSlug, rawSlug) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Pengumuman publik tidak ditemukan atau belum diterbitkan.' });
+      return;
+    }
+    const relatedRows = db
+      .prepare(
+        `SELECT id, slug, title, scope, priority, published_at
+         FROM announcements
+         WHERE id != ?
+           AND is_public = 1
+           AND status = 'terbit'
+         ORDER BY published_at DESC
+         LIMIT 4`
+      )
+      .all(String(row.id)) as Record<string, unknown>[];
+    res.json({
+      announcement: {
+        id: String(row.id),
+        slug: row.slug ? String(row.slug) : String(row.id),
+        title: String(row.title),
+        body: String(row.body),
+        scope: String(row.scope || 'nasional'),
+        provinceCode: row.province_code ? String(row.province_code) : null,
+        provinceName: row.province_code ? PROVINCE_BY_CODE.get(String(row.province_code))?.name ?? null : null,
+        priority: String(row.priority || 'normal'),
+        authorName: String(row.author_name || 'Sekretariat Nasional DPBI'),
+        publishedAt: String(row.published_at),
+        updatedAt: String(row.updated_at || row.published_at),
+      },
+      related: relatedRows.map((r) => ({
+        id: String(r.id),
+        slug: r.slug ? String(r.slug) : String(r.id),
+        title: String(r.title),
+        scope: String(r.scope || 'nasional'),
+        priority: String(r.priority || 'normal'),
+        publishedAt: String(r.published_at),
+      })),
     });
   });
 
@@ -1820,9 +1911,11 @@ export function registerCoreRoutes(app: Express): void {
     const moduleName = String(req.body?.module || 'umum');
     const allowVideo = moduleName === 'support_ticket' || moduleName === 'insiden_perlindungan';
     const allowRichDocumentMedia = moduleName === 'dokumen' || moduleName === 'dokumen_resmi';
+    const allowOfficeDocs = moduleName === 'support_ticket';
     const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
       allowVideo,
       allowRichDocumentMedia,
+      allowOfficeDocs,
     });
     if (!check.valid) {
       res.status(422).json({ error: check.reason || 'Berkas gagal validasi keamanan.' });

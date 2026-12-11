@@ -4,6 +4,34 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.6.0] — Penyempurnaan Menyeluruh Modal, Ruang Chat Kendala, Generator Berita Acara PDF & DOCX, Pengumuman Publik & Kinerja Portal
+
+**Tanggal Rilis:** 11 Desember 2026
+**Upgrade:** `4.5.1` → `4.6.0` (Minor release, kompatibel penuh ke belakang)
+
+### Keamanan Akun & Persistensi OTP Seluler
+- **Perlindungan Tanpa Syarat Akun Super Admin (`server/routes_modules.ts`, `SystemAndSettingsPages.tsx`)**: Menolak seluruh upaya penurunan peran (*demote*), pengajuan Two-Person Approval terhadap Super Admin, maupun penonaktifan akun `super_admin` dengan `HTTP 403`; menyembunyikan kontrol ubah/nonaktifkan di UI dan menampilkan lencana *"Dilindungi Sistem"*.
+- **Persistensi Status OTP Lintas Aplikasi Seluler (`src/pages/AuthPages.tsx`)**: Menyimpan sementara status tantangan OTP pada `sessionStorage` dan memulihkannya otomatis saat event `visibilitychange` / `pageshow` agar pengguna ponsel tidak kehilangan layar input OTP setelah membuka aplikasi email.
+
+### Pusat Kendala (`/kendala/:id`) — Ruang Percakapan & Routing Super Admin
+- **Halaman Ruang Percakapan Khusus (`/kendala/:id`) (`SupportCenterPage.tsx`, `src/lib/routes.ts`, `src/App.tsx`)**: Menggantikan modal percakapan padat dengan halaman ruang chat dua arah khusus berisi metadata tiket, *reply-quote* antarpesan, unggahan lampiran dokumen (termasuk `.docx` dan `.xlsx`), riwayat kronologis, serta pembaruan deep-link notifikasi ke `/kendala/:id`.
+- **Konfigurasi Routing Kategori → PIC Khusus Super Admin (`server/routes_addendum.ts`)**: Panel dan endpoint aturan routing otomatis kini dibatasi ketat hanya untuk `super_admin` (`HTTP 403` bagi non-Super Admin) lengkap dengan PIC cadangan fallback saat PIC utama tidak aktif dan riwayat audit routing.
+
+### Pusat Dokumen Resmi — Berita Acara (PDF & DOCX), Kop Surat Multi-Level & Watermark
+- **Generator Berita Acara Resmi PDF & Word (`.docx`) (`server/docxService.ts`, `server/docPdfService.ts`, `server/routes_doc_verify.ts`, `OfficialDocCenterPage.tsx`)**: Tab khusus penyusunan Berita Acara dengan pratinjau langsung, penomoran resmi, pembubuhan TTE & QR verifikasi PDF, serta ekspor instan `.docx` baik dari formulir maupun dari dokumen Berita Acara yang telah disetujui.
+- **Kop Surat Multi-Level, Parser Unggahan `.docx` & Watermark Dinamis**: Mendukung isolasi Kop Surat per provinsi untuk Koordinator Wilayah, ekstraksi otomatis teks & logo dari berkas Kop Surat `.docx` (`POST /api/doc-center/letterheads/parse-docx`) sambil menolak makro `.docm`, serta pengaturan watermark PDF (teks, opasitas, posisi, pola berulang).
+
+### Website Publik, Pengumuman Berbasis Slug (`/pengumuman/:slug`) & Standar Penemuan AI/SEO
+- **Rute Pengumuman Publik `/pengumuman/:slug` (`server/db.ts`, `server/routes.ts`, `server/routes_modules.ts`, `PublicPortalPage.tsx`, `CommsPages.tsx`)**: Kolom `slug` unik pada `announcements` + endpoint publik `GET /api/public/announcements` & `/api/public/announcements/:slug` yang mengembalikan `HTTP 404` bagi pengumuman internal/draf; kartu pengumuman di beranda terhubung ke halaman artikel lengkap, dilengkapi tautan salin link pada CMS.
+- **Optimasi Performa, Modal, Aksesibilitas & Endpoint Discovery (`server.ts`, `Overlay.tsx`, `AppShell.tsx`)**: Penambahan `/llms.txt`, `/.well-known/ard.json`, `/robots.txt`, dan `/sitemap.xml` dengan daftar slug pengumuman publik aktif; aset hero WebP dengan `<picture>`; manajemen fokus modal & *wrap* tab responsif agar nol luapan horizontal di layar seluler (`390×844`) maupun desktop (`1440×900`).
+
+### Hasil Pengujian Rilis `4.6.0`
+- **Automated Test Suite (`npm test`)**: **82/82** pengujian lulus (`0` gagal), mencakup `server/v46.improvement.test.ts`.
+- **Lint & Production Build**: `tsc --noEmit` (`0` galat) dan `vite build` + `esbuild` bersih.
+- **Verifikasi Browser Nyata (`playwright-cli`)**: Desktop `1440×900` dan Mobile `390×844` pada `/`, `/pengumuman/:slug`, `/login`, `/kendala`, `/kendala/:id`, dan `/pusat-dokumen` lulus dengan `scrollWidth === innerWidth` dan `0` galat JavaScript aplikasi.
+
+---
+
 ## [4.5.1] — Security Dependency Patch & Compatibility Hardening
 
 **Tanggal Rilis:** 10 Desember 2026

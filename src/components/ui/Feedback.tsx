@@ -8,31 +8,31 @@ const EMPTY_STATE_ASSETS: Record<
   { src: string; alt: string }
 > = {
   default: {
-    src: '/assets/aistudio/assets-berkastidakditemukan_8e127476.png',
+    src: '/assets/optimized/assets-berkastidakditemukan_8e127476.webp',
     alt: 'Ilustrasi berkas tidak ditemukan',
   },
   search: {
-    src: '/assets/aistudio/assets-pencarian_dc552672.png',
+    src: '/assets/optimized/assets-pencarian_dc552672.webp',
     alt: 'Ilustrasi pencarian data',
   },
   document: {
-    src: '/assets/aistudio/assets-dokumen_524c5c68.png',
+    src: '/assets/optimized/assets-dokumen_524c5c68.webp',
     alt: 'Ilustrasi dokumen resmi',
   },
   email: {
-    src: '/assets/aistudio/assets-email_ffd9757b.png',
+    src: '/assets/optimized/assets-email_ffd9757b.webp',
     alt: 'Ilustrasi kotak email',
   },
   notification: {
-    src: '/assets/aistudio/assets-notifikasi_c67e12c7.png',
+    src: '/assets/optimized/assets-notifikasi_c67e12c7.webp',
     alt: 'Ilustrasi notifikasi',
   },
   corrupt: {
-    src: '/assets/aistudio/assets-berkasrusak_6e04609a.png',
+    src: '/assets/optimized/assets-berkasrusak_6e04609a.webp',
     alt: 'Ilustrasi berkas bermasalah',
   },
   security: {
-    src: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    src: '/assets/optimized/assets-perisaikeamanan_5e82ff22.webp',
     alt: 'Ilustrasi keamanan akses',
   },
 };
@@ -96,61 +96,61 @@ const ERROR_DEFAULTS: Record<HttpErrorCode, { title: string; message: string; as
   400: {
     title: 'Permintaan Tidak Valid (400)',
     message: 'Format permintaan atau parameter yang dikirim tidak dapat dipahami oleh sistem. Periksa kembali masukan Anda.',
-    asset: '/assets/aistudio/assets-error2_baeeb2b7.png',
+    asset: '/assets/optimized/assets-error2_baeeb2b7.webp',
     alt: 'Ilustrasi validasi permintaan',
   },
   401: {
     title: 'Autentikasi Diperlukan (401)',
     message: 'Anda belum masuk ke portal SATU DPBI. Silakan masuk terlebih dahulu menggunakan akun resmi Anda.',
-    asset: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    asset: '/assets/optimized/assets-perisaikeamanan_5e82ff22.webp',
     alt: 'Ilustrasi perisai keamanan',
   },
   403: {
     title: 'Akses Ditolak — Hak Akses RBAC (403)',
     message: 'Peran atau delegasi aktif Anda tidak memiliki kewenangan untuk mengakses halaman atau tindakan ini.',
-    asset: '/assets/aistudio/assets-perisaikeamanan_5e82ff22.png',
+    asset: '/assets/optimized/assets-perisaikeamanan_5e82ff22.webp',
     alt: 'Ilustrasi akses terbatas',
   },
   404: {
     title: 'Halaman atau Data Tidak Ditemukan (404)',
     message: 'Tautan atau catatan yang Anda cari tidak tersedia, telah dipindahkan, atau sudah diarsipkan.',
-    asset: '/assets/aistudio/assets-error_be995b32.png',
+    asset: '/assets/optimized/assets-error_be995b32.webp',
     alt: 'Ilustrasi halaman tidak ditemukan',
   },
   419: {
     title: 'Sesi atau Token Telah Kedaluwarsa (419)',
     message: 'Demi keamanan data organisasi, sesi Anda telah berakhir atau diakhiri karena tidak ada aktivitas. Silakan masuk kembali.',
-    asset: '/assets/aistudio/assets-menunggu_3c2d2fc0.png',
+    asset: '/assets/optimized/assets-menunggu_3c2d2fc0.webp',
     alt: 'Ilustrasi sesi berakhir',
   },
   422: {
     title: 'Data Masukan Tidak Valid (422)',
     message: 'Beberapa kolom wajib belum lengkap atau format data tidak memenuhi ketentuan validasi sistem.',
-    asset: '/assets/aistudio/assets-error2_baeeb2b7.png',
+    asset: '/assets/optimized/assets-error2_baeeb2b7.webp',
     alt: 'Ilustrasi data masukan tidak valid',
   },
   429: {
     title: 'Terlalu Banyak Permintaan (429)',
     message: 'Sistem mendeteksi frekuensi permintaan yang terlalu tinggi. Mohon tunggu beberapa saat sebelum mencoba lagi.',
-    asset: '/assets/aistudio/assets-menunggu_3c2d2fc0.png',
+    asset: '/assets/optimized/assets-menunggu_3c2d2fc0.webp',
     alt: 'Ilustrasi jeda permintaan',
   },
   500: {
     title: 'Kesalahan Layanan Internal (500)',
     message: 'Terjadi gangguan sementara saat memproses permintaan Anda. Kejadian ini telah dicatat oleh sistem.',
-    asset: '/assets/aistudio/assets-kesalahanserver_a35b49e3.png',
+    asset: '/assets/optimized/assets-kesalahanserver_a35b49e3.webp',
     alt: 'Ilustrasi kesalahan server',
   },
   502: {
     title: 'Gateway Bermasalah (502)',
     message: 'Layanan penghubung menerima respons tidak valid dari server aplikasi. Silakan muat ulang dalam beberapa saat.',
-    asset: '/assets/aistudio/assets-kesalahanserver_a35b49e3.png',
+    asset: '/assets/optimized/assets-kesalahanserver_a35b49e3.webp',
     alt: 'Ilustrasi gangguan penghubung',
   },
   503: {
     title: 'Layanan Sedang Dalam Pemeliharaan (503)',
     message: 'Portal sedang dalam pemeliharaan terjadwal atau beban sistem sedang penuh. Seluruh data tersimpan dengan aman.',
-    asset: '/assets/aistudio/assets-maintence_458a58a9.png',
+    asset: '/assets/optimized/assets-maintence_458a58a9.webp',
     alt: 'Ilustrasi pemeliharaan sistem',
   },
 };
@@ -228,7 +228,7 @@ export function ErrorView({
         ? null
         : defaults.asset
       : defaults.asset;
-  const activeLogoSrc = logoUrl?.trim() || '/assets/aistudio/icon-utama_7bb14cc7.png';
+  const activeLogoSrc = logoUrl?.trim() || '/assets/optimized/icon-utama_7bb14cc7.webp';
   return (
     <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
       <GlassCard className="max-w-lg w-full overflow-hidden text-center">
@@ -397,7 +397,7 @@ export function AccountPendingView({ onBack }: { onBack: () => void }) {
       <GlassCard className="max-w-lg w-full overflow-hidden text-center">
         <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex justify-center">
           <img
-            src="/assets/aistudio/assets-menunggu_3c2d2fc0.png"
+            src="/assets/optimized/assets-menunggu_3c2d2fc0.webp"
             alt="Ilustrasi menunggu persetujuan akun"
             width={160}
             height={160}

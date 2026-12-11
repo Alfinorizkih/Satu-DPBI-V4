@@ -138,7 +138,7 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'help':
       return <HelpPage />;
     case 'support':
-      return <SupportCenterPage />;
+      return <SupportCenterPage initialTicketId={route.id} />;
     case 'legal':
       return <PublicLegalPage section={route.section} />;
   }
@@ -234,7 +234,9 @@ function AppRouter() {
         <div className="w-full max-w-md space-y-4">
           <div className="flex items-center gap-3">
             <img
-              src="/assets/aistudio/icon-app-sd_f7fda3a9.png"
+              src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
+              width={40}
+              height={40}
               alt="Ikon Aplikasi SATU DPBI"
               className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-800"
             />
@@ -429,6 +431,10 @@ function AppRouter() {
       const slug = decodeURIComponent(normalizedPath.slice('/program/'.length));
       return <ProgramsPage initialSlug={slug} isPublicMode />;
     }
+    if (normalizedPath.startsWith('/pengumuman/')) {
+      const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
+      return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
+    }
     if (
       normalizedPath === '/verify' ||
       normalizedPath === '/verify/valid' ||
@@ -528,6 +534,10 @@ function AppRouter() {
     const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
     return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
   }
+  if (normalizedPath.startsWith('/pengumuman/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
+    return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
+  }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {
     return (
@@ -612,7 +622,9 @@ function AppRouter() {
           }`}
         >
           <img
-            src="/assets/aistudio/icon-app-sd_f7fda3a9.png"
+            src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
+            width={64}
+            height={64}
             alt=""
             referrerPolicy="no-referrer"
             className="w-16 h-16 rounded-2xl object-contain shadow-md border border-slate-200 dark:border-slate-800"

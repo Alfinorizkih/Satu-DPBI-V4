@@ -100,8 +100,15 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
   app.use(cookieParser());
 
-  // Serve public uploaded static assets (like the official DPBI logo)
-  app.use('/assets', express.static(path.resolve(process.cwd(), 'public', 'assets')));
+  // Serve public uploaded static assets (cache optimized WebP assets safely)
+  app.use(
+    '/assets/optimized',
+    express.static(path.resolve(process.cwd(), 'public', 'assets', 'optimized'), {
+      maxAge: '7d',
+      immutable: false,
+    })
+  );
+  app.use('/assets', express.static(path.resolve(process.cwd(), 'public', 'assets'), { maxAge: '1h' }));
 
   // Lightweight health check for deployment monitoring (Vercel/ArenHost/Uptime)
   app.get('/api/health', (_req, res) => {
@@ -172,10 +179,12 @@ async function startServer() {
         'Allow: /tentang',
         'Allow: /wilayah',
         'Allow: /program',
+        'Allow: /pengumuman',
         'Allow: /verify',
         'Allow: /bantuan',
         'Allow: /privasi',
         'Allow: /ketentuan',
+        'Allow: /llms.txt',
         'Disallow: /api/',
         'Disallow: /dashboard',
         'Disallow: /beranda',
@@ -190,17 +199,87 @@ async function startServer() {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
     const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     let programPaths: string[] = [];
+    let announcementPaths: string[] = [];
     try {
       const progs = db.prepare("SELECT slug FROM flagship_programs WHERE status != 'arsip'").all() as { slug: string }[];
       programPaths = progs.map((p) => `/program/${encodeURIComponent(p.slug)}`);
+      const anns = db
+        .prepare("SELECT slug FROM announcements WHERE is_public = 1 AND status = 'terbit' AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 100")
+        .all() as { slug: string }[];
+      announcementPaths = anns.map((a) => `/pengumuman/${encodeURIComponent(a.slug)}`);
     } catch {
       programPaths = [];
+      announcementPaths = [];
     }
-    const allPaths = [...staticPaths, ...programPaths];
+    const allPaths = [...staticPaths, ...programPaths, ...announcementPaths];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allPaths
       .map((p) => `  <url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`)
       .join('\n')}\n</urlset>`;
     res.type('application/xml').send(xml);
+  });
+
+  app.get('/llms.txt', (req, res) => {
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
+    let programLines: string[] = [];
+    let announcementLines: string[] = [];
+    try {
+      const progs = db.prepare("SELECT name, slug, bidang FROM flagship_programs WHERE status != 'arsip' ORDER BY name ASC LIMIT 20").all() as { name: string; slug: string; bidang: string }[];
+      programLines = progs.map((p) => `- [${p.name} (${p.bidang})](${baseUrl}/program/${encodeURIComponent(p.slug)})`);
+      const anns = db
+        .prepare("SELECT title, slug FROM announcements WHERE is_public = 1 AND status = 'terbit' AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 15")
+        .all() as { title: string; slug: string }[];
+      announcementLines = anns.map((a) => `- [${a.title}](${baseUrl}/pengumuman/${encodeURIComponent(a.slug)})`);
+    } catch {
+      programLines = [];
+      announcementLines = [];
+    }
+    const md = [
+      '# SATU DPBI',
+      '',
+      '> Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia (DPBI) — Portal informasi publik, verifikasi keaslian dokumen resmi digital (/verify), direktori program unggulan, dan koordinasi 38 provinsi di Indonesia.',
+      '',
+      '## Portal Publik',
+      `- [Beranda Portal SATU DPBI](${baseUrl}/)`,
+      `- [Profil & Tentang DPBI](${baseUrl}/tentang)`,
+      `- [Direktori 38 Provinsi](${baseUrl}/wilayah)`,
+      `- [Program Unggulan Nasional](${baseUrl}/program)`,
+      `- [Verifikasi Dokumen Resmi & Sertifikat](${baseUrl}/verify)`,
+      `- [Pusat Bantuan & FAQ](${baseUrl}/bantuan)`,
+      `- [Kebijakan Privasi Data Pelajar](${baseUrl}/privasi)`,
+      `- [Ketentuan Tata Kelola](${baseUrl}/ketentuan)`,
+      ...(announcementLines.length > 0 ? ['', '## Pengumuman Resmi Publik', ...announcementLines] : []),
+      ...(programLines.length > 0 ? ['', '## Program Unggulan Terdaftar', ...programLines] : []),
+      '',
+      '## Catatan Akses',
+      '- Hanya rute publik di atas yang terbuka untuk pembacaan umum dan pengindeksan.',
+      '- Rute internal (/dashboard, /personalia, /kendala, /pusat-dokumen, /pengaturan) dan berkas privat dilindungi otentikasi dan RBAC.',
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(md);
+  });
+
+  app.get('/.well-known/ard.json', (req, res) => {
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      schema: 'ard-v1',
+      name: 'SATU DPBI',
+      version: readAppVersion(),
+      description: 'Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia',
+      baseUrl,
+      llmsTxt: `${baseUrl}/llms.txt`,
+      sitemap: `${baseUrl}/sitemap.xml`,
+      publicEndpoints: {
+        overview: `${baseUrl}/api/public/overview`,
+        announcements: `${baseUrl}/api/public/announcements`,
+        verifyDocument: `${baseUrl}/api/public/verify`,
+        health: `${baseUrl}/api/health`,
+      },
+      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/verify', '/bantuan', '/privasi', '/ketentuan'],
+      authenticationRequired: ['/beranda', '/dashboard', '/personalia', '/kendala', '/pusat-dokumen', '/pengaturan', '/sistem'],
+    });
   });
 
   // CSRF / Origin validation & Maintenance Mode write-lock for API requests
@@ -239,7 +318,7 @@ async function startServer() {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (snap.maintenanceScopeMode === 'public_only') {

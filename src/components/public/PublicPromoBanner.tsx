@@ -48,7 +48,7 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
   const goPrev = () => setActiveIndex((prev) => (prev - 1 + count) % count);
   const goNext = () => setActiveIndex((prev) => (prev + 1) % count);
 
-  const renderSlideContent = (banner: PublicBannerRecord) => {
+  const renderSlideContent = (banner: PublicBannerRecord, isHidden = false) => {
     const resolvedLink = resolveBannerHref(banner.linkType, banner.linkTarget);
     const isBroken = Boolean(brokenIds[banner.id]);
     const useFallback = Boolean(fallbackTriedIds[banner.id] && banner.fallbackUrl);
@@ -86,6 +86,10 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
         <img
           src={useFallback && banner.fallbackUrl ? banner.fallbackUrl : banner.desktopImageUrl}
           alt={banner.altText || banner.internalTitle}
+          width={1200}
+          height={300}
+          decoding="async"
+          fetchPriority={!isHidden ? 'high' : 'low'}
           referrerPolicy="no-referrer"
           onError={() => {
             if (!useFallback && banner.fallbackUrl) {
@@ -108,6 +112,7 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
           href={resolvedLink.href}
           target="_blank"
           rel="noopener noreferrer"
+          tabIndex={isHidden ? -1 : undefined}
           aria-label={banner.altText || banner.internalTitle}
           className="block w-full h-full focus-visible:outline-2 focus-visible:outline-[#0284C7]"
         >
@@ -118,6 +123,7 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
     return (
       <button
         type="button"
+        tabIndex={isHidden ? -1 : undefined}
         onClick={() => onNavigate(resolvedLink.href)}
         aria-label={banner.altText || banner.internalTitle}
         className="block w-full h-full text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0284C7]"
@@ -168,31 +174,43 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
         className={`group relative w-full ${aspectClass} rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 shadow-xs`}
       >
         {count === 1 ? (
-          renderSlideContent(current)
+          renderSlideContent(current, false)
         ) : useFade ? (
           <div className="relative w-full h-full">
-            {activeBanners.map((b, idx) => (
-              <div
-                key={b.id}
-                aria-hidden={idx !== safeIndex}
-                className={`absolute inset-0 transition-opacity duration-500 ${
-                  idx === safeIndex ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
-                }`}
-              >
-                {renderSlideContent(b)}
-              </div>
-            ))}
+            {activeBanners.map((b, idx) => {
+              const hidden = idx !== safeIndex;
+              return (
+                <div
+                  key={b.id}
+                  aria-hidden={hidden}
+                  {...(hidden ? { inert: true as unknown as boolean } : {})}
+                  className={`absolute inset-0 transition-opacity duration-500 ${
+                    !hidden ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
+                  }`}
+                >
+                  {renderSlideContent(b, hidden)}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div
             className="flex w-full h-full transition-transform duration-500 ease-out"
             style={{ transform: `translateX(-${safeIndex * 100}%)` }}
           >
-            {activeBanners.map((b, idx) => (
-              <div key={b.id} aria-hidden={idx !== safeIndex} className="w-full h-full shrink-0">
-                {renderSlideContent(b)}
-              </div>
-            ))}
+            {activeBanners.map((b, idx) => {
+              const hidden = idx !== safeIndex;
+              return (
+                <div
+                  key={b.id}
+                  aria-hidden={hidden}
+                  {...(hidden ? { inert: true as unknown as boolean } : {})}
+                  className="w-full h-full shrink-0"
+                >
+                  {renderSlideContent(b, hidden)}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -202,23 +220,23 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
               type="button"
               onClick={goPrev}
               aria-label="Banner sebelumnya"
-              className="absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/60 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+              className="absolute left-2 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-slate-950/65 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+              <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={goNext}
               aria-label="Banner berikutnya"
-              className="absolute right-2.5 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-950/60 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+              className="absolute right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-slate-950/65 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+              <ChevronRight className="w-5 h-5" />
             </button>
 
             <div
               role="tablist"
               aria-label="Pilih slide banner"
-              className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/55 backdrop-blur-xs border border-white/15"
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 inline-flex items-center px-1.5 rounded-full bg-slate-950/55 backdrop-blur-xs border border-white/15"
             >
               {activeBanners.map((b, idx) => (
                 <button
@@ -228,10 +246,14 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
                   aria-selected={idx === safeIndex}
                   aria-label={`Slide ${idx + 1} dari ${count}: ${b.internalTitle}`}
                   onClick={() => setActiveIndex(idx)}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    idx === safeIndex ? 'w-5 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'
-                  }`}
-                />
+                  className="min-h-[44px] min-w-[28px] px-1.5 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className={`block h-2 rounded-full transition-all ${
+                      idx === safeIndex ? 'w-5 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
           </>

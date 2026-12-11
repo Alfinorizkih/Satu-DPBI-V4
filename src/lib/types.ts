@@ -504,18 +504,43 @@ export interface CmsContentHistoryRecord {
 export interface LetterheadConfigRecord {
   id: string;
   name: string;
+  scope: 'nasional' | 'sekretariat' | 'korwil' | 'wilayah' | 'khusus';
+  provinceCode: string | null;
   orgLine1: string;
   orgLine2: string;
+  unitName: string;
+  addressLine: string;
+  phoneLine: string;
   emailLine: string;
   websiteLine: string;
   logoUrl: string;
   borderStyle: 'double_black' | 'single_navy' | 'custom_image';
+  fontFamily: 'TimesRoman' | 'Helvetica';
+  fontSize: number;
+  spacingPx: number;
+  textAlign: 'center' | 'left';
+  dividerThickness: number;
   headerImageFileId: string | null;
+  watermarkEnabled: boolean;
   watermarkText: string;
   watermarkOpacity: number;
+  watermarkSize: number;
+  watermarkPosition: 'diagonal' | 'center' | 'tile';
+  watermarkSpacing: number;
+  watermarkRepeat: boolean;
   isDefault: boolean;
   updatedBy: string;
   updatedAt: string;
+}
+
+export interface BeritaAcaraDataPayload {
+  hariTanggalWaktu?: string;
+  tempat?: string;
+  agenda?: string;
+  pimpinan?: string;
+  pesertaList?: string[] | string;
+  hasilKeputusan?: string;
+  catatan?: string;
 }
 
 export interface HelpArticleRecord {
@@ -878,6 +903,9 @@ export interface SupportTicketMessageRecord {
   senderRole: string;
   isStaff: boolean;
   isInternal?: boolean;
+  replyToMessageId?: string | null;
+  replyToSenderName?: string | null;
+  replyToSnippet?: string | null;
   message: string;
   attachmentFileId: string | null;
   attachmentFileName: string | null;
@@ -957,10 +985,28 @@ export interface SupportTicketRoutingRecord {
   category: SupportTicketCategory;
   assigneeUserId: string | null;
   assigneeName: string | null;
+  backupAssigneeUserId?: string | null;
+  backupAssigneeName?: string | null;
   targetRole: string;
   slaHours: number;
+  priority?: SupportTicketPriority;
+  isActive?: boolean;
   updatedBy: string | null;
   updatedAt: string;
+}
+
+export interface SupportTicketRoutingHistoryRecord {
+  id: string;
+  category: SupportTicketCategory;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  backupAssigneeUserId: string | null;
+  backupAssigneeName: string | null;
+  slaHours: number;
+  priority: string;
+  isActive: boolean;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface EmergencyContactRecord {
@@ -1252,6 +1298,8 @@ export interface OfficialDocumentRecord {
   documentOrigin?: 'internal' | 'eksternal';
   fileKind?: string;
   watermarkEnabled?: boolean;
+  letterheadId?: string | null;
+  beritaAcaraData?: BeritaAcaraDataPayload;
   ownerUserId: string | null;
   submittedAt: string | null;
   approvedById: string | null;

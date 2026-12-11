@@ -5,21 +5,21 @@
 
 **SATU DPBI** adalah platform informasi publik, administrasi terpadu, koordinasi wilayah 38 provinsi dan kabupaten/kota, manajemen kegiatan, serta tata kelola internal resmi bagi **Duta Pelajar Berbudaya Indonesia (DPBI)**.
 
-> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Seluruh alur administrasi, pelaporan, persuratan, dan pengesahan dokumen internal berjalan mandiri pada platform SATU DPBI (`v4.4.0`).
+> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Seluruh alur administrasi, pelaporan, persuratan, dan pengesahan dokumen internal berjalan mandiri pada platform SATU DPBI (`v4.6.0`).
 
 ---
 
 ## Tiga Zona Aplikasi & Fitur Utama
 
-1. **Website Publik DPBI (`/`, `/tentang`, `/program`, `/wilayah`, `/wilayah/:code`, `/verify`, `/verify/:id`, `/bantuan`)**:
-   - Pengenalan organisasi, visi-misi, struktur 6 Bidang Pengurus Nasional (`OFFICIAL_BIDANGS`), serta pengumuman publik terpilih (`is_public = 1`).
+1. **Website Publik DPBI (`/`, `/tentang`, `/program`, `/wilayah`, `/wilayah/:code`, `/pengumuman/:slug`, `/verify`, `/verify/:id`, `/bantuan`)**:
+   - Pengenalan organisasi, visi-misi, struktur 6 Bidang Pengurus Nasional (`OFFICIAL_BIDANGS`), serta pengumuman publik terpilih (`is_public = 1`) lengkap dengan rute halaman baca publik `/pengumuman/:slug`, `/sitemap.xml`, `/llms.txt`, dan `/.well-known/ard.json`.
    - **Portal Verifikasi Dokumen Publik (`/verify`, `/verify/:id`)**: Cek keaslian SK/Surat/Proposal/Sertifikat melalui ID verifikasi, nomor surat, pemindai QR kamera langsung (`jsQR`), unggah gambar QR, pemeriksaan sidik jari SHA-256 berkas PDF & inspeksi sumber DOCX, serta unduhan QR PNG/SVG tanpa mengekspos PII penerima.
    - **Peta Nusantara GeoJSON Nyata**: 38 provinsi dengan *drilldown* batas poligon ~517 kabupaten/kota, pembedaan jujur Duta Domisili vs Penugasan, disertai daftar tabel & filter agar akses mudah di seluruh perangkat.
    - **Zero PII Publik**: Data pribadi pelajar (NISN, alamat rumah, nomor telepon, kontak wali) tidak pernah diekspos pada endpoint publik.
 2. **Portal Autentikasi Aman (`/login`, `/lupa-password`, `/reset-password`, `/aktivasi`, `/verifikasi-undangan`)**:
-   - Cookie `HttpOnly` + `SameSite`, rotasi ID sesi saat ganti kata sandi, deteksi sesi kedaluwarsa (`HTTP 419`), *rate limiting* anti brute-force (`HTTP 429`), token sekali pakai, verifikasi OTP/perangkat tepercaya, pemulihan kata sandi, serta *Demo Switcher* khusus `DEMO_MODE=true`.
+   - Cookie `HttpOnly` + `SameSite`, rotasi ID sesi saat ganti kata sandi, deteksi sesi kedaluwarsa (`HTTP 419`), *rate limiting* anti brute-force (`HTTP 429`), token sekali pakai, verifikasi OTP/perangkat tepercaya dengan persistensi sesi lintas perpindahan aplikasi seluler, pemulihan kata sandi, serta *Demo Switcher* khusus `DEMO_MODE=true`.
 3. **Portal Administrasi Internal (RBAC 8 Peran + 6 Bidang + Mesin Cetak A4)**:
-   - Dashboard berbasis peran & Fokus Bidang, Direktori & Verifikasi Personalia (lokasi bertingkat 4 level + deteksi duplikasi), Proposal + *Approval Matrix* + versi PDF, LKL (Daring/Luring) + foto/PDF + verifikasi koordinat *on-demand*, Laporan Bulanan & Akhir Koordinator, Task Management + lampiran + Kanban/Kalender, **Pusat Dokumen Resmi & TTE Internal** (penomoran terpusat `PGJ-...` & nomor resmi, preset segel QR, persetujuan Korwil sesuai wilayah provinsi, lampiran pendukung, generator sertifikat massal ZIP/PDF), Pusat Email HTML berpenjadwal persisten (`Asia/Jakarta`), Perlindungan Peserta (*Safeguarding* U18 & *Whistleblowing*), Evaluasi, Arsip & Jendela Alumni **30 Hari**, CMS Publik (`/pengaturan/cms`), Kontrol Storage & telemetri disk nyata, Mode Pemeliharaan `HTTP 503` (dengan bypass akses admin pemulihan), Backup ZIP + Validasi SHA-256, dan **Mesin Cetak A4** (`A4PrintEngine`).
+   - Dashboard berbasis peran & Fokus Bidang, Direktori & Verifikasi Personalia (lokasi bertingkat 4 level + deteksi duplikasi), Proposal + *Approval Matrix* + versi PDF, LKL (Daring/Luring) + foto/PDF + verifikasi koordinat *on-demand*, Laporan Bulanan & Akhir Koordinator, Task Management + lampiran + Kanban/Kalender, **Pusat Dokumen Resmi & TTE Internal** (penomoran terpusat `PGJ-...` & nomor resmi, Generator Berita Acara PDF & Word `.docx`, editor Kop Surat multi-level + parser unggahan `.docx` + konfigurasi watermark dinamis, preset segel QR, persetujuan Korwil sesuai wilayah provinsi, lampiran pendukung, generator sertifikat massal ZIP/PDF), **Pusat Kendala (`/kendala/:id`)** dengan ruang percakapan penuh (*reply-quote*, lampiran `.docx`/`.xlsx`) dan konfigurasi routing otomatis khusus Super Admin, Pusat Email HTML berpenjadwal persisten (`Asia/Jakarta`), Perlindungan Peserta (*Safeguarding* U18 & *Whistleblowing*), Evaluasi, Arsip & Jendela Alumni **30 Hari**, CMS Publik (`/pengaturan/cms`), Penguncian akun Super Admin oleh sistem, Kontrol Storage & telemetri disk nyata, Mode Pemeliharaan `HTTP 503` (dengan bypass akses admin pemulihan), Backup ZIP + Validasi SHA-256, dan **Mesin Cetak A4** (`A4PrintEngine`).
 
 ---
 

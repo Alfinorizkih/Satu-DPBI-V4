@@ -1786,6 +1786,23 @@ function initSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (ticket_id, user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS support_ticket_routing_history (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      assignee_user_id TEXT,
+      assignee_name TEXT,
+      backup_assignee_user_id TEXT,
+      backup_assignee_name TEXT,
+      target_role TEXT NOT NULL DEFAULT 'sekretariat_nasional',
+      sla_hours INTEGER NOT NULL DEFAULT 24,
+      priority TEXT NOT NULL DEFAULT 'sedang',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_support_routing_hist_cat ON support_ticket_routing_history(category, created_at);
   `);
 
   addColumnIfMissing('users', 'avatar_file_id', 'TEXT');
@@ -1819,8 +1836,32 @@ function initSchema(db: DatabaseSync): void {
   addColumnIfMissing('official_documents', 'document_origin', "TEXT NOT NULL DEFAULT 'internal'");
   addColumnIfMissing('official_documents', 'file_kind', "TEXT NOT NULL DEFAULT 'pdf'");
   addColumnIfMissing('official_documents', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('official_documents', 'letterhead_id', 'TEXT');
+  addColumnIfMissing('official_documents', 'extra_payload_json', "TEXT NOT NULL DEFAULT '{}'");
+
+  addColumnIfMissing('letterhead_configs', 'scope', "TEXT NOT NULL DEFAULT 'nasional'");
+  addColumnIfMissing('letterhead_configs', 'province_code', 'TEXT');
+  addColumnIfMissing('letterhead_configs', 'unit_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('letterhead_configs', 'address_line', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('letterhead_configs', 'phone_line', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('letterhead_configs', 'font_family', "TEXT NOT NULL DEFAULT 'TimesRoman'");
+  addColumnIfMissing('letterhead_configs', 'font_size', 'INTEGER NOT NULL DEFAULT 17');
+  addColumnIfMissing('letterhead_configs', 'spacing_px', 'INTEGER NOT NULL DEFAULT 6');
+  addColumnIfMissing('letterhead_configs', 'text_align', "TEXT NOT NULL DEFAULT 'center'");
+  addColumnIfMissing('letterhead_configs', 'divider_thickness', 'INTEGER NOT NULL DEFAULT 2');
+  addColumnIfMissing('letterhead_configs', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('letterhead_configs', 'watermark_size', 'INTEGER NOT NULL DEFAULT 36');
+  addColumnIfMissing('letterhead_configs', 'watermark_position', "TEXT NOT NULL DEFAULT 'diagonal'");
+  addColumnIfMissing('letterhead_configs', 'watermark_spacing', 'INTEGER NOT NULL DEFAULT 140');
+  addColumnIfMissing('letterhead_configs', 'watermark_repeat', 'INTEGER NOT NULL DEFAULT 1');
 
   addColumnIfMissing('ticket_messages', 'is_internal', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('ticket_messages', 'reply_to_message_id', 'TEXT');
+
+  addColumnIfMissing('support_ticket_routing', 'backup_assignee_user_id', 'TEXT');
+  addColumnIfMissing('support_ticket_routing', 'backup_assignee_name', 'TEXT');
+  addColumnIfMissing('support_ticket_routing', 'priority', "TEXT NOT NULL DEFAULT 'sedang'");
+  addColumnIfMissing('support_ticket_routing', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
 
   addColumnIfMissing('support_tickets', 'close_requested_at', 'TEXT');
   addColumnIfMissing('support_tickets', 'close_requested_by', 'TEXT');
@@ -1828,11 +1869,32 @@ function initSchema(db: DatabaseSync): void {
   addColumnIfMissing('support_tickets', 'first_staff_reply_at', 'TEXT');
   addColumnIfMissing('support_tickets', 'reopened_at', 'TEXT');
 
+  addColumnIfMissing('announcements', 'slug', 'TEXT');
+  addColumnIfMissing('announcements', 'image_file_id', 'TEXT');
+  addColumnIfMissing('announcements', 'updated_at', 'TEXT');
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_announcements_slug
+    ON announcements(slug)
+    WHERE slug IS NOT NULL AND slug != '';
+  `);
+  const unsluggedAnns = db
+    .prepare("SELECT id, title, published_at, updated_at FROM announcements WHERE slug IS NULL OR slug = '' ORDER BY published_at ASC, id ASC")
+    .all() as { id: string; title: string; published_at: string; updated_at: string | null }[];
+  for (const row of unsluggedAnns) {
+    const slug = ensureUniqueAnnouncementSlug(db, row.title || row.id, row.id);
+    db.prepare('UPDATE announcements SET slug = ?, updated_at = COALESCE(updated_at, ?, ?) WHERE id = ?').run(
+      slug,
+      row.published_at || migNow,
+      migNow,
+      row.id
+    );
+  }
+
   // Seed default Kop Surat Resmi DPBI (matching kop_suray_6635824d.pdf)
   db.prepare(
     `INSERT OR IGNORE INTO letterhead_configs
-     (id, name, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, watermark_text, watermark_opacity, is_default, updated_by, updated_at)
-     VALUES ('kop-dpbi-resmi', 'Kop Surat Resmi Nasional DPBI', 'DUTA PELAJAR', 'BERBUDAYA INDONESIA', 'E-mail: dutapelajarberbudayaindonesia@gmail.com', 'Website: linktr.ee/dutapelajarberbudaya', '/assets/aistudio/logotp_bf31c116.png', 'double_black', 'RESMI SATU DPBI', 15, 1, 'system', ?)`
+     (id, name, scope, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, watermark_text, watermark_opacity, watermark_enabled, is_default, updated_by, updated_at)
+     VALUES ('kop-dpbi-resmi', 'Kop Surat Resmi Nasional DPBI', 'nasional', 'DUTA PELAJAR', 'BERBUDAYA INDONESIA', 'E-mail: dutapelajarberbudayaindonesia@gmail.com', 'Website: linktr.ee/dutapelajarberbudaya', '/assets/aistudio/logotp_bf31c116.png', 'double_black', 'RESMI SATU DPBI', 15, 1, 1, 'system', ?)`
   ).run(migNow);
 
   db.prepare(
@@ -1991,4 +2053,28 @@ export function assignPersonnelMemberCode(
     if (!exists) return candidate;
   }
   return `DPBI-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+export function slugifyAnnouncementTitle(raw: string): string {
+  const cleaned = String(raw || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+  return cleaned || 'pengumuman-resmi';
+}
+
+export function ensureUniqueAnnouncementSlug(db: DatabaseSync, rawTitleOrSlug: string, excludeId?: string): string {
+  const base = slugifyAnnouncementTitle(rawTitleOrSlug);
+  let candidate = base;
+  for (let i = 0; i < 40; i += 1) {
+    const existing = excludeId
+      ? (db.prepare('SELECT id FROM announcements WHERE slug = ? AND id != ?').get(candidate, excludeId) as { id: string } | undefined)
+      : (db.prepare('SELECT id FROM announcements WHERE slug = ?').get(candidate) as { id: string } | undefined);
+    if (!existing) return candidate;
+    candidate = `${base}-${i + 2}`;
+  }
+  return `${base}-${crypto.randomBytes(2).toString('hex')}`;
 }

@@ -703,14 +703,18 @@ export function canAccessStoredFile(
   }
 
   if (mod === 'support_ticket') {
+    if (user.role === 'penanggung_jawab') {
+      return { exists: true, allowed: true, file };
+    }
     const ticketAccess = db
       .prepare(
         `SELECT 1 FROM support_tickets st
          LEFT JOIN ticket_messages tm ON tm.ticket_id = st.id
          WHERE (st.screenshot_file_id = ? OR st.video_file_id = ? OR tm.attachment_file_id = ?)
-           AND st.user_id = ? LIMIT 1`
+           AND (st.user_id = ? OR st.assigned_to_id = ? OR tm.sender_user_id = ?)
+         LIMIT 1`
       )
-      .get(fileId, fileId, fileId, user.id);
+      .get(fileId, fileId, fileId, user.id, user.id, user.id);
     if (ticketAccess) {
       return { exists: true, allowed: true, file };
     }
@@ -788,7 +792,7 @@ export function inspectFileMagicBytes(
   buffer: Buffer,
   declaredMime: string,
   originalName: string,
-  options?: { allowVideo?: boolean; allowRichDocumentMedia?: boolean }
+  options?: { allowVideo?: boolean; allowRichDocumentMedia?: boolean; allowOfficeDocs?: boolean }
 ): { valid: boolean; detectedMime: string; reason?: string } {
   if (buffer.length < 4) {
     return { valid: false, detectedMime: 'application/octet-stream', reason: 'Berkas terlalu kecil atau rusak.' };
@@ -858,23 +862,30 @@ export function inspectFileMagicBytes(
     return { valid: true, detectedMime: 'video/webm' };
   }
 
-  if (options?.allowRichDocumentMedia) {
+  if (options?.allowRichDocumentMedia || options?.allowOfficeDocs) {
     // ZIP-based Office Open XML (DOCX, XLSX, PPTX), ZIP, APK: PK\x03\x04
     if (buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05)) {
-      const zipMimeMap: Record<string, string> = {
-        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        zip: 'application/zip',
-        apk: 'application/vnd.android.package-archive',
-      };
+      const zipMimeMap: Record<string, string> = options?.allowRichDocumentMedia
+        ? {
+            docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            zip: 'application/zip',
+            apk: 'application/vnd.android.package-archive',
+          }
+        : {
+            docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          };
       if (zipMimeMap[ext]) {
         return { valid: true, detectedMime: zipMimeMap[ext] };
       }
       return {
         valid: false,
         detectedMime: 'application/zip',
-        reason: 'Ekstensi arsip/dokumen OOXML tidak dikenali (gunakan DOCX, XLSX, PPTX, ZIP, atau APK).',
+        reason: options?.allowRichDocumentMedia
+          ? 'Ekstensi arsip/dokumen OOXML tidak dikenali (gunakan DOCX, XLSX, PPTX, ZIP, atau APK).'
+          : 'Lampiran dukungan hanya mendukung dokumen Office DOCX atau XLSX yang valid.',
       };
     }
 
@@ -1027,9 +1038,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.5.1';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.6.0';
   } catch {
-    cachedAppVersion = '4.5.1';
+    cachedAppVersion = '4.6.0';
   }
   return cachedAppVersion;
 }

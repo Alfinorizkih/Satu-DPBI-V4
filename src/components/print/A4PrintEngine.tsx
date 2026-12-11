@@ -190,7 +190,7 @@ export function A4PrintModal({
         <header className="flex items-center justify-between gap-4 pb-4 border-b-2 border-slate-900">
           <div className="flex items-center gap-3.5">
             <img
-              src="/assets/aistudio/icon-utama_7bb14cc7.png"
+              src="/assets/optimized/icon-utama_7bb14cc7.webp"
               alt="Logo Resmi SATU DPBI"
               className="h-14 w-auto object-contain rounded-lg bg-white px-2 py-1 border border-slate-300 shrink-0"
             />

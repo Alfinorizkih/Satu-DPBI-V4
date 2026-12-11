@@ -25,9 +25,11 @@ import {
 } from '../src/lib/documentVerify';
 
 const DPBI_LOGO_PATH = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'logotp_bf31c116.png');
+const DPBI_WATERMARK_PATTERN_PATH = path.resolve(process.cwd(), 'public', 'assets', 'optimized', 'watermark-pattern.png');
 
 let cachedLogoBytes: Buffer | null = null;
 let cachedLogoBase64DataUrl: string | null = null;
+let cachedWatermarkBytes: Buffer | null = null;
 
 export function getOfficialDpbiLogoBytes(): Buffer | null {
   if (cachedLogoBytes) return cachedLogoBytes;
@@ -38,6 +40,19 @@ export function getOfficialDpbiLogoBytes(): Buffer | null {
     }
   } catch {
     // non-fatal fallback if logo file missing in test
+  }
+  return null;
+}
+
+export function getOfficialWatermarkPatternBytes(): Buffer | null {
+  if (cachedWatermarkBytes) return cachedWatermarkBytes;
+  try {
+    if (fs.existsSync(DPBI_WATERMARK_PATTERN_PATH)) {
+      cachedWatermarkBytes = fs.readFileSync(DPBI_WATERMARK_PATTERN_PATH);
+      return cachedWatermarkBytes;
+    }
+  } catch {
+    // optional pattern image
   }
   return null;
 }
@@ -411,64 +426,151 @@ export function allocateNextOfficialNumber(
 export interface LetterheadConfigData {
   id: string;
   name: string;
+  scope: 'nasional' | 'sekretariat' | 'korwil' | 'wilayah' | 'khusus';
+  provinceCode: string | null;
   orgLine1: string;
   orgLine2: string;
+  unitName: string;
+  addressLine: string;
+  phoneLine: string;
   emailLine: string;
   websiteLine: string;
   logoUrl: string;
   borderStyle: 'double_black' | 'single_navy' | 'custom_image';
+  fontFamily: 'TimesRoman' | 'Helvetica';
+  fontSize: number;
+  spacingPx: number;
+  textAlign: 'center' | 'left';
+  dividerThickness: number;
   headerImageFileId: string | null;
+  watermarkEnabled: boolean;
   watermarkText: string;
   watermarkOpacity: number;
+  watermarkSize: number;
+  watermarkPosition: 'diagonal' | 'center' | 'tile';
+  watermarkSpacing: number;
+  watermarkRepeat: boolean;
   isDefault: boolean;
   updatedBy: string;
   updatedAt: string;
 }
 
-export function loadDefaultLetterheadConfig(db: DatabaseSync): LetterheadConfigData {
-  try {
-    const row = db
-      .prepare('SELECT * FROM letterhead_configs ORDER BY is_default DESC, updated_at DESC LIMIT 1')
-      .get() as Record<string, unknown> | undefined;
-    if (row) {
-      return {
-        id: String(row.id || 'kop-dpbi-resmi'),
-        name: String(row.name || 'Kop Surat Resmi Nasional DPBI'),
-        orgLine1: String(row.org_line_1 || 'DUTA PELAJAR'),
-        orgLine2: String(row.org_line_2 || 'BERBUDAYA INDONESIA'),
-        emailLine: String(row.email_line || 'E-mail: dutapelajarberbudayaindonesia@gmail.com'),
-        websiteLine: String(row.website_line || 'Website: linktr.ee/dutapelajarberbudaya'),
-        logoUrl: String(row.logo_url || '/assets/aistudio/logotp_bf31c116.png'),
-        borderStyle: (row.border_style === 'single_navy' || row.border_style === 'custom_image'
-          ? row.border_style
-          : 'double_black') as LetterheadConfigData['borderStyle'],
-        headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
-        watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
-        watermarkOpacity: Math.max(5, Math.min(35, Number(row.watermark_opacity ?? 15))),
-        isDefault: Number(row.is_default ?? 1) === 1,
-        updatedBy: String(row.updated_by || 'system'),
-        updatedAt: String(row.updated_at || ''),
-      };
-    }
-  } catch {
-    // fallback to default official Kop Surat
-  }
+export function mapLetterheadRow(row: Record<string, unknown>): LetterheadConfigData {
+  const scopeVal = String(row.scope || 'nasional');
+  const scope = (['nasional', 'sekretariat', 'korwil', 'wilayah', 'khusus'].includes(scopeVal)
+    ? scopeVal
+    : 'nasional') as LetterheadConfigData['scope'];
+  const wmPos = String(row.watermark_position || 'diagonal');
+  return {
+    id: String(row.id || 'kop-dpbi-resmi'),
+    name: String(row.name || 'Kop Surat Resmi Nasional DPBI'),
+    scope,
+    provinceCode: row.province_code ? String(row.province_code) : null,
+    orgLine1: String(row.org_line_1 || 'DUTA PELAJAR'),
+    orgLine2: String(row.org_line_2 || 'BERBUDAYA INDONESIA'),
+    unitName: String(row.unit_name || ''),
+    addressLine: String(row.address_line || ''),
+    phoneLine: String(row.phone_line || ''),
+    emailLine: String(row.email_line || 'E-mail: dutapelajarberbudayaindonesia@gmail.com'),
+    websiteLine: String(row.website_line || 'Website: linktr.ee/dutapelajarberbudaya'),
+    logoUrl: String(row.logo_url || '/assets/aistudio/logotp_bf31c116.png'),
+    borderStyle: (row.border_style === 'single_navy' || row.border_style === 'custom_image'
+      ? row.border_style
+      : 'double_black') as LetterheadConfigData['borderStyle'],
+    fontFamily: row.font_family === 'Helvetica' ? 'Helvetica' : 'TimesRoman',
+    fontSize: Math.max(12, Math.min(22, Number(row.font_size ?? 17) || 17)),
+    spacingPx: Math.max(2, Math.min(18, Number(row.spacing_px ?? 6) || 6)),
+    textAlign: row.text_align === 'left' ? 'left' : 'center',
+    dividerThickness: Math.max(1, Math.min(4, Number(row.divider_thickness ?? 2) || 2)),
+    headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
+    watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
+    watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
+    watermarkOpacity: Math.max(5, Math.min(35, Number(row.watermark_opacity ?? 15))),
+    watermarkSize: Math.max(20, Math.min(64, Number(row.watermark_size ?? 36) || 36)),
+    watermarkPosition: (wmPos === 'center' || wmPos === 'tile' ? wmPos : 'diagonal') as LetterheadConfigData['watermarkPosition'],
+    watermarkSpacing: Math.max(80, Math.min(280, Number(row.watermark_spacing ?? 140) || 140)),
+    watermarkRepeat: Number(row.watermark_repeat ?? 1) === 1,
+    isDefault: Number(row.is_default ?? 0) === 1,
+    updatedBy: String(row.updated_by || 'system'),
+    updatedAt: String(row.updated_at || ''),
+  };
+}
+
+export function getStaticDefaultLetterhead(): LetterheadConfigData {
   return {
     id: 'kop-dpbi-resmi',
     name: 'Kop Surat Resmi Nasional DPBI',
+    scope: 'nasional',
+    provinceCode: null,
     orgLine1: 'DUTA PELAJAR',
     orgLine2: 'BERBUDAYA INDONESIA',
+    unitName: '',
+    addressLine: '',
+    phoneLine: '',
     emailLine: 'E-mail: dutapelajarberbudayaindonesia@gmail.com',
     websiteLine: 'Website: linktr.ee/dutapelajarberbudaya',
     logoUrl: '/assets/aistudio/logotp_bf31c116.png',
     borderStyle: 'double_black',
+    fontFamily: 'TimesRoman',
+    fontSize: 17,
+    spacingPx: 6,
+    textAlign: 'center',
+    dividerThickness: 2,
     headerImageFileId: null,
+    watermarkEnabled: true,
     watermarkText: 'RESMI SATU DPBI',
     watermarkOpacity: 15,
+    watermarkSize: 36,
+    watermarkPosition: 'diagonal',
+    watermarkSpacing: 140,
+    watermarkRepeat: true,
     isDefault: true,
     updatedBy: 'system',
     updatedAt: '',
   };
+}
+
+export function loadDefaultLetterheadConfig(db: DatabaseSync): LetterheadConfigData {
+  try {
+    if (typeof db?.prepare === 'function') {
+      const row = db
+        .prepare('SELECT * FROM letterhead_configs ORDER BY is_default DESC, updated_at DESC LIMIT 1')
+        .get() as Record<string, unknown> | undefined;
+      if (row) return mapLetterheadRow(row);
+    }
+  } catch {
+    // fallback to default official Kop Surat
+  }
+  return getStaticDefaultLetterhead();
+}
+
+export function loadLetterheadConfigById(
+  db: DatabaseSync | undefined,
+  letterheadId?: string | null,
+  provinceCode?: string | null
+): LetterheadConfigData {
+  if (!db || typeof db.prepare !== 'function') {
+    return getStaticDefaultLetterhead();
+  }
+  try {
+    if (letterheadId) {
+      const byId = db.prepare('SELECT * FROM letterhead_configs WHERE id = ? LIMIT 1').get(letterheadId) as
+        | Record<string, unknown>
+        | undefined;
+      if (byId) return mapLetterheadRow(byId);
+    }
+    if (provinceCode) {
+      const byProv = db
+        .prepare(
+          "SELECT * FROM letterhead_configs WHERE scope IN ('korwil', 'wilayah') AND province_code = ? ORDER BY updated_at DESC LIMIT 1"
+        )
+        .get(provinceCode) as Record<string, unknown> | undefined;
+      if (byProv) return mapLetterheadRow(byProv);
+    }
+  } catch {
+    // fallback to national default
+  }
+  return loadDefaultLetterheadConfig(db);
 }
 
 function loadCustomLetterheadImage(
@@ -543,24 +645,87 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
   }
 
   const lh: LetterheadConfigData = {
-    ...(params.db ? loadDefaultLetterheadConfig(params.db) : loadDefaultLetterheadConfig({} as DatabaseSync)),
+    ...(params.db ? loadDefaultLetterheadConfig(params.db) : getStaticDefaultLetterhead()),
     ...(params.letterhead || {}),
   };
 
-  if (params.watermarkEnabled !== false) {
+  const shouldDrawWatermark = params.watermarkEnabled !== false && lh.watermarkEnabled !== false;
+  if (shouldDrawWatermark) {
     const wmText = sanitizeWinAnsiText(lh.watermarkText || 'RESMI SATU DPBI').toUpperCase();
     const wmOpacity = Math.max(0.05, Math.min(0.35, Number(lh.watermarkOpacity ?? 15) / 100));
-    const wmSize = orientation === 'landscape' ? 42 : 34;
+    const wmPos = lh.watermarkPosition || 'diagonal';
+    const wmSize = Math.max(18, Math.min(54, Number(lh.watermarkSize || (orientation === 'landscape' ? 42 : 34))));
+
+    // Draw subtle compressed pattern watermark image when available
+    const wmPatternBytes = getOfficialWatermarkPatternBytes();
+    if (wmPatternBytes) {
+      try {
+        const embeddedPattern = await pdfDoc.embedPng(wmPatternBytes);
+        const patSize = wmPos === 'center' ? Math.min(width, height) * 0.42 : 170;
+        if (wmPos === 'tile' || lh.watermarkRepeat) {
+          const step = Math.max(110, Math.min(260, Number(lh.watermarkSpacing || 160)));
+          for (let py = 95; py < height - 130; py += step * 1.45) {
+            for (let px = 55; px < width - 100; px += step * 1.45) {
+              page.drawImage(embeddedPattern, {
+                x: px,
+                y: py,
+                width: 96,
+                height: 96,
+                opacity: wmOpacity * 0.45,
+              });
+            }
+          }
+        } else {
+          page.drawImage(embeddedPattern, {
+            x: (width - patSize) / 2,
+            y: (height - patSize) / 2,
+            width: patSize,
+            height: patSize,
+            opacity: wmOpacity * 0.55,
+          });
+        }
+      } catch {
+        // continue with vector text watermark
+      }
+    }
+
     const wmWidth = fontBold.widthOfTextAtSize(wmText, wmSize);
-    page.drawText(wmText, {
-      x: width / 2 - wmWidth * 0.35,
-      y: height / 2 - wmWidth * 0.28,
-      size: wmSize,
-      font: fontBold,
-      color: rgb(0.45, 0.52, 0.62),
-      opacity: wmOpacity,
-      rotate: degrees(42),
-    });
+    if (wmPos === 'center') {
+      page.drawText(wmText, {
+        x: Math.max(36, (width - wmWidth) / 2),
+        y: height / 2 - wmSize / 3,
+        size: wmSize,
+        font: fontBold,
+        color: rgb(0.45, 0.52, 0.62),
+        opacity: wmOpacity,
+      });
+    } else if (wmPos === 'tile') {
+      const tileSize = Math.max(16, Math.min(28, wmSize * 0.65));
+      const tileStep = Math.max(120, Math.min(260, Number(lh.watermarkSpacing || 160)));
+      for (let ty = 120; ty < height - 140; ty += tileStep) {
+        for (let tx = 40; tx < width - 80; tx += tileStep * 1.25) {
+          page.drawText(wmText, {
+            x: tx,
+            y: ty,
+            size: tileSize,
+            font: fontBold,
+            color: rgb(0.45, 0.52, 0.62),
+            opacity: wmOpacity * 0.85,
+            rotate: degrees(32),
+          });
+        }
+      }
+    } else {
+      page.drawText(wmText, {
+        x: width / 2 - wmWidth * 0.35,
+        y: height / 2 - wmWidth * 0.28,
+        size: wmSize,
+        font: fontBold,
+        color: rgb(0.45, 0.52, 0.62),
+        opacity: wmOpacity,
+        rotate: degrees(42),
+      });
+    }
   }
 
   const marginX = 48;
@@ -673,23 +838,24 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
       color: slate,
     });
   } else {
-    // Portrait Official Document (Kop Surat Resmi DPBI matching kop_suray_6635824d.pdf)
+    // Portrait Official Document (Kop Surat Resmi DPBI with configurable level, fonts, spacing & alignment)
     const customImg = loadCustomLetterheadImage(params.db, lh.headerImageFileId);
     let drewCustomHeader = false;
+    let kopBottomY = height - 112;
+
     if (lh.borderStyle === 'custom_image' && customImg) {
       try {
         const embeddedBanner = customImg.mime.includes('png')
           ? await pdfDoc.embedPng(customImg.bytes)
           : await pdfDoc.embedJpg(customImg.bytes);
         const targetW = width - marginX * 2;
-        const targetH = Math.min(88, Math.max(54, (embeddedBanner.height / Math.max(1, embeddedBanner.width)) * targetW));
+        const targetH = Math.min(92, Math.max(54, (embeddedBanner.height / Math.max(1, embeddedBanner.width)) * targetW));
         page.drawImage(embeddedBanner, {
           x: marginX,
           y: height - 30 - targetH,
           width: targetW,
           height: targetH,
         });
-        // Keep machine-readable org identifier for PDF inspection verification
         page.drawText('DUTA PELAJAR BERBUDAYA INDONESIA (DPBI)', {
           x: marginX,
           y: height - 24,
@@ -697,6 +863,7 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
           font: fontRegular,
           color: slate,
         });
+        kopBottomY = height - 36 - targetH;
         drewCustomHeader = true;
       } catch {
         drewCustomHeader = false;
@@ -704,8 +871,19 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
     }
 
     if (!drewCustomHeader) {
-      if (embeddedLogo) {
-        page.drawImage(embeddedLogo, {
+      let activeEmblem: PDFImage | null = embeddedLogo;
+      if (customImg) {
+        try {
+          activeEmblem = customImg.mime.includes('png')
+            ? await pdfDoc.embedPng(customImg.bytes)
+            : await pdfDoc.embedJpg(customImg.bytes);
+        } catch {
+          activeEmblem = embeddedLogo;
+        }
+      }
+
+      if (activeEmblem) {
+        page.drawImage(activeEmblem, {
           x: marginX + 2,
           y: height - 102,
           width: 66,
@@ -713,80 +891,119 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
         });
       }
 
-      const textBoxLeft = embeddedLogo ? marginX + 74 : marginX;
+      const textBoxLeft = activeEmblem ? marginX + 76 : marginX;
       const textBoxWidth = width - marginX - textBoxLeft;
+      const isLeftAlign = lh.textAlign === 'left';
       const centerX = textBoxLeft + textBoxWidth / 2;
 
-      const line1 = sanitizeWinAnsiText(lh.orgLine1 || 'DUTA PELAJAR').toUpperCase();
-      const line2 = sanitizeWinAnsiText(lh.orgLine2 || 'BERBUDAYA INDONESIA').toUpperCase();
-      const line1W = fontTimesBold.widthOfTextAtSize(line1, 17);
-      const line2W = fontTimesBold.widthOfTextAtSize(line2, 17);
+      const headingFont = lh.fontFamily === 'Helvetica' ? fontBold : fontTimesBold;
+      const metaFont = lh.fontFamily === 'Helvetica' ? fontItalic : fontTimesItalic;
+      const hSize = Math.max(12, Math.min(20, Number(lh.fontSize || 17)));
+      const lineGap = Math.max(14, hSize + Math.min(6, Math.max(1, Math.round((lh.spacingPx || 6) / 2))));
       const black = rgb(0.05, 0.05, 0.07);
+      const headingColor = lh.borderStyle === 'single_navy' ? navy : black;
 
+      const placeX = (textWidth: number) =>
+        isLeftAlign ? textBoxLeft : Math.max(textBoxLeft, centerX - textWidth / 2);
+
+      let kopY = height - 50;
+      const line1 = sanitizeWinAnsiText(lh.orgLine1 || 'DUTA PELAJAR').toUpperCase();
       page.drawText(line1, {
-        x: Math.max(textBoxLeft, centerX - line1W / 2),
-        y: height - 52,
-        size: 17,
-        font: fontTimesBold,
-        color: lh.borderStyle === 'single_navy' ? navy : black,
+        x: placeX(headingFont.widthOfTextAtSize(line1, hSize)),
+        y: kopY,
+        size: hSize,
+        font: headingFont,
+        color: headingColor,
       });
-      page.drawText(line2, {
-        x: Math.max(textBoxLeft, centerX - line2W / 2),
-        y: height - 71,
-        size: 17,
-        font: fontTimesBold,
-        color: lh.borderStyle === 'single_navy' ? navy : black,
-      });
+      kopY -= lineGap;
 
-      const emailStr = sanitizeWinAnsiText(lh.emailLine || 'E-mail: dutapelajarberbudayaindonesia@gmail.com');
-      const emailW = fontTimesItalic.widthOfTextAtSize(emailStr, 10.5);
-      const emailX = Math.max(textBoxLeft, centerX - emailW / 2);
-      const emailY = height - 86;
+      const line2 = sanitizeWinAnsiText(lh.orgLine2 || 'BERBUDAYA INDONESIA').toUpperCase();
+      page.drawText(line2, {
+        x: placeX(headingFont.widthOfTextAtSize(line2, hSize)),
+        y: kopY,
+        size: hSize,
+        font: headingFont,
+        color: headingColor,
+      });
+      kopY -= 14;
+
+      if (lh.unitName?.trim()) {
+        const uLine = sanitizeWinAnsiText(lh.unitName.trim()).toUpperCase();
+        page.drawText(uLine, {
+          x: placeX(headingFont.widthOfTextAtSize(uLine, 10.5)),
+          y: kopY,
+          size: 10.5,
+          font: headingFont,
+          color: sky,
+        });
+        kopY -= 12.5;
+      }
+
+      if (lh.addressLine?.trim()) {
+        const aLine = sanitizeWinAnsiText(lh.addressLine.trim());
+        page.drawText(aLine, {
+          x: placeX(fontRegular.widthOfTextAtSize(aLine, 8.8)),
+          y: kopY,
+          size: 8.8,
+          font: fontRegular,
+          color: slate,
+        });
+        kopY -= 11.5;
+      }
+
+      const emailParts = [lh.phoneLine?.trim(), lh.emailLine || 'E-mail: dutapelajarberbudayaindonesia@gmail.com'].filter(Boolean);
+      const emailStr = sanitizeWinAnsiText(emailParts.join(' · '));
+      const emailW = metaFont.widthOfTextAtSize(emailStr, 9.8);
+      const emailX = placeX(emailW);
       page.drawText(emailStr, {
         x: emailX,
-        y: emailY,
-        size: 10.5,
-        font: fontTimesItalic,
+        y: kopY,
+        size: 9.8,
+        font: metaFont,
         color: rgb(0.08, 0.36, 0.78),
       });
-      // Blue underline matching official DPBI Kop Surat
       page.drawLine({
-        start: { x: emailX, y: emailY - 1.5 },
-        end: { x: emailX + emailW, y: emailY - 1.5 },
+        start: { x: emailX, y: kopY - 1.5 },
+        end: { x: emailX + emailW, y: kopY - 1.5 },
         thickness: 0.6,
         color: rgb(0.08, 0.36, 0.78),
       });
+      kopY -= 12.5;
 
       const webStr = sanitizeWinAnsiText(lh.websiteLine || 'Website: linktr.ee/dutapelajarberbudaya');
-      const webW = fontTimesItalic.widthOfTextAtSize(webStr, 10.5);
+      const webW = metaFont.widthOfTextAtSize(webStr, 9.8);
       page.drawText(webStr, {
-        x: Math.max(textBoxLeft, centerX - webW / 2),
-        y: height - 99,
-        size: 10.5,
-        font: fontTimesItalic,
+        x: placeX(webW),
+        y: kopY,
+        size: 9.8,
+        font: metaFont,
         color: black,
       });
 
+      const ruleY = Math.min(height - 107, kopY - 8);
+      const divThickness = Math.max(1, Math.min(4, Number(lh.dividerThickness || 2)));
       if (lh.borderStyle === 'single_navy') {
         page.drawLine({
-          start: { x: marginX, y: height - 108 },
-          end: { x: width - marginX, y: height - 108 },
-          thickness: 1.8,
+          start: { x: marginX, y: ruleY },
+          end: { x: width - marginX, y: ruleY },
+          thickness: divThickness,
           color: navy,
         });
+        kopBottomY = ruleY - 6;
       } else {
         page.drawLine({
-          start: { x: marginX, y: height - 107 },
-          end: { x: width - marginX, y: height - 107 },
-          thickness: 2.2,
+          start: { x: marginX, y: ruleY },
+          end: { x: width - marginX, y: ruleY },
+          thickness: divThickness + 0.2,
           color: black,
         });
         page.drawLine({
-          start: { x: marginX, y: height - 110.5 },
-          end: { x: width - marginX, y: height - 110.5 },
+          start: { x: marginX, y: ruleY - 3.5 },
+          end: { x: width - marginX, y: ruleY - 3.5 },
           thickness: 0.7,
           color: black,
         });
+        kopBottomY = ruleY - 9;
       }
     }
 
@@ -794,7 +1011,7 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
     const hW = fontBold.widthOfTextAtSize(docHeading, 13);
     page.drawText(docHeading, {
       x: Math.max(marginX, (width - hW) / 2),
-      y: height - 134,
+      y: kopBottomY - 18,
       size: 13,
       font: fontBold,
       color: navy,
@@ -804,13 +1021,13 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
     const nW = fontBold.widthOfTextAtSize(numberStr, 10);
     page.drawText(numberStr, {
       x: Math.max(marginX, (width - nW) / 2),
-      y: height - 150,
+      y: kopBottomY - 34,
       size: 10,
       font: fontBold,
       color: slate,
     });
 
-    let cursorY = height - 180;
+    let cursorY = kopBottomY - 60;
     const metaRows: [string, string][] = [
       ['Judul Dokumen', params.title],
       ['Tanggal Terbit', formatJakartaReadableDate(params.issuedDate)],

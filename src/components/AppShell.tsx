@@ -315,15 +315,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {collapsed ? (
             <img
-              src="/assets/aistudio/icon-app-sd_f7fda3a9.png"
+              src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
               alt="Ikon SATU DPBI"
+              width={32}
+              height={32}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
             />
           ) : (
             <img
-              src="/assets/aistudio/icon-utama_7bb14cc7.png"
+              src="/assets/optimized/icon-utama_7bb14cc7.webp"
               alt="Logo Utama SATU DPBI"
+              width={96}
+              height={36}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-9 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
             />
@@ -828,8 +834,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex-1 p-4 pb-24 lg:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
-          <div key={baseActivePath} className="motion-page-enter">
+        <main className="flex-1 min-w-0 p-4 pb-24 lg:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <div key={baseActivePath} className="motion-page-enter min-w-0 w-full">
             {children}
           </div>
         </main>
@@ -887,7 +893,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             if (e.key === 'Escape') extendSession();
           }}
         >
-          <div className="max-w-md w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+          <div className="max-w-md w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center shrink-0">
                 <Clock className="w-5 h-5" />
@@ -907,14 +913,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={logout}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="px-4 py-2.5 min-h-[44px] rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Keluar Sekarang
               </button>
               <button
                 type="button"
+                autoFocus
                 onClick={extendSession}
-                className="px-4 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+                className="px-4 py-2.5 min-h-[44px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer"
               >
                 Perpanjang Sesi
               </button>

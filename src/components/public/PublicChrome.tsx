@@ -36,8 +36,11 @@ export function PublicNavbar() {
             className="flex items-center gap-3 whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#0284C7] rounded-lg cursor-pointer"
           >
             <img
-              src="/assets/aistudio/icon-utama_7bb14cc7.png"
+              src="/assets/optimized/icon-utama_7bb14cc7.webp"
               alt="Logo SATU DPBI"
+              width={96}
+              height={36}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-9 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 shrink-0"
             />
@@ -79,7 +82,7 @@ export function PublicNavbar() {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-              className="w-10 h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="w-11 h-11 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -142,8 +145,12 @@ export function PublicFooter({
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5">
               <img
-                src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                src="/assets/optimized/icon-utama_7bb14cc7.webp"
                 alt="SATU DPBI"
+                width={85}
+                height={32}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="h-8 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 shrink-0"
               />
@@ -208,7 +215,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.5.1</p>
+          <p className="font-mono">SATU DPBI v4.6.0</p>
         </div>
       </div>
     </footer>

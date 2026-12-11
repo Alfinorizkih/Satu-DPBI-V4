@@ -18,8 +18,15 @@ import {
   inspectUploadedPdf,
   InternalSatuDpbiSignatureProvider,
   loadDefaultLetterheadConfig,
+  loadLetterheadConfigById,
+  mapLetterheadRow,
   type PdfInspectionResult,
 } from './docPdfService';
+import {
+  extractKopFromDocxBuffer,
+  formatBeritaAcaraBodyText,
+  generateBeritaAcaraDocx,
+} from './docxService';
 import {
   type AuthenticatedRequest,
   canAccessStoredFile,
@@ -374,6 +381,8 @@ function mapOfficialDocRow(row: Record<string, unknown>, user?: NonNullable<Auth
     documentOrigin: (row.document_origin === 'eksternal' ? 'eksternal' : 'internal') as 'internal' | 'eksternal',
     fileKind: String(row.file_kind || 'pdf'),
     watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
+    letterheadId: row.letterhead_id ? String(row.letterhead_id) : null,
+    beritaAcaraData: parseJsonSafe<Record<string, unknown>>(row.extra_payload_json, {}),
     ownerUserId: row.owner_user_id ? String(row.owner_user_id) : null,
     submittedAt: row.submitted_at ? String(row.submitted_at) : null,
     approvedById: row.approved_by_id ? String(row.approved_by_id) : null,
@@ -1475,6 +1484,7 @@ export function registerDocVerifyRoutes(app: Express): void {
         canSignInternalTte: ['super_admin', 'koordinator_wilayah'].includes(user.role),
         canRevokeDocs: user.role === 'super_admin',
         canManageTemplates: ['super_admin', 'sekretariat_nasional'].includes(user.role),
+        canManageKopRegional: ['super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role),
         canManageNumbering: user.role === 'super_admin',
         canCreateDocs: !['alumni'].includes(user.role),
         canRunBulkCertificates: ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(
@@ -1867,29 +1877,22 @@ export function registerDocVerifyRoutes(app: Express): void {
     res.send(pdfBuf);
   });
 
-  // Letterhead / Kop Surat & Watermark Management
-  app.get('/api/doc-center/letterheads', requireAuth, (_req, res: Response) => {
+  // Letterhead / Kop Surat & Watermark Management (Multi-Level + DOCX Extract)
+  app.get('/api/doc-center/letterheads', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
+    const user = req.authUser!;
     const defaultCfg = loadDefaultLetterheadConfig(db);
     const rows = db.prepare('SELECT * FROM letterhead_configs ORDER BY is_default DESC, updated_at DESC').all() as Record<string, unknown>[];
+    const mapped = rows.map(mapLetterheadRow).filter((lh) => {
+      if (['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)) {
+        return true;
+      }
+      if (lh.scope === 'nasional' || lh.scope === 'sekretariat' || lh.scope === 'khusus') return true;
+      return Boolean(user.provinceCode && lh.provinceCode && lh.provinceCode === user.provinceCode);
+    });
     res.json({
       defaultLetterhead: defaultCfg,
-      letterheads: rows.map((row) => ({
-        id: String(row.id),
-        name: String(row.name),
-        orgLine1: String(row.org_line_1),
-        orgLine2: String(row.org_line_2),
-        emailLine: String(row.email_line),
-        websiteLine: String(row.website_line),
-        logoUrl: String(row.logo_url),
-        borderStyle: String(row.border_style || 'double_black'),
-        headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
-        watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
-        watermarkOpacity: Number(row.watermark_opacity ?? 15),
-        isDefault: Number(row.is_default ?? 0) === 1,
-        updatedBy: String(row.updated_by || 'system'),
-        updatedAt: String(row.updated_at || ''),
-      })),
+      letterheads: mapped,
     });
   });
 
@@ -1899,8 +1902,11 @@ export function registerDocVerifyRoutes(app: Express): void {
     pdfUpload.single('file'),
     (req: AuthenticatedRequest, res: Response) => {
       const user = req.authUser!;
-      if (!['super_admin', 'sekretariat_nasional'].includes(user.role)) {
-        res.status(403).json({ error: 'Hanya Super Admin atau Sekretariat Nasional yang dapat mengunggah gambar kop surat.', code: 403 });
+      if (!['super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role)) {
+        res.status(403).json({
+          error: 'Hanya Super Admin, Sekretariat Nasional, atau Koordinator Wilayah yang dapat mengunggah gambar kop surat.',
+          code: 403,
+        });
         return;
       }
       if (!req.file) {
@@ -1926,61 +1932,258 @@ export function registerDocVerifyRoutes(app: Express): void {
     }
   );
 
+  app.post(
+    '/api/doc-center/letterheads/parse-docx',
+    requireAuth,
+    pdfUpload.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      if (!['super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role)) {
+        res.status(403).json({
+          error: 'Hanya Super Admin, Sekretariat Nasional, atau Koordinator Wilayah yang dapat mengekstrak Kop Surat dari DOCX.',
+          code: 403,
+        });
+        return;
+      }
+      if (!req.file) {
+        res.status(422).json({ error: 'Berkas template DOCX wajib diunggah.', code: 422 });
+        return;
+      }
+      if (!req.file.originalname.toLowerCase().endsWith('.docx')) {
+        res.status(422).json({ error: 'Format file harus .docx (bukan .docm atau format lain).', code: 422 });
+        return;
+      }
+      try {
+        const extracted = await extractKopFromDocxBuffer(req.file.buffer);
+        const db = getDb();
+        let logoFileId: string | null = null;
+        if (extracted.logoImage) {
+          const saved = savePrivatePdfBuffer(db, {
+            buffer: extracted.logoImage.buffer,
+            originalName: extracted.logoImage.fileName,
+            mimeType: extracted.logoImage.mimeType,
+            moduleName: 'public_media',
+            uploadedBy: user.id,
+            prefix: 'kop-docx-logo',
+          });
+          logoFileId = saved.fileId;
+        }
+        writeAuditLog(
+          db,
+          user,
+          'PARSE_DOCX_LETTERHEAD',
+          'letterhead_configs',
+          logoFileId || req.file.originalname,
+          'berhasil',
+          `${extracted.orgLine1} / ${extracted.orgLine2}`
+        );
+        res.json({
+          ok: true,
+          logoFileId,
+          extracted: {
+            orgLine1: extracted.orgLine1,
+            orgLine2: extracted.orgLine2,
+            unitName: extracted.unitName,
+            addressLine: extracted.addressLine,
+            phoneLine: extracted.phoneLine,
+            emailLine: extracted.emailLine,
+            websiteLine: extracted.websiteLine,
+            rawLines: extracted.rawLines,
+          },
+        });
+      } catch (err) {
+        res.status(422).json({
+          error: err instanceof Error ? err.message : 'Gagal membaca struktur Kop Surat dari berkas DOCX.',
+          code: 422,
+        });
+      }
+    }
+  );
+
   app.put('/api/doc-center/letterheads/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
-    if (!['super_admin', 'sekretariat_nasional'].includes(user.role)) {
-      res.status(403).json({ error: 'Hanya Super Admin atau Sekretariat Nasional yang dapat mengubah kop surat resmi.', code: 403 });
+    if (!['super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role)) {
+      res.status(403).json({
+        error: 'Hanya Super Admin, Sekretariat Nasional, atau Koordinator Wilayah yang dapat mengubah kop surat.',
+        code: 403,
+      });
       return;
     }
-    const id = String(req.params.id || 'kop-dpbi-resmi').replace(/[^a-zA-Z0-9_-]/g, '');
+
+    const db = getDb();
+    const rawId = String(req.params.id || 'kop-dpbi-resmi').replace(/[^a-zA-Z0-9_-]/g, '') || 'kop-dpbi-resmi';
     const b = req.body ?? {};
+    const requestedScopeRaw = String(b.scope || (user.role === 'koordinator_wilayah' ? 'korwil' : 'nasional'));
+    const scope = (['nasional', 'sekretariat', 'korwil', 'wilayah', 'khusus'].includes(requestedScopeRaw)
+      ? requestedScopeRaw
+      : 'nasional') as 'nasional' | 'sekretariat' | 'korwil' | 'wilayah' | 'khusus';
+
+    const requestedProvince = b.provinceCode ? String(b.provinceCode).trim() : null;
+
+    const existingRow = db.prepare('SELECT * FROM letterhead_configs WHERE id = ? LIMIT 1').get(rawId) as
+      | Record<string, unknown>
+      | undefined;
+
+    if (user.role === 'koordinator_wilayah') {
+      if (!user.provinceCode) {
+        res.status(403).json({ error: 'Akun Koordinator Wilayah belum terikat dengan kode provinsi.', code: 403 });
+        return;
+      }
+      if (!['korwil', 'wilayah'].includes(scope)) {
+        res.status(403).json({
+          error: 'Koordinator Wilayah hanya dapat mengelola Kop Surat tingkat wilayah/korwil.',
+          code: 403,
+        });
+        return;
+      }
+      if (requestedProvince && requestedProvince !== user.provinceCode) {
+        res.status(403).json({
+          error: 'Koordinator Wilayah dilarang mengubah Kop Surat milik provinsi lain.',
+          code: 403,
+        });
+        return;
+      }
+      if (existingRow) {
+        const exScope = String(existingRow.scope || 'nasional');
+        const exProv = existingRow.province_code ? String(existingRow.province_code) : null;
+        if (!['korwil', 'wilayah'].includes(exScope) || exProv !== user.provinceCode) {
+          res.status(403).json({
+            error: 'Anda hanya dapat mengubah Kop Surat wilayah provinsi Anda sendiri.',
+            code: 403,
+          });
+          return;
+        }
+      }
+    } else if (user.role === 'sekretariat_nasional' && scope === 'nasional' && rawId !== 'kop-dpbi-resmi' && rawId !== 'default') {
+      // Allowed for sekretariat & nasional operational updates
+    }
+
+    const effectiveProvince =
+      user.role === 'koordinator_wilayah'
+        ? user.provinceCode!
+        : ['korwil', 'wilayah'].includes(scope)
+        ? requestedProvince
+        : null;
+
     const orgLine1 = String(b.orgLine1 ?? 'DUTA PELAJAR').trim();
     const orgLine2 = String(b.orgLine2 ?? 'BERBUDAYA INDONESIA').trim();
+    const unitName = String(b.unitName ?? '').trim().slice(0, 140);
+    const addressLine = String(b.addressLine ?? '').trim().slice(0, 220);
+    const phoneLine = String(b.phoneLine ?? '').trim().slice(0, 80);
     const emailLine = String(b.emailLine ?? 'E-mail: dutapelajarberbudayaindonesia@gmail.com').trim();
     const websiteLine = String(b.websiteLine ?? 'Website: linktr.ee/dutapelajarberbudaya').trim();
     const borderStyle =
       b.borderStyle === 'single_navy' || b.borderStyle === 'custom_image' ? b.borderStyle : 'double_black';
+    const fontFamily = b.fontFamily === 'Helvetica' ? 'Helvetica' : 'TimesRoman';
+    const fontSize = Math.max(12, Math.min(22, Math.round(Number(b.fontSize ?? 17) || 17)));
+    const spacingPx = Math.max(2, Math.min(18, Math.round(Number(b.spacingPx ?? 6) || 6)));
+    const textAlign = b.textAlign === 'left' ? 'left' : 'center';
+    const dividerThickness = Math.max(1, Math.min(4, Math.round(Number(b.dividerThickness ?? 2) || 2)));
+    const watermarkEnabled = b.watermarkEnabled !== false && b.watermarkEnabled !== 0 ? 1 : 0;
     const watermarkText = String(b.watermarkText ?? 'RESMI SATU DPBI').trim().slice(0, 60) || 'RESMI SATU DPBI';
     const watermarkOpacity = Math.max(5, Math.min(35, Math.round(Number(b.watermarkOpacity ?? 15) || 15)));
+    const watermarkSize = Math.max(20, Math.min(64, Math.round(Number(b.watermarkSize ?? 36) || 36)));
+    const watermarkPosition =
+      b.watermarkPosition === 'center' || b.watermarkPosition === 'tile' ? b.watermarkPosition : 'diagonal';
+    const watermarkSpacing = Math.max(80, Math.min(280, Math.round(Number(b.watermarkSpacing ?? 140) || 140)));
+    const watermarkRepeat = b.watermarkRepeat !== false && b.watermarkRepeat !== 0 ? 1 : 0;
     const headerImageFileId = b.headerImageFileId ? String(b.headerImageFileId).trim() : null;
+
     if (!orgLine1 || !orgLine2) {
       res.status(422).json({ error: 'Nama instansi pada Kop Surat wajib diisi.', code: 422 });
       return;
     }
-    const db = getDb();
+
+    const isDefaultFlag =
+      user.role === 'koordinator_wilayah'
+        ? 0
+        : rawId === 'default' || rawId === 'kop-dpbi-resmi' || b.isDefault === true
+        ? 1
+        : 0;
+
     const now = new Date().toISOString();
+    const defaultLabel =
+      effectiveProvince && PROVINCE_BY_CODE.get(effectiveProvince)
+        ? `Kop Surat Wilayah ${PROVINCE_BY_CODE.get(effectiveProvince)!.name}`
+        : 'Kop Surat Resmi Nasional DPBI';
+
     db.prepare(
       `INSERT INTO letterhead_configs
-       (id, name, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, header_image_file_id, watermark_text, watermark_opacity, is_default, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, '/assets/aistudio/logotp_bf31c116.png', ?, ?, ?, ?, 1, ?, ?)
+       (id, name, scope, province_code, org_line_1, org_line_2, unit_name, address_line, phone_line, email_line, website_line, logo_url,
+        border_style, font_family, font_size, spacing_px, text_align, divider_thickness, header_image_file_id,
+        watermark_enabled, watermark_text, watermark_opacity, watermark_size, watermark_position, watermark_spacing, watermark_repeat,
+        is_default, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '/assets/aistudio/logotp_bf31c116.png', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
+         scope = excluded.scope,
+         province_code = excluded.province_code,
          org_line_1 = excluded.org_line_1,
          org_line_2 = excluded.org_line_2,
+         unit_name = excluded.unit_name,
+         address_line = excluded.address_line,
+         phone_line = excluded.phone_line,
          email_line = excluded.email_line,
          website_line = excluded.website_line,
          border_style = excluded.border_style,
+         font_family = excluded.font_family,
+         font_size = excluded.font_size,
+         spacing_px = excluded.spacing_px,
+         text_align = excluded.text_align,
+         divider_thickness = excluded.divider_thickness,
          header_image_file_id = excluded.header_image_file_id,
+         watermark_enabled = excluded.watermark_enabled,
          watermark_text = excluded.watermark_text,
          watermark_opacity = excluded.watermark_opacity,
+         watermark_size = excluded.watermark_size,
+         watermark_position = excluded.watermark_position,
+         watermark_spacing = excluded.watermark_spacing,
+         watermark_repeat = excluded.watermark_repeat,
+         is_default = excluded.is_default,
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at`
     ).run(
-      id,
-      String(b.name || 'Kop Surat Resmi Nasional DPBI').trim(),
+      rawId,
+      String(b.name || defaultLabel).trim(),
+      scope,
+      effectiveProvince,
       orgLine1,
       orgLine2,
+      unitName,
+      addressLine,
+      phoneLine,
       emailLine,
       websiteLine,
       borderStyle,
+      fontFamily,
+      fontSize,
+      spacingPx,
+      textAlign,
+      dividerThickness,
       headerImageFileId,
+      watermarkEnabled,
       watermarkText,
       watermarkOpacity,
+      watermarkSize,
+      watermarkPosition,
+      watermarkSpacing,
+      watermarkRepeat,
+      isDefaultFlag,
       user.fullName,
       now
     );
-    writeAuditLog(db, user, 'UPDATE_LETTERHEAD_CONFIG', 'letterhead_configs', id, 'berhasil', `${orgLine1} ${orgLine2} (WM ${watermarkOpacity}%)`);
-    res.json({ ok: true, letterhead: loadDefaultLetterheadConfig(db) });
+
+    const savedRow = db.prepare('SELECT * FROM letterhead_configs WHERE id = ?').get(rawId) as Record<string, unknown>;
+    writeAuditLog(
+      db,
+      user,
+      'UPDATE_LETTERHEAD_CONFIG',
+      'letterhead_configs',
+      rawId,
+      'berhasil',
+      `[${scope}${effectiveProvince ? `:${effectiveProvince}` : ''}] ${orgLine1} ${orgLine2} (WM ${watermarkOpacity}%)`
+    );
+    res.json({ ok: true, letterhead: mapLetterheadRow(savedRow) });
   });
 
   // Numbering & Collision Check
@@ -2344,6 +2547,26 @@ export function registerDocVerifyRoutes(app: Express): void {
       ? String(rawBody.classification)
       : 'internal';
     const documentOrigin = rawBody.documentOrigin === 'eksternal' ? 'eksternal' : 'internal';
+    const requestedLetterheadId = rawBody.letterheadId ? String(rawBody.letterheadId).trim() : null;
+    const matchedLetterhead = loadLetterheadConfigById(db, requestedLetterheadId, provinceCode);
+    const beritaAcaraData =
+      rawBody.beritaAcaraData && typeof rawBody.beritaAcaraData === 'object'
+        ? (rawBody.beritaAcaraData as Record<string, unknown>)
+        : null;
+    const effectiveDescription =
+      description ||
+      (documentKind === 'berita_acara' && beritaAcaraData
+        ? formatBeritaAcaraBodyText({
+            hariTanggalWaktu: beritaAcaraData.hariTanggalWaktu ? String(beritaAcaraData.hariTanggalWaktu) : undefined,
+            tempat: beritaAcaraData.tempat ? String(beritaAcaraData.tempat) : undefined,
+            agenda: beritaAcaraData.agenda ? String(beritaAcaraData.agenda) : undefined,
+            pimpinan: beritaAcaraData.pimpinan ? String(beritaAcaraData.pimpinan) : undefined,
+            unitOrRegion,
+            pesertaList: beritaAcaraData.pesertaList as string[] | string | undefined,
+            hasilKeputusan: beritaAcaraData.hasilKeputusan ? String(beritaAcaraData.hasilKeputusan) : undefined,
+            catatan: beritaAcaraData.catatan ? String(beritaAcaraData.catatan) : undefined,
+          })
+        : '');
 
     if (req.file) {
       const isPdfUpload = req.file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
@@ -2395,7 +2618,7 @@ export function registerDocVerifyRoutes(app: Express): void {
         docxSummaryNote = docxInsp.summary;
         const renderedFromDocx =
           docxInsp.extractedText ||
-          description ||
+          effectiveDescription ||
           `${title}\n\n${subject ? `Perihal: ${subject}\n\n` : ''}Salinan pratinjau dari berkas Word (${safeDocxName}).`;
         pdfBuffer = await generateOfficialTemplatePdf({
           documentKind,
@@ -2416,13 +2639,14 @@ export function registerDocVerifyRoutes(app: Express): void {
           orientation:
             (templateRow?.orientation as 'portrait' | 'landscape' | undefined) || def.defaultOrientation,
           db,
+          letterhead: matchedLetterhead,
           watermarkEnabled,
         });
         fileName = `${safeDocxName.replace(/\.docx$/i, '')}-preview.pdf`;
       }
     } else {
       const bodyText =
-        description ||
+        effectiveDescription ||
         (templateRow?.body_template
           ? renderTemplateBody(String(templateRow.body_template), {
               nama_penerima: recipientName || 'Penerima Resmi',
@@ -2453,6 +2677,7 @@ export function registerDocVerifyRoutes(app: Express): void {
         orientation:
           (templateRow?.orientation as 'portrait' | 'landscape' | undefined) || def.defaultOrientation,
         db,
+        letterhead: matchedLetterhead,
         watermarkEnabled,
       });
       fileName = `generated-${verificationId.toLowerCase()}.pdf`;
@@ -2510,8 +2735,8 @@ export function registerDocVerifyRoutes(app: Express): void {
         unit_or_region, province_code, recipient_name, batch_code, template_id, template_version,
         status, current_version, active_file_id, active_file_name, active_file_sha256,
         signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
-        public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled, owner_user_id, submitted_at, created_at, updated_at
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled, letterhead_id, extra_payload_json, owner_user_id, submitted_at, created_at, updated_at
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       docId,
       verificationId,
@@ -2520,7 +2745,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       activityCode,
       title,
       subject,
-      description,
+      effectiveDescription || description,
       issuedDate,
       expiresAt,
       user.id,
@@ -2547,6 +2772,8 @@ export function registerDocVerifyRoutes(app: Express): void {
       documentOrigin,
       sourceDocxSaved ? 'docx' : 'pdf',
       watermarkEnabled ? 1 : 0,
+      matchedLetterhead.id,
+      JSON.stringify(beritaAcaraData || {}),
       user.id,
       submitImmediately ? nowIso : null,
       nowIso,
@@ -3025,6 +3252,95 @@ export function registerDocVerifyRoutes(app: Express): void {
     res.send(loaded.buffer);
   });
 
+  // Export official document (especially Berita Acara) as clean OOXML .docx
+  app.get('/api/doc-center/documents/:id/docx', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const row = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? OR verification_id = ? LIMIT 1')
+      .get(String(req.params.id), String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.', code: 404 });
+      return;
+    }
+    if (!canUserAccessOfficialDoc(user, row)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengunduh DOCX dokumen ini.', code: 403 });
+      return;
+    }
+
+    const extra = parseJsonSafe<Record<string, unknown>>(row.extra_payload_json, {});
+    const lh = loadLetterheadConfigById(
+      db,
+      row.letterhead_id ? String(row.letterhead_id) : null,
+      row.province_code ? String(row.province_code) : null
+    );
+    const docxBuffer = await generateBeritaAcaraDocx({
+      title: String(row.title || 'Berita Acara Resmi DPBI'),
+      documentNumber: row.document_number ? String(row.document_number) : null,
+      verificationId: String(row.verification_id),
+      hariTanggalWaktu: extra.hariTanggalWaktu ? String(extra.hariTanggalWaktu) : undefined,
+      tempat: extra.tempat ? String(extra.tempat) : String(row.unit_or_region || 'Sekretariat DPBI'),
+      agenda: extra.agenda ? String(extra.agenda) : String(row.subject || row.title || ''),
+      pimpinan: extra.pimpinan ? String(extra.pimpinan) : String(row.issuer_name || ''),
+      unitOrRegion: String(row.unit_or_region || 'Nasional'),
+      pesertaList: (extra.pesertaList as string[] | string | undefined) || undefined,
+      hasilKeputusan: extra.hasilKeputusan ? String(extra.hasilKeputusan) : String(row.description || ''),
+      catatan: extra.catatan ? String(extra.catatan) : '',
+      signerName: String(row.signer_name || 'Pimpinan DPBI'),
+      signerTitle: String(row.signer_title || 'Pejabat Berwenang DPBI'),
+      issuedDate: String(row.issued_date || new Date().toISOString().slice(0, 10)),
+      letterhead: lh,
+    });
+    const safeSlug = toSafeDocumentSlug(String(row.document_number || row.verification_id));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="berita-acara-${safeSlug}.docx"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(docxBuffer);
+  });
+
+  // Export draft/live Berita Acara directly to OOXML .docx
+  app.post('/api/doc-center/berita-acara/export-docx', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role === 'alumni') {
+      res.status(403).json({ error: 'Peran Alumni tidak diizinkan mengekspor dokumen administrasi baru.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const b = req.body ?? {};
+    const ba = (b.beritaAcaraData && typeof b.beritaAcaraData === 'object' ? b.beritaAcaraData : {}) as Record<string, unknown>;
+    const title = String(b.title || 'Berita Acara Kegiatan Resmi DPBI').trim();
+    const provinceCode = user.role === 'koordinator_wilayah' ? user.provinceCode : b.provinceCode ? String(b.provinceCode) : null;
+    const lh = loadLetterheadConfigById(db, b.letterheadId ? String(b.letterheadId) : null, provinceCode);
+    const hariTanggalWaktu =
+      b.hariTanggalWaktu
+        ? String(b.hariTanggalWaktu)
+        : ba.hariTanggalWaktu
+        ? String(ba.hariTanggalWaktu)
+        : [ba.hariTanggal, ba.waktu].filter(Boolean).join(' · ') || undefined;
+    const docxBuffer = await generateBeritaAcaraDocx({
+      title,
+      documentNumber: b.documentNumber ? String(b.documentNumber) : null,
+      verificationId: String(b.verificationId || `DRAFT-BA-${Date.now()}`),
+      hariTanggalWaktu,
+      tempat: String(b.tempat || ba.tempat || user.provinceName || 'Sekretariat DPBI'),
+      agenda: String(b.agenda || ba.agenda || title),
+      pimpinan: String(b.pimpinan || ba.pimpinan || user.fullName),
+      unitOrRegion: String(b.unitOrRegion || b.unitName || user.provinceName || 'Nasional'),
+      pesertaList: (b.pesertaList || ba.pesertaList || ba.peserta) as string[] | string | undefined,
+      hasilKeputusan: String(b.hasilKeputusan || ba.hasilKeputusan || ''),
+      catatan: String(b.catatan || ba.catatan || ba.penutup || ''),
+      signerName: String(b.signerName || ba.namaPenandatangan || user.fullName),
+      signerTitle: String(b.signerTitle || ba.jabatanPenandatangan || 'Pejabat Berwenang DPBI'),
+      issuedDate: String(b.issuedDate || new Date().toISOString().slice(0, 10)),
+      letterhead: lh,
+    });
+    const safeSlug = toSafeDocumentSlug(title).slice(0, 60);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="berita-acara-${safeSlug}.docx"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(docxBuffer);
+  });
+
   // Approval + Official Numbering + Pengesahan Digital DPBI (Super Admin nasional / Korwil sesuai wilayah)
   app.post(
     '/api/doc-center/documents/:id/approve',
@@ -3120,6 +3436,11 @@ export function registerDocVerifyRoutes(app: Express): void {
         const tplRow = row.template_id
           ? (db.prepare('SELECT * FROM document_templates WHERE id = ?').get(String(row.template_id)) as Record<string, unknown> | undefined)
           : undefined;
+        const matchedLh = loadLetterheadConfigById(
+          db,
+          row.letterhead_id ? String(row.letterhead_id) : null,
+          row.province_code ? String(row.province_code) : null
+        );
         basePdfBuffer = await generateOfficialTemplatePdf({
           documentKind: kind,
           title: String(row.title),
@@ -3141,6 +3462,7 @@ export function registerDocVerifyRoutes(app: Express): void {
           orientation:
             (tplRow?.orientation as 'portrait' | 'landscape' | undefined) || def?.defaultOrientation || 'portrait',
           db,
+          letterhead: matchedLh,
           watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
         });
       } else {
