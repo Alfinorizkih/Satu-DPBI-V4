@@ -164,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [maintenanceContact, setMaintenanceContact] = useState('sekretariat@dpbi.or.id');
   const [maintenancePhone, setMaintenancePhone] = useState('');
   const [maintenanceInfoUrl, setMaintenanceInfoUrl] = useState('');
-  const [maintenanceLogoUrl, setMaintenanceLogoUrl] = useState('/assets/aistudio/icon-app-sd_f7fda3a9.png');
+  const [maintenanceLogoUrl, setMaintenanceLogoUrl] = useState('/assets/optimized/icon-app-sd_f7fda3a9.webp');
   const [maintenanceIllustration, setMaintenanceIllustration] = useState('default');
   const [maintenanceTheme, setMaintenanceTheme] = useState('navy_official');
   const [maintenanceScheduleStart, setMaintenanceScheduleStart] = useState('');
@@ -374,7 +374,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMaintenanceContact(meta.maintenanceContact || 'sekretariat@dpbi.or.id');
       setMaintenancePhone(meta.maintenancePhone || '');
       setMaintenanceInfoUrl(meta.maintenanceInfoUrl || '');
-      setMaintenanceLogoUrl(meta.maintenanceLogoUrl || '/assets/aistudio/icon-app-sd_f7fda3a9.png');
+      setMaintenanceLogoUrl(meta.maintenanceLogoUrl || '/assets/optimized/icon-app-sd_f7fda3a9.webp');
       setMaintenanceIllustration(meta.maintenanceIllustration || 'default');
       setMaintenanceTheme(meta.maintenanceTheme || 'navy_official');
       setMaintenanceScheduleStart(meta.maintenanceScheduleStart || '');

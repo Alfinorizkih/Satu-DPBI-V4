@@ -27,8 +27,12 @@ jobs:
       - name: TypeScript typecheck (lint)
         run: npm run lint
 
-      - name: Run domain & route unit tests
+      - name: Run unit, security, migration & regression tests
         run: npm test
 
       - name: Build frontend & server bundle
         run: npm run build
+
+      - name: Audit production dependencies (high/critical)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high

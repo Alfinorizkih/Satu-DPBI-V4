@@ -246,7 +246,7 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
                   aria-selected={idx === safeIndex}
                   aria-label={`Slide ${idx + 1} dari ${count}: ${b.internalTitle}`}
                   onClick={() => setActiveIndex(idx)}
-                  className="min-h-[44px] min-w-[28px] px-1.5 inline-flex items-center justify-center cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] px-2 inline-flex items-center justify-center cursor-pointer"
                 >
                   <span
                     className={`block h-2 rounded-full transition-all ${

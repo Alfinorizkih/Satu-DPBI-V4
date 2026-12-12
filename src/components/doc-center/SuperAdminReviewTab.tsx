@@ -474,8 +474,12 @@ export function SuperAdminReviewTab({
                             <div className="p-4 sm:p-6 space-y-3 text-[11px]">
                               <div className="flex items-center gap-2.5 pb-2.5 border-b-2 border-slate-800">
                                 <img
-                                  src="/assets/aistudio/logotp_bf31c116.png"
+                                  src="/assets/optimized/logotp_bf31c116.webp"
                                   alt="Logo DPBI"
+                                  width={32}
+                                  height={32}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-8 h-8 object-contain shrink-0"
                                 />
                                 <div className="min-w-0">

@@ -1387,9 +1387,9 @@ export function registerAddendumRoutes(app: Express): void {
     ).run(
       crypto.randomUUID(),
       id,
-      `Terima kasih telah menghubungi Pusat Kendala SATU DPBI. Laporan Anda (${ticketNumber}) telah kami terima dan sedang ditinjau oleh tim pengelola${
-        assignedToName ? ` (PIC: ${assignedToName})` : ''
-      }. Silakan sertakan detail atau lampiran tambahan melalui ruang percakapan ini.`,
+      `Selamat datang di Pusat Kendala & Pemulihan Operasional SATU DPBI. Tiket Anda (${ticketNumber}${
+        assignedToName ? ` · PIC: ${assignedToName}` : ''
+      }) sudah berhasil dibuat. Petugas kami akan membantu meninjau kendala yang disampaikan. Silakan sampaikan informasi tambahan atau unggah dokumen pendukung melalui ruang percakapan ini.`,
       now
     );
 

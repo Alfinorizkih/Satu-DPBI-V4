@@ -223,7 +223,7 @@ export function ErrorView({
   const activeIllustrationSrc =
     code === 503
       ? illustration === 'maintenance_alt'
-        ? '/assets/aistudio/assets-maintenance_cf20d827.png'
+        ? '/assets/optimized/assets-maintence_458a58a9.webp'
         : illustration === 'minimal'
         ? null
         : defaults.asset

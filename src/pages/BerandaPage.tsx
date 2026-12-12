@@ -75,12 +75,12 @@ export function BerandaPage() {
 
   const heroAssetSrc =
     user?.role === 'koordinator_wilayah'
-      ? '/assets/aistudio/assets-koordinatorwilayah_afc5d36f.png'
+      ? '/assets/optimized/assets-koordinatorwilayah_afc5d36f.webp'
       : user?.role === 'alumni'
-      ? '/assets/aistudio/assets-dokumen_524c5c68.png'
+      ? '/assets/optimized/assets-dokumen_524c5c68.webp'
       : totalAttentionCount === 0
-      ? '/assets/aistudio/assets-centang_42351648.png'
-      : '/assets/aistudio/assets-sayhai_01bf1f0f.png';
+      ? '/assets/optimized/assets-centang_42351648.webp'
+      : '/assets/optimized/assets-sayhai_01bf1f0f.webp';
   const heroAssetAlt =
     user?.role === 'koordinator_wilayah'
       ? 'Ilustrasi Koordinator Wilayah DPBI'

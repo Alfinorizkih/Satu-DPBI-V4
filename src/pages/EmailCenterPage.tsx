@@ -1293,14 +1293,22 @@ export function EmailCenterPage() {
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <img
-                            src="/assets/aistudio/logotp_bf31c116.png"
+                            src="/assets/optimized/logotp_bf31c116.webp"
                             alt="Logo Resmi DPBI"
+                            width={32}
+                            height={32}
+                            loading="lazy"
+                            decoding="async"
                             className="h-8 w-auto object-contain shrink-0"
                           />
                           <span className="h-5 w-px bg-white/25 shrink-0" aria-hidden="true" />
                           <img
-                            src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                            src="/assets/optimized/icon-utama_7bb14cc7.webp"
                             alt="Logo SATU DPBI"
+                            width={76}
+                            height={28}
+                            loading="lazy"
+                            decoding="async"
                             className="h-7 w-auto object-contain shrink-0"
                           />
                         </div>
@@ -1369,13 +1377,21 @@ export function EmailCenterPage() {
                         </span>
                         <div className="flex items-center gap-3">
                           <img
-                            src="/assets/aistudio/logotp_bf31c116.png"
+                            src="/assets/optimized/logotp_bf31c116.webp"
                             alt="Logo DPBI"
+                            width={24}
+                            height={24}
+                            loading="lazy"
+                            decoding="async"
                             className="h-6 w-auto object-contain"
                           />
                           <img
-                            src="/assets/aistudio/icon-utama_7bb14cc7.png"
+                            src="/assets/optimized/icon-utama_7bb14cc7.webp"
                             alt="Logo SATU DPBI"
+                            width={64}
+                            height={24}
+                            loading="lazy"
+                            decoding="async"
                             className="h-6 w-auto object-contain"
                           />
                         </div>

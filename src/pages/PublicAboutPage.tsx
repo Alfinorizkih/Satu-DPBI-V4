@@ -55,7 +55,7 @@ export function PublicAboutPage() {
             about?.body ||
             'Duta Pelajar Berbudaya Indonesia (DPBI) adalah organisasi kepemimpinan pelajar independen di bawah naungan yayasan yang membina pelajar di 38 provinsi.'
           }
-          characterSrc="/assets/aistudio/assets-bersama_e0ffac58.png"
+          characterSrc="/assets/optimized/assets-bersama_e0ffac58.webp"
           characterAlt="Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia"
         />
 

@@ -686,8 +686,11 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
               <div className="space-y-2.5 max-w-3xl">
                 <div className="flex items-center gap-2.5">
                   <img
-                    src="/assets/aistudio/logotp_bf31c116.png"
+                    src="/assets/optimized/logotp_bf31c116.webp"
                     alt="Lambang DPBI"
+                    width={32}
+                    height={32}
+                    decoding="async"
                     className="w-8 h-8 object-contain rounded-lg bg-white/95 p-1 border border-white/25"
                   />
                   <p className="text-xs font-semibold tracking-wide text-sky-200">
@@ -1589,8 +1592,12 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                 <div className="flex items-center justify-between gap-4 pb-4 border-b-2 border-slate-800">
                   <div className="flex items-center gap-3.5">
                     <img
-                      src="/assets/aistudio/logotp_bf31c116.png"
+                      src="/assets/optimized/logotp_bf31c116.webp"
                       alt="Logo DPBI"
+                      width={48}
+                      height={48}
+                      loading="lazy"
+                      decoding="async"
                       className="w-12 h-12 object-contain shrink-0"
                     />
                     <div>

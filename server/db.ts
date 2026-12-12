@@ -1909,6 +1909,59 @@ function initSchema(db: DatabaseSync): void {
     migNow
   );
 
+  const extraTemplates: Array<[string, string, string, string, string, string, string[], string]> = [
+    [
+      'dtpl-pbr-v1',
+      'TPL-PBR',
+      'surat_pemberitahuan',
+      'Surat Pemberitahuan Resmi Kegiatan / Informasi',
+      'SURAT PEMBERITAHUAN RESMI',
+      'Dengan hormat,\nMelalui surat ini, {{unit_wilayah}} {{nama_organisasi}} menyampaikan pemberitahuan resmi kepada {{penerima}} mengenai {{perihal}}.\n\n[Silakan lengkapi rincian waktu, tempat, atau catatan sesuai pedoman resmi yang berlaku.]\n\nDemikian pemberitahuan ini kami sampaikan. Atas perhatian dan kerja samanya kami ucapkan terima kasih.',
+      ['unit_wilayah', 'nama_organisasi', 'penerima', 'perihal'],
+      '[NNN]/DPBI/PBR/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-rek-v1',
+      'TPL-REK',
+      'surat_rekomendasi',
+      'Surat Rekomendasi Resmi Anggota / Program',
+      'SURAT REKOMENDASI RESMI',
+      'Yang bertanda tangan di bawah ini, pengurus {{unit_wilayah}} {{nama_organisasi}}, dengan ini memberikan rekomendasi kepada {{penerima}} terkait {{perihal}}.\n\n[Silakan sesuaikan pertimbangan dan masa berlaku rekomendasi sesuai verifikasi administratif resmi hingga {{masa_berlaku}}.]\n\nDemikian surat rekomendasi ini dibuat untuk dipergunakan sebagaimana mestinya.',
+      ['unit_wilayah', 'nama_organisasi', 'penerima', 'perihal', 'masa_berlaku'],
+      '[NNN]/DPBI/REK/[ROMAWI]/[TAHUN]',
+    ],
+    [
+      'dtpl-png-v1',
+      'TPL-PNG',
+      'surat_pengantar',
+      'Surat Pengantar Berkas / Delegasi Resmi',
+      'SURAT PENGANTAR RESMI',
+      'Kepada Yth. {{penerima}},\n\nBersama surat ini, {{unit_wilayah}} {{nama_organisasi}} menyampaikan pengantar berkas/dokumen terkait {{perihal}} untuk dapat diterima dan ditindaklanjuti sesuai ketentuan yang berlaku.\n\n[Cantumkan daftar lampiran dan jumlah berkas pada bagian catatan.]\n\nAtas perhatian dan bantuan yang diberikan, kami mengucapkan terima kasih.',
+      ['penerima', 'unit_wilayah', 'nama_organisasi', 'perihal'],
+      '[NNN]/DPBI/PNG/[ROMAWI]/[TAHUN]',
+    ],
+  ];
+  const extraTplStmt = db.prepare(
+    `INSERT OR IGNORE INTO document_templates
+     (id, code, document_kind, name, version, orientation, page_size, letterhead_title, letterhead_subtitle, body_template, footer_text, placeholders_json, default_placement_json, numbering_rule, is_active, created_by, created_at)
+     VALUES (?, ?, ?, ?, 1, 'portrait', 'A4', ?, 'DUTA PELAJAR BERBUDAYA INDONESIA (DPBI)', ?, ?, ?, ?, ?, 1, 'system', ?)`
+  );
+  for (const [id, code, kind, name, title, body, phs, rule] of extraTemplates) {
+    extraTplStmt.run(
+      id,
+      code,
+      kind,
+      name,
+      title,
+      body,
+      'Untuk memastikan keaslian dokumen ini, silakan lakukan verifikasi digital melalui sistem resmi Duta Pelajar Berbudaya Indonesia.',
+      JSON.stringify(phs),
+      JSON.stringify({ page: 1, sigX: 330, sigY: 86, sigWidth: 220, sigHeight: 86, qrX: 52, qrY: 86, qrSize: 82 }),
+      rule,
+      migNow
+    );
+  }
+
   // Seed default role document requirements
   const roleDocSeed = db.prepare(
     `INSERT OR IGNORE INTO role_document_requirements

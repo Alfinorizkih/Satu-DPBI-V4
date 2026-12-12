@@ -186,12 +186,12 @@ export function DashboardPage() {
 
   const dashCharSrc =
     user.role === 'koordinator_wilayah'
-      ? '/assets/aistudio/assets-koordinatorwilayah_afc5d36f.png'
+      ? '/assets/optimized/assets-koordinatorwilayah_afc5d36f.webp'
       : user.role === 'alumni'
-      ? '/assets/aistudio/assets-dokumen_524c5c68.png'
+      ? '/assets/optimized/assets-dokumen_524c5c68.webp'
       : isCommandCenter
-      ? '/assets/aistudio/assets-bersama_e0ffac58.png'
-      : '/assets/aistudio/assets-sayhai_01bf1f0f.png';
+      ? '/assets/optimized/assets-bersama_e0ffac58.webp'
+      : '/assets/optimized/assets-sayhai_01bf1f0f.webp';
 
   const dashCharAlt =
     user.role === 'koordinator_wilayah'

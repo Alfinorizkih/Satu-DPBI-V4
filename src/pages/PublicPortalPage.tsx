@@ -288,6 +288,7 @@ export function PublicPortalPage({
         challengeId?: string;
         maskedEmail?: string;
         expiresAt?: string;
+        resendCooldownSec?: number;
         allowTrustDevice?: boolean;
         deliveryStatus?: string;
         deliveryMode?: string;
@@ -305,6 +306,9 @@ export function PublicPortalPage({
               deliveryMode: res.deliveryMode || 'sandbox_outbox',
               sandboxOtpPreview: res.sandboxOtpPreview,
             });
+            if (typeof res.resendCooldownSec === 'number' && res.resendCooldownSec > 0) {
+              setResendCooldown(res.resendCooldownSec);
+            }
           } else {
             setOtpChallenge(null);
           }
@@ -326,13 +330,18 @@ export function PublicPortalPage({
       }
     };
     const onPageShow = () => syncOtpChallenge();
+    const onPageHide = () => {
+      // Allow mobile bfcache suspension without clearing server-backed HttpOnly OTP challenge cookie
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('pagehide', onPageHide);
 
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pagehide', onPageHide);
     };
   }, [mode, initialAuthTab]);
 
@@ -1314,8 +1323,13 @@ export function PublicPortalPage({
                 </div>
 
                 <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Diterbitkan oleh: <strong className="text-slate-800 dark:text-slate-200">{announcementDetail.authorName}</strong></span>
-                  <span className="font-mono">/pengumuman/{announcementDetail.slug}</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>Diterbitkan oleh: <strong className="text-slate-800 dark:text-slate-200">{announcementDetail.authorName}</strong></span>
+                    {announcementDetail.updatedAt && announcementDetail.updatedAt !== announcementDetail.publishedAt && (
+                      <span className="tabular-nums">· Diperbarui: {formatTanggalIndonesia(announcementDetail.updatedAt, true)}</span>
+                    )}
+                  </div>
+                  <span className="font-mono break-all">/pengumuman/{announcementDetail.slug}</span>
                 </div>
               </GlassCard>
             </article>
