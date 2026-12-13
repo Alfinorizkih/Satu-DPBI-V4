@@ -3,7 +3,8 @@ import { Award, Building2, Eye, GitBranch, Info, Plus, Printer, ShieldCheck, Tab
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { ConfirmDialog } from '../components/ui';
-import { GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
+import { GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
+import { PageShellHeader } from '../components/ui/PageScaffold';
 import type { BatchRecord, BatchStatus, ModuleCode, OrgPositionHistoryRecord, PermissionAction } from '../lib/types';
 import { formatTanggalIndonesia, isRecordRelevantToBidang, OFFICIAL_BIDANGS } from '../lib/rbac';
 
@@ -157,6 +158,168 @@ export function OrganizationPage() {
           )}
         </div>
       </div>
+
+      {assignTarget && (
+        <GlassCard className="p-5 space-y-3 border-2 border-[#0284C7]/40 no-print">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Kelola Pejabat — {String(assignTarget.title || '')}
+            </h2>
+            <button type="button" onClick={() => setAssignTarget(null)} className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+              Tutup
+            </button>
+          </div>
+          <form onSubmit={handleAssignPosition} className="space-y-3 text-xs">
+            <label className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-300">
+              <input
+                type="checkbox"
+                checked={assignForm.isVacant}
+                onChange={(e) => setAssignForm((f) => ({ ...f, isVacant: e.target.checked }))}
+              />
+              Kosongkan posisi jabatan ini (tandai Lowong)
+            </label>
+            {!assignForm.isVacant && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Pemegang Jabatan *</label>
+                  <input
+                    required={!assignForm.isVacant}
+                    value={assignForm.holderName}
+                    onChange={(e) => setAssignForm((f) => ({ ...f, holderName: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Nomor SK Penetapan</label>
+                  <input
+                    value={assignForm.skNumber}
+                    onChange={(e) => setAssignForm((f) => ({ ...f, skNumber: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+              </div>
+            )}
+            <div>
+              <label className="block font-semibold mb-1">Alasan Perubahan / Catatan Riwayat</label>
+              <input
+                required
+                value={assignForm.changeReason}
+                onChange={(e) => setAssignForm((f) => ({ ...f, changeReason: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setAssignTarget(null)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Perubahan Posisi</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {posOpen && (
+        <GlassCard className="p-5 space-y-3 border-2 border-[#0284C7]/40 no-print">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Tambah Jabatan Organisasi</h2>
+            <button type="button" onClick={() => setPosOpen(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+              Tutup
+            </button>
+          </div>
+          <form onSubmit={handleCreatePos} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Nama Jabatan *</label>
+                <input required value={posForm.title} onChange={(e) => setPosForm({ ...posForm, title: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Bidang Resmi *</label>
+                <select
+                  required
+                  value={posForm.bidang}
+                  onChange={(e) => setPosForm({ ...posForm, bidang: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  {OFFICIAL_BIDANGS.map((b) => (
+                    <option key={b.code} value={b.id}>
+                      {b.number}. {b.id}
+                    </option>
+                  ))}
+                  <option value="Pimpinan & Tata Kelola Nasional">Pimpinan &amp; Tata Kelola Nasional</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Pemegang Jabatan</label>
+                <input value={posForm.holderName} onChange={(e) => setPosForm({ ...posForm, holderName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Nomor SK Penetapan</label>
+                <input value={posForm.skNumber} onChange={(e) => setPosForm({ ...posForm, skNumber: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPosOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Jabatan</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {delOpen && (
+        <GlassCard className="p-5 space-y-3 border-2 border-[#0284C7]/40 no-print">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Terbitkan Delegasi Kewenangan Terbatas</h2>
+            <button type="button" onClick={() => setDelOpen(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+              Tutup
+            </button>
+          </div>
+          <form onSubmit={handleCreateDel} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Penerima Delegasi</label>
+                <select required value={delForm.delegateUserId} onChange={(e) => setDelForm({ ...delForm, delegateUserId: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                  <option value="">Pilih pengguna...</option>
+                  {users.map((u) => <option key={u.id} value={u.id}>{u.fullName} ({u.roleLabel})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Modul</label>
+                <select value={delForm.module} onChange={(e) => setDelForm({ ...delForm, module: e.target.value as ModuleCode })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                  <option value="wilayah">wilayah</option>
+                  <option value="proposal">proposal</option>
+                  <option value="personalia">personalia</option>
+                  <option value="dokumen">dokumen</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Aksi</label>
+                <select value={delForm.action} onChange={(e) => setDelForm({ ...delForm, action: e.target.value as PermissionAction })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                  <option value="manage">manage</option>
+                  <option value="approve">approve</option>
+                  <option value="review">review</option>
+                  <option value="edit">edit</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Tanggal Mulai</label>
+                <input type="date" required value={delForm.startsAt} onChange={(e) => setDelForm({ ...delForm, startsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Tanggal Berakhir</label>
+                <input type="date" required value={delForm.endsAt} onChange={(e) => setDelForm({ ...delForm, endsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Alasan Delegasi</label>
+                <input required value={delForm.reason} onChange={(e) => setDelForm({ ...delForm, reason: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDelOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Terbitkan Delegasi</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
 
       {/* Role Sistem vs Jabatan Organisasi Banner */}
       <div className="rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/40 p-4 flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300">
@@ -407,134 +570,6 @@ export function OrganizationPage() {
         </GlassCard>
       </div>
 
-      <Modal open={Boolean(assignTarget)} onClose={() => setAssignTarget(null)} title={`Kelola Pejabat — ${String(assignTarget?.title || '')}`}>
-        <form onSubmit={handleAssignPosition} className="space-y-3 text-xs">
-          <label className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-300">
-            <input
-              type="checkbox"
-              checked={assignForm.isVacant}
-              onChange={(e) => setAssignForm((f) => ({ ...f, isVacant: e.target.checked }))}
-            />
-            Kosongkan posisi jabatan ini (tandai Lowong)
-          </label>
-          {!assignForm.isVacant && (
-            <>
-              <div>
-                <label className="block font-semibold mb-1">Nama Pemegang Jabatan *</label>
-                <input
-                  required={!assignForm.isVacant}
-                  value={assignForm.holderName}
-                  onChange={(e) => setAssignForm((f) => ({ ...f, holderName: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Nomor SK Penetapan</label>
-                <input
-                  value={assignForm.skNumber}
-                  onChange={(e) => setAssignForm((f) => ({ ...f, skNumber: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-                />
-              </div>
-            </>
-          )}
-          <div>
-            <label className="block font-semibold mb-1">Alasan Perubahan / Catatan Riwayat</label>
-            <input
-              required
-              value={assignForm.changeReason}
-              onChange={(e) => setAssignForm((f) => ({ ...f, changeReason: e.target.value }))}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setAssignTarget(null)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Perubahan Posisi</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={posOpen} onClose={() => setPosOpen(false)} title="Tambah Jabatan Organisasi">
-        <form onSubmit={handleCreatePos} className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nama Jabatan</label>
-            <input required value={posForm.title} onChange={(e) => setPosForm({ ...posForm, title: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Bidang Resmi</label>
-            <select
-              required
-              value={posForm.bidang}
-              onChange={(e) => setPosForm({ ...posForm, bidang: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
-              {OFFICIAL_BIDANGS.map((b) => (
-                <option key={b.code} value={b.id}>
-                  {b.number}. {b.id}
-                </option>
-              ))}
-              <option value="Pimpinan & Tata Kelola Nasional">Pimpinan &amp; Tata Kelola Nasional</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Pemegang Jabatan</label>
-            <input value={posForm.holderName} onChange={(e) => setPosForm({ ...posForm, holderName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nomor SK Penetapan</label>
-            <input value={posForm.skNumber} onChange={(e) => setPosForm({ ...posForm, skNumber: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">Simpan Jabatan</button>
-        </form>
-      </Modal>
-
-      <Modal open={delOpen} onClose={() => setDelOpen(false)} title="Terbitkan Delegasi Kewenangan Terbatas">
-        <form onSubmit={handleCreateDel} className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Penerima Delegasi</label>
-            <select required value={delForm.delegateUserId} onChange={(e) => setDelForm({ ...delForm, delegateUserId: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-              <option value="">Pilih pengguna...</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.fullName} ({u.roleLabel})</option>)}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Modul</label>
-              <select value={delForm.module} onChange={(e) => setDelForm({ ...delForm, module: e.target.value as ModuleCode })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="wilayah">wilayah</option>
-                <option value="proposal">proposal</option>
-                <option value="personalia">personalia</option>
-                <option value="dokumen">dokumen</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Aksi</label>
-              <select value={delForm.action} onChange={(e) => setDelForm({ ...delForm, action: e.target.value as PermissionAction })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="manage">manage</option>
-                <option value="approve">approve</option>
-                <option value="review">review</option>
-                <option value="edit">edit</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Tanggal Mulai</label>
-              <input type="date" required value={delForm.startsAt} onChange={(e) => setDelForm({ ...delForm, startsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Tanggal Berakhir</label>
-              <input type="date" required value={delForm.endsAt} onChange={(e) => setDelForm({ ...delForm, endsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Alasan Delegasi</label>
-            <input required value={delForm.reason} onChange={(e) => setDelForm({ ...delForm, reason: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">Terbitkan Delegasi</button>
-        </form>
-      </Modal>
-
       <ConfirmDialog
         open={Boolean(confirmRevokeDel)}
         title="Cabut Delegasi Kewenangan?"
@@ -670,21 +705,224 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
 
   if (loading) return <LoadingSkeleton rows={4} />;
 
+  const activeDetailBatch =
+    selectedBatch || (initialId ? batches.find((b) => b.id === initialId || String(b.batchNumber) === initialId) || null : null);
+
+  if (activeDetailBatch) {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Angkatan & Siklus', onClick: () => { setSelectedBatch(null); navigate('/angkatan'); } },
+            { label: activeDetailBatch.name },
+          ]}
+          title={activeDetailBatch.name}
+          description={`Angkatan #${activeDetailBatch.batchNumber} · Durasi ${activeDetailBatch.durationMonths} Bulan · ${formatTanggalIndonesia(activeDetailBatch.termStartsAt)} – ${formatTanggalIndonesia(activeDetailBatch.termEndsAt)}`}
+          backLabel="Kembali ke Daftar Angkatan"
+          onBack={() => {
+            setSelectedBatch(null);
+            navigate('/angkatan');
+          }}
+          actions={<StatusIndicator status={activeDetailBatch.status} />}
+        />
+
+        <GlassCard className="p-6 space-y-5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <p className="text-slate-500">Personel Tercatat</p>
+              <p className="font-mono text-2xl font-bold mt-0.5">{activeDetailBatch.activePersonnelCount}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <p className="text-slate-500">Total Proposal</p>
+              <p className="font-mono text-2xl font-bold mt-0.5">{activeDetailBatch.proposalCount}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+              <p className="text-slate-500">Total LKL</p>
+              <p className="font-mono text-2xl font-bold mt-0.5">{activeDetailBatch.lklCount}</p>
+            </div>
+          </div>
+
+          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+            Seluruh riwayat kegiatan, proposal, LKL, dan keanggotaan angkatan ini tetap tersimpan utuh di database dan tidak pernah ditimpa ketika angkatan baru diterbitkan.
+          </p>
+
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => navigate('/personalia')}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+            >
+              Lihat Daftar Personel
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/arsip')}
+              className="px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1]"
+            >
+              Buka Arsip &amp; Alumni
+            </button>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Manajemen Batch & Angkatan</h1>
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Manajemen Batch &amp; Angkatan</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Siklus masa tugas dapat dikonfigurasi dengan pelestarian penuh riwayat kegiatan dan personel antarangkatan.
           </p>
         </div>
         {can('angkatan', 'create') && (
-          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-            <Plus className="w-4 h-4" /> Buat Angkatan Baru
+          <button type="button" onClick={() => setOpen((v) => !v)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
+            <Plus className="w-4 h-4" /> {open ? 'Tutup Form Angkatan' : 'Buat Angkatan Baru'}
           </button>
         )}
       </div>
+
+      {open && (
+        <GlassCard className="p-5 space-y-3 border-2 border-[#0284C7]/40">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Buat Batch / Angkatan Baru</h2>
+            <button type="button" onClick={() => setOpen(false)} className="text-xs font-semibold text-slate-500">Tutup</button>
+          </div>
+          <form onSubmit={handleCreate} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Nomor Angkatan</label>
+                <input type="number" required value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Durasi Masa Tugas (Bulan)</label>
+                <input type="number" min={1} max={24} required value={form.durationMonths} onChange={(e) => setForm({ ...form, durationMonths: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Nama Batch</label>
+                <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Mulai Masa Tugas</label>
+                <input type="date" required value={form.termStartsAt} onChange={(e) => setForm({ ...form, termStartsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Akhir Masa Tugas</label>
+                <input type="date" required value={form.termEndsAt} onChange={(e) => setForm({ ...form, termEndsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">Simpan Angkatan</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {closureTpaTarget && (
+        <GlassCard className="p-5 space-y-4 border-2 border-amber-400/60 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Ajukan Penutupan Angkatan Resmi (Persetujuan 2 Orang)
+            </h2>
+            <button type="button" onClick={() => setClosureTpaTarget(null)} className="font-semibold text-slate-500">Tutup</button>
+          </div>
+          <form onSubmit={handleSubmitBatchClosureTpa} className="space-y-4">
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200">
+              <p className="font-bold">
+                {closureTpaTarget.name} (Angkatan #{closureTpaTarget.batchNumber})
+              </p>
+              <p className="mt-0.5">
+                Penutupan resmi akan mengubah status angkatan menjadi &quot;Selesai&quot; dengan tetap melestarikan seluruh data historis personel, proposal, dan LKL. Pengesahan memerlukan persetujuan pimpinan kedua di Pusat Persetujuan.
+              </p>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Alasan / Berita Acara Penutupan Angkatan (min. 8 karakter) *</label>
+              <textarea
+                rows={3}
+                required
+                minLength={8}
+                value={closureTpaReason}
+                onChange={(e) => setClosureTpaReason(e.target.value)}
+                placeholder="Contoh: Seluruh LKL dan evaluasi akhir masa bakti angkatan telah selesai diverifikasi..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setClosureTpaTarget(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submittingClosureTpa}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
+              >
+                {submittingClosureTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {directCompleteTarget && (
+        <GlassCard className="p-5 space-y-4 border-2 border-[#0284C7]/50 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Selesaikan Angkatan Langsung (Super Admin)
+            </h2>
+            <button type="button" onClick={() => setDirectCompleteTarget(null)} className="font-semibold text-slate-500">Tutup</button>
+          </div>
+          <form onSubmit={handleDirectCompleteBatch} className="space-y-4">
+            <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-3 text-sky-900 dark:text-sky-200">
+              <p className="font-bold">
+                {directCompleteTarget.name} (Angkatan #{directCompleteTarget.batchNumber})
+              </p>
+              <p className="mt-1">
+                Status angkatan akan langsung diubah menjadi <strong>Selesai</strong> dengan seluruh data historis tetap utuh tersimpan di database.
+              </p>
+            </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={directTransitionAlumni}
+                onChange={(e) => setDirectTransitionAlumni(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 text-[#0284C7]"
+              />
+              <span>
+                <strong className="block font-semibold text-slate-900 dark:text-white">
+                  Transisikan Duta angkatan ini menjadi Alumni (masa tenggang 30 hari)
+                </strong>
+                <span className="text-slate-500">
+                  Akun Duta aktif dalam angkatan ini akan berpindah ke peran Alumni Terbatas tanpa menghapus riwayat proposal atau LKL mereka.
+                </span>
+              </span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDirectCompleteTarget(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submittingDirectComplete}
+                className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+              >
+                {submittingDirectComplete ? 'Menyelesaikan...' : 'Ya, Selesaikan Angkatan'}
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {batches.map((b) => (
@@ -705,7 +943,10 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
             <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedBatch(b)}
+                onClick={() => {
+                  setSelectedBatch(b);
+                  navigate(`/angkatan/${b.id}`);
+                }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
               >
                 <Eye className="w-3.5 h-3.5" /> Detail Angkatan
@@ -781,7 +1022,14 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
             </thead>
             <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800 tabular-nums">
               {batches.map((b) => (
-                <tr key={b.id} onClick={() => setSelectedBatch(b)} className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <tr
+                  key={b.id}
+                  onClick={() => {
+                    setSelectedBatch(b);
+                    navigate(`/angkatan/${b.id}`);
+                  }}
+                  className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                >
                   <td className="py-2.5 pr-4 font-semibold">{b.name}</td>
                   <td className="py-2.5 pr-4">{b.durationMonths} bulan</td>
                   <td className="py-2.5 pr-4 text-right">{b.activePersonnelCount}</td>
@@ -794,186 +1042,6 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
           </table>
         </div>
       </GlassCard>
-
-      {/* Batch Detail Modal */}
-      <Modal
-        open={Boolean(selectedBatch)}
-        onClose={() => setSelectedBatch(null)}
-        title={selectedBatch?.name || 'Detail Angkatan'}
-        subtitle={selectedBatch ? `Angkatan #${selectedBatch.batchNumber} · Durasi ${selectedBatch.durationMonths} Bulan` : ''}
-      >
-        {selectedBatch && (
-          <div className="space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <StatusIndicator status={selectedBatch.status} />
-              <span className="text-slate-500 tabular-nums">
-                {formatTanggalIndonesia(selectedBatch.termStartsAt)} – {formatTanggalIndonesia(selectedBatch.termEndsAt)}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-3 tabular-nums">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <p className="text-slate-500">Personel Tercatat</p>
-                <p className="font-mono text-xl font-bold mt-0.5">{selectedBatch.activePersonnelCount}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <p className="text-slate-500">Total Proposal</p>
-                <p className="font-mono text-xl font-bold mt-0.5">{selectedBatch.proposalCount}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <p className="text-slate-500">Total LKL</p>
-                <p className="font-mono text-xl font-bold mt-0.5">{selectedBatch.lklCount}</p>
-              </div>
-            </div>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              Seluruh riwayat kegiatan, proposal, LKL, dan keanggotaan angkatan ini tetap tersimpan utuh di database dan tidak pernah ditimpa ketika angkatan baru diterbitkan.
-            </p>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedBatch(null);
-                  navigate('/personalia');
-                }}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-              >
-                Lihat Daftar Personel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedBatch(null);
-                  navigate('/arsip');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
-              >
-                Buka Arsip & Alumni
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      <Modal open={open} onClose={() => setOpen(false)} title="Buat Batch / Angkatan Baru">
-        <form onSubmit={handleCreate} className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Nomor Angkatan</label>
-              <input type="number" required value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Durasi Masa Tugas (Bulan)</label>
-              <input type="number" min={1} max={24} required value={form.durationMonths} onChange={(e) => setForm({ ...form, durationMonths: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Nama Batch</label>
-            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Mulai Masa Tugas</label>
-              <input type="date" required value={form.termStartsAt} onChange={(e) => setForm({ ...form, termStartsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Akhir Masa Tugas</label>
-              <input type="date" required value={form.termEndsAt} onChange={(e) => setForm({ ...form, termEndsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
-            </div>
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">Simpan Angkatan</button>
-        </form>
-      </Modal>
-      <Modal
-        open={Boolean(closureTpaTarget)}
-        onClose={() => setClosureTpaTarget(null)}
-        title="Ajukan Penutupan Angkatan Resmi (Persetujuan 2 Orang)"
-      >
-        <form onSubmit={handleSubmitBatchClosureTpa} className="space-y-4 text-xs">
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200">
-            <p className="font-bold">
-              {closureTpaTarget?.name} (Angkatan #{closureTpaTarget?.batchNumber})
-            </p>
-            <p className="mt-0.5">
-              Penutupan resmi akan mengubah status angkatan menjadi &quot;Selesai&quot; dengan tetap melestarikan seluruh data historis personel, proposal, dan LKL. Pengesahan memerlukan persetujuan pimpinan kedua di Pusat Persetujuan.
-            </p>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Alasan / Berita Acara Penutupan Angkatan (min. 8 karakter) *</label>
-            <textarea
-              rows={3}
-              required
-              minLength={8}
-              value={closureTpaReason}
-              onChange={(e) => setClosureTpaReason(e.target.value)}
-              placeholder="Contoh: Seluruh LKL dan evaluasi akhir masa bakti angkatan telah selesai diverifikasi..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setClosureTpaTarget(null)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submittingClosureTpa}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
-            >
-              {submittingClosureTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-      <Modal
-        open={Boolean(directCompleteTarget)}
-        onClose={() => setDirectCompleteTarget(null)}
-        title="Selesaikan Angkatan Langsung (Super Admin)"
-      >
-        <form onSubmit={handleDirectCompleteBatch} className="space-y-4 text-xs">
-          <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-3 text-sky-900 dark:text-sky-200">
-            <p className="font-bold">
-              {directCompleteTarget?.name} (Angkatan #{directCompleteTarget?.batchNumber})
-            </p>
-            <p className="mt-1">
-              Status angkatan akan langsung diubah menjadi <strong>Selesai</strong> dengan seluruh data historis tetap utuh tersimpan di database.
-            </p>
-          </div>
-          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-slate-700 p-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={directTransitionAlumni}
-              onChange={(e) => setDirectTransitionAlumni(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300 text-[#0284C7]"
-            />
-            <span>
-              <strong className="block font-semibold text-slate-900 dark:text-white">
-                Transisikan Duta angkatan ini menjadi Alumni (masa tenggang 30 hari)
-              </strong>
-              <span className="text-slate-500">
-                Akun Duta aktif dalam angkatan ini akan berpindah ke peran Alumni Terbatas tanpa menghapus riwayat proposal atau LKL mereka.
-              </span>
-            </span>
-          </label>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDirectCompleteTarget(null)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submittingDirectComplete}
-              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
-            >
-              {submittingDirectComplete ? 'Menyelesaikan...' : 'Ya, Selesaikan Angkatan'}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

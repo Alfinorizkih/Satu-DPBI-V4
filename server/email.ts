@@ -460,6 +460,8 @@ export interface BrandedEmailShellOptions {
   ctaLabel?: string;
   ctaUrl?: string;
   helpNote?: string;
+  contactEmail?: string;
+  orgDisplayName?: string;
 }
 
 export function wrapBrandedEmailShell(
@@ -478,17 +480,19 @@ export function wrapBrandedEmailShell(
   const subheadline = (
     opts.subheadline || 'Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia'
   ).trim();
-  const preheaderText = (opts.preheader || `${headline} — Informasi resmi SATU DPBI.`).slice(0, 140);
+  const orgDisplayName = (opts.orgDisplayName || 'Duta Pelajar Berbudaya Indonesia').trim();
+  const officialContactEmail = (opts.contactEmail || 'dutapelajarberbudayaindonesia@gmail.com').trim();
+  const preheaderText = (opts.preheader || `${headline} — Pemberitahuan resmi SATU DPBI.`).slice(0, 140);
   const year = new Date().getFullYear();
 
   const dataBoxHtml =
     opts.dataRows && opts.dataRows.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0 6px 0;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px 0;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;">
            ${opts.dataRows
              .map(
-               (row) => `<tr>
-                 <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-size:12px;font-weight:700;color:#475569;width:38%;vertical-align:top;">${escapeHtmlEmail(row.label)}</td>
-                 <td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-size:13px;font-weight:600;color:#0F172A;vertical-align:top;">${escapeHtmlEmail(row.value)}</td>
+               (row, idx) => `<tr>
+                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:12px;font-weight:600;color:#475569;width:38%;vertical-align:top;">${escapeHtmlEmail(row.label)}</td>
+                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:13px;font-weight:600;color:#0F172A;vertical-align:top;">${escapeHtmlEmail(row.value)}</td>
                </tr>`
              )
              .join('')}
@@ -497,17 +501,17 @@ export function wrapBrandedEmailShell(
 
   const ctaHtml =
     opts.ctaLabel && opts.ctaUrl
-      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 12px 0;">
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 12px 0;">
            <tr>
-             <td style="border-radius:10px;background-color:#0284C7;">
-               <a href="${escapeHtmlEmail(opts.ctaUrl)}" style="display:inline-block;padding:12px 22px;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">${escapeHtmlEmail(opts.ctaLabel)}</a>
+             <td style="border-radius:8px;background-color:#0F172A;">
+               <a href="${escapeHtmlEmail(opts.ctaUrl)}" style="display:inline-block;padding:12px 24px;font-size:13px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;letter-spacing:0.01em;">${escapeHtmlEmail(opts.ctaLabel)}</a>
              </td>
            </tr>
          </table>`
       : '';
 
   const helpNoteHtml = opts.helpNote
-    ? `<p style="margin:14px 0 0 0;font-size:12px;line-height:1.55;color:#64748B;">${escapeHtmlEmail(opts.helpNote)}</p>`
+    ? `<p style="margin:16px 0 0 0;padding:12px 14px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;line-height:1.6;color:#475569;">${escapeHtmlEmail(opts.helpNote)}</p>`
     : '';
 
   return `<!DOCTYPE html>
@@ -517,86 +521,76 @@ export function wrapBrandedEmailShell(
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${escapeHtmlEmail(subject)}</title>
 </head>
-<body style="margin:0;padding:24px 12px;background-color:#F1F5F9;font-family:'Segoe UI',Inter,Arial,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
+<body style="margin:0;padding:28px 12px;background-color:#F1F5F9;font-family:'Plus Jakarta Sans','Segoe UI',Arial,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${escapeHtmlEmail(preheaderText)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;">
     <tr>
-      <td style="background-color:#0F172A;color:#FFFFFF;padding:22px 24px 18px 24px;">
+      <td style="padding:24px 28px 20px 28px;background-color:#FFFFFF;border-bottom:1px solid #E2E8F0;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="vertical-align:middle;padding-bottom:16px;">
+            <td style="vertical-align:middle;">
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="38" style="display:block;height:38px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:3px;" />
+                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo Resmi Duta Pelajar Berbudaya Indonesia" height="36" style="display:block;height:36px;width:auto;" />
                   </td>
-                  <td style="vertical-align:middle;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="36" style="display:block;height:36px;width:auto;border-radius:10px;background-color:#FFFFFF;padding:4px 8px;" />
+                  <td style="vertical-align:middle;padding-right:12px;">
+                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="32" style="display:block;height:32px;width:auto;" />
+                  </td>
+                  <td style="vertical-align:middle;border-left:1px solid #E2E8F0;padding-left:12px;">
+                    <p style="margin:0;font-size:13px;font-weight:700;color:#0F172A;line-height:1.2;">SATU DPBI</p>
+                    <p style="margin:2px 0 0 0;font-size:11px;color:#64748B;line-height:1.3;">${escapeHtmlEmail(orgDisplayName)}</p>
                   </td>
                 </tr>
               </table>
             </td>
-            <td style="text-align:right;vertical-align:middle;padding-bottom:16px;">
-              <span style="display:inline-block;padding:4px 10px;border-radius:6px;background-color:#0284C7;color:#FFFFFF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">SATU DPBI · RESMI</span>
-            </td>
-          </tr>
-          <tr>
-            <td colspan="2" style="vertical-align:top;">
-              <h1 style="margin:0 0 6px 0;font-size:20px;line-height:1.3;font-weight:700;color:#FFFFFF;">${escapeHtmlEmail(headline)}</h1>
-              <p style="margin:0;font-size:12px;line-height:1.5;color:#94A3B8;">${escapeHtmlEmail(subheadline)}</p>
-            </td>
           </tr>
         </table>
       </td>
     </tr>
     <tr>
-      <td style="background-color:#0F172A;padding:0 20px 0 20px;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-top-left-radius:14px;border-top-right-radius:14px;border:1px solid #E2E8F0;border-bottom:none;">
-          <tr>
-            <td style="padding:18px 22px 2px 22px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0284C7;">
-              Informasi Resmi SATU DPBI
-            </td>
-          </tr>
-        </table>
+      <td style="padding:26px 28px 10px 28px;background-color:#FFFFFF;">
+        <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0284C7;">Pemberitahuan Resmi Sistem</p>
+        <h1 style="margin:0 0 6px 0;font-size:21px;line-height:1.32;font-weight:700;color:#0F172A;">${escapeHtmlEmail(headline)}</h1>
+        <p style="margin:0 0 20px 0;font-size:13px;line-height:1.5;color:#64748B;">${escapeHtmlEmail(subheadline)}</p>
+        <div style="border-top:1px solid #F1F5F9;padding-top:18px;color:#334155;font-size:14px;line-height:1.68;">
+          ${innerHtml}
+          ${dataBoxHtml}
+          ${ctaHtml}
+          ${helpNoteHtml}
+        </div>
       </td>
     </tr>
     <tr>
-      <td style="background-color:#F8FAFC;padding:0 20px 22px 20px;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFFFF;border-bottom-left-radius:14px;border-bottom-right-radius:14px;border:1px solid #E2E8F0;border-top:none;">
-          <tr>
-            <td style="padding:10px 22px 22px 22px;color:#334155;font-size:14px;line-height:1.65;">
-              ${innerHtml}
-              ${dataBoxHtml}
-              ${ctaHtml}
-              ${helpNoteHtml}
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-    <tr>
-      <td style="background-color:#0F172A;color:#CBD5E1;padding:20px 24px;">
+      <td style="padding:20px 28px 24px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
             <td style="padding-bottom:12px;">
-              <p style="margin:0 0 8px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;">Didukung oleh</p>
+              <p style="margin:0 0 8px 0;font-size:11px;font-weight:600;color:#64748B;">Didukung oleh</p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:2px;" />
+                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="26" style="display:block;height:26px;width:auto;" />
                   </td>
                   <td style="vertical-align:middle;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="30" style="display:block;height:30px;width:auto;border-radius:8px;background-color:#FFFFFF;padding:3px 7px;" />
+                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="24" style="display:block;height:24px;width:auto;" />
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
-            <td style="font-size:11px;color:#94A3B8;line-height:1.6;">
-              <strong style="color:#FFFFFF;">SATU DPBI</strong> — Duta Pelajar Berbudaya Indonesia<br/>
-              Berbudaya, Bergerak, dan Berdampak Untuk Negeri · &copy; ${year} Duta Pelajar Berbudaya Indonesia · <a href="${escapeHtmlEmail(appUrl)}" style="color:#38BDF8;text-decoration:none;">${escapeHtmlEmail(appUrl)}</a><br/>
-              <span style="color:#64748B;">Email ini dikirim otomatis oleh sistem SATU DPBI. Demi keamanan akun, jangan pernah membagikan kata sandi, kode OTP, atau tautan aktivasi pribadi kepada siapa pun.</span>
+            <td style="font-size:12px;color:#475569;line-height:1.6;">
+              <p style="margin:0 0 6px 0;"><strong style="color:#0F172A;">SATU DPBI</strong> — ${escapeHtmlEmail(orgDisplayName)}</p>
+              <p style="margin:0 0 8px 0;font-size:11px;color:#64748B;">
+                Portal Resmi: <a href="${escapeHtmlEmail(appUrl)}" style="color:#0284C7;text-decoration:none;">${escapeHtmlEmail(appUrl)}</a> &middot; Kontak Resmi: <a href="mailto:${escapeHtmlEmail(officialContactEmail)}" style="color:#0284C7;text-decoration:none;">${escapeHtmlEmail(officialContactEmail)}</a>
+              </p>
+              <p style="margin:0 0 8px 0;font-size:11px;color:#64748B;">
+                Email ini dikirim secara otomatis oleh sistem SATU DPBI. Pesan ini tidak perlu dibalas. Mohon tidak membalas email ini karena kotak surat pengirim tidak menerima balasan.
+              </p>
+              <p style="margin:0;font-size:11px;color:#64748B;">
+                &copy; ${year} ${escapeHtmlEmail(orgDisplayName)}. Seluruh hak dilindungi.
+              </p>
             </td>
           </tr>
         </table>

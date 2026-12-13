@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Bell,
   Building2,
   CheckCircle2,
   ClipboardCheck,
@@ -8,21 +9,31 @@ import {
   Download,
   Edit3,
   Eye,
+  FileText,
+  Filter,
   Globe,
+  Handshake,
   HardDrive,
   Hash,
+  HelpCircle,
+  Image as ImageIcon,
   KeyRound,
   Laptop,
   Lock,
+  Newspaper,
   Play,
   Plus,
   RefreshCw,
   Save,
+  Search,
   Shield,
+  ShieldAlert,
   SlidersHorizontal,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -34,7 +45,6 @@ import {
   EmptyState,
   GlassCard,
   LoadingSkeleton,
-  Modal,
   StatusIndicator,
 } from '../components/ui/Primitives';
 import { ErrorView } from '../components/ui/Feedback';
@@ -180,10 +190,64 @@ export function SystemAdminPage({
   const [maintPreviewOpen, setMaintPreviewOpen] = useState(false);
   const [maintConfirmOpen, setMaintConfirmOpen] = useState(false);
   const [togglingMaint, setTogglingMaint] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<
+    {
+      id: string;
+      actorUserId: string;
+      actorName: string;
+      actorRole: string;
+      action: string;
+      targetType: string;
+      targetId: string;
+      outcome: string;
+      contextNote: string;
+      beforeJson: Record<string, unknown> | null;
+      afterJson: Record<string, unknown> | null;
+      reason: string;
+      provinceCode: string | null;
+      riskLevel: 'low' | 'medium' | 'high';
+      createdAt: string;
+    }[]
+  >([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditFilters, setAuditFilters] = useState({
+    q: '',
+    riskLevel: '' as '' | 'low' | 'medium' | 'high',
+    outcome: '',
+    targetType: '',
+  });
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  const loadAuditLogs = async (filtersOverride?: typeof auditFilters) => {
+    const f = filtersOverride || auditFilters;
+    setAuditLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (f.q.trim()) qs.set('q', f.q.trim());
+      if (f.riskLevel) qs.set('riskLevel', f.riskLevel);
+      if (f.outcome) qs.set('outcome', f.outcome);
+      if (f.targetType.trim()) qs.set('targetType', f.targetType.trim());
+      qs.set('limit', '100');
+      const res = await apiGet<{ total: number; logs: typeof auditLogs }>(`/api/audit-logs?${qs.toString()}`);
+      setAuditLogs(res.logs || []);
+      setAuditTotal(Number(res.total || 0));
+    } catch {
+      // Fallback safely to overview auditLogs if restricted role
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'audit') {
+      loadAuditLogs();
+    }
+  }, [tab]);
 
   const loadReadiness = async () => {
     setReadinessLoading(true);
@@ -430,7 +494,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.6.0'}
+              v{data.version || '4.7.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -544,62 +608,163 @@ export function SystemAdminPage({
       )}
 
       {tab === 'backup' && (
-        <GlassCard className="p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <DatabaseBackup className="w-4 h-4 text-[#0284C7]" /> Manajemen Backup &amp; Pemulihan WAL-Safe
-              </h2>
-              <p className="text-xs text-slate-500">
-                Snapshot database menggunakan <code className="font-mono text-[#0284C7]">VACUUM INTO</code> (WAL-safe), pembersihan sidecar <code className="font-mono">-wal/-shm</code> saat restore, dan arsip ZIP tervalidasi checksum SHA-256.
-              </p>
-            </div>
-            {can('sistem', 'manage') && (
-              <button type="button" onClick={handleBackup} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-                Buat Backup Sekarang
-              </button>
-            )}
-          </div>
-          <div className="divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
-            {data.backups.length === 0 ? (
-              <p className="py-6 text-center text-slate-500">Belum ada arsip backup. Klik "Buat Backup Sekarang" untuk membuat snapshot pertama.</p>
-            ) : (
-              data.backups.map((b: any) => (
-                <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-mono font-semibold text-slate-900 dark:text-white">{b.backup_name}</p>
-                    <p className="text-slate-500 tabular-nums">{(b.size_bytes / 1024).toFixed(1)} KB · {formatTanggalIndonesia(b.created_at, true)} · Oleh {b.created_by}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => handleValidateBackup(b.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
-                      Validasi SHA-256
-                    </button>
-                    <a href={apiUrl(`/api/system/backup/${b.id}/download`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold">
-                      <Download className="w-3.5 h-3.5" /> Unduh ZIP
-                    </a>
-                    {['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTpaBackupTarget({ id: b.id, name: b.backup_name });
-                          setTpaBackupReason('');
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                      >
-                        Ajukan Persetujuan 2 Orang
-                      </button>
-                    )}
-                    {can('sistem', 'restore') && (
-                      <button type="button" onClick={() => setRestoreConfirmOpen(b.id)} className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white font-semibold">
-                        Restore
-                      </button>
-                    )}
-                  </div>
+        <div className="space-y-4">
+          {restoreConfirmOpen && (
+            <GlassCard className="p-5 border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Konfirmasi Pemulihan Database (Restore)</h3>
+                  <p className="text-amber-800 dark:text-amber-300 mt-1">
+                    Pemulihan akan mengganti basis data aktif dengan salinan dari arsip backup setelah validasi SHA-256 berhasil. Pastikan Anda telah mengunduh backup terkini sebelum melanjutkan.
+                  </p>
                 </div>
-              ))
-            )}
-          </div>
-        </GlassCard>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreConfirmOpen(null);
+                    setRestoreChecked(false);
+                  }}
+                  aria-label="Tutup konfirmasi pemulihan"
+                  className="p-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-amber-950 dark:text-amber-100">
+                <input type="checkbox" checked={restoreChecked} onChange={(e) => setRestoreChecked(e.target.checked)} />
+                <span>Saya memahami dan mengonfirmasi pemulihan database ini.</span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreConfirmOpen(null);
+                    setRestoreChecked(false);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-800 font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={!restoreChecked}
+                  onClick={handleRestore}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
+                >
+                  Jalankan Pemulihan
+                </button>
+              </div>
+            </GlassCard>
+          )}
+
+          {tpaBackupTarget && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ajukan Pemulihan Backup (Persetujuan 2 Orang)</h3>
+                  <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                    Permohonan restore arsip <code className="font-mono font-bold text-[#0284C7]">{tpaBackupTarget.name}</code> akan dikirim ke Pusat Persetujuan untuk ditinjau pimpinan kedua.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTpaBackupTarget(null)}
+                  aria-label="Tutup form persetujuan 2 orang"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSubmitBackupTpa} className="space-y-3">
+                <div>
+                  <label className="block font-semibold mb-1">Alasan Pemulihan Database (min. 8 karakter) *</label>
+                  <textarea
+                    rows={3}
+                    required
+                    minLength={8}
+                    value={tpaBackupReason}
+                    onChange={(e) => setTpaBackupReason(e.target.value)}
+                    placeholder="Jelaskan insiden atau kebutuhan pemulihan dari arsip snapshot ini..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTpaBackupTarget(null)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingBackupTpa}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
+                  >
+                    {submittingBackupTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
+                  </button>
+                </div>
+              </form>
+            </GlassCard>
+          )}
+
+          <GlassCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold flex items-center gap-2">
+                  <DatabaseBackup className="w-4 h-4 text-[#0284C7]" /> Manajemen Backup &amp; Pemulihan WAL-Safe
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Snapshot database menggunakan <code className="font-mono text-[#0284C7]">VACUUM INTO</code> (WAL-safe), pembersihan sidecar <code className="font-mono">-wal/-shm</code> saat restore, dan arsip ZIP tervalidasi checksum SHA-256.
+                </p>
+              </div>
+              {can('sistem', 'manage') && (
+                <button type="button" onClick={handleBackup} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
+                  Buat Backup Sekarang
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
+              {data.backups.length === 0 ? (
+                <p className="py-6 text-center text-slate-500">Belum ada arsip backup. Klik "Buat Backup Sekarang" untuk membuat snapshot pertama.</p>
+              ) : (
+                data.backups.map((b: any) => (
+                  <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-mono font-semibold text-slate-900 dark:text-white">{b.backup_name}</p>
+                      <p className="text-slate-500 tabular-nums">{(b.size_bytes / 1024).toFixed(1)} KB · {formatTanggalIndonesia(b.created_at, true)} · Oleh {b.created_by}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => handleValidateBackup(b.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
+                        Validasi SHA-256
+                      </button>
+                      <a href={apiUrl(`/api/system/backup/${b.id}/download`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold">
+                        <Download className="w-3.5 h-3.5" /> Unduh ZIP
+                      </a>
+                      {['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTpaBackupTarget({ id: b.id, name: b.backup_name });
+                            setTpaBackupReason('');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                        >
+                          Ajukan Persetujuan 2 Orang
+                        </button>
+                      )}
+                      {can('sistem', 'restore') && (
+                        <button type="button" onClick={() => setRestoreConfirmOpen(b.id)} className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white font-semibold">
+                          Restore
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </GlassCard>
+        </div>
       )}
 
       {tab === 'kualitas' && (() => {
@@ -713,7 +878,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.6.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.7.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -1046,11 +1211,11 @@ export function SystemAdminPage({
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setMaintPreviewOpen(true)}
+                  onClick={() => setMaintPreviewOpen((prev) => !prev)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
                 >
                   <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
-                  <span>Pratinjau Halaman 503</span>
+                  <span>{maintPreviewOpen ? 'Tutup Pratinjau 503' : 'Pratinjau Halaman 503'}</span>
                 </button>
                 <button
                   type="button"
@@ -1080,6 +1245,45 @@ export function SystemAdminPage({
                   {data.maintenanceMode ? 'Nonaktifkan Mode Pemeliharaan' : 'Aktifkan Mode Pemeliharaan (503)'}
                 </button>
               </div>
+            </GlassCard>
+          )}
+
+          {maintPreviewOpen && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  Pratinjau Langsung Halaman Pemeliharaan Resmi (HTTP 503)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setMaintPreviewOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                >
+                  Tutup Pratinjau
+                </button>
+              </div>
+              <ErrorView
+                code={503}
+                title={maintTitleDraft || 'Portal Sedang Dalam Pemeliharaan Terjadwal'}
+                message={
+                  maintMsgDraft ||
+                  'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
+                }
+                description={maintDescriptionDraft.trim() || undefined}
+                eta={maintEtaDraft.trim() || undefined}
+                contact={maintContactDraft.trim() || undefined}
+                phone={maintPhoneDraft.trim() || undefined}
+                infoUrl={maintInfoUrlDraft.trim() || undefined}
+                logoUrl={maintLogoUrlDraft.trim() || undefined}
+                illustration={maintIllustrationDraft || undefined}
+                maintenanceTheme={maintThemeDraft || undefined}
+                scheduleWindow={
+                  maintScheduleStartDraft || maintScheduleEndDraft
+                    ? `${maintScheduleStartDraft || 'Sekarang'} — ${maintScheduleEndDraft || 'Hingga selesai'}`
+                    : undefined
+                }
+                hideRecoveryHint
+              />
             </GlassCard>
           )}
 
@@ -1375,45 +1579,226 @@ export function SystemAdminPage({
         </GlassCard>
       )}
 
-      {tab === 'audit' && (
-        <GlassCard className="p-5">
-          <h2 className="text-sm font-bold mb-3">Audit Log Keamanan (Tindakan Sensitif)</h2>
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                <tr>
-                  <th className="py-2 pr-4">Waktu</th>
-                  <th className="py-2 pr-4">Aktor</th>
-                  <th className="py-2 pr-4">Aksi</th>
-                  <th className="py-2 pr-4">Objek</th>
-                  <th className="py-2">Keterangan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800 tabular-nums">
-                {data.auditLogs.map((a: any) => (
-                  <tr key={a.id}>
-                    <td className="py-2.5 pr-4 font-mono">{formatTanggalIndonesia(a.created_at, true)}</td>
-                    <td className="py-2.5 pr-4">{a.actor_name} ({a.actor_role})</td>
-                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#0284C7]">{a.action}</td>
-                    <td className="py-2.5 pr-4 font-mono">{a.target_type}:{a.target_id}</td>
-                    <td className="py-2.5 text-slate-500">{a.context_note || a.outcome}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800 text-xs tabular-nums">
-            {data.auditLogs.map((a: any) => (
-              <div key={a.id} className="py-3 space-y-1">
-                <p className="font-mono font-semibold text-[#0284C7]">{a.action}</p>
-                <p className="font-semibold text-slate-900 dark:text-white">{a.actor_name} ({a.actor_role})</p>
-                <p className="text-[11px] text-slate-500">{formatTanggalIndonesia(a.created_at, true)} · {a.target_type}:{a.target_id}</p>
-                {a.context_note && <p className="text-slate-600 dark:text-slate-400">{a.context_note}</p>}
+      {tab === 'audit' && (() => {
+        const displayLogs: Array<{
+          id: string;
+          actorUserId: string;
+          actorName: string;
+          actorRole: string;
+          action: string;
+          targetType: string;
+          targetId: string;
+          outcome: string;
+          contextNote: string;
+          beforeJson: unknown;
+          afterJson: unknown;
+          reason: string;
+          provinceCode: string | null;
+          riskLevel: 'low' | 'medium' | 'high';
+          createdAt: string;
+        }> =
+          auditLogs.length > 0
+            ? auditLogs
+            : (data.auditLogs || []).map((a: any) => ({
+                id: String(a.id),
+                actorUserId: String(a.actor_user_id || ''),
+                actorName: String(a.actor_name || ''),
+                actorRole: String(a.actor_role || ''),
+                action: String(a.action || ''),
+                targetType: String(a.target_type || ''),
+                targetId: String(a.target_id || ''),
+                outcome: String(a.outcome || 'berhasil'),
+                contextNote: String(a.context_note || ''),
+                beforeJson: null,
+                afterJson: null,
+                reason: String(a.reason || ''),
+                provinceCode: a.province_code ? String(a.province_code) : null,
+                riskLevel: (['low', 'medium', 'high'].includes(String(a.risk_level)) ? String(a.risk_level) : 'low') as
+                  | 'low'
+                  | 'medium'
+                  | 'high',
+                createdAt: String(a.created_at || ''),
+              }));
+        return (
+          <GlassCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Audit Log Keamanan &amp; Jejak Perubahan ({auditTotal || displayLogs.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Menampilkan pencatatan tindakan sensitif lengkap dengan tingkat risiko, alasan, dan pembanding perubahan sebelum/sesudah.
+                </p>
               </div>
-            ))}
-          </div>
-        </GlassCard>
-      )}
+              {['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user?.role || '') && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <a
+                    href={apiUrl('/api/audit-logs/export?format=csv')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Ekspor CSV
+                  </a>
+                  <a
+                    href={apiUrl('/api/audit-logs/export?format=json')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Ekspor JSON
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                loadAuditLogs();
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs"
+            >
+              <div className="relative lg:col-span-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={auditFilters.q}
+                  onChange={(e) => setAuditFilters((prev) => ({ ...prev, q: e.target.value }))}
+                  placeholder="Cari aktor, aksi, target ID, atau keterangan..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 py-2"
+                />
+              </div>
+              <select
+                value={auditFilters.riskLevel}
+                onChange={(e) => {
+                  const next = { ...auditFilters, riskLevel: e.target.value as '' | 'low' | 'medium' | 'high' };
+                  setAuditFilters(next);
+                  loadAuditLogs(next);
+                }}
+                aria-label="Filter risiko audit"
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="">Semua Tingkat Risiko</option>
+                <option value="high">Risiko Tinggi (High)</option>
+                <option value="medium">Risiko Sedang (Medium)</option>
+                <option value="low">Risiko Rendah (Low)</option>
+              </select>
+              <input
+                value={auditFilters.targetType}
+                onChange={(e) => setAuditFilters((prev) => ({ ...prev, targetType: e.target.value }))}
+                placeholder="Tipe target (mis. user)"
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+              <button
+                type="submit"
+                disabled={auditLoading}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50"
+              >
+                <Filter className="w-3.5 h-3.5" /> {auditLoading ? 'Memuat...' : 'Filter Log'}
+              </button>
+            </form>
+
+            {auditLoading ? (
+              <LoadingSkeleton rows={4} />
+            ) : displayLogs.length === 0 ? (
+              <EmptyState title="Belum ada entri audit" description="Tidak ada catatan log audit yang sesuai filter pencarian." />
+            ) : (
+              <>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Waktu</th>
+                        <th className="py-2 pr-3">Aktor</th>
+                        <th className="py-2 pr-3">Aksi &amp; Risiko</th>
+                        <th className="py-2 pr-3">Objek</th>
+                        <th className="py-2 pr-3">Keterangan / Alasan</th>
+                        <th className="py-2 text-right">Diff</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800 tabular-nums align-top">
+                      {displayLogs.map((a) => {
+                        const hasDiff = Boolean(a.beforeJson || a.afterJson);
+                        const isExpanded = expandedAuditId === a.id;
+                        return (
+                          <React.Fragment key={a.id}>
+                            <tr>
+                              <td className="py-2.5 pr-3 font-mono whitespace-nowrap">{formatTanggalIndonesia(a.createdAt, true)}</td>
+                              <td className="py-2.5 pr-3">
+                                <p className="font-semibold text-slate-900 dark:text-white">{a.actorName}</p>
+                                <p className="text-[11px] text-slate-500">{a.actorRole}{a.provinceCode ? ` · Prov ${a.provinceCode}` : ''}</p>
+                              </td>
+                              <td className="py-2.5 pr-3 space-y-1">
+                                <p className="font-mono font-semibold text-[#0284C7]">{a.action}</p>
+                                <div className="flex items-center gap-1.5">
+                                  <Badge tone={a.riskLevel === 'high' ? 'rose' : a.riskLevel === 'medium' ? 'amber' : 'neutral'}>
+                                    {a.riskLevel.toUpperCase()}
+                                  </Badge>
+                                  <Badge tone={a.outcome === 'berhasil' ? 'emerald' : 'amber'}>{a.outcome}</Badge>
+                                </div>
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-[11px]">{a.targetType}:{a.targetId}</td>
+                              <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300 max-w-xs">
+                                {a.contextNote && <p>{a.contextNote}</p>}
+                                {a.reason && <p className="text-[11px] text-slate-500 mt-0.5">Alasan: {a.reason}</p>}
+                              </td>
+                              <td className="py-2.5 text-right whitespace-nowrap">
+                                {hasDiff ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedAuditId(isExpanded ? null : a.id)}
+                                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                                  >
+                                    {isExpanded ? 'Tutup Diff' : 'Lihat Diff'}
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                            </tr>
+                            {isExpanded && hasDiff && (
+                              <tr>
+                                <td colSpan={6} className="pb-3 pt-1">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 p-3 font-mono text-[11px]">
+                                    <div>
+                                      <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">Sebelum (Before)</p>
+                                      <pre className="whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300">
+                                        {a.beforeJson ? JSON.stringify(a.beforeJson, null, 2) : '—'}
+                                      </pre>
+                                    </div>
+                                    <div>
+                                      <p className="font-bold text-emerald-700 dark:text-emerald-300 mb-1">Sesudah (After)</p>
+                                      <pre className="whitespace-pre-wrap break-all text-slate-700 dark:text-slate-300">
+                                        {a.afterJson ? JSON.stringify(a.afterJson, null, 2) : '—'}
+                                      </pre>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800 text-xs tabular-nums">
+                  {displayLogs.map((a) => (
+                    <div key={a.id} className="py-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono font-semibold text-[#0284C7]">{a.action}</p>
+                        <Badge tone={a.riskLevel === 'high' ? 'rose' : a.riskLevel === 'medium' ? 'amber' : 'neutral'}>
+                          {a.riskLevel}
+                        </Badge>
+                      </div>
+                      <p className="font-semibold text-slate-900 dark:text-white">{a.actorName} ({a.actorRole})</p>
+                      <p className="text-[11px] text-slate-500">{formatTanggalIndonesia(a.createdAt, true)} · {a.targetType}:{a.targetId}</p>
+                      {(a.contextNote || a.reason) && <p className="text-slate-600 dark:text-slate-400">{a.contextNote || a.reason}</p>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </GlassCard>
+        );
+      })()}
 
       {tab === 'timeline' && (
         <GlassCard className="p-5 divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
@@ -1429,25 +1814,6 @@ export function SystemAdminPage({
         </GlassCard>
       )}
 
-      <Modal open={Boolean(restoreConfirmOpen)} onClose={() => setRestoreConfirmOpen(null)} title="Konfirmasi Pemulihan Database (Restore)">
-        <div className="space-y-4 text-xs">
-          <p className="text-slate-600 dark:text-slate-300">
-            Pemulihan akan mengganti basis data aktif dengan salinan dari arsip backup setelah validasi SHA-256 berhasil. Pastikan Anda telah mengunduh backup terkini sebelum melanjutkan.
-          </p>
-          <label className="flex items-center gap-2 font-semibold">
-            <input type="checkbox" checked={restoreChecked} onChange={(e) => setRestoreChecked(e.target.checked)} />
-            <span>Saya memahami dan mengonfirmasi pemulihan database ini.</span>
-          </label>
-          <button
-            type="button"
-            disabled={!restoreChecked}
-            onClick={handleRestore}
-            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold disabled:opacity-50"
-          >
-            Jalankan Pemulihan
-          </button>
-        </div>
-      </Modal>
       <ConfirmDialog
         open={maintConfirmOpen}
         title="Aktifkan Mode Pemeliharaan (HTTP 503)?"
@@ -1457,77 +1823,6 @@ export function SystemAdminPage({
         onConfirm={() => handleToggleMaintenance(true, false, true)}
         onCancel={() => setMaintConfirmOpen(false)}
       />
-      <Modal
-        open={Boolean(tpaBackupTarget)}
-        onClose={() => setTpaBackupTarget(null)}
-        title="Ajukan Pemulihan Backup (Persetujuan 2 Orang)"
-      >
-        <form onSubmit={handleSubmitBackupTpa} className="space-y-4 text-xs">
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200">
-            <p className="font-bold">Kontrol Tata Kelola 2 Pimpinan (Two-Person Approval)</p>
-            <p className="mt-0.5">
-              Permohonan restore untuk arsip <code className="font-mono font-bold">{tpaBackupTarget?.name}</code> akan dikirim ke Pusat Persetujuan agar ditinjau dan dieksekusi oleh pimpinan kedua yang berbeda.
-            </p>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Alasan Pemulihan Database (min. 8 karakter) *</label>
-            <textarea
-              rows={3}
-              required
-              minLength={8}
-              value={tpaBackupReason}
-              onChange={(e) => setTpaBackupReason(e.target.value)}
-              placeholder="Jelaskan insiden atau kebutuhan pemulihan dari arsip snapshot ini..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setTpaBackupTarget(null)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submittingBackupTpa}
-              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-50"
-            >
-              {submittingBackupTpa ? 'Mengajukan...' : 'Kirim Permohonan 2 Orang'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-      <Modal
-        open={maintPreviewOpen}
-        onClose={() => setMaintPreviewOpen(false)}
-        title="Pratinjau Halaman Pemeliharaan Resmi (HTTP 503)"
-        maxWidth="max-w-2xl"
-      >
-        <ErrorView
-          code={503}
-          title={maintTitleDraft || 'Portal Sedang Dalam Pemeliharaan Terjadwal'}
-          message={
-            maintMsgDraft ||
-            'Portal sedang menjalani pemeliharaan sistem terjadwal oleh Super Admin. Layanan pengguna sementara tidak tersedia.'
-          }
-          description={maintDescriptionDraft.trim() || undefined}
-          eta={maintEtaDraft.trim() || undefined}
-          contact={maintContactDraft.trim() || undefined}
-          phone={maintPhoneDraft.trim() || undefined}
-          infoUrl={maintInfoUrlDraft.trim() || undefined}
-          logoUrl={maintLogoUrlDraft.trim() || undefined}
-          illustration={maintIllustrationDraft || undefined}
-          maintenanceTheme={maintThemeDraft || undefined}
-          scheduleWindow={
-            maintScheduleStartDraft || maintScheduleEndDraft
-              ? `${maintScheduleStartDraft || 'Sekarang'} — ${maintScheduleEndDraft || 'Hingga selesai'}`
-              : undefined
-          }
-          hideRecoveryHint
-        />
-      </Modal>
     </div>
   );
 }
@@ -1559,10 +1854,12 @@ const MODULE_LABELS: Record<ModuleCode, string> = {
 
 export function SettingsPage({
   initialTab = 'profil',
+  createUser = false,
 }: {
-  initialTab?: 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'preferensi' | 'hak_akses' | 'organisasi';
+  initialTab?: 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'preferensi' | 'hak_akses' | 'organisasi';
+  createUser?: boolean;
 }) {
-  const mapTab = (t: typeof initialTab): 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'pengguna' | 'rbac' | 'sistem' | 'cms' => {
+  const mapTab = (t: typeof initialTab): 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' => {
     if (t === 'preferensi') return 'tampilan';
     if (t === 'hak_akses') return 'rbac';
     if (t === 'organisasi') return 'sistem';
@@ -1573,6 +1870,8 @@ export function SettingsPage({
     can,
     theme,
     toggleTheme,
+    densityMode,
+    setDensityMode,
     notify,
     logout,
     refreshUser,
@@ -1582,7 +1881,7 @@ export function SettingsPage({
     toggleFavoritePath,
     setTourOpen,
   } = useAuth();
-  const [tab, setTab] = useState<'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'pengguna' | 'rbac' | 'sistem' | 'cms'>(
+  const [tab, setTab] = useState<'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms'>(
     mapTab(initialTab)
   );
   const canManageCms =
@@ -1623,6 +1922,85 @@ export function SettingsPage({
   });
   const [loading, setLoading] = useState(true);
 
+  // Notification & Digest Prefs (v4.7)
+  const [v47Notif, setV47Notif] = useState({
+    inAppEnabled: true,
+    emailEnabled: true,
+    digestMode: 'daily_wib' as 'instant' | 'daily_wib' | 'weekly_wib',
+    quietHoursEnabled: false,
+    quietHoursStartWib: '22:00',
+    quietHoursEndWib: '06:00',
+    mutedModules: [] as string[],
+  });
+  const [deliveryStats, setDeliveryStats] = useState<{ status: string; count: number }[]>([]);
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
+  const [digestPreview, setDigestPreview] = useState<{ subject: string; html: string; unreadCount: number } | null>(null);
+  const [loadingDigestPreview, setLoadingDigestPreview] = useState(false);
+
+  // Governance Access Review & Temp Permissions (v4.7)
+  const [accessReviewData, setAccessReviewData] = useState<any>(null);
+  const [accessReviewLoading, setAccessReviewLoading] = useState(false);
+  const [tempPermForm, setTempPermForm] = useState({
+    userId: '',
+    module: 'persetujuan',
+    action: 'review',
+    provinceCode: '',
+    durationHours: 24,
+    reason: '',
+  });
+  const [submittingTempPerm, setSubmittingTempPerm] = useState(false);
+  const [suspendTarget, setSuspendTarget] = useState<{ id: string; fullName: string; email: string } | null>(null);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [submittingSuspend, setSubmittingSuspend] = useState(false);
+
+  // CMS Studio v4.7 state (Berita, Galeri, Formulir, Mitra, FAQ)
+  const [blogPosts, setBlogPosts] = useState<any[]>([]);
+  const [blogForm, setBlogForm] = useState({
+    title: '',
+    category: 'Berita Organisasi',
+    excerpt: '',
+    bodyMarkdown: '',
+    coverImageUrl: '',
+    status: 'diterbitkan' as 'draft' | 'ditinjau' | 'diterbitkan',
+    provinceCode: '',
+  });
+  const [savingBlog, setSavingBlog] = useState(false);
+
+  const [galleryItems, setGalleryItems] = useState<any[]>([]);
+  const [galleryForm, setGalleryForm] = useState({
+    title: '',
+    caption: '',
+    programSlug: '',
+    provinceCode: '',
+    imageUrl: '',
+    photoCredit: '',
+    piiScreened: true,
+  });
+  const [savingGallery, setSavingGallery] = useState(false);
+
+  const [dynamicForms, setDynamicForms] = useState<any[]>([]);
+  const [formBuilder, setFormBuilder] = useState({
+    title: '',
+    category: 'kegiatan',
+    description: '',
+    quota: '',
+    fieldsRaw: 'instansi|Asal Sekolah / Instansi|text|true\nmotivasi|Motivasi Mengikuti Kegiatan|textarea|true',
+  });
+  const [savingDynamicForm, setSavingDynamicForm] = useState(false);
+  const [selectedFormSubs, setSelectedFormSubs] = useState<{ formId: string; title: string; items: any[] } | null>(null);
+
+  const [partnerProposals, setPartnerProposals] = useState<any[]>([]);
+  const [editingPartner, setEditingPartner] = useState<{
+    id: string;
+    trackingCode: string;
+    organizationName: string;
+    status: string;
+    picName: string;
+    decisionNote: string;
+    publicMilestoneNote: string;
+  } | null>(null);
+  const [faqCandidates, setFaqCandidates] = useState<any[]>([]);
+
   // Profile & notification prefs
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [notifPrefs, setNotifPrefs] = useState({
@@ -1646,7 +2024,13 @@ export function SettingsPage({
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
 
   // User modal & confirmation
-  const [createUserOpen, setCreateUserOpen] = useState(false);
+  const [createUserOpen, setCreateUserOpen] = useState(createUser);
+  useEffect(() => {
+    if (createUser) {
+      setTab('pengguna');
+      setCreateUserOpen(true);
+    }
+  }, [createUser]);
   const [personnelList, setPersonnelList] = useState<PersonnelRecord[]>([]);
   const [userForm, setUserForm] = useState({
     linkMode: 'create_both' as 'create_both' | 'link_existing' | 'operational_only',
@@ -1668,7 +2052,7 @@ export function SettingsPage({
   const [confirmForceLogoutUser, setConfirmForceLogoutUser] = useState<{ id: string; name: string } | null>(null);
   const [confirmDeleteArticle, setConfirmDeleteArticle] = useState<{ id: string; title: string } | null>(null);
   const [cmsPreviewOpen, setCmsPreviewOpen] = useState(false);
-  const [cmsSubTab, setCmsSubTab] = useState<'banner' | 'konten' | 'bantuan'>('banner');
+  const [cmsSubTab, setCmsSubTab] = useState<'banner' | 'konten' | 'bantuan' | 'berita' | 'galeri' | 'formulir' | 'mitra' | 'faq'>('banner');
   const [roleTpaTarget, setRoleTpaTarget] = useState<{
     id: string;
     fullName: string;
@@ -1679,17 +2063,63 @@ export function SettingsPage({
   const [roleTpaReason, setRoleTpaReason] = useState('');
   const [submittingRoleTpa, setSubmittingRoleTpa] = useState(false);
 
+  const loadAccessReview = async () => {
+    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user?.role || '')) return;
+    setAccessReviewLoading(true);
+    try {
+      const res = await apiGet<any>('/api/governance/access-review');
+      setAccessReviewData(res);
+    } catch {
+      // ignore if restricted
+    } finally {
+      setAccessReviewLoading(false);
+    }
+  };
+
+  const loadCmsStudioExtras = async () => {
+    if (!canManageCms) return;
+    try {
+      const [bRes, gRes, fRes, pRes, fqRes] = await Promise.all([
+        apiGet<{ posts: any[] }>('/api/v47/blog').catch(() => ({ posts: [] })),
+        apiGet<{ items: any[] }>('/api/v47/gallery').catch(() => ({ items: [] })),
+        apiGet<{ forms: any[] }>('/api/v47/forms').catch(() => ({ forms: [] })),
+        apiGet<{ partners: any[] }>('/api/v47/partners').catch(() => ({ partners: [] })),
+        apiGet<{ faqs: any[] }>('/api/v47/faq').catch(() => ({ faqs: [] })),
+      ]);
+      setBlogPosts(bRes.posts || []);
+      setGalleryItems(gRes.items || []);
+      setDynamicForms(fRes.forms || []);
+      setPartnerProposals(pRes.partners || []);
+      setFaqCandidates(fqRes.faqs || []);
+    } catch {
+      // ignore
+    }
+  };
+
   const load = async () => {
     setLoading(true);
     try {
-      const [sRes, hRes, cRes] = await Promise.all([
+      const [sRes, hRes, cRes, npRes] = await Promise.all([
         apiGet<{ sessions: any[] }>('/api/auth/sessions'),
         apiGet<{ logs: any[] }>('/api/auth/login-history'),
         apiGet<{ settings: Record<string, string>; sequences: any[] }>('/api/settings/config'),
+        apiGet<{ prefs: any; deliveryStats: { status: string; count: number }[] }>('/api/v47/notification-prefs').catch(() => null),
       ]);
       setSessions(sRes.sessions);
       setLoginLogs(hRes.logs);
       setConfig(cRes);
+      if (npRes?.prefs) {
+        setV47Notif({
+          inAppEnabled: npRes.prefs.inAppEnabled !== false,
+          emailEnabled: npRes.prefs.emailEnabled !== false,
+          digestMode: npRes.prefs.digestMode || 'daily_wib',
+          quietHoursEnabled: Boolean(npRes.prefs.quietHoursEnabled),
+          quietHoursStartWib: npRes.prefs.quietHoursStartWib || '22:00',
+          quietHoursEndWib: npRes.prefs.quietHoursEndWib || '06:00',
+          mutedModules: Array.isArray(npRes.prefs.mutedModules) ? npRes.prefs.mutedModules : [],
+        });
+        setDeliveryStats(npRes.deliveryStats || []);
+      }
       if (user?.role === 'super_admin') {
         const tdRes = await apiGet<{ devices: any[] }>('/api/auth/trusted-devices').catch(() => ({ devices: [] }));
         setTrustedDevices(tdRes.devices || []);
@@ -1706,7 +2136,9 @@ export function SettingsPage({
         const cmsRes = await apiGet<{ contents: any[]; helpArticles: any[] }>('/api/cms');
         setCmsContents(cmsRes.contents || []);
         setHelpArticles(cmsRes.helpArticles || []);
+        loadCmsStudioExtras();
       }
+      loadAccessReview();
       const corrRes = await apiGet<{ requests: any[] }>('/api/data-correction-requests').catch(() => ({ requests: [] }));
       setMyCorrections(corrRes.requests || []);
     } catch (err) {
@@ -2092,6 +2524,201 @@ export function SettingsPage({
     }
   };
 
+  const handleSaveV47NotifPrefs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingNotifPrefs(true);
+    try {
+      await apiPut('/api/v47/notification-prefs', { ...v47Notif, preferredDensity: densityMode });
+      notify('Preferensi notifikasi, jam tenang WIB, dan ringkasan digest diperbarui.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan preferensi notifikasi.', 'error');
+    } finally {
+      setSavingNotifPrefs(false);
+    }
+  };
+
+  const handleLoadDigestPreview = async () => {
+    setLoadingDigestPreview(true);
+    try {
+      const res = await apiPost<{ subject: string; html: string; unreadCount: number }>('/api/v47/notifications/digest-preview', {});
+      setDigestPreview(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat pratinjau digest email.', 'error');
+    } finally {
+      setLoadingDigestPreview(false);
+    }
+  };
+
+  const handleAckAccessReview = async (userId: string, name: string) => {
+    try {
+      await apiPost(`/api/governance/access-review/${userId}/ack`, { note: `Diverifikasi oleh ${user?.fullName}` });
+      notify(`Tinjauan hak akses untuk ${name} dicatat dalam Audit Log.`, 'success');
+      loadAccessReview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencatat tinjauan hak akses.', 'error');
+    }
+  };
+
+  const handleGrantTempPerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tempPermForm.userId || tempPermForm.reason.trim().length < 6) {
+      notify('Pilih pengguna dan isi alasan minimal 6 karakter.', 'error');
+      return;
+    }
+    setSubmittingTempPerm(true);
+    try {
+      await apiPost('/api/governance/temporary-permissions', {
+        ...tempPermForm,
+        provinceCode: tempPermForm.provinceCode || undefined,
+      });
+      notify('Otoritas sementara (time-boxed) berhasil diberikan & dicatat di Audit Log.', 'success');
+      setTempPermForm({ userId: '', module: 'persetujuan', action: 'review', provinceCode: '', durationHours: 24, reason: '' });
+      loadAccessReview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memberikan izin sementara.', 'error');
+    } finally {
+      setSubmittingTempPerm(false);
+    }
+  };
+
+  const handleRevokeTempPerm = async (id: string) => {
+    try {
+      await apiDelete(`/api/governance/temporary-permissions/${id}`);
+      notify('Otoritas sementara berhasil dicabut.', 'info');
+      loadAccessReview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencabut izin sementara.', 'error');
+    }
+  };
+
+  const handleEmergencySuspend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!suspendTarget || suspendReason.trim().length < 6) {
+      notify('Alasan penangguhan darurat minimal 6 karakter.', 'error');
+      return;
+    }
+    setSubmittingSuspend(true);
+    try {
+      const res = await apiPost<{ revokedSessions: number }>(`/api/governance/users/${suspendTarget.id}/emergency-suspend`, {
+        reason: suspendReason.trim(),
+      });
+      notify(`Akun ${suspendTarget.fullName} ditangguhkan darurat (${res.revokedSessions} sesi diputus).`, 'warning');
+      setSuspendTarget(null);
+      setSuspendReason('');
+      loadAccessReview();
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan penangguhan darurat.', 'error');
+    } finally {
+      setSubmittingSuspend(false);
+    }
+  };
+
+  const handleCreateBlog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBlog(true);
+    try {
+      await apiPost('/api/v47/blog', {
+        ...blogForm,
+        provinceCode: blogForm.provinceCode || undefined,
+      });
+      notify('Artikel berita/kabar berhasil disimpan ke CMS.', 'success');
+      setBlogForm({ title: '', category: 'Berita Organisasi', excerpt: '', bodyMarkdown: '', coverImageUrl: '', status: 'diterbitkan', provinceCode: '' });
+      loadCmsStudioExtras();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan artikel berita.', 'error');
+    } finally {
+      setSavingBlog(false);
+    }
+  };
+
+  const handleCreateGallery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingGallery(true);
+    try {
+      await apiPost('/api/v47/gallery', {
+        ...galleryForm,
+        programSlug: galleryForm.programSlug || undefined,
+        provinceCode: galleryForm.provinceCode || undefined,
+      });
+      notify('Item galeri terkurasi berhasil ditambahkan.', 'success');
+      setGalleryForm({ title: '', caption: '', programSlug: '', provinceCode: '', imageUrl: '', photoCredit: '', piiScreened: true });
+      loadCmsStudioExtras();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menambahkan galeri.', 'error');
+    } finally {
+      setSavingGallery(false);
+    }
+  };
+
+  const handleCreateDynamicForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDynamicForm(true);
+    try {
+      const parsedFields = formBuilder.fieldsRaw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line, i) => {
+          const [key, label, type, req] = line.split('|').map((s) => s.trim());
+          return {
+            key: key || `field_${i + 1}`,
+            label: label || key || `Pertanyaan ${i + 1}`,
+            type: ['text', 'textarea', 'select', 'number', 'email'].includes(type || '') ? type : 'text',
+            required: req !== 'false',
+          };
+        });
+      await apiPost('/api/v47/forms', {
+        title: formBuilder.title,
+        category: formBuilder.category,
+        description: formBuilder.description,
+        quota: formBuilder.quota ? Number(formBuilder.quota) : null,
+        status: 'aktif',
+        fields: parsedFields,
+      });
+      notify('Formulir pendaftaran dinamis berhasil diterbitkan.', 'success');
+      setFormBuilder({
+        title: '',
+        category: 'kegiatan',
+        description: '',
+        quota: '',
+        fieldsRaw: 'instansi|Asal Sekolah / Instansi|text|true\nmotivasi|Motivasi Mengikuti Kegiatan|textarea|true',
+      });
+      loadCmsStudioExtras();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat formulir dinamis.', 'error');
+    } finally {
+      setSavingDynamicForm(false);
+    }
+  };
+
+  const handleInspectFormSubmissions = async (form: any) => {
+    try {
+      const res = await apiGet<{ submissions: any[] }>(`/api/v47/forms/${form.id}/submissions`);
+      setSelectedFormSubs({ formId: form.id, title: form.title, items: res.submissions || [] });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat pendaftar formulir.', 'error');
+    }
+  };
+
+  const handleSavePartnerDecision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPartner) return;
+    try {
+      await apiPatch(`/api/v47/partners/${editingPartner.id}`, {
+        status: editingPartner.status,
+        picName: editingPartner.picName,
+        decisionNote: editingPartner.decisionNote,
+        publicMilestoneNote: editingPartner.publicMilestoneNote,
+      });
+      notify(`Status usulan kemitraan ${editingPartner.trackingCode} diperbarui.`, 'success');
+      setEditingPartner(null);
+      loadCmsStudioExtras();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui usulan kemitraan.', 'error');
+    }
+  };
+
   if (loading) return <LoadingSkeleton rows={5} />;
 
   const settingsTabs = [
@@ -2099,6 +2726,7 @@ export function SettingsPage({
     { key: 'keamanan', label: 'Kata Sandi', icon: KeyRound },
     { key: 'sesi', label: `Sesi Aktif (${sessions.length})`, icon: Laptop },
     { key: 'tampilan', label: 'Tampilan & Preferensi', icon: SlidersHorizontal },
+    { key: 'notifikasi', label: 'Preferensi Digest & Jam Tenang', icon: Bell },
     ...(can('pengaturan', 'manage') ? [{ key: 'pengguna', label: `Pengguna (${users.length})`, icon: Users }] : []),
     ...(canManageCms ? [{ key: 'cms', label: 'CMS Publik', icon: Globe }] : []),
     { key: 'rbac', label: 'Hak Akses', icon: Shield },
@@ -2608,6 +3236,42 @@ export function SettingsPage({
           </GlassCard>
 
           <GlassCard className="p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Mode Kepadatan Antarmuka (Density Mode)</h2>
+              <p className="text-slate-500 mt-0.5">
+                Pilih kerapatan ruang kartu, baris tabel, dan tata letak siap cetak sesuai kebutuhan kerja Anda.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(
+                [
+                  ['nyaman', 'Nyaman (Standar)', 'Jarak lapang & nyaman untuk navigasi harian.'],
+                  ['kompak', 'Kompak (Data Padat)', 'Padding lebih rapat agar lebih banyak baris terlihat tanpa scroll.'],
+                  ['cetak', 'Siap Cetak / Formal', 'Kontras tinggi dan spasi bersih untuk dokumen & ekspor cetak.'],
+                ] as const
+              ).map(([modeVal, lbl, desc]) => (
+                <button
+                  key={modeVal}
+                  type="button"
+                  onClick={async () => {
+                    setDensityMode(modeVal);
+                    await apiPut('/api/v47/notification-prefs', { preferredDensity: modeVal }).catch(() => null);
+                    notify(`Mode kepadatan antarmuka diubah ke "${lbl}".`, 'success');
+                  }}
+                  className={`p-3.5 rounded-xl border text-left transition-all ${
+                    densityMode === modeVal
+                      ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
+                      : 'border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <p className="font-bold text-sm text-slate-900 dark:text-white">{lbl}</p>
+                  <p className="text-slate-500 mt-1">{desc}</p>
+                </button>
+              ))}
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="pref-start-page" className="block text-sm font-bold text-slate-900 dark:text-white mb-1">
@@ -2703,18 +3367,486 @@ export function SettingsPage({
         </div>
       )}
 
+      {tab === 'notifikasi' && (
+        <div className="space-y-5 max-w-3xl text-xs">
+          <GlassCard className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#0284C7]" /> Kontrol Kanal Notifikasi, Digest &amp; Jam Tenang (WIB)
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  Atur frekuensi ringkasan email dan jendela waktu senyap agar koordinasi tetap fokus tanpa notifikasi berlebih.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loadingDigestPreview}
+                onClick={handleLoadDigestPreview}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7] disabled:opacity-50"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
+                {loadingDigestPreview ? 'Menyusun Digest...' : 'Pratinjau Email Digest'}
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveV47NotifPrefs} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={v47Notif.inAppEnabled}
+                    onChange={(e) => setV47Notif({ ...v47Notif, inAppEnabled: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white">Notifikasi Lonceng Dalam Portal</p>
+                    <p className="text-slate-500">Tampilkan pengingat tindak lanjut di pusat notifikasi SATU DPBI.</p>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={v47Notif.emailEnabled}
+                    onChange={(e) => setV47Notif({ ...v47Notif, emailEnabled: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white">Ringkasan Email Operasional</p>
+                    <p className="text-slate-500">Kirim pemberitahuan non-OTP ke email terdaftar sesuai jadwal digest.</p>
+                  </div>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Mode Digest Email</label>
+                  <select
+                    value={v47Notif.digestMode}
+                    onChange={(e) => setV47Notif({ ...v47Notif, digestMode: e.target.value as 'instant' | 'daily_wib' | 'weekly_wib' })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="instant">Seketika (Real-time)</option>
+                    <option value="daily_wib">Ringkasan Harian (07.30 WIB)</option>
+                    <option value="weekly_wib">Ringkasan Mingguan (Senin WIB)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Jam Tenang Mulai (WIB)</label>
+                  <input
+                    type="time"
+                    disabled={!v47Notif.quietHoursEnabled}
+                    value={v47Notif.quietHoursStartWib}
+                    onChange={(e) => setV47Notif({ ...v47Notif, quietHoursStartWib: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Jam Tenang Selesai (WIB)</label>
+                  <input
+                    type="time"
+                    disabled={!v47Notif.quietHoursEnabled}
+                    value={v47Notif.quietHoursEndWib}
+                    onChange={(e) => setV47Notif({ ...v47Notif, quietHoursEndWib: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-50"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={v47Notif.quietHoursEnabled}
+                  onChange={(e) => setV47Notif({ ...v47Notif, quietHoursEnabled: e.target.checked })}
+                />
+                <span>Aktifkan Jam Tenang (tahan email non-darurat selama rentang jam malam WIB)</span>
+              </label>
+
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-white mb-2">Senyapkan Modul Tertentu (Opsional)</p>
+                <div className="flex flex-wrap gap-2">
+                  {(['proposal', 'lkl', 'tugas', 'pengumuman', 'kalender', 'persuratan'] as const).map((mod) => {
+                    const muted = v47Notif.mutedModules.includes(mod);
+                    return (
+                      <button
+                        key={mod}
+                        type="button"
+                        onClick={() =>
+                          setV47Notif((prev) => ({
+                            ...prev,
+                            mutedModules: muted ? prev.mutedModules.filter((m) => m !== mod) : [...prev.mutedModules, mod],
+                          }))
+                        }
+                        className={`px-3 py-1.5 rounded-lg border font-semibold capitalize transition-colors ${
+                          muted
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {muted ? `Disenyapkan: ${mod}` : mod}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {deliveryStats.length > 0 && (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Statistik Pengiriman Email Akun Ini:</span>
+                  {deliveryStats.map((st) => (
+                    <Badge key={st.status} tone={st.status === 'gagal' ? 'rose' : st.status === 'terkirim' ? 'emerald' : 'sky'}>
+                      {st.status}: {st.count}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingNotifPrefs}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" /> {savingNotifPrefs ? 'Menyimpan...' : 'Simpan Preferensi Notifikasi'}
+                </button>
+              </div>
+            </form>
+          </GlassCard>
+
+          {digestPreview && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-sm text-slate-900 dark:text-white">{digestPreview.subject}</p>
+                  <p className="text-slate-500">Mencakup {digestPreview.unreadCount} butir antrean notifikasi belum dibaca.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDigestPreview(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  Tutup Pratinjau
+                </button>
+              </div>
+              <iframe
+                title="Pratinjau Email Digest SATU DPBI"
+                srcDoc={digestPreview.html}
+                sandbox=""
+                className="w-full h-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
+              />
+            </GlassCard>
+          )}
+        </div>
+      )}
+
       {tab === 'pengguna' && can('pengaturan', 'manage') && (
-        <GlassCard className="p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-bold">Pengelolaan Akun & Role Sistem ({users.length})</h2>
-            <button
-              type="button"
-              onClick={() => setCreateUserOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
-            >
-              <Plus className="w-4 h-4" /> Buat Akun Langsung
-            </button>
-          </div>
+        <div className="space-y-4">
+          {createUserOpen && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[#0284C7]" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Buat Akun Pengguna Langsung (Super Admin)</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateUserOpen(false)}
+                  aria-label="Tutup form buat akun"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold mb-1">Mode Pembuatan &amp; Penautan Personel</label>
+                  <select
+                    value={userForm.linkMode}
+                    onChange={(e) =>
+                      setUserForm({
+                        ...userForm,
+                        linkMode: e.target.value as 'create_both' | 'link_existing' | 'operational_only',
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="create_both">Buat Akun + Profil Personel Baru Sekaligus</option>
+                    <option value="link_existing">Tautkan ke Data Personel yang Sudah Ada</option>
+                    <option value="operational_only">Akun Operasional Saja (Tanpa Data Personel)</option>
+                  </select>
+                </div>
+
+                {userForm.linkMode === 'link_existing' && (
+                  <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Pilih Personel *</label>
+                      <select
+                        required
+                        value={userForm.personnelId}
+                        onChange={(e) => {
+                          const pid = e.target.value;
+                          const match = personnelList.find((p) => p.id === pid);
+                          setUserForm({
+                            ...userForm,
+                            personnelId: pid,
+                            fullName: match?.fullName || userForm.fullName,
+                            provinceCode: match?.provinceCode || userForm.provinceCode,
+                          });
+                        }}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="">Pilih personel...</option>
+                        {personnelList.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.memberNumber ? `${p.memberNumber} — ` : ''}{p.fullName} ({p.provinceName})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={userForm.allowMultipleAccounts}
+                        onChange={(e) => setUserForm({ ...userForm, allowMultipleAccounts: e.target.checked })}
+                      />
+                      <span>Izinkan multi-akun aktif untuk personel ini (tercatat di Audit Log)</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">
+                      Nama Lengkap {userForm.linkMode === 'link_existing' ? '(Opsional, default nama personel)' : '*'}
+                    </label>
+                    <input
+                      required={userForm.linkMode !== 'link_existing'}
+                      value={userForm.fullName}
+                      onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Email *</label>
+                    <input
+                      type="email"
+                      required
+                      value={userForm.email}
+                      onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Kata Sandi Awal *</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={userForm.password}
+                      onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Role</label>
+                    <select
+                      value={userForm.role}
+                      onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleCode })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {Object.entries(ROLE_LABELS)
+                        .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
+                        .map(([k, lbl]) => (
+                          <option key={k} value={k}>{lbl}</option>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Provinsi</label>
+                    <select
+                      value={userForm.provinceCode}
+                      onChange={(e) => setUserForm({ ...userForm, provinceCode: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {INDONESIA_PROVINCES.map((p) => (
+                        <option key={p.code} value={p.code}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Bidang Tugas (6 Bidang Resmi Nasional)</label>
+                  <select
+                    value={userForm.bidang}
+                    onChange={(e) => setUserForm({ ...userForm, bidang: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="Umum">Umum / Lintas Bidang</option>
+                    {OFFICIAL_BIDANGS.map((b) => (
+                      <option key={b.code} value={b.id}>{b.number}. {b.id}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateUserOpen(false)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                    Buat Akun
+                  </button>
+                </div>
+              </form>
+            </GlassCard>
+          )}
+
+          {userSessionsModal && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Sesi Aktif: {userSessionsModal.user.full_name}
+                  </h3>
+                  <p className="text-slate-500">{userSessionsModal.user.email}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUserSessionsModal(null)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                  aria-label="Tutup daftar sesi pengguna"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {userSessionsModal.sessions.length === 0 ? (
+                <p className="text-slate-500 py-2">Pengguna ini tidak memiliki sesi login aktif saat ini.</p>
+              ) : (
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {userSessionsModal.sessions.map((s) => (
+                    <div key={s.id} className="py-2 space-y-0.5">
+                      <p className="font-semibold text-slate-900 dark:text-white">{s.device_label}</p>
+                      <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        IP: {s.ip_address} · Terakhir aktif: {formatTanggalIndonesia(s.last_seen_at, true)} · Kedaluwarsa: {formatTanggalIndonesia(s.expires_at, true)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setUserSessionsModal(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  Tutup
+                </button>
+                {userSessionsModal.sessions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmForceLogoutUser({
+                        id: userSessionsModal.user.id,
+                        name: userSessionsModal.user.full_name,
+                      })
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                  >
+                    Putus Semua Sesi
+                  </button>
+                )}
+              </div>
+            </GlassCard>
+          )}
+
+          {roleTpaTarget && (
+            <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Ajukan Perubahan / Elevasi Peran (Persetujuan 2 Orang)
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    {roleTpaTarget.fullName} ({roleTpaTarget.email}) · Peran saat ini:{' '}
+                    <strong>{ROLE_LABELS[roleTpaTarget.currentRole]}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRoleTpaTarget(null)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                  aria-label="Tutup form perubahan peran 2 orang"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSubmitRoleTpa} className="space-y-3">
+                <div>
+                  <label className="block font-semibold mb-1">Target Peran Baru *</label>
+                  <select
+                    value={roleTpaNextRole}
+                    onChange={(e) => setRoleTpaNextRole(e.target.value as RoleCode)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    {Object.entries(ROLE_LABELS)
+                      .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
+                      .map(([k, lbl]) => (
+                        <option key={k} value={k}>
+                          {lbl}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Alasan / Dasar SK Perubahan Peran (min. 8 karakter) *</label>
+                  <textarea
+                    rows={3}
+                    required
+                    minLength={8}
+                    value={roleTpaReason}
+                    onChange={(e) => setRoleTpaReason(e.target.value)}
+                    placeholder="Contoh: Penetapan SK koordinator wilayah / rotasi amanah periode berjalan..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRoleTpaTarget(null)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingRoleTpa}
+                    className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                  >
+                    {submittingRoleTpa ? 'Mengajukan...' : 'Ajukan ke Pimpinan Kedua'}
+                  </button>
+                </div>
+              </form>
+            </GlassCard>
+          )}
+
+          <GlassCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold">Pengelolaan Akun & Role Sistem ({users.length})</h2>
+              <button
+                type="button"
+                onClick={() => setCreateUserOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
+              >
+                <Plus className="w-4 h-4" /> {createUserOpen ? 'Tutup Form Akun' : 'Buat Akun Langsung'}
+              </button>
+            </div>
 
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -2880,44 +4012,296 @@ export function SettingsPage({
             ))}
           </div>
         </GlassCard>
+        </div>
       )}
 
       {tab === 'rbac' && (
-        <GlassCard className="p-5 space-y-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Matriks Peran & Hak Akses RBAC Nasional</h2>
-            <p className="text-xs text-slate-500">
-              Menampilkan hak akses dasar setiap peran pada 22 modul SATU DPBI. Perubahan otoritas sementara dapat diberikan melalui Delegasi di halaman Organisasi.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[11px]">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                <tr>
-                  <th className="py-2 pr-3">Modul</th>
-                  {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => (
-                    <th key={rc} className="py-2 px-2 whitespace-nowrap">{ROLE_LABELS[rc].split(' ')[0]}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                {(Object.keys(MODULE_LABELS) as ModuleCode[]).map((mod) => (
-                  <tr key={mod}>
-                    <td className="py-2 pr-3 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">{MODULE_LABELS[mod]}</td>
-                    {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => {
-                      const acts = BASE_ROLE_PERMISSIONS[rc]?.[mod] || [];
-                      return (
-                        <td key={rc} className="py-2 px-2 font-mono text-slate-600 dark:text-slate-400">
-                          {acts.length > 0 ? acts.slice(0, 3).join(', ') + (acts.length > 3 ? `+${acts.length - 3}` : '') : '—'}
-                        </td>
-                      );
-                    })}
+        <div className="space-y-6">
+          {['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user?.role || '') && (
+            <div className="space-y-4">
+              <GlassCard className="p-5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-[#0284C7]" /> Tinjauan Hak Akses Berkala (Access Review) &amp; Retensi Alumni
+                    </h2>
+                    <p className="text-slate-500 mt-0.5">
+                      Pantau akun hak istimewa tinggi, akun pasif lebih dari 30 hari, jendela retensi alumni 30 hari, serta penangguhan darurat.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadAccessReview}
+                    disabled={accessReviewLoading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${accessReviewLoading ? 'animate-spin' : ''}`} /> Muat Ulang
+                  </button>
+                </div>
+
+                {accessReviewData?.summary && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 tabular-nums">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <p className="text-slate-500">Total Akun</p>
+                      <p className="text-lg font-bold font-mono">{accessReviewData.summary.totalUsers}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <p className="text-slate-500">Hak Istimewa Tinggi</p>
+                      <p className="text-lg font-bold font-mono text-[#0284C7]">{accessReviewData.summary.highPrivilegeCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <p className="text-slate-500">Pasif &gt; 30 Hari</p>
+                      <p className="text-lg font-bold font-mono text-amber-600">{accessReviewData.summary.inactive30dCount}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <p className="text-slate-500">Izin Sementara Aktif</p>
+                      <p className="text-lg font-bold font-mono text-emerald-600">{accessReviewData.summary.activeTemporaryPermissions}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <p className="text-slate-500">Retensi Alumni</p>
+                      <p className="text-lg font-bold font-mono">{accessReviewData.summary.alumniRetentionDays} Hari</p>
+                    </div>
+                  </div>
+                )}
+
+                {suspendTarget && (
+                  <form onSubmit={handleEmergencySuspend} className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-rose-900 dark:text-rose-200">
+                          Penangguhan Darurat (Emergency Suspend): {suspendTarget.fullName} ({suspendTarget.email})
+                        </p>
+                        <p className="text-rose-800 dark:text-rose-300">Seluruh sesi aktif pengguna akan langsung dihentikan seketika.</p>
+                      </div>
+                      <button type="button" onClick={() => setSuspendTarget(null)} className="p-1 rounded-lg border border-rose-300">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      minLength={6}
+                      value={suspendReason}
+                      onChange={(e) => setSuspendReason(e.target.value)}
+                      placeholder="Tuliskan alasan darurat keamanan/tata kelola (minimal 6 karakter)..."
+                      className="w-full rounded-xl border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setSuspendTarget(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold">
+                        Batal
+                      </button>
+                      <button type="submit" disabled={submittingSuspend} className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50">
+                        {submittingSuspend ? 'Memproses...' : 'Tangguhkan Darurat'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {Array.isArray(accessReviewData?.users) && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-3">Pengguna</th>
+                          <th className="py-2 pr-3">Peran &amp; Wilayah</th>
+                          <th className="py-2 pr-3">Status &amp; Tinjauan Terakhir</th>
+                          <th className="py-2 text-right">Aksi Tata Kelola</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                        {accessReviewData.users
+                          .filter((u: any) => u.isHighPrivilege || u.isInactive30d || u.role === 'alumni')
+                          .slice(0, 15)
+                          .map((u: any) => (
+                            <tr key={u.id}>
+                              <td className="py-2.5 pr-3">
+                                <p className="font-semibold text-slate-900 dark:text-white">{u.fullName}</p>
+                                <p className="text-[11px] text-slate-500">{u.email}</p>
+                              </td>
+                              <td className="py-2.5 pr-3">
+                                <p>{u.roleLabel}</p>
+                                <p className="text-[11px] text-slate-500">{u.provinceName || 'Nasional'}</p>
+                              </td>
+                              <td className="py-2.5 pr-3 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <StatusIndicator status={u.accountStatus} />
+                                  {u.isInactive30d && <Badge tone="amber">Pasif &gt;30h</Badge>}
+                                </div>
+                                <p className="text-[11px] text-slate-500 tabular-nums">
+                                  Review: {u.lastAccessReviewAt ? formatTanggalIndonesia(u.lastAccessReviewAt) : 'Belum pernah'}
+                                </p>
+                              </td>
+                              <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                                {user?.role === 'super_admin' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAckAccessReview(u.id, u.fullName)}
+                                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                                    >
+                                      Konfirmasi Tinjauan
+                                    </button>
+                                    {u.id !== user.id && u.role !== 'super_admin' && u.accountStatus === 'aktif' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSuspendTarget({ id: u.id, fullName: u.fullName, email: u.email });
+                                          setSuspendReason('');
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 font-semibold hover:bg-rose-50"
+                                      >
+                                        Suspend Darurat
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </GlassCard>
+
+              <GlassCard className="p-5 space-y-4 text-xs">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Otoritas Sementara Berjangka Waktu (Temporary Permissions)
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Berikan izin granular sementara dengan batas jam otomatis dan alasan wajib tanpa mengubah peran permanen.
+                  </p>
+                </div>
+
+                {user?.role === 'super_admin' && (
+                  <form onSubmit={handleGrantTempPerm} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-3.5">
+                    <select
+                      required
+                      value={tempPermForm.userId}
+                      onChange={(e) => setTempPermForm({ ...tempPermForm, userId: e.target.value })}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      <option value="">Pilih Pengguna...</option>
+                      {(accessReviewData?.users || []).map((u: any) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName} ({u.roleLabel})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={tempPermForm.module}
+                      onChange={(e) => setTempPermForm({ ...tempPermForm, module: e.target.value })}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {(Object.keys(MODULE_LABELS) as ModuleCode[]).map((m) => (
+                        <option key={m} value={m}>{MODULE_LABELS[m]}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={tempPermForm.action}
+                      onChange={(e) => setTempPermForm({ ...tempPermForm, action: e.target.value })}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {['view', 'review', 'approve', 'create', 'edit', 'publish', 'export', 'manage'].map((a) => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={720}
+                      value={tempPermForm.durationHours}
+                      onChange={(e) => setTempPermForm({ ...tempPermForm, durationHours: Number(e.target.value) })}
+                      placeholder="Durasi (jam)"
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingTempPerm}
+                      className="px-3 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50"
+                    >
+                      {submittingTempPerm ? 'Menyimpan...' : 'Berikan Izin Sementara'}
+                    </button>
+                    <input
+                      required
+                      minLength={6}
+                      value={tempPermForm.reason}
+                      onChange={(e) => setTempPermForm({ ...tempPermForm, reason: e.target.value })}
+                      placeholder="Alasan / dasar pemberian otoritas sementara (min. 6 karakter)..."
+                      className="sm:col-span-2 lg:col-span-5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </form>
+                )}
+
+                {Array.isArray(accessReviewData?.temporaryPermissions) && accessReviewData.temporaryPermissions.length > 0 && (
+                  <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                    {accessReviewData.temporaryPermissions.map((tp: any) => (
+                      <div key={tp.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {tp.userName} · <code className="font-mono text-[#0284C7]">{tp.module}.{tp.action}</code>
+                          </p>
+                          <p className="text-slate-500">
+                            {tp.reason} · Berlaku s.d. {formatTanggalIndonesia(tp.expiresAt, true)} · Oleh {tp.grantedByName}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={tp.isActive ? 'emerald' : 'neutral'}>{tp.isActive ? 'Aktif' : 'Berakhir/Dicabut'}</Badge>
+                          {tp.isActive && user?.role === 'super_admin' && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeTempPerm(tp.id)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 font-semibold"
+                            >
+                              Cabut
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
+            </div>
+          )}
+
+          <GlassCard className="p-5 space-y-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Matriks Peran & Hak Akses RBAC Nasional</h2>
+              <p className="text-xs text-slate-500">
+                Menampilkan hak akses dasar setiap peran pada 22 modul SATU DPBI. Perubahan otoritas sementara dapat diberikan melalui Delegasi di halaman Organisasi.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-3">Modul</th>
+                    {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => (
+                      <th key={rc} className="py-2 px-2 whitespace-nowrap">{ROLE_LABELS[rc].split(' ')[0]}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </GlassCard>
+                </thead>
+                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {(Object.keys(MODULE_LABELS) as ModuleCode[]).map((mod) => (
+                    <tr key={mod}>
+                      <td className="py-2 pr-3 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">{MODULE_LABELS[mod]}</td>
+                      {(Object.keys(ROLE_LABELS) as RoleCode[]).map((rc) => {
+                        const acts = BASE_ROLE_PERMISSIONS[rc]?.[mod] || [];
+                        return (
+                          <td key={rc} className="py-2 px-2 font-mono text-slate-600 dark:text-slate-400">
+                            {acts.length > 0 ? acts.slice(0, 3).join(', ') + (acts.length > 3 ? `+${acts.length - 3}` : '') : '—'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </GlassCard>
+        </div>
       )}
 
       {tab === 'sistem' && (
@@ -3078,6 +4462,11 @@ export function SettingsPage({
               { id: 'banner' as const, label: 'Banner Header 4:1' },
               { id: 'konten' as const, label: `Konten Website (${cmsContents.length})` },
               { id: 'bantuan' as const, label: `Pusat Bantuan (${helpArticles.length})` },
+              { id: 'berita' as const, label: `Berita & Kabar (${blogPosts.length})` },
+              { id: 'galeri' as const, label: `Galeri Terkurasi (${galleryItems.length})` },
+              { id: 'formulir' as const, label: `Formulir Dinamis (${dynamicForms.length})` },
+              { id: 'mitra' as const, label: `Kemitraan (${partnerProposals.length})` },
+              { id: 'faq' as const, label: `Kandidat FAQ (${faqCandidates.length})` },
             ].map((item) => (
               <button
                 key={item.id}
@@ -3097,483 +4486,948 @@ export function SettingsPage({
           {cmsSubTab === 'banner' && <BannerManager />}
 
           {cmsSubTab === 'konten' && (
-            <GlassCard className="p-5 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-[#0284C7]" /> Konten Website Publik SATU DPBI
-                  </h2>
-                  <p className="text-slate-500 mt-0.5">
-                    Perubahan pada bagian ini langsung tampil pada halaman depan (/), Tentang (/tentang), SEO meta, FAQ, dan footer Website Publik.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCmsPreviewOpen(true)}
-                    className="motion-cta inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Pratinjau Langsung
-                  </button>
-                  <a
-                    href="/"
-                    className="motion-cta px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                  >
-                    Lihat Halaman Depan
-                  </a>
-                </div>
-              </div>
+            <div className="space-y-4">
+              {cmsPreviewOpen && (() => {
+                const getSec = (k: string) => cmsContents.find((item) => item.key === k);
+                const heroHeadline = getSec('hero_headline');
+                const heroSub = getSec('hero_subtitle');
+                const servicesOverview = getSec('services_overview');
+                const accessGuide = getSec('access_guide');
+                const about = getSec('about_dpbi');
+                const footerCp = getSec('footer_copyright');
+                const seoMeta = getSec('seo_meta');
+                const faqPub = getSec('faq_public');
+                return (
+                  <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Pratinjau Langsung Konten Website Publik (Draf CMS)
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setCmsPreviewOpen(false)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+                      >
+                        Tutup Pratinjau
+                      </button>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-4 space-y-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">Hero Halaman Depan (/)</p>
+                      <h4 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                        {heroHeadline?.title || 'Berbudaya, Bergerak, dan Berdampak Untuk Negeri.'}
+                      </h4>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{heroSub?.body || '—'}</p>
+                      <span className="inline-block px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                        {heroHeadline?.body || 'Lihat Persebaran Wilayah'}
+                      </span>
+                    </div>
+                    {servicesOverview && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                        <p className="font-bold text-slate-900 dark:text-white">{servicesOverview.title}</p>
+                        <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{servicesOverview.body}</p>
+                      </div>
+                    )}
+                    {accessGuide && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                        <p className="font-bold text-slate-900 dark:text-white">{accessGuide.title}</p>
+                        <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{accessGuide.body}</p>
+                      </div>
+                    )}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                      <p className="font-bold text-slate-900 dark:text-white">{about?.title || 'Tentang DPBI'}</p>
+                      <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{about?.body || '—'}</p>
+                    </div>
+                    {faqPub && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                        <p className="font-bold text-slate-900 dark:text-white">{faqPub.title}</p>
+                        <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{faqPub.body}</p>
+                      </div>
+                    )}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">
+                      <p className="font-semibold text-slate-900 dark:text-white">SEO Meta Title &amp; Description</p>
+                      <p className="font-mono text-[11px] text-[#0284C7]">{seoMeta?.title || '—'}</p>
+                      <p className="text-slate-600 dark:text-slate-300">{seoMeta?.body || '—'}</p>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">{footerCp?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}</p>
+                      <p>{footerCp?.body || 'Portal resmi administrasi dan koordinasi program.'}</p>
+                    </div>
+                  </GlassCard>
+                );
+              })()}
 
-              {can('sistem', 'configure') && (
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">Visibilitas Jumlah Duta Aktif di Portal Publik</p>
-                    <p className="text-slate-500">Secara default disembunyikan (nonaktif) untuk menjaga privasi dan memprioritaskan indikator cakupan wilayah.</p>
+              {cmsHistoryTarget && (
+                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Riwayat Versi Konten — {cmsHistoryTarget.key}
+                      </h3>
+                      <p className="text-slate-500">Pulihkan revisi sebelumnya tanpa kehilangan jejak audit.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCmsHistoryTarget(null)}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                      aria-label="Tutup riwayat versi CMS"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <select
-                    value={config.settings.public_show_duta_count || 'false'}
-                    onChange={(e) => handleTogglePublicDutaCount(e.target.value)}
-                    aria-label="Visibilitas jumlah Duta di website publik"
-                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3 pr-8 py-2 min-w-[235px] font-semibold"
-                  >
-                    <option value="false">Disembunyikan (Privasi Ketat)</option>
-                    <option value="true">Tampilkan Jumlah Agregat Duta</option>
-                  </select>
-                </div>
+                  {cmsHistoryLoading ? (
+                    <LoadingSkeleton rows={3} />
+                  ) : cmsHistoryItems.length === 0 ? (
+                    <p className="text-slate-500 py-3">Belum ada riwayat perubahan tersimpan untuk bagian ini.</p>
+                  ) : (
+                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                      {cmsHistoryItems.map((rev) => (
+                        <div key={rev.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900 dark:text-white">{rev.title}</span>
+                              <Badge tone="neutral">{rev.status}</Badge>
+                            </div>
+                            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                              {formatTanggalIndonesia(rev.createdAt, true)} · {rev.changedBy}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-3">{rev.body}</p>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={restoringHistoryId === rev.id}
+                              onClick={() => handleRestoreCmsVersion(rev.id)}
+                              className="px-3 py-1.5 rounded-lg border border-[#0284C7] text-[#0284C7] font-semibold hover:bg-sky-50 disabled:opacity-50"
+                            >
+                              {restoringHistoryId === rev.id ? 'Memulihkan...' : 'Pulihkan Versi Ini'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {cmsContents.map((sec) => {
-                  const secStatus = (sec.status || 'terbit') as CmsContentStatus;
-                  const schedLocal = sec.scheduledAt
-                    ? (() => {
-                        const d = new Date(sec.scheduledAt);
-                        if (Number.isNaN(d.getTime())) return '';
-                        const pad = (n: number) => String(n).padStart(2, '0');
-                        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                      })()
-                    : '';
-                  return (
-                    <div
-                      key={sec.key}
-                      className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
+              <GlassCard className="p-5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-[#0284C7]" /> Konten Website Publik SATU DPBI
+                    </h2>
+                    <p className="text-slate-500 mt-0.5">
+                      Perubahan pada bagian ini langsung tampil pada halaman depan (/), Tentang (/tentang), SEO meta, FAQ, dan footer Website Publik.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCmsPreviewOpen((prev) => !prev)}
+                      className="motion-cta inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
-                          <StatusIndicator
-                            status={
-                              secStatus === 'terbit'
-                                ? 'aktif'
-                                : secStatus === 'terjadwal'
-                                ? 'peringatan'
-                                : secStatus === 'arsip'
-                                ? 'nonaktif'
-                                : 'draft'
-                            }
-                            customLabel={
-                              secStatus === 'terbit'
-                                ? 'Terbit'
-                                : secStatus === 'terjadwal'
-                                ? 'Terjadwal'
-                                : secStatus === 'arsip'
-                                ? 'Diarsipkan'
-                                : 'Draft'
-                            }
-                          />
-                        </div>
-                        {sec.updatedBy && (
-                          <span className="text-[11px] text-slate-400">Diperbarui: {sec.updatedBy}</span>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block font-semibold mb-1">Status Publikasi</label>
-                          <select
-                            value={secStatus}
-                            onChange={(e) => {
-                              const nextSt = e.target.value as CmsContentStatus;
-                              setCmsContents((prev) =>
-                                prev.map((item) => (item.key === sec.key ? { ...item, status: nextSt } : item))
-                              );
-                            }}
-                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                          >
-                            <option value="draft">Draft (Belum Tayang)</option>
-                            <option value="terbit">Terbit (Publikasi Langsung)</option>
-                            <option value="terjadwal">Terjadwal</option>
-                            <option value="arsip">Arsipkan</option>
-                          </select>
-                        </div>
-                        {secStatus === 'terjadwal' && (
-                          <div>
-                            <label className="block font-semibold mb-1">Jadwal Tayang *</label>
-                            <input
-                              type="datetime-local"
-                              value={schedLocal}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const iso = val ? new Date(val).toISOString() : null;
-                                setCmsContents((prev) =>
-                                  prev.map((item) => (item.key === sec.key ? { ...item, scheduledAt: iso } : item))
-                                );
-                              }}
-                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                      <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> {cmsPreviewOpen ? 'Tutup Pratinjau' : 'Pratinjau Langsung'}
+                    </button>
+                    <a
+                      href="/"
+                      className="motion-cta px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                    >
+                      Lihat Halaman Depan
+                    </a>
+                  </div>
+                </div>
+
+                {can('sistem', 'configure') && (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">Visibilitas Jumlah Duta Aktif di Portal Publik</p>
+                      <p className="text-slate-500">Secara default disembunyikan (nonaktif) untuk menjaga privasi dan memprioritaskan indikator cakupan wilayah.</p>
+                    </div>
+                    <select
+                      value={config.settings.public_show_duta_count || 'false'}
+                      onChange={(e) => handleTogglePublicDutaCount(e.target.value)}
+                      aria-label="Visibilitas jumlah Duta di website publik"
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3 pr-8 py-2 min-w-[235px] font-semibold"
+                    >
+                      <option value="false">Disembunyikan (Privasi Ketat)</option>
+                      <option value="true">Tampilkan Jumlah Agregat Duta</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {cmsContents.map((sec) => {
+                    const secStatus = (sec.status || 'terbit') as CmsContentStatus;
+                    const schedLocal = sec.scheduledAt
+                      ? (() => {
+                          const d = new Date(sec.scheduledAt);
+                          if (Number.isNaN(d.getTime())) return '';
+                          const pad = (n: number) => String(n).padStart(2, '0');
+                          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                        })()
+                      : '';
+                    return (
+                      <div
+                        key={sec.key}
+                        className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
+                            <StatusIndicator
+                              status={
+                                secStatus === 'terbit'
+                                  ? 'aktif'
+                                  : secStatus === 'terjadwal'
+                                  ? 'peringatan'
+                                  : secStatus === 'arsip'
+                                  ? 'nonaktif'
+                                  : 'draft'
+                              }
+                              customLabel={
+                                secStatus === 'terbit'
+                                  ? 'Terbit'
+                                  : secStatus === 'terjadwal'
+                                  ? 'Terjadwal'
+                                  : secStatus === 'arsip'
+                                  ? 'Diarsipkan'
+                                  : 'Draft'
+                              }
                             />
                           </div>
-                        )}
+                          {sec.updatedBy && <span className="text-[11px] text-slate-400">Diperbarui: {sec.updatedBy}</span>}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block font-semibold mb-1">Status Publikasi</label>
+                            <select
+                              value={secStatus}
+                              onChange={(e) => {
+                                const nextSt = e.target.value as CmsContentStatus;
+                                setCmsContents((prev) =>
+                                  prev.map((item) => (item.key === sec.key ? { ...item, status: nextSt } : item))
+                                );
+                              }}
+                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                            >
+                              <option value="draft">Draft (Belum Tayang)</option>
+                              <option value="terbit">Terbit (Publikasi Langsung)</option>
+                              <option value="terjadwal">Terjadwal</option>
+                              <option value="arsip">Arsipkan</option>
+                            </select>
+                          </div>
+                          {secStatus === 'terjadwal' && (
+                            <div>
+                              <label className="block font-semibold mb-1">Jadwal Tayang *</label>
+                              <input
+                                type="datetime-local"
+                                value={schedLocal}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  const iso = val ? new Date(val).toISOString() : null;
+                                  setCmsContents((prev) =>
+                                    prev.map((item) => (item.key === sec.key ? { ...item, scheduledAt: iso } : item))
+                                  );
+                                }}
+                                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Judul Bagian</label>
+                          <input
+                            value={sec.title}
+                            onChange={(e) =>
+                              setCmsContents((prev) =>
+                                prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
+                              )
+                            }
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Isi Konten</label>
+                          <textarea
+                            rows={5}
+                            value={sec.body}
+                            onChange={(e) =>
+                              setCmsContents((prev) =>
+                                prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
+                              )
+                            }
+                            className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openCmsHistory(sec)}
+                            className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cmsSavingKey === sec.key}
+                            onClick={() => {
+                              if (secStatus === 'terbit') {
+                                setConfirmPublishCms(sec);
+                              } else {
+                                handleSaveCmsSection(sec);
+                              }
+                            }}
+                            className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                          >
+                            <Save className="w-3.5 h-3.5" />{' '}
+                            {cmsSavingKey === sec.key ? 'Menyimpan...' : secStatus === 'terbit' ? 'Publikasikan Konten' : 'Simpan Draf / Status'}
+                          </button>
+                        </div>
                       </div>
+                    );
+                  })}
+                </div>
+              </GlassCard>
+            </div>
+          )}
+
+          {cmsSubTab === 'bantuan' && (
+            <div className="space-y-4">
+              {articleModalOpen && (
+                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {editingArticleId ? 'Ubah Artikel Pusat Bantuan' : 'Tambah Artikel Pusat Bantuan'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setArticleModalOpen(false)}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                      aria-label="Tutup form artikel bantuan"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <form onSubmit={handleSaveArticle} className="space-y-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Judul Artikel *</label>
+                      <input
+                        required
+                        value={articleForm.title}
+                        onChange={(e) => setArticleForm({ ...articleForm, title: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block font-semibold mb-1">Judul Bagian</label>
+                        <label className="block font-semibold mb-1">Kategori</label>
                         <input
-                          value={sec.title}
-                          onChange={(e) =>
-                            setCmsContents((prev) =>
-                              prev.map((item) => (item.key === sec.key ? { ...item, title: e.target.value } : item))
-                            )
-                          }
+                          required
+                          value={articleForm.category}
+                          onChange={(e) => setArticleForm({ ...articleForm, category: e.target.value })}
                           className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                         />
                       </div>
                       <div>
-                        <label className="block font-semibold mb-1">Isi Konten</label>
-                        <textarea
-                          rows={5}
-                          value={sec.body}
-                          onChange={(e) =>
-                            setCmsContents((prev) =>
-                              prev.map((item) => (item.key === sec.key ? { ...item, body: e.target.value } : item))
-                            )
-                          }
-                          className="w-full min-h-[116px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 leading-relaxed"
+                        <label className="block font-semibold mb-1">Sasaran Peran</label>
+                        <select
+                          value={articleForm.roleTarget}
+                          onChange={(e) => setArticleForm({ ...articleForm, roleTarget: e.target.value })}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        >
+                          <option value="umum">Umum & Publik</option>
+                          <option value="duta">Duta</option>
+                          <option value="koordinator_wilayah">Koordinator Wilayah</option>
+                          <option value="pengurus_nasional">Pengurus Nasional</option>
+                          <option value="alumni">Alumni</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Urutan Tampil</label>
+                        <input
+                          type="number"
+                          value={articleForm.sortOrder}
+                          onChange={(e) => setArticleForm({ ...articleForm, sortOrder: Number(e.target.value) })}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                         />
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Ringkasan Singkat</label>
+                      <input
+                        value={articleForm.summary}
+                        onChange={(e) => setArticleForm({ ...articleForm, summary: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Isi Panduan *</label>
+                      <textarea
+                        rows={5}
+                        required
+                        value={articleForm.content}
+                        onChange={(e) => setArticleForm({ ...articleForm, content: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={articleForm.isPublished}
+                        onChange={(e) => setArticleForm({ ...articleForm, isPublished: e.target.checked })}
+                      />
+                      <span>Publikasikan pada halaman Pusat Bantuan (/bantuan)</span>
+                    </label>
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setArticleModalOpen(false)}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                      >
+                        Batal
+                      </button>
+                      <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                        Simpan Artikel
+                      </button>
+                    </div>
+                  </form>
+                </GlassCard>
+              )}
+
+              <GlassCard className="p-5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Artikel Pusat Bantuan & Panduan (/bantuan) ({helpArticles.length})
+                    </h2>
+                    <p className="text-slate-500">Artikel bertanda terbit akan otomatis dapat dicari oleh publik maupun pengguna portal internal.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingArticleId(null);
+                      setArticleForm({
+                        title: '',
+                        category: 'Umum & Publik',
+                        roleTarget: 'umum',
+                        summary: '',
+                        content: '',
+                        sortOrder: (helpArticles.length + 1) * 10,
+                        isPublished: true,
+                      });
+                      setArticleModalOpen(true);
+                    }}
+                    className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+                  >
+                    <Plus className="w-4 h-4" /> Tambah Artikel Bantuan
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {helpArticles.map((art) => (
+                    <div key={String(art.id)} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 max-w-2xl">
+                        <p className="font-bold text-slate-900 dark:text-white">{String(art.title)}</p>
+                        <p className="text-slate-500 mt-0.5">
+                          {String(art.category)} · Sasaran: {String(art.role_target)} · {art.is_published ? 'Terbit' : 'Draft'}
+                        </p>
+                        <p className="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">{String(art.summary)}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => openCmsHistory(sec)}
-                          className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                          onClick={() => {
+                            setEditingArticleId(String(art.id));
+                            setArticleForm({
+                              title: String(art.title),
+                              category: String(art.category),
+                              roleTarget: String(art.role_target || 'umum'),
+                              summary: String(art.summary || ''),
+                              content: String(art.content || ''),
+                              sortOrder: Number(art.sort_order || 10),
+                              isPublished: Boolean(art.is_published),
+                            });
+                            setArticleModalOpen(true);
+                          }}
+                          className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                         >
-                          <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi
+                          <Edit3 className="w-3.5 h-3.5" /> Ubah
                         </button>
                         <button
                           type="button"
-                          disabled={cmsSavingKey === sec.key}
-                          onClick={() => {
-                            if (secStatus === 'terbit') {
-                              setConfirmPublishCms(sec);
-                            } else {
-                              handleSaveCmsSection(sec);
-                            }
-                          }}
-                          className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                          onClick={() => setConfirmDeleteArticle({ id: String(art.id), title: String(art.title) })}
+                          className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold"
                         >
-                          <Save className="w-3.5 h-3.5" />{' '}
-                          {cmsSavingKey === sec.key
-                            ? 'Menyimpan...'
-                            : secStatus === 'terbit'
-                            ? 'Publikasikan Konten'
-                            : 'Simpan Draf / Status'}
+                          <Trash2 className="w-3.5 h-3.5" /> Hapus
                         </button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </GlassCard>
+                  ))}
+                </div>
+              </GlassCard>
+            </div>
           )}
 
-          {cmsSubTab === 'bantuan' && (
-            <GlassCard className="p-5 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Artikel Pusat Bantuan & Panduan (/bantuan) ({helpArticles.length})
-                  </h2>
-                  <p className="text-slate-500">Artikel bertanda terbit akan otomatis dapat dicari oleh publik maupun pengguna portal internal.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingArticleId(null);
-                    setArticleForm({
-                      title: '',
-                      category: 'Umum & Publik',
-                      roleTarget: 'umum',
-                      summary: '',
-                      content: '',
-                      sortOrder: (helpArticles.length + 1) * 10,
-                      isPublished: true,
-                    });
-                    setArticleModalOpen(true);
-                  }}
-                  className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
-                >
-                  <Plus className="w-4 h-4" /> Tambah Artikel Bantuan
-                </button>
-              </div>
-
-              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                {helpArticles.map((art) => (
-                  <div key={String(art.id)} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 max-w-2xl">
-                      <p className="font-bold text-slate-900 dark:text-white">{String(art.title)}</p>
-                      <p className="text-slate-500 mt-0.5">
-                        {String(art.category)} · Sasaran: {String(art.role_target)} · {art.is_published ? 'Terbit' : 'Draft'}
-                      </p>
-                      <p className="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-1">{String(art.summary)}</p>
+          {cmsSubTab === 'berita' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+              <GlassCard className="p-5 space-y-3">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Newspaper className="w-4 h-4 text-[#0284C7]" /> Terbitkan Kabar &amp; Artikel Organisasi (/berita)
+                </h2>
+                <form onSubmit={handleCreateBlog} className="space-y-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Judul Berita / Artikel *</label>
+                    <input
+                      required
+                      value={blogForm.title}
+                      onChange={(e) => setBlogForm({ ...blogForm, title: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Kategori</label>
+                      <input
+                        value={blogForm.category}
+                        onChange={(e) => setBlogForm({ ...blogForm, category: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div>
+                      <label className="block font-semibold mb-1">Status</label>
+                      <select
+                        value={blogForm.status}
+                        onChange={(e) => setBlogForm({ ...blogForm, status: e.target.value as 'draft' | 'ditinjau' | 'diterbitkan' })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="diterbitkan">Diterbitkan Langsung</option>
+                        <option value="ditinjau">Menunggu Tinjauan</option>
+                        <option value="draft">Draft</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Ringkasan (Opsional)</label>
+                    <input
+                      value={blogForm.excerpt}
+                      onChange={(e) => setBlogForm({ ...blogForm, excerpt: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">URL Gambar Sampul (Opsional)</label>
+                    <input
+                      value={blogForm.coverImageUrl}
+                      onChange={(e) => setBlogForm({ ...blogForm, coverImageUrl: e.target.value })}
+                      placeholder="/assets/..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Isi Artikel (Markdown / Teks min. 20 karakter) *</label>
+                    <textarea
+                      rows={5}
+                      required
+                      minLength={20}
+                      value={blogForm.bodyMarkdown}
+                      onChange={(e) => setBlogForm({ ...blogForm, bodyMarkdown: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button type="submit" disabled={savingBlog} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
+                      {savingBlog ? 'Menyimpan...' : 'Simpan Artikel Berita'}
+                    </button>
+                  </div>
+                </form>
+              </GlassCard>
+
+              <GlassCard className="p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Daftar Kabar DPBI ({blogPosts.length})</h3>
+                  <a href="/berita" className="text-[#0284C7] font-semibold hover:underline">Lihat Halaman /berita</a>
+                </div>
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
+                  {blogPosts.length === 0 ? (
+                    <p className="py-6 text-center text-slate-500">Belum ada artikel berita tersimpan.</p>
+                  ) : (
+                    blogPosts.map((p) => (
+                      <div key={p.id} className="py-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-slate-900 dark:text-white">{p.title}</p>
+                          <Badge tone={p.status === 'diterbitkan' ? 'emerald' : 'amber'}>{p.status}</Badge>
+                        </div>
+                        <p className="text-slate-500">{p.category} · {p.author_name} · /berita/{p.slug}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </GlassCard>
+            </div>
+          )}
+
+          {cmsSubTab === 'galeri' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+              <GlassCard className="p-5 space-y-3">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#0284C7]" /> Tambah Foto Galeri Terkurasi (/galeri)
+                </h2>
+                <form onSubmit={handleCreateGallery} className="space-y-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Judul Dokumentasi *</label>
+                    <input
+                      required
+                      value={galleryForm.title}
+                      onChange={(e) => setGalleryForm({ ...galleryForm, title: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">URL / Path Gambar Publik *</label>
+                    <input
+                      required
+                      value={galleryForm.imageUrl}
+                      onChange={(e) => setGalleryForm({ ...galleryForm, imageUrl: e.target.value })}
+                      placeholder="/assets/..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Kredit Fotografer / Wilayah</label>
+                      <input
+                        value={galleryForm.photoCredit}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, photoCredit: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Slug Program (Opsional)</label>
+                      <input
+                        value={galleryForm.programSlug}
+                        onChange={(e) => setGalleryForm({ ...galleryForm, programSlug: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Keterangan Foto</label>
+                    <textarea
+                      rows={3}
+                      value={galleryForm.caption}
+                      onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={galleryForm.piiScreened}
+                      onChange={(e) => setGalleryForm({ ...galleryForm, piiScreened: e.target.checked })}
+                    />
+                    <span>Foto telah lolos pemeriksaan privasi &amp; izin tayang publik (bebas PII sensitif)</span>
+                  </label>
+                  <div className="flex justify-end">
+                    <button type="submit" disabled={savingGallery} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
+                      {savingGallery ? 'Mengunggah...' : 'Tambahkan ke Galeri'}
+                    </button>
+                  </div>
+                </form>
+              </GlassCard>
+
+              <GlassCard className="p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Koleksi Galeri Terkurasi ({galleryItems.length})</h3>
+                  <a href="/galeri" className="text-[#0284C7] font-semibold hover:underline">Lihat Halaman /galeri</a>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto">
+                  {galleryItems.map((g) => (
+                    <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
+                      <p className="font-bold text-slate-900 dark:text-white line-clamp-1">{g.title}</p>
+                      <p className="text-[11px] text-slate-500">{g.moderation_status} · {g.photo_credit}</p>
+                    </div>
+                  ))}
+                </div>
+              </GlassCard>
+            </div>
+          )}
+
+          {cmsSubTab === 'formulir' && (
+            <div className="space-y-5 text-xs">
+              {selectedFormSubs && (
+                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Pendaftar Formulir: {selectedFormSubs.title} ({selectedFormSubs.items.length})
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={apiUrl(`/api/v47/forms/${selectedFormSubs.formId}/export-csv`)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Ekspor CSV
+                      </a>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingArticleId(String(art.id));
-                          setArticleForm({
-                            title: String(art.title),
-                            category: String(art.category),
-                            roleTarget: String(art.role_target || 'umum'),
-                            summary: String(art.summary || ''),
-                            content: String(art.content || ''),
-                            sortOrder: Number(art.sort_order || 10),
-                            isPublished: Boolean(art.is_published),
-                          });
-                          setArticleModalOpen(true);
-                        }}
-                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                        onClick={() => setSelectedFormSubs(null)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
                       >
-                        <Edit3 className="w-3.5 h-3.5" /> Ubah
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteArticle({ id: String(art.id), title: String(art.title) })}
-                        className="motion-cta inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Hapus
+                        Tutup
                       </button>
                     </div>
                   </div>
-                ))}
+                  {selectedFormSubs.items.length === 0 ? (
+                    <p className="text-slate-500">Belum ada kiriman formulir pada kanal ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                      {selectedFormSubs.items.map((sub) => (
+                        <div key={sub.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {sub.submitterName} ({sub.submitterEmail})
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-500">
+                              {sub.referenceCode} · {formatTanggalIndonesia(sub.createdAt, true)}
+                            </p>
+                          </div>
+                          <Badge tone="sky">{sub.status}</Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <GlassCard className="p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[#0284C7]" /> Pembuat Formulir Pendaftaran Dinamis (/formulir)
+                  </h2>
+                  <form onSubmit={handleCreateDynamicForm} className="space-y-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Judul Formulir / Open Recruitment *</label>
+                      <input
+                        required
+                        value={formBuilder.title}
+                        onChange={(e) => setFormBuilder({ ...formBuilder, title: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">Kategori</label>
+                        <select
+                          value={formBuilder.category}
+                          onChange={(e) => setFormBuilder({ ...formBuilder, category: e.target.value })}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        >
+                          <option value="kegiatan">Pendaftaran Kegiatan</option>
+                          <option value="rekruitmen">Open Recruitment</option>
+                          <option value="lokakarya">Lokakarya &amp; Webinar</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Kuota (Opsional)</label>
+                        <input
+                          type="number"
+                          value={formBuilder.quota}
+                          onChange={(e) => setFormBuilder({ ...formBuilder, quota: e.target.value })}
+                          placeholder="Tanpa batas"
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Deskripsi Singkat</label>
+                      <textarea
+                        rows={2}
+                        value={formBuilder.description}
+                        onChange={(e) => setFormBuilder({ ...formBuilder, description: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Definisi Kolom Isian (key|Label|tipe|wajib per baris)</label>
+                      <textarea
+                        rows={4}
+                        value={formBuilder.fieldsRaw}
+                        onChange={(e) => setFormBuilder({ ...formBuilder, fieldsRaw: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button type="submit" disabled={savingDynamicForm} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
+                        {savingDynamicForm ? 'Menerbitkan...' : 'Terbitkan Formulir'}
+                      </button>
+                    </div>
+                  </form>
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Formulir Aktif ({dynamicForms.length})</h3>
+                    <a href="/formulir" className="text-[#0284C7] font-semibold hover:underline">Buka Kanal /formulir</a>
+                  </div>
+                  <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
+                    {dynamicForms.map((df) => (
+                      <div key={df.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{df.title}</p>
+                          <p className="text-slate-500">{df.category} · /formulir/{df.slug} · {df.submissionCount} pendaftar</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleInspectFormSubmissions(df)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                        >
+                          Lihat Pendaftar ({df.submissionCount})
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </GlassCard>
+              </div>
+            </div>
+          )}
+
+          {cmsSubTab === 'mitra' && (
+            <div className="space-y-4 text-xs">
+              {editingPartner && (
+                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Perbarui Status Kemitraan: {editingPartner.trackingCode} ({editingPartner.organizationName})
+                    </h3>
+                    <button type="button" onClick={() => setEditingPartner(null)} className="p-1.5 rounded-lg border border-slate-200">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <form onSubmit={handleSavePartnerDecision} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Status Pengajuan</label>
+                      <select
+                        value={editingPartner.status}
+                        onChange={(e) => setEditingPartner({ ...editingPartner, status: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="diajukan">Diajukan</option>
+                        <option value="ditinjau">Sedang Ditinjau</option>
+                        <option value="diskusi_lanjutan">Diskusi Lanjutan / MoU</option>
+                        <option value="disetujui">Disetujui / Mitra Aktif</option>
+                        <option value="ditolak">Ditolak</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">PIC Penanggung Jawab DPBI</label>
+                      <input
+                        value={editingPartner.picName}
+                        onChange={(e) => setEditingPartner({ ...editingPartner, picName: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-semibold mb-1">Catatan Kemajuan (Ditampilkan Saat Mitra Cek Token)</label>
+                      <textarea
+                        rows={2}
+                        value={editingPartner.decisionNote}
+                        onChange={(e) => setEditingPartner({ ...editingPartner, decisionNote: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex justify-end gap-2">
+                      <button type="button" onClick={() => setEditingPartner(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold">
+                        Batal
+                      </button>
+                      <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold">
+                        Simpan Pembaruan
+                      </button>
+                    </div>
+                  </form>
+                </GlassCard>
+              )}
+
+              <GlassCard className="p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Handshake className="w-4 h-4 text-[#0284C7]" /> Antrean Usulan Kemitraan &amp; Sponsor (/mitra)
+                  </h2>
+                  <a href="/mitra" className="text-[#0284C7] font-semibold hover:underline">Buka Halaman /mitra</a>
+                </div>
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {partnerProposals.length === 0 ? (
+                    <p className="py-6 text-center text-slate-500">Belum ada usulan kemitraan masuk.</p>
+                  ) : (
+                    partnerProposals.map((pt) => (
+                      <div key={pt.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            {pt.trackingCode} — {pt.organizationName} ({pt.title})
+                          </p>
+                          <p className="text-slate-500">
+                            {pt.partnershipType} · Narahubung: {pt.contactName} ({pt.contactEmail})
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={pt.status === 'disetujui' ? 'emerald' : pt.status === 'ditolak' ? 'rose' : 'sky'}>{pt.status}</Badge>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingPartner({
+                                id: pt.id,
+                                trackingCode: pt.trackingCode,
+                                organizationName: pt.organizationName,
+                                status: pt.status,
+                                picName: pt.picName || user?.fullName || '',
+                                decisionNote: pt.decisionNote || '',
+                                publicMilestoneNote: pt.publicMilestoneNote || '',
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                          >
+                            Kelola Status
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </GlassCard>
+            </div>
+          )}
+
+          {cmsSubTab === 'faq' && (
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <HelpCircle className="w-4 h-4 text-[#0284C7]" /> Kandidat FAQ Publik dari Tiket Kendala ({faqCandidates.length})
+                  </h2>
+                  <p className="text-slate-500">Seluruh konten disaring otomatis dari PII sebelum ditampilkan di Pusat Bantuan (/bantuan).</p>
+                </div>
+              </div>
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {faqCandidates.length === 0 ? (
+                  <p className="py-6 text-center text-slate-500">Belum ada kandidat FAQ yang dipromosikan dari tiket kendala.</p>
+                ) : (
+                  faqCandidates.map((fq: any) => (
+                    <div key={fq.id} className="py-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900 dark:text-white">{fq.question}</p>
+                        <Badge tone={fq.status === 'disetujui' ? 'emerald' : 'amber'}>{fq.status}</Badge>
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300">{fq.answer}</p>
+                      <p className="text-[11px] text-slate-500">
+                        Kategori: {fq.category} · Pembersihan PII: {fq.pii_scrubbed ? 'Ya (Redacted)' : 'Belum'}
+                      </p>
+                    </div>
+                  ))
+                )}
               </div>
             </GlassCard>
           )}
         </div>
       )}
-
-      <Modal open={articleModalOpen} onClose={() => setArticleModalOpen(false)} title={editingArticleId ? 'Ubah Artikel Pusat Bantuan' : 'Tambah Artikel Pusat Bantuan'}>
-        <form onSubmit={handleSaveArticle} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Judul Artikel *</label>
-            <input
-              required
-              value={articleForm.title}
-              onChange={(e) => setArticleForm({ ...articleForm, title: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Kategori</label>
-              <input
-                required
-                value={articleForm.category}
-                onChange={(e) => setArticleForm({ ...articleForm, category: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Sasaran Peran</label>
-              <select
-                value={articleForm.roleTarget}
-                onChange={(e) => setArticleForm({ ...articleForm, roleTarget: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="umum">Umum & Publik</option>
-                <option value="duta">Duta</option>
-                <option value="koordinator_wilayah">Koordinator Wilayah</option>
-                <option value="pengurus_nasional">Pengurus Nasional</option>
-                <option value="alumni">Alumni</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Urutan Tampil</label>
-              <input
-                type="number"
-                value={articleForm.sortOrder}
-                onChange={(e) => setArticleForm({ ...articleForm, sortOrder: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Ringkasan Singkat</label>
-            <input
-              value={articleForm.summary}
-              onChange={(e) => setArticleForm({ ...articleForm, summary: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Isi Panduan *</label>
-            <textarea
-              rows={5}
-              required
-              value={articleForm.content}
-              onChange={(e) => setArticleForm({ ...articleForm, content: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={articleForm.isPublished}
-              onChange={(e) => setArticleForm({ ...articleForm, isPublished: e.target.checked })}
-            />
-            <span>Publikasikan pada halaman Pusat Bantuan (/bantuan)</span>
-          </label>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
-              Simpan Artikel
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={createUserOpen} onClose={() => setCreateUserOpen(false)} title="Buat Akun Pengguna Langsung (Super Admin)">
-        <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Mode Pembuatan &amp; Penautan Personel</label>
-            <select
-              value={userForm.linkMode}
-              onChange={(e) =>
-                setUserForm({
-                  ...userForm,
-                  linkMode: e.target.value as 'create_both' | 'link_existing' | 'operational_only',
-                })
-              }
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              <option value="create_both">Buat Akun + Profil Personel Baru Sekaligus</option>
-              <option value="link_existing">Tautkan ke Data Personel yang Sudah Ada</option>
-              <option value="operational_only">Akun Operasional Saja (Tanpa Data Personel)</option>
-            </select>
-          </div>
-
-          {userForm.linkMode === 'link_existing' && (
-            <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3">
-              <div>
-                <label className="block font-semibold mb-1">Pilih Personel *</label>
-                <select
-                  required
-                  value={userForm.personnelId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
-                    const match = personnelList.find((p) => p.id === pid);
-                    setUserForm({
-                      ...userForm,
-                      personnelId: pid,
-                      fullName: match?.fullName || userForm.fullName,
-                      provinceCode: match?.provinceCode || userForm.provinceCode,
-                    });
-                  }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                >
-                  <option value="">Pilih personel...</option>
-                  {personnelList.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.memberNumber ? `${p.memberNumber} — ` : ''}{p.fullName} ({p.provinceName})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={userForm.allowMultipleAccounts}
-                  onChange={(e) => setUserForm({ ...userForm, allowMultipleAccounts: e.target.checked })}
-                />
-                <span>Izinkan multi-akun aktif untuk personel ini (tercatat di Audit Log)</span>
-              </label>
-            </div>
-          )}
-
-          <div>
-            <label className="block font-semibold mb-1">
-              Nama Lengkap {userForm.linkMode === 'link_existing' ? '(Opsional, default nama personel)' : '*'}
-            </label>
-            <input
-              required={userForm.linkMode !== 'link_existing'}
-              value={userForm.fullName}
-              onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Email *</label>
-            <input
-              type="email"
-              required
-              value={userForm.email}
-              onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Kata Sandi Awal *</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={userForm.password}
-              onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Role</label>
-              <select
-                value={userForm.role}
-                onChange={(e) => setUserForm({ ...userForm, role: e.target.value as RoleCode })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                {Object.entries(ROLE_LABELS)
-                  .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
-                  .map(([k, lbl]) => (
-                    <option key={k} value={k}>{lbl}</option>
-                  ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Provinsi</label>
-              <select
-                value={userForm.provinceCode}
-                onChange={(e) => setUserForm({ ...userForm, provinceCode: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p.code} value={p.code}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Bidang Tugas (6 Bidang Resmi Nasional)</label>
-            <select
-              value={userForm.bidang}
-              onChange={(e) => setUserForm({ ...userForm, bidang: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              <option value="Umum">Umum / Lintas Bidang</option>
-              {OFFICIAL_BIDANGS.map((b) => (
-                <option key={b.code} value={b.id}>{b.number}. {b.id}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Buat Akun</button>
-          </div>
-        </form>
-      </Modal>
 
       <ConfirmDialog
         open={Boolean(confirmToggleUser)}
@@ -3588,55 +5442,6 @@ export function SettingsPage({
         onConfirm={confirmStatusChange}
         onCancel={() => setConfirmToggleUser(null)}
       />
-
-      <Modal
-        open={Boolean(userSessionsModal)}
-        onClose={() => setUserSessionsModal(null)}
-        title={`Sesi Aktif: ${userSessionsModal?.user.full_name || ''}`}
-        subtitle={userSessionsModal?.user.email || ''}
-      >
-        {userSessionsModal && (
-          <div className="space-y-4 text-xs">
-            {userSessionsModal.sessions.length === 0 ? (
-              <p className="text-slate-500 py-4 text-center">Pengguna ini tidak memiliki sesi login aktif saat ini.</p>
-            ) : (
-              <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                {userSessionsModal.sessions.map((s) => (
-                  <div key={s.id} className="py-2.5 space-y-0.5">
-                    <p className="font-semibold text-slate-900 dark:text-white">{s.device_label}</p>
-                    <p className="font-mono text-[11px] text-slate-500 tabular-nums">
-                      IP: {s.ip_address} · Terakhir aktif: {formatTanggalIndonesia(s.last_seen_at, true)} · Kedaluwarsa: {formatTanggalIndonesia(s.expires_at, true)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setUserSessionsModal(null)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-              >
-                Tutup
-              </button>
-              {userSessionsModal.sessions.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmForceLogoutUser({
-                      id: userSessionsModal.user.id,
-                      name: userSessionsModal.user.full_name,
-                    })
-                  }
-                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold"
-                >
-                  Putus Semua Sesi
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </Modal>
 
       <ConfirmDialog
         open={Boolean(confirmForceLogoutUser)}
@@ -3689,197 +5494,6 @@ export function SettingsPage({
         onConfirm={revokeAllTrusted}
         onCancel={() => setConfirmRevokeAllTrusted(false)}
       />
-
-      <Modal
-        open={Boolean(roleTpaTarget)}
-        onClose={() => setRoleTpaTarget(null)}
-        title="Ajukan Perubahan / Elevasi Peran (Persetujuan 2 Orang)"
-      >
-        <form onSubmit={handleSubmitRoleTpa} className="space-y-4 text-xs">
-          <div className="rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
-            <p className="font-bold text-slate-900 dark:text-white">
-              {roleTpaTarget?.fullName} ({roleTpaTarget?.email})
-            </p>
-            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-              Peran saat ini: <strong>{roleTpaTarget ? ROLE_LABELS[roleTpaTarget.currentRole] : '—'}</strong>. Perubahan peran akan dieksekusi di Pusat Persetujuan setelah disahkan pimpinan kedua &amp; sesi pengguna dirotasi otomatis.
-            </p>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Target Peran Baru *</label>
-            <select
-              value={roleTpaNextRole}
-              onChange={(e) => setRoleTpaNextRole(e.target.value as RoleCode)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              {Object.entries(ROLE_LABELS)
-                .filter(([k]) => user?.role === 'super_admin' || k !== 'super_admin')
-                .map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    {lbl}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Alasan / Dasar SK Perubahan Peran (min. 8 karakter) *</label>
-            <textarea
-              rows={3}
-              required
-              minLength={8}
-              value={roleTpaReason}
-              onChange={(e) => setRoleTpaReason(e.target.value)}
-              placeholder="Contoh: Penetapan SK koordinator wilayah / rotasi amanah periode berjalan..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setRoleTpaTarget(null)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submittingRoleTpa}
-              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
-            >
-              {submittingRoleTpa ? 'Mengajukan...' : 'Ajukan ke Pimpinan Kedua'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={cmsPreviewOpen}
-        onClose={() => setCmsPreviewOpen(false)}
-        title="Pratinjau Langsung Konten Website Publik (Draf CMS)"
-        maxWidth="max-w-3xl"
-      >
-        {(() => {
-          const getSec = (k: string) => cmsContents.find((item) => item.key === k);
-          const heroHeadline = getSec('hero_headline');
-          const heroSub = getSec('hero_subtitle');
-          const servicesOverview = getSec('services_overview');
-          const accessGuide = getSec('access_guide');
-          const about = getSec('about_dpbi');
-          const footerCp = getSec('footer_copyright');
-          const seoMeta = getSec('seo_meta');
-          const faqPub = getSec('faq_public');
-          return (
-            <div className="space-y-4 text-xs">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-4 space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0284C7]">
-                  Hero Halaman Depan (/)
-                </p>
-                <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                  {heroHeadline?.title || 'Berbudaya, Bergerak, dan Berdampak Untuk Negeri.'}
-                </h3>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {heroSub?.body || '—'}
-                </p>
-                <span className="inline-block px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
-                  {heroHeadline?.body || 'Lihat Persebaran Wilayah'}
-                </span>
-              </div>
-
-              {servicesOverview && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
-                  <p className="font-bold text-slate-900 dark:text-white">{servicesOverview.title}</p>
-                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-                    {servicesOverview.body}
-                  </p>
-                </div>
-              )}
-
-              {accessGuide && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
-                  <p className="font-bold text-slate-900 dark:text-white">{accessGuide.title}</p>
-                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-                    {accessGuide.body}
-                  </p>
-                </div>
-              )}
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
-                <p className="font-bold text-slate-900 dark:text-white">{about?.title || 'Tentang DPBI'}</p>
-                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-                  {about?.body || '—'}
-                </p>
-              </div>
-
-              {faqPub && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
-                  <p className="font-bold text-slate-900 dark:text-white">{faqPub.title}</p>
-                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
-                    {faqPub.body}
-                  </p>
-                </div>
-              )}
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-white">SEO Meta Title &amp; Description</p>
-                <p className="font-mono text-[11px] text-[#0284C7]">{seoMeta?.title || '—'}</p>
-                <p className="text-slate-600 dark:text-slate-300">{seoMeta?.body || '—'}</p>
-              </div>
-
-              <div className="rounded-xl border-t border-slate-200 dark:border-slate-800 pt-3 text-[11px] text-slate-500">
-                <p className="font-semibold text-slate-800 dark:text-slate-200">
-                  {footerCp?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
-                </p>
-                <p>{footerCp?.body || 'Portal resmi administrasi dan koordinasi program.'}</p>
-              </div>
-            </div>
-          );
-        })()}
-      </Modal>
-
-      <Modal
-        open={Boolean(cmsHistoryTarget)}
-        onClose={() => setCmsHistoryTarget(null)}
-        title={`Riwayat Versi Konten — ${cmsHistoryTarget?.key || ''}`}
-        subtitle="Pulihkan revisi sebelumnya tanpa kehilangan jejak audit."
-        maxWidth="max-w-2xl"
-      >
-        {cmsHistoryLoading ? (
-          <LoadingSkeleton rows={3} />
-        ) : cmsHistoryItems.length === 0 ? (
-          <p className="text-xs text-slate-500 py-4 text-center">Belum ada riwayat perubahan tersimpan untuk bagian ini.</p>
-        ) : (
-          <div className="space-y-3 text-xs max-h-[65vh] overflow-y-auto pr-1">
-            {cmsHistoryItems.map((rev) => (
-              <div
-                key={rev.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 dark:text-white">{rev.title}</span>
-                    <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold uppercase">
-                      {rev.status}
-                    </span>
-                  </div>
-                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                    {formatTanggalIndonesia(rev.createdAt, true)} · {rev.changedBy}
-                  </span>
-                </div>
-                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-3">{rev.body}</p>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={restoringHistoryId === rev.id}
-                    onClick={() => handleRestoreCmsVersion(rev.id)}
-                    className="px-3 py-1.5 rounded-lg border border-[#0284C7] text-[#0284C7] font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30 disabled:opacity-50"
-                  >
-                    {restoringHistoryId === rev.id ? 'Memulihkan...' : 'Pulihkan Versi Ini'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Modal>
 
       <ConfirmDialog
         open={Boolean(confirmPublishCms)}

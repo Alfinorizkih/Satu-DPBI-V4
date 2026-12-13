@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, History, List, Map as MapIcon, MapPin, Plus, Printer } from 'lucide-react';
+import { ArrowLeftRight, History, List, Map as MapIcon, MapPin, Plus, Printer, ShieldAlert } from 'lucide-react';
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { IndonesiaMap } from '../components/IndonesiaMap';
 import { LocationVerifyModal } from '../components/LocationVerifyModal';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
-import { FileDropzone, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
+import { FileDropzone, GlassCard, LoadingSkeleton, PageShellHeader, StatusIndicator } from '../components/ui';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { getProvinceLogoUrl } from '../lib/provinces';
 import type { ProvinceRecord, ProvinceStatus, RegencyRecord } from '../lib/types';
@@ -21,8 +21,8 @@ interface RegionHistoryEntry {
 }
 
 export function RegionsPage({ initialId }: { initialId?: string }) {
-  const { user, can, notify } = useAuth();
-  const [tab, setTab] = useState<'peta' | 'handover' | 'lokasi' | 'riwayat'>('peta');
+  const { user, can, notify, navigate } = useAuth();
+  const [tab, setTab] = useState<'peta' | 'war_room' | 'handover' | 'lokasi' | 'riwayat'>('peta');
   const [viewMode, setViewMode] = useState<'gabungan' | 'daftar'>('gabungan');
   const [provinces, setProvinces] = useState<ProvinceRecord[]>([]);
   const [selected, setSelected] = useState<ProvinceRecord | null>(null);
@@ -35,6 +35,35 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
   const [locLogs, setLocLogs] = useState<Record<string, unknown>[]>([]);
   const [locExceptions, setLocExceptions] = useState<Record<string, unknown>[]>([]);
   const [historyList, setHistoryList] = useState<RegionHistoryEntry[]>([]);
+  const [warRoomData, setWarRoomData] = useState<{
+    briefs: {
+      id: string;
+      provinceCode: string | null;
+      provinceName: string;
+      title: string;
+      agenda: string;
+      notes: string;
+      decisionSummary: string;
+      picName: string;
+      dueDate: string | null;
+      priority: string;
+      status: string;
+      createdByName: string;
+      updatedAt: string;
+    }[];
+    overdueProposals: Record<string, unknown>[];
+    pendingLkls: Record<string, unknown>[];
+    openTickets: Record<string, unknown>[];
+  }>({ briefs: [], overdueProposals: [], pendingLkls: [], openTickets: [] });
+  const [warRoomBriefForm, setWarRoomBriefForm] = useState({
+    provinceCode: '',
+    title: '',
+    agenda: '',
+    notes: '',
+    priority: 'sedang',
+    dueDate: '',
+  });
+  const [savingBrief, setSavingBrief] = useState(false);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -68,6 +97,21 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
     }
   };
 
+  const loadWarRoom = async (provinceCode?: string) => {
+    try {
+      const qs = provinceCode ? `?provinceCode=${encodeURIComponent(provinceCode)}` : '';
+      const wr = await apiGet<typeof warRoomData>(`/api/v47/war-room${qs}`);
+      setWarRoomData({
+        briefs: wr.briefs || [],
+        overdueProposals: wr.overdueProposals || [],
+        pendingLkls: wr.pendingLkls || [],
+        openTickets: wr.openTickets || [],
+      });
+    } catch {
+      // ignore if user lacks war room view
+    }
+  };
+
   const load = async () => {
     setLoading(true);
     try {
@@ -82,6 +126,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
       setLocLogs(lRes.logs);
       setLocExceptions(lRes.exceptions);
       setHistoryList(histRes.history || []);
+      void loadWarRoom(initialId);
       if (pRes.provinces.length > 0) {
         const requested = initialId
           ? pRes.provinces.find(
@@ -200,6 +245,42 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
     }
   };
 
+  const handleCreateBrief = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingBrief) return;
+    setSavingBrief(true);
+    try {
+      await apiPost('/api/v47/war-room/briefs', {
+        provinceCode:
+          user?.role === 'koordinator_wilayah'
+            ? user.provinceCode
+            : warRoomBriefForm.provinceCode || selected?.code || null,
+        title: warRoomBriefForm.title,
+        agenda: warRoomBriefForm.agenda,
+        notes: warRoomBriefForm.notes,
+        priority: warRoomBriefForm.priority,
+        dueDate: warRoomBriefForm.dueDate || null,
+      });
+      notify('Brief koordinasi War Room diterbitkan.', 'success');
+      setWarRoomBriefForm({ provinceCode: '', title: '', agenda: '', notes: '', priority: 'sedang', dueDate: '' });
+      await loadWarRoom(selected?.code);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat brief koordinasi.', 'error');
+    } finally {
+      setSavingBrief(false);
+    }
+  };
+
+  const handleUpdateBriefStatus = async (id: string, status: string) => {
+    try {
+      await apiPatch(`/api/v47/war-room/briefs/${id}`, { status });
+      notify(`Status brief diperbarui menjadi ${status}.`, 'success');
+      await loadWarRoom(selected?.code);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui brief War Room.', 'error');
+    }
+  };
+
   const openRecapPrint = () => {
     setPrintConfig({
       template: 'rekap_tabel',
@@ -242,6 +323,170 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
     const matchStatus = !statusFilter || p.status === statusFilter;
     return matchText && matchStatus;
   });
+
+  if (addRegencyOpen) {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Wilayah 38 Provinsi', onClick: () => setAddRegencyOpen(false) },
+            { label: `Tambah Kab/Kota — ${selected?.name || ''}` },
+          ]}
+          title={`Tambah Daerah / Pemekaran — ${selected?.name || ''}`}
+          description="Daftarkan kabupaten atau kota baru berdasarkan kode wilayah resmi Kemendagri/BPS."
+          backLabel="Kembali ke Wilayah"
+          onBack={() => setAddRegencyOpen(false)}
+        />
+        <GlassCard className="p-5 sm:p-6 max-w-2xl">
+          <form onSubmit={handleAddRegency} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Kode Wilayah Kemendagri/BPS *</label>
+                <input
+                  required
+                  placeholder="Misal: 32.79"
+                  value={regForm.code}
+                  onChange={(e) => setRegForm({ ...regForm, code: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Jenis Administratif</label>
+                <select
+                  value={regForm.kind}
+                  onChange={(e) => setRegForm({ ...regForm, kind: e.target.value as 'kabupaten' | 'kota' })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="kabupaten">Kabupaten</option>
+                  <option value="kota">Kota</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Nama Kabupaten / Kota *</label>
+              <input
+                required
+                placeholder="Misal: Kabupaten Pangandaran"
+                value={regForm.name}
+                onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Status Awal</label>
+                <select
+                  value={regForm.status}
+                  onChange={(e) => setRegForm({ ...regForm, status: e.target.value as ProvinceStatus })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="aktif">Aktif</option>
+                  <option value="dalam_pengembangan">Dalam Pengembangan</option>
+                  <option value="dalam_pembinaan">Dalam Pembinaan</option>
+                  <option value="belum_terbentuk">Belum Terbentuk</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Koordinator Daerah (Opsional)</label>
+                <input
+                  value={regForm.coordinatorName}
+                  onChange={(e) => setRegForm({ ...regForm, coordinatorName: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Catatan Pemekaran / Pembinaan</label>
+              <input
+                value={regForm.coachingNote}
+                onChange={(e) => setRegForm({ ...regForm, coachingNote: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
+                Simpan Daerah Baru
+              </button>
+              <button type="button" onClick={() => setAddRegencyOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold">
+                Batal
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (handoverOpen) {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Wilayah 38 Provinsi', onClick: () => setHandoverOpen(false) },
+            { label: 'Ajukan Serah Terima Koordinator' },
+          ]}
+          title="Ajukan Serah Terima Koordinator Wilayah"
+          description="Menyiapkan paket pengalihan tugas aktif, proposal terbuka, dan berita acara alih kewenangan."
+          backLabel="Kembali ke Wilayah"
+          onBack={() => setHandoverOpen(false)}
+        />
+        <GlassCard className="p-5 sm:p-6 max-w-2xl">
+          <form onSubmit={handleCreateHandover} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Provinsi</label>
+              <select
+                value={hForm.provinceCode}
+                onChange={(e) => setHForm({ ...hForm, provinceCode: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                {provinces.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Koordinator Lama</label>
+              <input
+                required
+                value={hForm.outgoingCoordinatorName}
+                onChange={(e) => setHForm({ ...hForm, outgoingCoordinatorName: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Calon Koordinator Pengganti</label>
+              <input
+                required
+                value={hForm.incomingCoordinatorName}
+                onChange={(e) => setHForm({ ...hForm, incomingCoordinatorName: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Catatan Aset &amp; Dokumen Serah Terima</label>
+              <textarea
+                rows={3}
+                required
+                value={hForm.notes}
+                onChange={(e) => setHForm({ ...hForm, notes: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
+                Ajukan Berita Acara
+              </button>
+              <button type="button" onClick={() => setHandoverOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold">
+                Batal
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -318,6 +563,18 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
             }`}
           >
             <History className="w-3.5 h-3.5" /> Riwayat Wilayah ({historyList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('war_room');
+              void loadWarRoom(selected?.code);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
+              tab === 'war_room' ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" /> War Room Koordinasi ({warRoomData.briefs.length})
           </button>
         </div>
 
@@ -846,6 +1103,183 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
         </GlassCard>
       )}
 
+      {tab === 'war_room' && (
+        <div className="space-y-6 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <GlassCard className="p-4 space-y-2">
+              <p className="font-bold text-rose-700 dark:text-rose-300">Proposal Terlambat SLA ({warRoomData.overdueProposals.length})</p>
+              {warRoomData.overdueProposals.length === 0 ? (
+                <p className="text-slate-500">Tidak ada antrean proposal yang melewati batas SLA.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {warRoomData.overdueProposals.slice(0, 5).map((p) => (
+                    <li key={String(p.id)} className="flex items-center justify-between gap-2">
+                      <button type="button" onClick={() => navigate(`/proposal/${String(p.id)}`)} className="text-left hover:underline font-medium truncate">
+                        {String(p.reference_number)} · {String(p.title)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </GlassCard>
+
+            <GlassCard className="p-4 space-y-2">
+              <p className="font-bold text-amber-700 dark:text-amber-300">LKL Menunggu Pemeriksaan ({warRoomData.pendingLkls.length})</p>
+              {warRoomData.pendingLkls.length === 0 ? (
+                <p className="text-slate-500">Semua laporan kegiatan telah diverifikasi.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {warRoomData.pendingLkls.slice(0, 5).map((l) => (
+                    <li key={String(l.id)}>
+                      <button type="button" onClick={() => navigate(`/laporan-kegiatan/${String(l.id)}`)} className="text-left hover:underline font-medium truncate w-full">
+                        {String(l.reference_number)} · {String(l.activity_name)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </GlassCard>
+
+            <GlassCard className="p-4 space-y-2">
+              <p className="font-bold text-[#0284C7]">Tiket Kendala Terbuka ({warRoomData.openTickets.length})</p>
+              {warRoomData.openTickets.length === 0 ? (
+                <p className="text-slate-500">Tidak ada tiket kendala terbuka saat ini.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {warRoomData.openTickets.slice(0, 5).map((t) => (
+                    <li key={String(t.id)}>
+                      <button type="button" onClick={() => navigate(`/kendala/${String(t.id)}`)} className="text-left hover:underline font-medium truncate w-full">
+                        {String(t.reference_code)} · {String(t.title)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </GlassCard>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <GlassCard className="lg:col-span-5 p-5 space-y-3">
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                Buat Arahan &amp; Brief Koordinasi War Room
+              </h2>
+              <form onSubmit={handleCreateBrief} className="space-y-3">
+                {user?.role !== 'koordinator_wilayah' && (
+                  <div>
+                    <label className="block font-semibold mb-1">Cakupan Provinsi</label>
+                    <select
+                      value={warRoomBriefForm.provinceCode}
+                      onChange={(e) => setWarRoomBriefForm({ ...warRoomBriefForm, provinceCode: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      <option value="">Nasional (Semua Wilayah)</option>
+                      {provinces.map((p) => (
+                        <option key={p.code} value={p.code}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block font-semibold mb-1">Judul Brief *</label>
+                  <input
+                    required
+                    value={warRoomBriefForm.title}
+                    onChange={(e) => setWarRoomBriefForm({ ...warRoomBriefForm, title: e.target.value })}
+                    placeholder="Contoh: Percepatan Verifikasi LKL Triwulan III"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Agenda &amp; Sasaran Tindak Lanjut *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={warRoomBriefForm.agenda}
+                    onChange={(e) => setWarRoomBriefForm({ ...warRoomBriefForm, agenda: e.target.value })}
+                    placeholder="Uraikan pokok bahasan rapat koordinasi..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Prioritas</label>
+                    <select
+                      value={warRoomBriefForm.priority}
+                      onChange={(e) => setWarRoomBriefForm({ ...warRoomBriefForm, priority: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      <option value="rendah">Rendah</option>
+                      <option value="sedang">Sedang</option>
+                      <option value="tinggi">Tinggi</option>
+                      <option value="kritis">Kritis</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Batas Waktu</label>
+                    <input
+                      type="date"
+                      value={warRoomBriefForm.dueDate}
+                      onChange={(e) => setWarRoomBriefForm({ ...warRoomBriefForm, dueDate: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingBrief}
+                  className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-60"
+                >
+                  {savingBrief ? 'Menyimpan...' : 'Terbitkan Brief War Room'}
+                </button>
+              </form>
+            </GlassCard>
+
+            <GlassCard className="lg:col-span-7 p-5 space-y-3">
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                Daftar Brief &amp; Keputusan Koordinasi ({warRoomData.briefs.length})
+              </h2>
+              {warRoomData.briefs.length === 0 ? (
+                <p className="text-slate-500 py-4">Belum ada brief koordinasi War Room.</p>
+              ) : (
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {warRoomData.briefs.map((b) => (
+                    <div key={b.id} className="py-3 space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{b.title}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {b.provinceName} · Prioritas {b.priority} · PIC {b.picName} {b.dueDate ? `· Batas ${formatTanggalIndonesia(b.dueDate)}` : ''}
+                          </p>
+                        </div>
+                        <StatusIndicator status={b.status} />
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300">{b.agenda}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['terbuka', 'ditindaklanjuti', 'selesai'] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            disabled={b.status === st}
+                            onClick={() => void handleUpdateBriefStatus(b.id, st)}
+                            className={`px-2.5 py-1 rounded-lg border font-semibold ${
+                              b.status === st
+                                ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                                : 'border-slate-200 dark:border-slate-700 hover:border-[#0284C7]'
+                            }`}
+                          >
+                            {st.replace(/_/g, ' ')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        </div>
+      )}
+
       <LocationVerifyModal
         open={locModalOpen}
         onClose={() => setLocModalOpen(false)}
@@ -857,133 +1291,6 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
           load();
         }}
       />
-
-      {/* Tambah Daerah / Pemekaran Modal */}
-      <Modal
-        open={addRegencyOpen}
-        onClose={() => setAddRegencyOpen(false)}
-        title={`Tambah Daerah / Pemekaran — ${selected?.name || ''}`}
-      >
-        <form onSubmit={handleAddRegency} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Kode Wilayah Kemendagri/BPS *</label>
-              <input
-                required
-                placeholder="Misal: 32.79"
-                value={regForm.code}
-                onChange={(e) => setRegForm({ ...regForm, code: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Jenis Administratif</label>
-              <select
-                value={regForm.kind}
-                onChange={(e) => setRegForm({ ...regForm, kind: e.target.value as 'kabupaten' | 'kota' })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="kabupaten">Kabupaten</option>
-                <option value="kota">Kota</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Nama Kabupaten / Kota *</label>
-            <input
-              required
-              placeholder="Misal: Kabupaten Pangandaran"
-              value={regForm.name}
-              onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Status Awal</label>
-              <select
-                value={regForm.status}
-                onChange={(e) => setRegForm({ ...regForm, status: e.target.value as ProvinceStatus })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="aktif">Aktif</option>
-                <option value="dalam_pengembangan">Dalam Pengembangan</option>
-                <option value="dalam_pembinaan">Dalam Pembinaan</option>
-                <option value="belum_terbentuk">Belum Terbentuk</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Koordinator Daerah (Opsional)</label>
-              <input
-                value={regForm.coordinatorName}
-                onChange={(e) => setRegForm({ ...regForm, coordinatorName: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Catatan Pemekaran / Pembinaan</label>
-            <input
-              value={regForm.coachingNote}
-              onChange={(e) => setRegForm({ ...regForm, coachingNote: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
-            Simpan Daerah Baru
-          </button>
-        </form>
-      </Modal>
-
-      <Modal open={handoverOpen} onClose={() => setHandoverOpen(false)} title="Ajukan Serah Terima Koordinator Wilayah">
-        <form onSubmit={handleCreateHandover} className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Provinsi</label>
-            <select
-              value={hForm.provinceCode}
-              onChange={(e) => setHForm({ ...hForm, provinceCode: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
-              {provinces.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Koordinator Lama</label>
-            <input
-              required
-              value={hForm.outgoingCoordinatorName}
-              onChange={(e) => setHForm({ ...hForm, outgoingCoordinatorName: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Calon Koordinator Pengganti</label>
-            <input
-              required
-              value={hForm.incomingCoordinatorName}
-              onChange={(e) => setHForm({ ...hForm, incomingCoordinatorName: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Catatan Aset &amp; Dokumen Serah Terima</label>
-            <textarea
-              rows={3}
-              required
-              value={hForm.notes}
-              onChange={(e) => setHForm({ ...hForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-sm font-semibold">
-            Ajukan Berita Acara
-          </button>
-        </form>
-      </Modal>
 
       <A4PrintModal open={Boolean(printConfig)} config={printConfig} onClose={() => setPrintConfig(null)} />
     </div>

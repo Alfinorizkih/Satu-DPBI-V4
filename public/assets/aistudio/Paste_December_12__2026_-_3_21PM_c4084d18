@@ -1,0 +1,1705 @@
+# MASTER PROMPT — SATU DPBI v4.7.0
+## Comprehensive System Enhancement, Operational Intelligence, UI Refinement & Governance
+
+**Proyek:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
+**Versi production saat ini:** v4.6.0  
+**Target pengembangan:** v4.7.0  
+**Repository:** https://github.com/Alfinorizkih/Satu-DPBI-V4.git  
+**Website production:** https://satu.dutapelajarberbudaya.web.id
+
+---
+
+# A. KONTEKS DAN ARAH PENGEMBANGAN
+
+SATU DPBI sudah berjalan di lingkungan production dengan versi 4.6.0.
+
+Saya ingin melanjutkan pengembangan menjadi versi 4.7.0 melalui penyempurnaan menyeluruh terhadap UI/UX, navigasi, pengelolaan Super Admin, sistem verifikasi, dokumen resmi, operasional wilayah, analitik organisasi, notifikasi, keamanan, dan website publik.
+
+**Ini bukan proyek untuk mengganti aplikasi dari awal.**
+
+Jangan mengganti identitas, arsitektur, atau alur bisnis yang masih berfungsi hanya karena ingin membuat tampilan baru.
+
+Lakukan penyempurnaan terhadap implementasi yang sudah ada.
+
+Prinsip utama:
+
+- Easy to Understand.
+- Easy to Navigate.
+- Difficult to Misuse.
+- Easy to Recover.
+- Mobile First.
+- Accessible by Default.
+- Secure by Design.
+- Operationally Reliable.
+- Maintainable and Scalable.
+
+Saya mengharapkan implementasi nyata pada frontend, backend, database apabila dibutuhkan, API, sistem navigasi, dan proses bisnis.
+
+Jangan berhenti pada mockup, dummy data, tombol dekoratif, atau rekomendasi.
+
+Setiap fitur harus benar-benar terhubung dengan backend dan memiliki pengujian yang sesuai.
+
+## B. ATURAN WAJIB SEBELUM IMPLEMENTASI
+
+Sebelum mengubah kode:
+
+1. Audit repository terbaru pada branch `main`.
+2. Pastikan baseline aplikasi adalah pengembangan setelah v4.6.0.
+3. Periksa commit terbaru dan sumber kebenaran versi aplikasi.
+4. Audit struktur frontend, backend, database SQLite, API, autentikasi, session, dan penyimpanan.
+5. Petakan seluruh route dan halaman.
+6. Inventarisasi seluruh modal, popup, drawer, dropdown, dialog, dan komponen interaktif.
+7. Audit role serta middleware otorisasi.
+8. Audit seluruh fitur yang sudah tersedia agar tidak dibuat ulang secara redundan.
+9. Periksa migrasi database yang sudah berjalan.
+10. Identifikasi dependensi dan risiko kompatibilitas.
+
+**Jangan menganggap dokumentasi sama dengan implementasi aktual.** Periksa kode dan perilaku runtime.
+
+### Ketentuan pengembangan
+
+- Pertahankan fitur lama yang masih berfungsi.
+- Jangan menghilangkan data produksi.
+- Jangan merusak kompatibilitas database.
+- Jangan menurunkan versi dependency.
+- Jangan mengubah konfigurasi production tanpa prosedur yang disetujui.
+- Jangan menggunakan database production untuk pengujian.
+- Jangan membuat fitur yang hanya bekerja dengan mock data.
+- Jangan mengarang hasil pengujian.
+- Jangan mengklaim integrasi eksternal berhasil jika belum diuji.
+- Jangan menonaktifkan keamanan untuk mempermudah implementasi.
+
+Gunakan branch pengembangan khusus, misalnya `development/v4.7.0`, berdasarkan `main` terbaru.
+
+**DILARANG melakukan deployment langsung ke production.** Semua perubahan harus diuji, ditinjau, dan disiapkan untuk deployment terpisah.
+
+---
+
+# C. KONVERSI MODAL DAN POPUP MENJADI HALAMAN
+
+Ini adalah prioritas utama.
+
+Saya ingin seluruh aplikasi diperiksa. Elemen yang sebelumnya menggunakan modal atau popup sebagai tempat utama untuk menjalankan aktivitas harus diubah menjadi halaman tersendiri.
+
+Saya tidak ingin pengguna terus-menerus berhadapan dengan modal bertumpuk yang mengganggu navigasi.
+
+### 1. Konversi menyeluruh
+
+Audit semua modul dan konversikan interaksi berikut menjadi halaman tersendiri:
+
+- Tambah data.
+- Edit data.
+- Detail data.
+- Formulir administrasi.
+- Formulir pengajuan.
+- Pengaturan kompleks.
+- Pengelolaan akun.
+- Pengelolaan personel.
+- Editor dokumen.
+- Editor template.
+- Pengelolaan kop surat.
+- Detail tiket.
+- Chat Room.
+- Pengelolaan pengumuman.
+- Pengelolaan berita.
+- Pengelolaan program.
+- Pengelolaan proposal.
+- Proses persetujuan.
+- Riwayat perubahan.
+- Pengelolaan konfigurasi sistem.
+- Seluruh proses yang membutuhkan banyak input atau tahapan.
+
+### 2. Ketentuan halaman
+
+Setiap aktivitas memiliki route yang jelas.
+
+Contoh pola:
+
+- `/modul`
+- `/modul/tambah`
+- `/modul/:id`
+- `/modul/:id/edit`
+- `/modul/pengaturan`
+- `/modul/:id/riwayat`
+
+Pola URL final harus mengikuti struktur routing aktual aplikasi.
+
+Setiap halaman wajib mendukung:
+
+- Refresh tanpa kehilangan identitas halaman.
+- Direct URL access.
+- Browser back dan forward.
+- Validasi hak akses.
+- Loading state.
+- Empty state.
+- Error state.
+- Success feedback.
+- Draft dan pemulihan formulir bila relevan.
+- Konfirmasi saat meninggalkan halaman yang memiliki perubahan belum disimpan.
+- Responsivitas mobile dan desktop.
+
+### 3. Desain halaman
+
+Gunakan tampilan institusional modern yang konsisten dengan SATU DPBI.
+
+Sediakan:
+
+- Breadcrumb.
+- Judul dan deskripsi.
+- Tombol kembali.
+- Toolbar tindakan.
+- Area konten yang terstruktur.
+- Form section yang jelas.
+- Footer tindakan jika formulir panjang.
+- Indikator perubahan belum disimpan.
+
+Modal tidak lagi menjadi wadah utama untuk aktivitas CRUD dan proses administrasi.
+
+Toast, tooltip, dropdown sederhana, dan feedback ringan boleh tetap digunakan. Dialog konfirmasi yang masih dibutuhkan sebaiknya diganti dengan konfirmasi inline atau halaman konfirmasi yang sesuai.
+
+Pastikan tidak ada overlay yang mengunci layar atau membuat pengguna terjebak.
+
+---
+
+# D. PEMISAHAN HALAMAN PUSAT VERIFIKASI
+
+Saya ingin pengalaman Pusat Verifikasi `/verify` diperbaiki.
+
+Halaman pencarian verifikasi harus dipisahkan sepenuhnya dari halaman hasil.
+
+Jangan menggunakan satu halaman yang hanya mengganti tampilan berdasarkan status valid atau tidak valid.
+
+### 1. Halaman utama
+
+`/verify`
+
+Berisi:
+
+- Informasi Pusat Verifikasi.
+- Formulir pencarian.
+- Input nomor dokumen atau token sesuai mekanisme yang berlaku.
+- Petunjuk verifikasi.
+- Informasi keamanan dokumen.
+- Link bantuan.
+- Desain yang ringan dan profesional.
+
+### 2. Halaman dokumen valid
+
+`/verify/valid/:id`
+
+Harus menjadi halaman tersendiri dengan route dan komponen halaman khusus.
+
+Konten:
+
+- Status dokumen valid.
+- Identitas dokumen yang aman untuk dipublikasikan.
+- Nomor dokumen.
+- Jenis dokumen.
+- Tanggal penerbitan.
+- Instansi atau unit penerbit.
+- Identitas penandatangan yang memang boleh dipublikasikan.
+- QR verifikasi.
+- Informasi integritas dokumen.
+- Status pengesahan.
+- Waktu pemeriksaan terakhir.
+- Informasi bahwa status valid hanya berlaku pada saat pemeriksaan dilakukan.
+
+Jangan tampilkan PII yang tidak diperlukan.
+
+### 3. Halaman dokumen tidak valid
+
+`/verify/invalid/:id`
+
+Buat halaman khusus untuk status:
+
+- Tidak ditemukan.
+- Token tidak cocok.
+- Dokumen tidak valid.
+- Dokumen dicabut.
+- Dokumen kedaluwarsa jika kebijakan mendukungnya.
+
+Setiap status harus mempunyai pesan yang jelas dan tidak membocorkan informasi internal.
+
+### 4. Keamanan verifikasi
+
+Pertahankan atau perkuat:
+
+- Token verifikasi yang unik.
+- Nomor dokumen yang unik.
+- Integritas SHA-256.
+- Pemeriksaan status pencabutan.
+- Validasi backend.
+- Rate limiting.
+- Perlindungan enumerasi token.
+- QR verifikasi yang menuju halaman resmi.
+- Respons HTTP yang tepat.
+- Header `Cache-Control: no-store, no-cache, private`.
+
+Periksa seluruh endpoint `/api/public/verify*` dan halaman hasil verifikasi.
+
+Status pencabutan harus segera tercermin dalam hasil pemeriksaan berikutnya.
+
+Jangan menggunakan cache publik untuk status validitas dokumen.
+
+Pastikan semua route dapat diakses langsung, di-refresh, dan tidak bergantung pada navigasi dari halaman utama.
+
+---
+
+# E. WATERMARK DAN IDENTITAS DOKUMEN RESMI
+
+Perbaiki implementasi watermark pada seluruh generator dokumen.
+
+Saya menginginkan watermark yang benar-benar menggunakan identitas visual organisasi.
+
+Gunakan salah satu sumber berikut:
+
+**Pilihan 1 — Logo organisasi**
+
+Gunakan logo DPBI yang tersedia di dalam repository, dengan pemeriksaan proporsi dan kualitas.
+
+**Pilihan 2 — Watermark pattern**
+
+Gunakan aset:
+
+`public/assets/optimized/watermark-pattern.png`
+
+Jangan membuat logo atau pattern pengganti secara sembarangan.
+
+### Ketentuan implementasi
+
+- Periksa terlebih dahulu keberadaan aset.
+- Pastikan aset dapat diakses oleh generator dokumen.
+- Pertahankan rasio gambar.
+- Terapkan opasitas rendah.
+- Jangan membuat watermark mengganggu isi.
+- Jangan merusak header atau footer.
+- Pastikan hasil ekspor PDF dan DOCX konsisten.
+- Periksa hasil melalui preview dan dokumen hasil ekspor.
+
+Sediakan konfigurasi watermark:
+
+- Aktif/nonaktif.
+- Pilihan logo atau pattern.
+- Opasitas.
+- Ukuran.
+- Posisi.
+- Rotasi jika diperlukan.
+- Jarak antarpattern.
+- Pengaturan per template.
+
+Watermark dapat berbeda berdasarkan jenis dokumen atau unit organisasi.
+
+Super Admin dapat mengelola konfigurasi watermark global. Pengelola wilayah hanya dapat mengatur template yang memang menjadi kewenangannya.
+
+---
+
+# F. SISTEM SUPER ADMIN — OTORITAS PENGELOLAAN TERTINGGI
+
+Saya menginginkan pemisahan yang benar-benar jelas antara Super Admin dan role pengguna lainnya.
+
+**Super Admin merupakan otoritas tertinggi dalam aplikasi dan seluruh pengelolaan sistem berada di bawah kendalinya.**
+
+Super Admin tidak boleh diperlakukan seperti Admin biasa.
+
+### 1. Hak Super Admin
+
+Super Admin dapat melakukan seluruh tindakan administratif yang tersedia, meliputi:
+
+- Membuat akun.
+- Mengubah akun.
+- Menonaktifkan akun.
+- Mengaktifkan akun.
+- Menghapus atau mengarsipkan akun sesuai kebijakan retensi.
+- Mengelola seluruh role.
+- Mengelola seluruh permission.
+- Mengubah penugasan.
+- Mengelola personel.
+- Mengelola wilayah.
+- Mengelola kepengurusan.
+- Mengelola semua proposal.
+- Mengelola LKL.
+- Mengelola seluruh dokumen.
+- Mengelola tanda tangan internal.
+- Menerbitkan dokumen.
+- Mencabut dokumen.
+- Mengelola tiket.
+- Mengelola PIC.
+- Mengubah status tiket.
+- Mengelola notifikasi.
+- Mengelola template email.
+- Mengelola SMTP.
+- Mengelola CMS.
+- Mengelola banner.
+- Mengelola pengumuman.
+- Mengelola berita.
+- Mengelola program.
+- Mengelola pengaturan sistem.
+- Mengelola maintenance mode.
+- Mengelola backup dan pemulihan.
+- Mengakses seluruh laporan dan audit log sesuai kebijakan keamanan.
+
+Tidak boleh ada ketergantungan terhadap persetujuan Admin lain untuk tindakan Super Admin.
+
+### 2. Super Admin tidak membutuhkan Two-Person Approval
+
+Saya menginginkan aturan khusus:
+
+- Tindakan Super Admin tidak membutuhkan persetujuan kedua.
+- Super Admin dapat mengesahkan tindakan administratif secara langsung.
+- Super Admin dapat mengelola workflow dan hasil persetujuan.
+- Super Admin dapat mengambil alih penanganan jika proses administratif terhambat.
+- Super Admin dapat mengubah konfigurasi yang sebelumnya memerlukan persetujuan role lain.
+
+Two-Person Approval tetap berlaku untuk role non-Super Admin apabila memang disyaratkan oleh workflow.
+
+**Jangan menjadikan Two-Person Approval sebagai penghalang bagi Super Admin.**
+
+### 3. Batas keamanan yang tetap wajib dipertahankan
+
+Kewenangan penuh bukan berarti menghilangkan perlindungan keamanan.
+
+Setiap tindakan Super Admin tetap wajib mematuhi:
+
+- Autentikasi yang sah.
+- Pemeriksaan session.
+- Validasi backend.
+- Perlindungan CSRF sesuai arsitektur.
+- Validasi input.
+- Transaksi database yang aman.
+- Audit log.
+- Pencegahan tindakan ganda.
+- Rate limiting yang sesuai.
+- Konfirmasi tindakan destruktif.
+- Backup sebelum operasi yang berisiko tinggi.
+- Re-authentication untuk tindakan kritis bila diperlukan.
+
+Tindakan kritis harus mencatat alasan atau justifikasi.
+
+Super Admin boleh langsung menjalankan tindakan tanpa approver kedua, tetapi jejak tindakannya tidak boleh dihilangkan.
+
+### 4. Perlindungan akun Super Admin
+
+- Akun Super Admin tidak dapat dimodifikasi atau diturunkan oleh role lain.
+- Tidak boleh terjadi privilege escalation.
+- Jangan sampai mekanisme massal menghapus atau menurunkan seluruh akun Super Admin.
+- Jangan sampai perubahan permission menghilangkan akses pemulihan.
+- Perubahan terhadap akun Super Admin harus melalui kontrol khusus yang aman.
+
+Semua aturan harus diperiksa pada backend, bukan hanya frontend.
+
+---
+
+# G. DASHBOARD OPERASIONAL BERBASIS TINDAKAN
+
+Ubah dashboard agar tidak hanya menjadi kumpulan widget dan angka statistik.
+
+Dashboard harus menjadi pusat kendali pekerjaan organisasi.
+
+### Prioritas hari ini
+
+Tampilkan:
+
+- Proposal menunggu tindakan.
+- Laporan yang terlambat.
+- Tiket yang mendekati SLA.
+- Verifikasi personel.
+- Kepengurusan yang akan kedaluwarsa.
+- Pengajuan yang membutuhkan revisi.
+- Dokumen yang belum lengkap.
+- Kegiatan yang akan datang.
+- Tugas yang belum diselesaikan.
+
+Setiap kartu harus langsung membuka halaman tugas yang relevan.
+
+Jangan menampilkan angka palsu atau data placeholder.
+
+Gunakan data aktual dari backend dan sesuaikan isi dashboard berdasarkan role dan ruang lingkup akses pengguna.
+
+### Halaman ringkasan
+
+Prioritaskan:
+
+1. Sapaan dan konteks pengguna.
+2. Daftar tugas prioritas.
+3. Aktivitas terbaru.
+4. Tenggat terdekat.
+5. Ringkasan kondisi wilayah atau organisasi.
+6. Akses cepat ke fungsi utama.
+
+Super Admin memiliki dashboard operasional global, sementara Korwil, Sekretariat, dan Duta mendapatkan dashboard sesuai kewenangan masing-masing.
+
+---
+
+# H. WORKFLOW LKL LAPANGAN DAN MODE OFFLINE
+
+Tingkatkan workflow Laporan Kegiatan Lapangan agar nyaman digunakan melalui HP.
+
+### Fitur
+
+- Formulir kegiatan bertahap.
+- Checklist kegiatan.
+- Pengisian draft.
+- Autosave.
+- Kompresi foto otomatis.
+- Pratinjau bukti foto.
+- Validasi metadata lokasi ketika sinyal tersedia.
+- Simpan draft secara offline.
+- Sinkronisasi ketika koneksi kembali.
+- Indikator status sinkronisasi.
+- Penanganan konflik perubahan.
+- Riwayat pengiriman.
+
+### Status workflow
+
+Gunakan status yang konsisten:
+
+`Draf → Diajukan → Ditinjau → Revisi → Disetujui / Ditolak`
+
+Status tambahan seperti dibatalkan atau diarsipkan dapat digunakan jika memang dibutuhkan oleh proses bisnis.
+
+Jangan mengizinkan data offline mengubah status persetujuan secara otomatis.
+
+### Ketentuan lokasi dan privasi
+
+- Minta izin lokasi secara jelas.
+- Jangan mengambil lokasi tanpa persetujuan pengguna.
+- Jangan menyimpan lokasi berlebihan.
+- Lokasi yang tidak tersedia tidak boleh menghasilkan koordinat palsu.
+- Informasi lokasi sensitif tidak boleh ditampilkan pada dashboard publik.
+
+---
+
+# I. WAR ROOM KOORDINASI WILAYAH
+
+Kembangkan fitur koordinasi wilayah menjadi War Room yang terintegrasi dengan data operasional.
+
+### 1. Peta wilayah
+
+Peta provinsi dapat menampilkan agregat:
+
+- Realisasi kegiatan.
+- Laporan yang terlambat.
+- Tiket aktif.
+- Proposal tertunda.
+- Program berjalan.
+- Tingkat penyelesaian tugas.
+- Kondisi operasional wilayah.
+
+Gunakan warna dan simbol yang memiliki arti jelas.
+
+Peta tidak boleh menampilkan informasi pribadi pelajar atau lokasi sensitif.
+
+### 2. Koordinasi
+
+Koordinator yang berwenang dapat membuat:
+
+- Rapat singkat.
+- Agenda.
+- Catatan koordinasi.
+- Keputusan.
+- Penanggung jawab.
+- Tenggat tindak lanjut.
+- Status penyelesaian.
+
+Setiap keputusan harus tersimpan dan dapat ditelusuri.
+
+### 3. Integrasi
+
+Data War Room harus terhubung dengan:
+
+- Proposal.
+- LKL.
+- Tiket.
+- Program.
+- Kepengurusan.
+- Agenda.
+- Sistem notifikasi.
+- Laporan wilayah.
+
+Jangan membuat peta sebagai elemen dekorasi yang tidak dapat digunakan.
+
+---
+
+# J. MANAJEMEN DOKUMEN LEBIH CERDAS
+
+Perkuat Pusat Dokumen dan seluruh workflow administrasi.
+
+### Fitur wajib
+
+- Perbandingan versi dokumen.
+- Riwayat perubahan.
+- Checklist kelengkapan.
+- Template bersama.
+- Koreksi massal dengan pratinjau.
+- Pengelolaan dokumen sensitif.
+- Riwayat persetujuan visual.
+- Versi aktif.
+- Arsip.
+- Pencabutan.
+- Pemulihan sesuai kebijakan.
+- Ekspor PDF dan DOCX.
+- Pencarian dokumen.
+- Filter status, tanggal, wilayah, dan jenis.
+
+### Siklus status
+
+Terapkan siklus:
+
+`Draf → Ditinjau → Disetujui → Diterbitkan → Dicabut`
+
+Tidak semua dokumen wajib melewati seluruh tahapan. Sesuaikan dengan kebijakan dan jenis dokumen.
+
+### Dokumen resmi
+
+Pertahankan pengembangan:
+
+- Generator berita acara.
+- Editor kop surat.
+- Import kop surat dari DOCX.
+- Template surat resmi.
+- Pengaturan watermark.
+- Preview A4.
+- Versioning template.
+- Pengelolaan tanda tangan.
+- Riwayat penerbitan.
+
+Jangan menciptakan dasar hukum, nomor surat, atau tanda tangan yang tidak memiliki sumber resmi.
+
+---
+
+# K. ANALITIK DAMPAK ORGANISASI
+
+Bangun dashboard dampak organisasi yang dapat digunakan untuk pengambilan keputusan dan publikasi data agregat.
+
+### Metrik
+
+- Jumlah kegiatan.
+- Jumlah peserta.
+- Jumlah wilayah aktif.
+- Jumlah mitra.
+- Jumlah program.
+- Rekap anggaran sesuai sumber data yang sah.
+- Jumlah produk budaya.
+- Jumlah jam relawan jika tersedia.
+- Capaian program.
+- Jumlah publikasi.
+
+### Fitur
+
+- Filter periode.
+- Filter wilayah.
+- Filter program.
+- Grafik tren.
+- Perbandingan antarperiode.
+- Ekspor laporan.
+- Rekap bulanan.
+- Rekap triwulanan.
+- Rekap tahunan.
+- Snapshot laporan berkala.
+
+### Perlindungan data
+
+Dashboard publik hanya menggunakan data agregat yang aman.
+
+Dilarang menampilkan:
+
+- PII.
+- Nomor identitas.
+- Alamat pribadi.
+- Informasi kontak pribadi.
+- Data sensitif personel.
+- Lokasi individu.
+- Informasi internal yang belum layak dipublikasikan.
+
+Benchmark wilayah harus memperhitungkan perbedaan jumlah personel dan tingkat partisipasi. Jangan membandingkan wilayah secara menyesatkan.
+
+---
+
+# L. NOTIFIKASI TERJADWAL DAN TERPILIH
+
+Tingkatkan Notification Center.
+
+Dukung kanal yang benar-benar tersedia:
+
+- Email.
+- Notifikasi aplikasi.
+- Push notification jika infrastruktur PWA mendukungnya.
+
+### Pengaturan pengguna
+
+- Memilih kanal.
+- Digest harian.
+- Digest mingguan.
+- Mute notifikasi per modul.
+- Reminder tenggat.
+- Jam diam.
+- Preferensi jenis notifikasi.
+- Riwayat notifikasi.
+- Tandai sudah dibaca.
+
+### Keandalan
+
+- Gunakan antrean.
+- Terapkan retry.
+- Cegah email ganda.
+- Catat kegagalan.
+- Sediakan status pengiriman jika tersedia.
+- Jangan menyebut email terkirim jika SMTP gagal.
+
+Seluruh tanggal dan jam menggunakan WIB sebagai standar tampilan organisasi. Simpan timestamp dengan format yang konsisten dan konversikan di sisi presentasi.
+
+---
+
+# M. GLOBAL SEARCH DAN NAVIGASI LINTAS SISTEM
+
+Kembangkan pencarian global dengan shortcut:
+
+`Ctrl + K` dan `Cmd + K`
+
+Pencarian dapat mencakup data yang boleh diakses pengguna:
+
+- Personel.
+- Proposal.
+- Dokumen.
+- Tiket.
+- Pengumuman.
+- Berita.
+- Program.
+- Wilayah.
+- Halaman pengaturan.
+- Riwayat aktivitas sesuai izin.
+
+### Hasil pencarian
+
+Setiap hasil harus menampilkan:
+
+- Nama.
+- Konteks.
+- Jenis objek.
+- Status.
+- Wilayah.
+- Informasi relevan.
+- Aksi buka cepat.
+
+### Keamanan
+
+Hasil pencarian wajib mengikuti RBAC dan pembatasan data.
+
+Jangan mengembalikan data yang tidak berhak dilihat pengguna melalui endpoint pencarian.
+
+Sediakan empty state, loading state, keyboard navigation, dan pencarian tanpa hasil.
+
+---
+
+# N. PENYEMPURNAAN DESAIN DAN RESPONSIVITAS
+
+Pertahankan identitas SATU DPBI. Lakukan penyempurnaan, bukan penggantian visual tanpa alasan.
+
+Arah desain:
+
+- Institutional modern.
+- Premium dan profesional.
+- Minimalis.
+- Terstruktur.
+- Glassmorphism yang terukur.
+- Ringan.
+- Konsisten.
+- Mobile first.
+
+### 1. Header banner website publik
+
+Perbaiki banner header.
+
+Saya menginginkan tampilan yang lebih bersih dan tidak ramai, dengan referensi pendekatan tampilan website Rumah Pendidikan:
+
+https://rumah.pendidikan.go.id/
+
+Ketentuan:
+
+- Jangan menggunakan tombol navigasi kiri dan kanan yang besar.
+- Jangan membuat kontrol carousel mencolok.
+- Jangan membuat seluruh banner terlalu tinggi.
+- Area kiri dan kanan tidak perlu dipenuhi tombol atau elemen tambahan.
+- Gunakan ruang kosong dengan komposisi yang baik.
+- Jika terdapat beberapa banner, gunakan transisi otomatis yang halus.
+- Jika dibutuhkan indikator slide, gunakan indikator kecil dan tidak dominan.
+- Jangan membuat banner otomatis dapat diklik jika tidak memiliki tautan yang dikonfigurasi.
+- Hormati `prefers-reduced-motion`.
+- Pastikan banner tetap nyaman di mobile.
+
+Prioritaskan kualitas gambar, tipografi, ruang kosong, dan komposisi visual.
+
+### 2. Bottom navigation mobile
+
+Sediakan bottom navigation ringkas untuk 4–5 fungsi utama sesuai role.
+
+Jangan memasukkan semua menu ke bottom navigation.
+
+Menu lainnya tetap tersedia melalui navigasi utama.
+
+Pastikan bottom navigation tidak menutupi konten atau tombol formulir.
+
+### 3. Density mode
+
+Sediakan:
+
+- Nyaman.
+- Kompak.
+- Cetak.
+
+Mode density terutama berlaku pada tabel panjang, daftar, dan halaman administrasi.
+
+### 4. Status dan warna
+
+Kurangi badge dekoratif.
+
+Gunakan status berbentuk teks yang jelas dengan warna konsisten.
+
+Setiap status harus memiliki label tekstual. Jangan mengandalkan warna saja.
+
+### 5. Aksesibilitas
+
+- Target sentuh sekitar 44 × 44 CSS pixel.
+- Navigasi keyboard.
+- Fokus terlihat.
+- Heading semantik.
+- Label formulir.
+- Kontras WCAG AA.
+- Dukungan pembaca layar.
+- Penanganan ARIA yang benar.
+- Dukungan reduced motion.
+- Tidak ada elemen fokusabel di dalam area yang disembunyikan dari assistive technology.
+
+### 6. Format waktu dan angka
+
+Gunakan format lokal Indonesia yang konsisten.
+
+Timezone tampilan: `Asia/Jakarta`.
+
+Pastikan tanggal, jam, angka, nominal, persentase, dan periode tampil dengan format yang konsisten.
+
+### 7. State seluruh halaman
+
+Sediakan state yang benar-benar berfungsi:
+
+- Loading.
+- Kosong.
+- Gagal.
+- Offline.
+- Sinkronisasi.
+- Izin terbatas.
+- Menunggu.
+- Revisi.
+- Tidak ditemukan.
+- Berhasil.
+
+---
+
+# O. PWA DAN SINKRONISASI KONEKSI TIDAK STABIL
+
+Kembangkan aplikasi menjadi PWA yang mendukung kondisi jaringan wilayah yang tidak selalu stabil.
+
+### Fungsi
+
+- Installable PWA.
+- Service worker.
+- Cache resource statis yang aman.
+- Draft formulir offline.
+- Sinkronisasi kembali ketika online.
+- Indikator koneksi.
+- Indikator antrean sinkronisasi.
+- Penanganan konflik.
+- Pemulihan setelah browser ditutup.
+- Pemulihan setelah perangkat restart sejauh didukung browser.
+
+### Keamanan
+
+Jangan menyimpan:
+
+- OTP.
+- Password.
+- Session secret.
+- Token autentikasi sensitif.
+- Dokumen privat tanpa perlindungan yang sesuai.
+
+Jangan meng-cache respons sensitif dan status verifikasi dokumen publik.
+
+Pastikan logout menghapus data lokal yang memang harus dibersihkan.
+
+Jangan menganggap Background Sync selalu tersedia pada seluruh browser. Sediakan fallback yang dapat diandalkan.
+
+---
+
+# P. AUDIT TRAIL VISUAL DAN TATA KELOLA
+
+Perkuat audit log agar menjadi pusat transparansi operasional.
+
+### Tampilan
+
+Sediakan halaman khusus dengan filter:
+
+- Waktu.
+- Pengguna.
+- Role.
+- Modul.
+- Jenis tindakan.
+- Objek yang diubah.
+- Risiko.
+- Wilayah.
+
+Setiap catatan menampilkan:
+
+- Siapa yang melakukan tindakan.
+- Apa yang dilakukan.
+- Kapan tindakan dilakukan.
+- Data sebelum perubahan jika aman.
+- Data sesudah perubahan jika aman.
+- Alasan atau justifikasi.
+- Hasil tindakan.
+
+Sediakan tampilan perbandingan perubahan secara visual.
+
+### Ekspor
+
+Sediakan ekspor bukti audit untuk kepentingan:
+
+- Pemeriksaan.
+- Serah terima.
+- Evaluasi kepengurusan.
+- Investigasi insiden.
+- Pelaporan tata kelola.
+
+Ekspor harus mengikuti pembatasan akses dan perlindungan data.
+
+### Pengelolaan izin
+
+Sediakan:
+
+- Peninjauan role berkala.
+- Peninjauan akses wilayah.
+- Pemeriksaan akun tidak aktif.
+- Izin sementara.
+- Masa berlaku penugasan.
+- Suspensi darurat.
+- Riwayat perubahan permission.
+
+Izin sementara harus kedaluwarsa otomatis sesuai tanggal yang telah ditentukan.
+
+---
+
+# Q. IMPORT EXCEL, ASISTEN PENULIS, DAN PEMULIHAN DATA
+
+### 1. Import Excel
+
+Kembangkan alur import dengan:
+
+- Upload file.
+- Validasi format.
+- Pemeriksaan header.
+- Validasi setiap baris.
+- Pratinjau perubahan.
+- Deteksi duplikasi.
+- Laporan kesalahan.
+- Pemilihan baris yang valid.
+- Konfirmasi sebelum penyimpanan.
+- Riwayat import.
+
+Jangan langsung menyimpan seluruh isi file tanpa pratinjau.
+
+Pastikan proses import bersifat transaksional jika memungkinkan.
+
+### 2. Asisten penulis
+
+Sediakan bantuan penulisan untuk:
+
+- Surat.
+- Berita acara.
+- Laporan kegiatan.
+- Ringkasan proposal.
+- Pengumuman.
+- Deskripsi program.
+
+Gunakan template resmi organisasi.
+
+Hasil AI hanya berupa draf dan tetap memerlukan pemeriksaan manusia sebelum diterbitkan.
+
+Jangan mengarang fakta, dasar hukum, data kegiatan, atau pencapaian organisasi.
+
+Lakukan penyaringan PII sebelum data dikirim ke layanan eksternal.
+
+### 3. Undo dan pemulihan
+
+Untuk operasi yang memungkinkan pembalikan, sediakan:
+
+- Undo.
+- Riwayat perubahan.
+- Pemulihan versi sebelumnya.
+- Konfirmasi sebelum tindakan destruktif.
+
+Jangan menawarkan undo untuk operasi yang secara teknis tidak dapat dipulihkan.
+
+---
+
+# R. INTEGRASI ORGANISASI
+
+Kembangkan integrasi proses organisasi sesuai kebutuhan nyata.
+
+### 1. Formulir publik dinamis
+
+Dukung formulir untuk:
+
+- Lomba.
+- Relawan.
+- Mitra.
+- Workshop.
+- Kegiatan.
+- Calon Duta.
+- Pendaftaran program.
+
+Super Admin mengelola struktur dan publikasi formulir.
+
+Sediakan validasi, masa pendaftaran, status, kuota jika berlaku, serta ekspor data.
+
+### 2. Portal mitra
+
+Sediakan portal yang memungkinkan mitra:
+
+- Mengajukan proposal kerja sama.
+- Melihat status pengajuan.
+- Mengunggah dokumen.
+- Memantau kegiatan.
+- Melihat hasil kolaborasi yang diizinkan.
+
+Akses mitra harus dipisahkan dari data internal organisasi.
+
+### 3. Surat masuk dan keluar
+
+Integrasikan:
+
+- Pencatatan surat masuk.
+- Pencatatan surat keluar.
+- Nomor surat.
+- Tanggal.
+- Pengirim.
+- Penerima.
+- Perihal.
+- Lampiran asli.
+- Disposisi.
+- Agenda tindak lanjut.
+- Riwayat status.
+
+Jangan membuat nomor surat ganda.
+
+### 4. Inventaris sertifikat
+
+Sediakan:
+
+- Penerima.
+- Batch penerbitan.
+- Nomor sertifikat.
+- Token verifikasi.
+- Status aktif.
+- Pencabutan.
+- Riwayat.
+- Tautan verifikasi publik.
+
+Gunakan transaksi SQLite yang aman untuk pembuatan nomor dan token.
+
+### 5. Katalog prestasi dan karya Duta
+
+Sediakan:
+
+- Portofolio.
+- Kategori.
+- Bukti.
+- Moderasi.
+- Persetujuan publikasi.
+- Galeri pilihan.
+- Pengelolaan hak publikasi.
+
+### 6. Alumni dan riwayat kepengurusan
+
+Bangun riwayat alumni dan perjalanan kepengurusan hingga 10 tahun apabila data dan kebijakan retensinya mendukung.
+
+Pensiun atau arsip otomatis harus berdasarkan aturan yang dapat dikonfigurasi.
+
+Pengguna wajib memiliki kendali terhadap izin publikasi data pribadi yang relevan.
+
+---
+
+# S. WEBSITE PUBLIK DAN CMS
+
+Perkuat website publik sebagai pintu masuk utama organisasi.
+
+### 1. Arah aksi publik
+
+Halaman publik harus memudahkan pengunjung:
+
+- Menemukan program.
+- Mengajukan proposal kemitraan.
+- Mencari informasi wilayah.
+- Memverifikasi dokumen.
+- Mengakses bantuan.
+- Melihat berita.
+- Melihat pengumuman.
+- Mengakses pendaftaran.
+
+### 2. Halaman program
+
+Setiap program mempunyai halaman detail yang memuat:
+
+- Tujuan.
+- Deskripsi.
+- Wilayah.
+- Capaian.
+- Jadwal.
+- Mitra.
+- Laporan ringkas.
+- Berita terkait.
+- Galeri terkurasi.
+
+### 3. Blog dan CMS
+
+Sediakan:
+
+- Kategori.
+- Penulis.
+- Jadwal terbit.
+- Draft.
+- Preview.
+- SEO metadata.
+- Thumbnail.
+- Arsip.
+- Slug.
+- Status publikasi.
+
+### 4. Peta dampak publik
+
+Tampilkan data agregat wilayah dan kegiatan tanpa mengekspos identitas pelajar atau lokasi sensitif.
+
+### 5. Galeri kegiatan
+
+Sediakan:
+
+- Galeri terkurasi.
+- Kredit foto.
+- Hak pakai.
+- Perlindungan PII.
+- Moderasi.
+- Upload massal.
+- Optimasi gambar.
+
+### 6. FAQ dari tiket kendala
+
+Gunakan tiket yang telah diselesaikan sebagai sumber ide FAQ.
+
+Jangan mempublikasikan isi tiket mentah.
+
+Hapus seluruh informasi pribadi, rahasia, dan informasi internal sebelum konten FAQ disetujui serta diterbitkan.
+
+---
+
+# T. PELAPORAN DAN BUSINESS INTELLIGENCE
+
+Kembangkan pelaporan untuk membantu Super Admin dan pengurus memahami kondisi organisasi.
+
+### 1. Laporan otomatis
+
+Dukung laporan:
+
+- Bulanan.
+- Triwulanan.
+- Tahunan.
+- Berdasarkan program.
+- Berdasarkan wilayah.
+- Berdasarkan agenda kepengurusan.
+
+### 2. Benchmark
+
+Buat perbandingan antarwilayah dengan normalisasi yang relevan, misalnya:
+
+- Jumlah personel.
+- Tingkat partisipasi.
+- Jumlah kegiatan.
+- Penyelesaian laporan.
+- Ketepatan waktu.
+
+Jangan menggunakan ranking tanpa menjelaskan dasar perhitungannya.
+
+### 3. Prediksi risiko
+
+Kembangkan analisis risiko sederhana untuk:
+
+- Wilayah yang sering terlambat melaporkan.
+- Ketergantungan terhadap satu koordinator.
+- Proposal yang lama tidak diproses.
+- Tiket yang berpotensi melewati SLA.
+- Kepengurusan yang akan berakhir.
+
+Prediksi harus memiliki dasar data dan penjelasan. Jangan menampilkan estimasi seolah-olah fakta pasti.
+
+### 4. Analitik tiket
+
+Tampilkan:
+
+- Rata-rata waktu respons.
+- Rata-rata waktu penyelesaian.
+- Kepatuhan SLA.
+- Eskalasi.
+- Kategori kendala berulang.
+- Kepuasan pengguna jika dikumpulkan.
+
+### 5. Snapshot bulanan
+
+Simpan snapshot laporan secara berkala sebagai arsip audit.
+
+Snapshot yang sudah disahkan tidak boleh berubah akibat perubahan data transaksi berikutnya.
+
+---
+
+# U. REDESIGN TOTAL SISTEM EMAIL SATU DPBI
+
+Ini adalah prioritas penting.
+
+Saya tidak menginginkan template email yang terlihat seperti hasil generasi AI generik, terlalu penuh dekorasi, menggunakan gradient berlebihan, atau berisi kalimat yang tidak natural.
+
+**Desain email harus profesional, resmi, matang, bersih, dan mempunyai identitas visual SATU DPBI.**
+
+### 1. Identitas visual
+
+Setiap email resmi wajib mempunyai:
+
+- Logo SATU DPBI atau logo resmi DPBI yang tersedia.
+- Header dengan identitas organisasi.
+- Tipografi yang mudah dibaca.
+- Hierarki informasi yang jelas.
+- Warna organisasi yang konsisten.
+- Konten utama yang terstruktur.
+- Footer resmi.
+- Copyright.
+- Informasi kontak resmi yang tersedia.
+- Tautan website resmi.
+
+Gunakan aset logo yang memang tersedia di repository.
+
+Jangan membuat logo baru atau menggantinya dengan ikon generik.
+
+Pastikan logo tampil dengan ukuran dan proporsi yang benar.
+
+### 2. Gaya desain
+
+Gunakan pendekatan:
+
+- Clean institutional email.
+- Modern official correspondence.
+- Minimalist layout.
+- White background.
+- Navy sebagai warna utama jika sesuai design system.
+- Aksen emas atau warna identitas organisasi secara terukur.
+- Spacing konsisten.
+- Tombol tindakan yang jelas.
+- Kontras yang baik.
+
+Hindari:
+
+- Gradient yang tidak perlu.
+- Emoji berlebihan.
+- Ilustrasi generik.
+- Banyak kartu dekoratif.
+- Badge berlebihan.
+- Teks promosi yang tidak sesuai konteks.
+- Kalimat AI yang panjang dan tidak informatif.
+- Penggunaan huruf kapital berlebihan.
+
+### 3. Struktur email wajib
+
+Setiap template email harus mengikuti pola:
+
+1. Preheader.
+2. Header logo organisasi.
+3. Judul atau konteks pemberitahuan.
+4. Sapaan yang sesuai.
+5. Isi utama.
+6. Informasi penting.
+7. Tombol atau tautan tindakan bila diperlukan.
+8. Catatan keamanan atau informasi tambahan jika relevan.
+9. Footer organisasi.
+10. Copyright.
+
+### 4. Footer wajib
+
+Di bagian bawah setiap email resmi, cantumkan pemberitahuan:
+
+**"Email ini dikirim secara otomatis oleh sistem SATU DPBI. Pesan ini tidak perlu dibalas. Mohon tidak membalas email ini karena kotak surat pengirim tidak menerima balasan."**
+
+Sertakan juga:
+
+- Logo organisasi.
+- Nama sistem SATU DPBI.
+- Nama resmi organisasi berdasarkan konfigurasi.
+- Website resmi.
+- Kontak resmi yang memang tersedia.
+- Copyright dengan tahun dinamis.
+
+Contoh format copyright:
+
+`© [Tahun Berjalan] Duta Pelajar Berbudaya Indonesia. Seluruh hak dilindungi.`
+
+Jangan mengarang alamat organisasi, nomor telepon, atau kontak lain.
+
+Gunakan informasi resmi yang sudah tersimpan pada CMS atau konfigurasi aplikasi.
+
+### 5. Semua template wajib konsisten
+
+Terapkan desain bersama pada:
+
+- OTP.
+- Login dan keamanan akun.
+- Perubahan email.
+- Undangan akun.
+- Notifikasi tiket.
+- Pesan baru pada tiket.
+- Proposal.
+- LKL.
+- Persetujuan dan revisi.
+- Dokumen.
+- Pengumuman.
+- Pendaftaran.
+- Sertifikat.
+- Jadwal kegiatan.
+- Pengingat tenggat.
+- Notifikasi Super Admin.
+- Email sistem lainnya.
+
+Konten menyesuaikan fungsi, tetapi identitas visual dan footer harus konsisten.
+
+### 6. Persyaratan teknis email
+
+- Sediakan HTML email dan plain-text alternative.
+- Gunakan layout yang kompatibel dengan klien email umum.
+- Gunakan CSS inline jika diperlukan.
+- Pastikan gambar menggunakan URL yang dapat diakses.
+- Sediakan alt text untuk logo.
+- Pastikan tombol memiliki link yang jelas.
+- Jangan bergantung pada JavaScript.
+- Jangan menggunakan font eksternal sebagai satu-satunya font.
+- Pastikan responsif di layar HP.
+- Hindari email yang terlalu berat.
+
+### 7. Pengiriman email
+
+Pertahankan konfigurasi SMTP yang sudah ada.
+
+Jangan membocorkan kredensial.
+
+Jangan mengirim email berulang akibat retry yang tidak terkontrol.
+
+Untuk notifikasi tiket, arahkan pengguna ke ruang obrolan di aplikasi melalui tautan aman, bukan mengandalkan balasan email.
+
+Untuk email OTP, gunakan konten ringkas, jelas, dan berfokus pada keamanan.
+
+### 8. Pengelolaan template email
+
+Sediakan halaman pengelolaan template khusus Super Admin:
+
+- Daftar template.
+- Kategori.
+- Preview desktop.
+- Preview mobile.
+- Preview plain text.
+- Editor konten.
+- Placeholder dinamis.
+- Validasi placeholder.
+- Status aktif.
+- Versi template.
+- Riwayat perubahan.
+- Pengujian pengiriman terkendali.
+
+Sediakan satu master email layout agar identitas email tidak dibuat terpisah-pisah pada setiap modul.
+
+---
+
+# V. KEAMANAN, DATABASE, DAN KEANDALAN
+
+Audit kembali arsitektur yang benar-benar digunakan.
+
+SATU DPBI menggunakan SQLite dengan WAL dalam deployment yang diketahui. Jangan berasumsi bahwa seluruh database menggunakan MySQL.
+
+### 1. SQLite
+
+Pertahankan:
+
+- Integritas database.
+- Foreign key.
+- Transaksi atomik.
+- Penanganan WAL.
+- Migrasi berurutan.
+- Backup konsisten.
+- Validasi hasil migrasi.
+- Pencegahan operasi ganda.
+- Penanganan konflik penulisan.
+
+Migrasi wajib memiliki prosedur rollback atau pemulihan yang sesuai.
+
+Jangan menjalankan penghapusan data pada database production.
+
+### 2. Backup
+
+Perkuat:
+
+- Backup otomatis.
+- Snapshot sebelum deployment.
+- Backup sebelum migrasi.
+- Backup WAL-safe.
+- SHA-256.
+- Retensi.
+- Pemantauan kapasitas.
+- Backup terenkripsi.
+- Salinan off-site jika tersedia.
+- Pengujian restore.
+
+Setiap backup harus dapat diverifikasi.
+
+Jangan menyebut backup berhasil hanya karena file berhasil dibuat.
+
+### 3. Autentikasi dan OTP
+
+Pertahankan dan tingkatkan:
+
+- OTP.
+- Session management.
+- Trusted devices.
+- Rate limiting.
+- Pemulihan state mobile.
+- Expiry.
+- Proteksi brute force.
+- Email transaksional.
+
+Jangan menyimpan OTP atau secret autentikasi pada localStorage.
+
+### 4. Unggahan
+
+Pertahankan pemeriksaan:
+
+- Magic byte.
+- MIME type.
+- Ukuran.
+- Nama file.
+- Path traversal.
+- Penyimpanan privat.
+- Hak akses.
+- Isolasi file.
+
+Evaluasi integrasi antivirus jika infrastruktur memungkinkan.
+
+### 5. Runtime
+
+Pertahankan:
+
+- NODE_ENV production.
+- DEMO_MODE false pada production.
+- HTTPS.
+- Secure cookie.
+- HttpOnly.
+- SameSite.
+- CORS sesuai domain resmi.
+- Proteksi session.
+- Error handling.
+- Audit log.
+
+---
+
+# W. AUDIT FAKTUAL KONDISI SISTEM
+
+Gunakan tabel berikut sebagai baseline temuan yang perlu diperiksa ulang.
+
+**Penting:** Nilai di bawah bukan izin untuk menganggap semua sistem sudah lulus. Verifikasi ulang terhadap implementasi dan kondisi aktual.
+
+| Modul & Fitur | Risiko | Hasil Uji Baseline | Temuan Fakta | Rekomendasi | Status Baseline |
+|---|---|---|---|---|---|
+| Basis Data — Integritas SQLite WAL & Foreign Key | BLOCKER | PASS (Lulus) | `PRAGMA integrity_check=ok` dan 0 pelanggaran foreign key. | Pertahankan snapshot backup rutin sebelum migrasi skema. | Terverifikasi |
+| Pusat Verifikasi — Keunikan Nomor Dokumen & Token | BLOCKER | PASS (Lulus) | 0 duplikasi nomor dokumen/token pada 3 dokumen terbit yang diperiksa. | Pastikan seluruh pengesahan nomor berjalan melalui transaksi SQLite atomik. Perluas pengujian seluruh data. | Terverifikasi pada sampel |
+| Pusat Verifikasi — Anti-Cache Status Cabut | HIGH | PASS (Lulus) | Header `Cache-Control: no-store, no-cache, private` aktif pada endpoint `/api/public/verify*` dan route hasil verifikasi yang diperiksa. | Pertahankan TTL cache 0 agar pencabutan langsung berlaku. | Aktif |
+| Storage & Berkas — Penyimpanan Privat dan Backup | BLOCKER | PASS (Lulus) | Direktori `storage/private` dan `storage/backups` dilaporkan siap tulis dan terpisah dari folder publik. | Pastikan izin dan volume persisten benar-benar sesuai runtime production. | Siap |
+| Backup & Pemulihan — Snapshot WAL-Safe | HIGH | NEEDS FIX (Perlu pemeriksaan lanjutan) | Pada deployment v4.6.0, snapshot dibuat di `/home/satudut1/backups/production/pre_v460_20261212_132558/`. Backup database berhasil dan `integrity_check=ok`. SHA-256 dan uji restore belum terdokumentasi. | Verifikasi hash, retensi, lokasi backup, serta lakukan uji restore di environment terisolasi. | Backup tersedia; verifikasi lanjutan diperlukan |
+| Konfigurasi Runtime — DEMO_MODE | BLOCKER | PASS (Lulus) | DEMO_MODE nonaktif dan portal berjalan pada mode production. | Pastikan bootstrap Super Admin menggunakan kredensial production yang benar. | Sesuai standar production |
+| Keamanan & Tata Kelola — RBAC dan Two-Person Approval | HIGH | PASS (Lulus) | Kontrol Two-Person Approval dilaporkan aktif dan akun aktif memiliki role. | Terapkan pengecualian approval untuk Super Admin, tetap simpan audit trail dan perlindungan keamanan. | Perlu penyelarasan kebijakan Super Admin |
+| Pusat Email & OTP — SMTP Eksternal | HIGH | NOT TESTED (Belum diuji) | SMTP dilaporkan telah diisi, tetapi koneksi live belum diverifikasi. | Audit SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, kemudian lakukan uji koneksi terkendali. | Menunggu uji SMTP |
+| Pengesahan Digital — PSrE/BSrE | MEDIUM | EXTERNAL DEPENDENCY | TTE Internal SATU DPBI menggunakan stempel visual, QR verifikasi, dan integritas SHA-256. Integrasi PSrE/Komdigi memerlukan kontrak dan API eksternal. | Pertahankan TTE internal untuk tata kelola internal. Kembangkan adaptor apabila integrasi eksternal tersedia. | TTE Internal Aktif |
+| Keamanan Sesi — Cookie dan HTTPS | HIGH | PASS (Lulus) | Flag Secure, HttpOnly, dan SameSite=Lax dilaporkan aktif pada production. | Verifikasi kembali ALLOW_INSECURE_COOKIE dan konfigurasi reverse proxy HTTPS. | Ketat (HTTPS) |
+| Penjadwal Email WIB — Retry dan Rollback | MEDIUM | PASS (Lulus) | Baseline melaporkan 0 jadwal aktif, retry/rollback aman, dan 0 kegagalan pengiriman pada periode pengujian. | Pantau retry queue dan lakukan pengujian SMTP live. | Normal pada baseline |
+| Keamanan Upload — Magic Byte dan Penyimpanan Privat | HIGH | PASS (Lulus) | Upload dokumen resmi, verifikasi, dan foto dilaporkan melakukan pemeriksaan magic byte, batas ukuran, dan sanitasi path. | Evaluasi antivirus/ClamAV bila volume upload meningkat. | Server-side Aktif |
+
+### Instruksi audit
+
+Untuk setiap baris:
+
+- Verifikasi implementasi.
+- Jalankan pengujian yang relevan.
+- Simpan bukti pengujian.
+- Catat tanggal pemeriksaan.
+- Bedakan baseline dengan hasil terbaru.
+- Perbarui status berdasarkan bukti, bukan asumsi.
+- Jangan mengubah NOT TESTED menjadi PASS tanpa pengujian nyata.
+
+Tambahkan modul baru yang belum tercakup ke matriks audit.
+
+---
+
+# X. PENGUJIAN DAN KRITERIA KEBERHASILAN
+
+Setiap perubahan harus memiliki regression test.
+
+Minimal lakukan pengujian:
+
+1. Unit test.
+2. Integration test.
+3. Typecheck.
+4. Production build.
+5. Database migration test.
+6. SQLite integrity check.
+7. Foreign key check.
+8. RBAC test.
+9. IDOR test.
+10. Super Admin bypass approval test.
+11. Non-Super Admin approval test.
+12. Modal-to-page navigation test.
+13. Direct route test.
+14. Verify valid page test.
+15. Verify invalid page test.
+16. Revocation and anti-cache test.
+17. Watermark PDF test.
+18. Watermark DOCX test.
+19. Email HTML preview test.
+20. Email plain-text test.
+21. Email SMTP controlled test.
+22. Ticket and notification test.
+23. LKL offline draft test.
+24. Sync conflict test.
+25. War Room permissions test.
+26. Dashboard role-scoping test.
+27. Global search permission test.
+28. Excel import preview test.
+29. PWA offline test.
+30. Backup and restore test.
+31. Accessibility audit.
+32. Responsive browser test.
+33. Dependency security audit.
+
+### Pengujian responsif
+
+Periksa ukuran:
+
+- 320 px.
+- 360 px.
+- 390 px.
+- 414 px.
+- Tablet.
+- 1366 px.
+- 1440 px.
+
+### Performa
+
+Periksa Google PageSpeed mobile dan desktop.
+
+Target:
+
+- LCP ≤ 2,5 detik.
+- INP ≤ 200 ms.
+- CLS ≤ 0,1.
+
+Angka tersebut adalah sasaran, bukan hasil yang boleh diklaim tanpa pengukuran.
+
+---
+
+# Y. ROADMAP IMPLEMENTASI v4.7.0
+
+Kerjakan secara bertahap agar perubahan dapat dikontrol.
+
+### Tahap 1 — Fondasi UX
+
+- Audit seluruh modal dan popup.
+- Konversi workflow menjadi halaman.
+- Penyempurnaan navigasi.
+- Perbaikan banner.
+- Penyempurnaan design system.
+- Aksesibilitas.
+- Responsivitas.
+- Perbaikan halaman verifikasi.
+
+### Tahap 2 — Tata Kelola Super Admin
+
+- Audit RBAC.
+- Otoritas penuh Super Admin.
+- Pengecualian Two-Person Approval.
+- Audit trail.
+- Peninjauan akses.
+- Pengelolaan permission.
+
+### Tahap 3 — Dashboard dan Operasional
+
+- Dashboard berbasis tindakan.
+- Workflow LKL.
+- Draft offline.
+- War Room.
+- Peta koordinasi.
+- Notifikasi SLA.
+
+### Tahap 4 — Dokumen dan Administrasi
+
+- Watermark.
+- Generator dokumen.
+- Template resmi.
+- Manajemen versi.
+- Import Excel.
+- Surat masuk dan keluar.
+- Inventaris sertifikat.
+
+### Tahap 5 — Integrasi Organisasi
+
+- Portal mitra.
+- Formulir dinamis.
+- Alumni.
+- Katalog prestasi.
+- Pengelolaan program.
+- Galeri kegiatan.
+
+### Tahap 6 — Website Publik dan Analitik
+
+- CMS.
+- Halaman detail program.
+- Peta dampak.
+- Dashboard agregat.
+- Blog.
+- FAQ.
+- Business Intelligence.
+
+### Tahap 7 — Email dan Reliability
+
+- Redesign seluruh email.
+- Master template.
+- SMTP.
+- Notifikasi terjadwal.
+- PWA.
+- Backup.
+- Recovery.
+- Security regression.
+
+Urutan dapat disesuaikan dengan dependensi teknis, tetapi seluruh kebutuhan wajib dicatat dan tidak boleh dihilangkan diam-diam.
+
+---
+
+# Z. DOKUMENTASI, VERSI, DAN HASIL AKHIR
+
+Samakan seluruh dokumentasi dengan implementasi aktual.
+
+Periksa:
+
+- README.md.
+- CHANGELOG.md.
+- Dokumentasi deployment.
+- Dokumentasi keamanan.
+- Dokumentasi database.
+- Dokumentasi UI/UX.
+- Design system.
+- Laporan pengujian.
+- Daftar endpoint.
+- Dokumentasi role dan permission.
+- Dokumentasi email.
+- Dokumentasi backup dan pemulihan.
+
+Gunakan satu sumber kebenaran untuk versi.
+
+Target pengembangan adalah v4.7.0. Jangan mengubah versi atau membuat tag release sebelum seluruh pemeriksaan yang relevan selesai.
+
+### Laporan akhir wajib
+
+Berikan laporan dengan format:
+
+**1. Ringkasan implementasi**
+- Perubahan utama.
+- Modul yang disentuh.
+- Kondisi sebelum dan sesudah.
+
+**2. Daftar file**
+- File baru.
+- File yang diubah.
+- File yang dihapus, jika ada.
+- Alasan setiap perubahan penting.
+
+**3. Fitur**
+- Berhasil diimplementasikan.
+- Berhasil diuji.
+- Belum selesai.
+- Membutuhkan konfigurasi eksternal.
+
+**4. Hasil pengujian**
+- Nama test.
+- Jumlah berhasil.
+- Jumlah gagal.
+- Pengujian yang belum dijalankan.
+- Bukti hasil.
+
+**5. Database**
+- Migrasi.
+- Perubahan skema.
+- Kompatibilitas.
+- Risiko.
+- Backup dan restore.
+
+**6. Keamanan**
+- RBAC.
+- IDOR.
+- Super Admin.
+- Session.
+- Upload.
+- Verifikasi.
+- Audit trail.
+
+**7. Email**
+- Template yang diperbarui.
+- Preview.
+- SMTP.
+- Pengujian pengiriman.
+
+**8. Performa**
+- PageSpeed sebelum dan sesudah jika tersedia.
+- Core Web Vitals.
+- Temuan aksesibilitas.
+- Optimasi gambar dan bundle.
+
+**9. Risiko dan pekerjaan tersisa**
+- Fitur yang belum selesai.
+- Dependensi eksternal.
+- Konfigurasi yang belum tersedia.
+- Risiko deployment.
+
+**10. Kesiapan deployment**
+- Branch.
+- Commit.
+- Build.
+- Test.
+- Backup plan.
+- Rollback plan.
+
+Jangan melakukan deployment production.
+
+---
+
+# PENEGASAN TERAKHIR
+
+Saya ingin SATU DPBI berkembang menjadi platform administrasi organisasi nasional yang benar-benar terintegrasi.
+
+Bukan sekadar dashboard dengan banyak menu.
+
+Bukan sekadar desain yang terlihat modern.
+
+Bukan sekadar sistem yang mempunyai tombol tetapi tidak memiliki fungsi.
+
+Setiap fitur harus memiliki tujuan operasional, alur yang jelas, backend yang benar, hak akses yang tepat, penyimpanan data yang aman, dan cara pemulihan jika terjadi kesalahan.
+
+**Prioritaskan penyempurnaan, bukan perubahan visual tanpa manfaat.**
+
+Pastikan Super Admin benar-benar menjadi pusat kendali tertinggi, seluruh proses administrasi dapat ditelusuri, halaman mudah digunakan, dokumen resmi konsisten, sistem tetap aman, dan pengguna nyaman mengaksesnya melalui HP maupun komputer.
+
+**Hasil akhir yang saya harapkan: SATU DPBI v4.7.0 — platform administrasi organisasi yang matang, profesional, cepat, aman, responsif, dan siap dikembangkan dalam jangka panjang.**

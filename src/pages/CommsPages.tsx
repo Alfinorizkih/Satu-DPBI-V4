@@ -13,7 +13,13 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
+import {
+  FormActionFooter,
+  InlineLeaveGuardBanner,
+  PageShellHeader,
+  useUnsavedChangesGuard,
+} from '../components/ui/PageScaffold';
+import { EmptyState, GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
 import type { NotificationRecord, RoleCode, TaskRecord } from '../lib/types';
@@ -26,12 +32,18 @@ const TARGETABLE_ROLES: RoleCode[] = [
   'alumni',
 ];
 
-export function AnnouncementsPage() {
+export function AnnouncementsPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
   const { user, can, notify, navigate } = useAuth();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [scopeTab, setScopeTab] = useState<'semua' | 'nasional' | 'wilayah' | 'angkatan'>('semua');
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const {
+    confirmLeaveOpen: annLeaveOpen,
+    guardAction: guardAnnLeave,
+    confirmLeave: confirmAnnLeave,
+    cancelLeave: cancelAnnLeave,
+  } = useUnsavedChangesGuard(mode === 'create' && dirty);
   const [form, setForm] = useState({
     title: '',
     slug: '',
@@ -45,6 +57,10 @@ export function AnnouncementsPage() {
     roleTargets: [] as RoleCode[],
     sendEmail: false,
   });
+  const updateAnnForm = (patch: Partial<typeof form>) => {
+    setDirty(true);
+    setForm((prev) => ({ ...prev, ...patch }));
+  };
   const canPublishPublic = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(
     user?.role || ''
   );
@@ -91,7 +107,7 @@ export function AnnouncementsPage() {
           : 'Pengumuman diterbitkan.',
         'success'
       );
-      setOpen(false);
+      setDirty(false);
       setForm({
         title: '',
         slug: '',
@@ -105,6 +121,7 @@ export function AnnouncementsPage() {
         roleTargets: [],
         sendEmail: false,
       });
+      navigate('/pengumuman');
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menerbitkan pengumuman.', 'error');
@@ -128,6 +145,180 @@ export function AnnouncementsPage() {
 
   const filtered = items.filter((a) => (scopeTab === 'semua' ? true : String(a.scope) === scopeTab));
 
+  if (mode === 'create') {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Pusat Pengumuman', onClick: () => guardAnnLeave(() => navigate('/pengumuman')) },
+            { label: 'Buat Pengumuman Baru' },
+          ]}
+          title="Terbitkan Pengumuman Baru"
+          description="Atur lingkup distribusi, target role notifikasi, jadwal tayang WIB, dan publikasi portal."
+          onBack={() => guardAnnLeave(() => navigate('/pengumuman'))}
+          hasUnsavedChanges={dirty}
+        />
+        <InlineLeaveGuardBanner
+          open={annLeaveOpen}
+          onContinueEditing={cancelAnnLeave}
+          onDiscard={() => {
+            setDirty(false);
+            confirmAnnLeave();
+          }}
+        />
+        <GlassCard className="p-5 sm:p-6">
+          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Judul Pengumuman *</label>
+              <input
+                required
+                value={form.title}
+                onChange={(e) => updateAnnForm({ title: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Lingkup</label>
+                <select
+                  value={form.scope}
+                  onChange={(e) => updateAnnForm({ scope: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="nasional">Nasional</option>
+                  <option value="wilayah">Wilayah</option>
+                  <option value="angkatan">Angkatan</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Prioritas</label>
+                <select
+                  value={form.priority}
+                  onChange={(e) => updateAnnForm({ priority: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="penting">Penting</option>
+                  <option value="darurat">Darurat</option>
+                </select>
+              </div>
+            </div>
+            {form.scope === 'wilayah' && (
+              <div>
+                <label className="block font-semibold mb-1">Provinsi Target</label>
+                <select
+                  value={form.provinceCode}
+                  onChange={(e) => updateAnnForm({ provinceCode: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">Seluruh Provinsi</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <span className="block font-semibold mb-1.5">Target Role Notifikasi (Kosongkan untuk semua role sesuai lingkup)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {TARGETABLE_ROLES.map((r) => (
+                  <label key={r} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={form.roleTargets.includes(r)}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setForm((prev) => ({
+                          ...prev,
+                          roleTargets: e.target.checked
+                            ? [...prev.roleTargets, r]
+                            : prev.roleTargets.filter((x) => x !== r),
+                        }));
+                      }}
+                    />
+                    <span>{ROLE_LABELS[r]}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Isi Pengumuman *</label>
+              <textarea
+                rows={5}
+                required
+                value={form.body}
+                onChange={(e) => updateAnnForm({ body: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={form.sendEmail}
+                onChange={(e) => updateAnnForm({ sendEmail: e.target.checked })}
+              />
+              <span>Kirim notifikasi email ke target penerima aktif</span>
+            </label>
+            {canPublishPublic && (
+              <div className="space-y-2 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={form.isPublic}
+                    onChange={(e) => updateAnnForm({ isPublic: e.target.checked })}
+                  />
+                  <span>Tampilkan di Pengumuman Publik Website (tanpa data internal/PII)</span>
+                </label>
+                {form.isPublic && (
+                  <div>
+                    <label className="block font-semibold mb-1">Slug URL Publik (Opsional — otomatis dari judul jika kosong)</label>
+                    <input
+                      value={form.slug}
+                      onChange={(e) => updateAnnForm({ slug: e.target.value })}
+                      placeholder="contoh: pengumuman-resmi-penerimaan-2026"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block font-semibold mb-1">Mode Publikasi</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => updateAnnForm({ status: e.target.value as 'terbit' | 'terjadwal' | 'draft' })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="terbit">Terbitkan Langsung</option>
+                  <option value="terjadwal">Jadwalkan Publikasi</option>
+                  <option value="draft">Simpan sebagai Draft</option>
+                </select>
+              </div>
+              {form.status === 'terjadwal' && (
+                <div>
+                  <label className="block font-semibold mb-1">Tanggal &amp; Jam Tayang *</label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={form.scheduledAtLocal}
+                    onChange={(e) => updateAnnForm({ scheduledAtLocal: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              )}
+            </div>
+            <FormActionFooter
+              hasUnsavedChanges={dirty}
+              onCancel={() => guardAnnLeave(() => navigate('/pengumuman'))}
+              submitLabel={form.status === 'terjadwal' ? 'Jadwalkan Pengumuman' : form.status === 'draft' ? 'Simpan Draft' : 'Terbitkan Pengumuman'}
+            />
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -140,7 +331,7 @@ export function AnnouncementsPage() {
         {can('pengumuman', 'create') && (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => navigate('/pengumuman/baru')}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" /> Buat Pengumuman
@@ -277,161 +468,6 @@ export function AnnouncementsPage() {
         </div>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Buat Pengumuman Baru">
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Judul Pengumuman *</label>
-            <input
-              required
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Lingkup</label>
-              <select
-                value={form.scope}
-                onChange={(e) => setForm({ ...form, scope: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="nasional">Nasional</option>
-                <option value="wilayah">Wilayah</option>
-                <option value="angkatan">Angkatan</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Prioritas</label>
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="normal">Normal</option>
-                <option value="penting">Penting</option>
-                <option value="darurat">Darurat</option>
-              </select>
-            </div>
-          </div>
-
-          {form.scope === 'wilayah' && (
-            <div>
-              <label className="block font-semibold mb-1">Provinsi Target</label>
-              <select
-                value={form.provinceCode}
-                onChange={(e) => setForm({ ...form, provinceCode: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="">Seluruh Provinsi</option>
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p.code} value={p.code}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <span className="block font-semibold mb-1.5">Target Role Notifikasi (Kosongkan untuk semua role sesuai lingkup)</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {TARGETABLE_ROLES.map((r) => (
-                <label key={r} className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={form.roleTargets.includes(r)}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        roleTargets: e.target.checked
-                          ? [...prev.roleTargets, r]
-                          : prev.roleTargets.filter((x) => x !== r),
-                      }))
-                    }
-                  />
-                  <span>{ROLE_LABELS[r]}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold mb-1">Isi Pengumuman *</label>
-            <textarea
-              rows={4}
-              required
-              value={form.body}
-              onChange={(e) => setForm({ ...form, body: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-
-          <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={form.sendEmail}
-              onChange={(e) => setForm({ ...form, sendEmail: e.target.checked })}
-            />
-            <span>Kirim notifikasi email ke target penerima aktif</span>
-          </label>
-
-          {canPublishPublic && (
-            <div className="space-y-2 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={form.isPublic}
-                  onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
-                />
-                <span>Tampilkan di Pengumuman Publik Website (tanpa data internal/PII)</span>
-              </label>
-              {form.isPublic && (
-                <div>
-                  <label className="block font-semibold mb-1">Slug URL Publik (Opsional — otomatis dari judul jika kosong)</label>
-                  <input
-                    value={form.slug}
-                    onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                    placeholder="contoh: pengumuman-resmi-penerimaan-2026"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="block font-semibold mb-1">Mode Publikasi</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as 'terbit' | 'terjadwal' | 'draft' })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="terbit">Terbitkan Langsung</option>
-                <option value="terjadwal">Jadwalkan Publikasi</option>
-                <option value="draft">Simpan sebagai Draft</option>
-              </select>
-            </div>
-            {form.status === 'terjadwal' && (
-              <div>
-                <label className="block font-semibold mb-1">Tanggal &amp; Jam Tayang *</label>
-                <input
-                  type="datetime-local"
-                  required
-                  value={form.scheduledAtLocal}
-                  onChange={(e) => setForm({ ...form, scheduledAtLocal: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
-              {form.status === 'terjadwal' ? 'Jadwalkan Pengumuman' : form.status === 'draft' ? 'Simpan Draft' : 'Terbitkan Pengumuman'}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }
@@ -446,14 +482,20 @@ interface UnifiedEvent {
   isDeadline?: boolean;
 }
 
-export function CalendarPage() {
+export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
   const { can, notify, navigate } = useAuth();
   const [events, setEvents] = useState<UnifiedEvent[]>([]);
   const [viewMode, setViewMode] = useState<'bulanan' | 'mingguan' | 'agenda'>('bulanan');
   const [cursorDate, setCursorDate] = useState(() => new Date());
   const [selectedEvent, setSelectedEvent] = useState<UnifiedEvent | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const {
+    confirmLeaveOpen: calLeaveOpen,
+    guardAction: guardCalLeave,
+    confirmLeave: confirmCalLeave,
+    cancelLeave: cancelCalLeave,
+  } = useUnsavedChangesGuard(mode === 'create' && dirty);
   const [form, setForm] = useState({
     title: '',
     category: 'Rapat Nasional',
@@ -461,6 +503,10 @@ export function CalendarPage() {
     location: 'Daring Nasional',
     description: '',
   });
+  const updateCalForm = (patch: Partial<typeof form>) => {
+    setDirty(true);
+    setForm((prev) => ({ ...prev, ...patch }));
+  };
 
   const load = async () => {
     setLoading(true);
@@ -506,7 +552,8 @@ export function CalendarPage() {
     try {
       await apiPost('/api/calendar', form);
       notify('Agenda kalender ditambahkan.', 'success');
-      setOpen(false);
+      setDirty(false);
+      navigate('/kalender');
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menambahkan agenda.', 'error');
@@ -541,6 +588,92 @@ export function CalendarPage() {
   const toDateKey = (dt: Date) =>
     `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 
+  if (mode === 'create') {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Kalender Organisasi', onClick: () => guardCalLeave(() => navigate('/kalender')) },
+            { label: 'Tambah Agenda Baru' },
+          ]}
+          title="Tambah Agenda Kalender Organisasi"
+          description="Jadwalkan rapat nasional, pembekalan, kegiatan wilayah, atau tenggat pelaporan resmi."
+          onBack={() => guardCalLeave(() => navigate('/kalender'))}
+          hasUnsavedChanges={dirty}
+        />
+        <InlineLeaveGuardBanner
+          open={calLeaveOpen}
+          onContinueEditing={cancelCalLeave}
+          onDiscard={() => {
+            setDirty(false);
+            confirmCalLeave();
+          }}
+        />
+        <GlassCard className="p-5 sm:p-6">
+          <form onSubmit={handleCreate} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Judul Agenda *</label>
+              <input
+                required
+                value={form.title}
+                onChange={(e) => updateCalForm({ title: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Kategori</label>
+                <select
+                  value={form.category}
+                  onChange={(e) => updateCalForm({ category: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="Rapat Nasional">Rapat Nasional</option>
+                  <option value="Pembekalan">Pembekalan</option>
+                  <option value="Kegiatan Wilayah">Kegiatan Wilayah</option>
+                  <option value="Tenggat Laporan">Tenggat Laporan</option>
+                  <option value="Evaluasi">Evaluasi</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Waktu Mulai</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={form.startAt}
+                  onChange={(e) => updateCalForm({ startAt: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Lokasi / Platform</label>
+              <input
+                value={form.location}
+                onChange={(e) => updateCalForm({ location: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Keterangan</label>
+              <textarea
+                rows={3}
+                value={form.description}
+                onChange={(e) => updateCalForm({ description: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <FormActionFooter
+              hasUnsavedChanges={dirty}
+              onCancel={() => guardCalLeave(() => navigate('/kalender'))}
+              submitLabel="Simpan Agenda Kalender"
+            />
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -553,7 +686,7 @@ export function CalendarPage() {
         {can('kalender', 'create') && (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => navigate('/kalender/baru')}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
           >
             <Plus className="w-4 h-4" /> Tambah Agenda
@@ -742,90 +875,40 @@ export function CalendarPage() {
         </GlassCard>
       )}
 
-      <Modal open={Boolean(selectedEvent)} onClose={() => setSelectedEvent(null)} title={selectedEvent?.title || 'Detail Agenda'}>
-        {selectedEvent && (
-          <div className="space-y-3 text-xs">
-            <p className="font-semibold text-[#0284C7]">{selectedEvent.category}</p>
-            <p className="tabular-nums"><strong>Waktu:</strong> {formatTanggalIndonesia(selectedEvent.startAt, !selectedEvent.isDeadline)}</p>
-            <p><strong>Lokasi / Wilayah:</strong> {selectedEvent.location}</p>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedEvent.description || 'Tidak ada catatan.'}</p>
-            {selectedEvent.isDeadline && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEvent(null);
-                    navigate('/tugas');
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
-                >
-                  Buka Halaman Tugas
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      <Modal open={open} onClose={() => setOpen(false)} title="Tambah Agenda Kalender">
-        <form onSubmit={handleCreate} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Judul Agenda</label>
-            <input
-              required
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {selectedEvent && (
+        <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="block font-semibold mb-1">Kategori</label>
-              <select
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              <p className="font-semibold text-[#0284C7]">{selectedEvent.category}</p>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{selectedEvent.title}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedEvent(null)}
+              className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+            >
+              Tutup
+            </button>
+          </div>
+          <p className="tabular-nums"><strong>Waktu:</strong> {formatTanggalIndonesia(selectedEvent.startAt, !selectedEvent.isDeadline)}</p>
+          <p><strong>Lokasi / Wilayah:</strong> {selectedEvent.location}</p>
+          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedEvent.description || 'Tidak ada catatan.'}</p>
+          {selectedEvent.isDeadline && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedEvent(null);
+                  navigate('/tugas');
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
               >
-                <option value="Rapat Nasional">Rapat Nasional</option>
-                <option value="Pembekalan">Pembekalan</option>
-                <option value="Kegiatan Wilayah">Kegiatan Wilayah</option>
-                <option value="Tenggat Laporan">Tenggat Laporan</option>
-                <option value="Evaluasi">Evaluasi</option>
-              </select>
+                Buka Halaman Tugas
+              </button>
             </div>
-            <div>
-              <label className="block font-semibold mb-1">Waktu Mulai</label>
-              <input
-                type="datetime-local"
-                required
-                value={form.startAt}
-                onChange={(e) => setForm({ ...form, startAt: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Lokasi / Platform</label>
-            <input
-              value={form.location}
-              onChange={(e) => setForm({ ...form, location: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Keterangan</label>
-            <textarea
-              rows={2}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Agenda</button>
-          </div>
-        </form>
-      </Modal>
+          )}
+        </GlassCard>
+      )}
     </div>
   );
 }

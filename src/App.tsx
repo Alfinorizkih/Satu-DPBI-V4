@@ -24,8 +24,14 @@ const DocumentsPage = lazy(() => import('./pages/TasksAndDocsPages').then((m) =>
 const OfficialDocCenterPage = lazy(() =>
   import('./pages/OfficialDocCenterPage').then((m) => ({ default: m.OfficialDocCenterPage }))
 );
-const VerifyPublicPage = lazy(() =>
-  import('./pages/VerifyPublicPage').then((m) => ({ default: m.VerifyPublicPage }))
+const VerifyLookupPage = lazy(() =>
+  import('./pages/VerifyLookupPage').then((m) => ({ default: m.VerifyLookupPage }))
+);
+const VerifyValidPage = lazy(() =>
+  import('./pages/VerifyValidPage').then((m) => ({ default: m.VerifyValidPage }))
+);
+const VerifyInvalidPage = lazy(() =>
+  import('./pages/VerifyInvalidPage').then((m) => ({ default: m.VerifyInvalidPage }))
 );
 const AnnouncementsPage = lazy(() => import('./pages/CommsPages').then((m) => ({ default: m.AnnouncementsPage })));
 const CalendarPage = lazy(() => import('./pages/CommsPages').then((m) => ({ default: m.CalendarPage })));
@@ -44,6 +50,12 @@ const CorrespondencePage = lazy(() => import('./pages/ProgramsAndCorrespondenceP
 const BerandaPage = lazy(() => import('./pages/BerandaPage').then((m) => ({ default: m.BerandaPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const SupportCenterPage = lazy(() => import('./pages/SupportCenterPage').then((m) => ({ default: m.SupportCenterPage })));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const PublicNewsPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicNewsPage })));
+const PublicGalleryPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicGalleryPage })));
+const PublicFormsPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicFormsPage })));
+const PublicPartnerPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicPartnerPage })));
+const PublicPortfoliosPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicPortfoliosPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -102,17 +114,17 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'lkl':
       return <LklPage initialMode={route.mode} initialId={route.id} />;
     case 'coordinator_reports':
-      return <CoordinatorReportsPage />;
+      return <CoordinatorReportsPage mode={route.mode} id={route.id} />;
     case 'tasks':
-      return <TasksPage scope={route.scope} initialId={route.id} />;
+      return <TasksPage scope={route.scope} mode={route.mode} id={route.id} />;
     case 'official_doc_center':
       return <OfficialDocCenterPage initialTab={route.initialTab} />;
     case 'documents':
-      return <DocumentsPage initialId={route.id} />;
+      return <DocumentsPage mode={route.mode} id={route.id} />;
     case 'announcements':
-      return <AnnouncementsPage />;
+      return <AnnouncementsPage mode={route.mode} />;
     case 'calendar':
-      return <CalendarPage />;
+      return <CalendarPage mode={route.mode} />;
     case 'notifications':
       return <NotificationsPage />;
     case 'safeguarding':
@@ -128,7 +140,7 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'programs':
       return <ProgramsPage initialSlug={route.slug} />;
     case 'correspondence':
-      return <CorrespondencePage />;
+      return <CorrespondencePage mode={route.mode} id={route.id} />;
     case 'system':
       return <SystemAdminPage initialTab={route.initialTab} />;
     case 'profile':
@@ -141,7 +153,42 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <SupportCenterPage initialTicketId={route.id} />;
     case 'legal':
       return <PublicLegalPage section={route.section} />;
+    case 'analytics':
+      return <AnalyticsPage />;
   }
+}
+
+function renderVerifyRoute(normalizedPath: string): React.ReactNode | null {
+  if (
+    normalizedPath === '/verify' ||
+    normalizedPath === '/verify/valid' ||
+    normalizedPath === '/verify/invalid' ||
+    normalizedPath === '/verify/terverifikasi' ||
+    normalizedPath === '/v'
+  ) {
+    return <VerifyLookupPage />;
+  }
+  if (normalizedPath.startsWith('/verify/valid/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/valid/'.length)).split('/')[0];
+    return vid ? <VerifyValidPage documentId={vid} /> : <VerifyLookupPage />;
+  }
+  if (normalizedPath.startsWith('/verify/terverifikasi/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/terverifikasi/'.length)).split('/')[0];
+    return vid ? <VerifyValidPage documentId={vid} /> : <VerifyLookupPage />;
+  }
+  if (normalizedPath.startsWith('/verify/invalid/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/invalid/'.length)).split('/')[0];
+    return vid ? <VerifyInvalidPage documentId={vid} /> : <VerifyLookupPage />;
+  }
+  if (normalizedPath.startsWith('/verify/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/verify/'.length));
+    return <VerifyLookupPage initialQuery={vid} />;
+  }
+  if (normalizedPath.startsWith('/v/')) {
+    const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
+    return <VerifyLookupPage initialQuery={vid} />;
+  }
+  return null;
 }
 
 function AppRouter() {
@@ -435,34 +482,32 @@ function AppRouter() {
       const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
       return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
     }
-    if (
-      normalizedPath === '/verify' ||
-      normalizedPath === '/verify/valid' ||
-      normalizedPath === '/verify/invalid' ||
-      normalizedPath === '/verify/terverifikasi' ||
-      normalizedPath === '/v'
-    ) {
-      return <VerifyPublicPage />;
+    if (normalizedPath === '/berita') {
+      return <PublicNewsPage />;
     }
-    if (normalizedPath.startsWith('/verify/valid/')) {
-      const vid = decodeURIComponent(normalizedPath.slice('/verify/valid/'.length)).split('/')[0];
-      return <VerifyPublicPage initialId={vid} initialMode="valid" />;
+    if (normalizedPath.startsWith('/berita/')) {
+      const slug = decodeURIComponent(normalizedPath.slice('/berita/'.length)).split('/')[0];
+      return <PublicNewsPage slug={slug || undefined} />;
     }
-    if (normalizedPath.startsWith('/verify/invalid/')) {
-      const vid = decodeURIComponent(normalizedPath.slice('/verify/invalid/'.length)).split('/')[0];
-      return <VerifyPublicPage initialId={vid} initialMode="invalid" />;
+    if (normalizedPath === '/galeri') {
+      return <PublicGalleryPage />;
     }
-    if (normalizedPath.startsWith('/verify/terverifikasi/')) {
-      const vid = decodeURIComponent(normalizedPath.slice('/verify/terverifikasi/'.length)).split('/')[0];
-      return <VerifyPublicPage initialId={vid} initialMode="terverifikasi" />;
+    if (normalizedPath === '/formulir') {
+      return <PublicFormsPage />;
     }
-    if (normalizedPath.startsWith('/verify/')) {
-      const vid = decodeURIComponent(normalizedPath.slice('/verify/'.length));
-      return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+    if (normalizedPath.startsWith('/formulir/')) {
+      const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).split('/')[0];
+      return <PublicFormsPage slug={slug || undefined} />;
     }
-    if (normalizedPath.startsWith('/v/')) {
-      const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
-      return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+    if (normalizedPath === '/mitra') {
+      return <PublicPartnerPage />;
+    }
+    if (normalizedPath === '/portofolio') {
+      return <PublicPortfoliosPage />;
+    }
+    const verifyUnauthView = renderVerifyRoute(normalizedPath);
+    if (verifyUnauthView) {
+      return verifyUnauthView;
     }
     if (normalizedPath === '/login') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
@@ -505,38 +550,36 @@ function AppRouter() {
   if (normalizedPath === '/tentang') {
     return <PublicAboutPage />;
   }
-  if (
-    normalizedPath === '/verify' ||
-    normalizedPath === '/verify/valid' ||
-    normalizedPath === '/verify/invalid' ||
-    normalizedPath === '/verify/terverifikasi' ||
-    normalizedPath === '/v'
-  ) {
-    return <VerifyPublicPage />;
-  }
-  if (normalizedPath.startsWith('/verify/valid/')) {
-    const vid = decodeURIComponent(normalizedPath.slice('/verify/valid/'.length)).split('/')[0];
-    return <VerifyPublicPage initialId={vid} initialMode="valid" />;
-  }
-  if (normalizedPath.startsWith('/verify/invalid/')) {
-    const vid = decodeURIComponent(normalizedPath.slice('/verify/invalid/'.length)).split('/')[0];
-    return <VerifyPublicPage initialId={vid} initialMode="invalid" />;
-  }
-  if (normalizedPath.startsWith('/verify/terverifikasi/')) {
-    const vid = decodeURIComponent(normalizedPath.slice('/verify/terverifikasi/'.length)).split('/')[0];
-    return <VerifyPublicPage initialId={vid} initialMode="terverifikasi" />;
-  }
-  if (normalizedPath.startsWith('/verify/')) {
-    const vid = decodeURIComponent(normalizedPath.slice('/verify/'.length));
-    return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
-  }
-  if (normalizedPath.startsWith('/v/')) {
-    const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
-    return <VerifyPublicPage initialId={vid} initialMode="lookup" />;
+  const verifyAuthView = renderVerifyRoute(normalizedPath);
+  if (verifyAuthView) {
+    return verifyAuthView;
   }
   if (normalizedPath.startsWith('/pengumuman/')) {
     const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
     return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
+  }
+  if (normalizedPath === '/berita') {
+    return <PublicNewsPage />;
+  }
+  if (normalizedPath.startsWith('/berita/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/berita/'.length)).split('/')[0];
+    return <PublicNewsPage slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/galeri') {
+    return <PublicGalleryPage />;
+  }
+  if (normalizedPath === '/formulir') {
+    return <PublicFormsPage />;
+  }
+  if (normalizedPath.startsWith('/formulir/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).split('/')[0];
+    return <PublicFormsPage slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/mitra') {
+    return <PublicPartnerPage />;
+  }
+  if (normalizedPath === '/portofolio') {
+    return <PublicPortfoliosPage />;
   }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {

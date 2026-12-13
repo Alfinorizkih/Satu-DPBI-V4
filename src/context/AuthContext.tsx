@@ -6,6 +6,7 @@ import { hasPermission } from '../lib/rbac';
 import { getRouteTitle, matchPrivateRoute, normalizePathname } from '../lib/routes';
 import { normalizeDisplayScale, sanitizeFavoritePaths } from '../lib/guidance';
 import { clearAllUserDrafts } from '../lib/offlineDraft';
+import { clearPwaUserCache, clearUserLklQueue } from '../lib/pwa';
 
 interface ToastItem {
   id: string;
@@ -71,6 +72,10 @@ export const ROUTE_TITLES: Record<string, string> = {
   '/email': 'Pusat Email & Pengiriman Massal',
   '/program': 'Program Unggulan Nasional',
   '/persuratan': 'Persuratan & Disposisi',
+  '/personalia/import': 'Import Excel Data Personel',
+  '/pusat-dokumen/kop-surat': 'Editor Kop Surat & Watermark Resmi',
+  '/pusat-dokumen/sertifikat': 'Inventaris Sertifikat & Nomor Verifikasi',
+  '/analitik': 'Analitik Dampak & Business Intelligence',
   '/bantuan': 'Pusat Bantuan & Panduan',
   '/kendala': 'Pusat Kendala & Laporan Error',
 };
@@ -108,6 +113,8 @@ interface AuthContextValue {
   maintenanceBlockPublic: boolean;
   maintenanceStartedAt: string | null;
   maintenanceStartedBy: string | null;
+  densityMode: 'nyaman' | 'kompak' | 'cetak';
+  setDensityMode: (mode: 'nyaman' | 'kompak' | 'cetak') => void;
   preferences: UserPreferences;
   helpDrawerOpen: boolean;
   setHelpDrawerOpen: (val: boolean) => void;
@@ -155,7 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const p = normalizePathname(window.location.pathname || '/');
     return matchPrivateRoute(p) ? p : null;
   });
-  const [appVersion, setAppVersion] = useState('4.6.0');
+  const [appVersion, setAppVersion] = useState('4.7.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -174,6 +181,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [maintenanceBlockPublic, setMaintenanceBlockPublic] = useState(false);
   const [maintenanceStartedAt, setMaintenanceStartedAt] = useState<string | null>(null);
   const [maintenanceStartedBy, setMaintenanceStartedBy] = useState<string | null>(null);
+  const [densityMode, setDensityModeState] = useState<'nyaman' | 'kompak' | 'cetak'>(() => {
+    const saved = localStorage.getItem('satu_dpbi_density');
+    return saved === 'kompak' || saved === 'cetak' ? saved : 'nyaman';
+  });
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
@@ -195,6 +206,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     root.classList.remove('scale-ringkas', 'scale-nyaman', 'scale-besar');
     root.classList.add(`scale-${scale}`);
   }, [preferences.displayScale]);
+
+  useEffect(() => {
+    if (user?.preferredDensity === 'kompak' || user?.preferredDensity === 'cetak' || user?.preferredDensity === 'nyaman') {
+      setDensityModeState(user.preferredDensity);
+      localStorage.setItem('satu_dpbi_density', user.preferredDensity);
+    }
+  }, [user?.preferredDensity]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('density-nyaman', 'density-kompak', 'density-cetak');
+    root.classList.add(`density-${densityMode}`);
+    localStorage.setItem('satu_dpbi_density', densityMode);
+  }, [densityMode]);
+
+  const setDensityMode = useCallback((mode: 'nyaman' | 'kompak' | 'cetak') => {
+    setDensityModeState(mode);
+    localStorage.setItem('satu_dpbi_density', mode);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -541,7 +571,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (currentId) {
       clearAllUserDrafts(currentId);
+      clearUserLklQueue(currentId);
     }
+    clearPwaUserCache();
     setUser(null);
     setPreferences(DEFAULT_PREFERENCES);
     setHelpDrawerOpen(false);
@@ -595,6 +627,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         maintenanceBlockPublic,
         maintenanceStartedAt,
         maintenanceStartedBy,
+        densityMode,
+        setDensityMode,
         preferences,
         helpDrawerOpen,
         setHelpDrawerOpen,

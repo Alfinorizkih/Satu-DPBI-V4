@@ -14,23 +14,33 @@ import { registerWorkflowAndEmailRoutes } from './server/routes_workflow_email';
 import { registerProgramAndCorrespondenceRoutes } from './server/routes_programs_correspondence';
 import { registerAddendumRoutes } from './server/routes_addendum';
 import { registerDocVerifyRoutes } from './server/routes_doc_verify';
+import { registerV47Routes } from './server/routes_v47';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
 async function startServer() {
   const app = express();
-  const portArgIdx = process.argv.indexOf('--port');
-  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const readCliArg = (flag: string): string | undefined => {
+    const exactIdx = process.argv.indexOf(flag);
+    if (exactIdx !== -1 && process.argv[exactIdx + 1] && !process.argv[exactIdx + 1].startsWith('--')) {
+      return process.argv[exactIdx + 1];
+    }
+    const prefix = `${flag}=`;
+    const eqArg = process.argv.find((a) => a.startsWith(prefix));
+    return eqArg ? eqArg.slice(prefix.length) : undefined;
+  };
+  const cliPort = Number(readCliArg('--port'));
+  const cliHost = readCliArg('--host')?.trim();
   const envPort =
     process.env.PORT && process.env.PORT !== process.env.NGINX_PORT
       ? Number(process.env.PORT)
       : Number(process.env.DEFAULT_APP_PORT || 3000);
   const PORT = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : envPort || 3000;
+  const HOST = cliHost || process.env.HOST || '0.0.0.0';
 
-  // Initialize database & deterministic seeding
+  // Initialize database & fast synchronous seeding (heavy demo PDF stamping runs post-listen)
   const db = getDb();
   ensureSeeded(db);
-  await ensureOfficialDemoPdfFiles(db);
   if (process.env.NODE_ENV !== 'test') {
     startEmailScheduler(db, 30_000);
   }
@@ -180,6 +190,11 @@ async function startServer() {
         'Allow: /wilayah',
         'Allow: /program',
         'Allow: /pengumuman',
+        'Allow: /berita',
+        'Allow: /galeri',
+        'Allow: /formulir',
+        'Allow: /mitra',
+        'Allow: /portofolio',
         'Allow: /verify',
         'Allow: /bantuan',
         'Allow: /privasi',
@@ -197,7 +212,7 @@ async function startServer() {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
-    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/verify', '/bantuan', '/privasi', '/ketentuan'];
+    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     let programPaths: string[] = [];
     let announcementPaths: string[] = [];
     try {
@@ -277,7 +292,7 @@ async function startServer() {
         verifyDocument: `${baseUrl}/api/public/verify`,
         health: `${baseUrl}/api/health`,
       },
-      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/verify', '/bantuan', '/privasi', '/ketentuan'],
+      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/bantuan', '/privasi', '/ketentuan'],
       authenticationRequired: ['/beranda', '/dashboard', '/personalia', '/kendala', '/pusat-dokumen', '/pengaturan', '/sistem'],
     });
   });
@@ -293,6 +308,7 @@ async function startServer() {
   registerProgramAndCorrespondenceRoutes(app);
   registerAddendumRoutes(app);
   registerDocVerifyRoutes(app);
+  registerV47Routes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {
@@ -318,7 +334,7 @@ async function startServer() {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (snap.maintenanceScopeMode === 'public_only') {
@@ -342,8 +358,9 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
   let viteServer: ViteDevServer | null = null;
+  let viteReadyPromise: Promise<ViteDevServer> | null = null;
 
-  // Frontend middleware (Vite in dev, static dist in production)
+  // Frontend middleware (Vite in dev initialized concurrently so TCP port binds fast, static dist in production)
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, { index: false }));
@@ -360,9 +377,10 @@ async function startServer() {
     });
   } else {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
-    viteServer = await createViteServer({
+    viteReadyPromise = createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         ws: hmrDisabled ? false : { server: httpServer },
         hmr: !hmrDisabled,
         watch: hmrDisabled
@@ -372,13 +390,35 @@ async function startServer() {
             },
       },
       appType: 'custom',
+    })
+      .then((instance) => {
+        viteServer = instance;
+        return instance;
+      })
+      .catch((err) => {
+        console.error('[SATU DPBI] Gagal menginisialisasi Vite dev middleware:', err);
+        throw err;
+      });
+
+    app.use(async (req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      try {
+        const v = viteServer || (await viteReadyPromise!);
+        v.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
     });
-    app.use(viteServer.middlewares);
+
     app.get('*', async (req, res, next) => {
       try {
+        const v = viteServer || (await viteReadyPromise!);
         const htmlPath = path.resolve(process.cwd(), 'index.html');
         let html = fs.readFileSync(htmlPath, 'utf8');
-        html = await viteServer!.transformIndexHtml(req.originalUrl, html);
+        html = await v.transformIndexHtml(req.originalUrl, html);
         const status = resolveHtmlHttpStatus(req);
         if (status === 503) {
           const snap = getMaintenanceSnapshot(db);
@@ -394,10 +434,27 @@ async function startServer() {
     });
   }
 
-  const server = httpServer.listen(PORT, '0.0.0.0', () => {
+  let listenAttempts = 0;
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && listenAttempts < 4) {
+      listenAttempts += 1;
+      console.warn(`[SATU DPBI] Port ${PORT} masih dipakai, mencoba ulang (${listenAttempts}/4)...`);
+      setTimeout(() => {
+        httpServer.listen(PORT, HOST);
+      }, 400);
+      return;
+    }
+    console.error('[SATU DPBI] Kesalahan HTTP server:', err);
+    process.exit(1);
+  });
+
+  const server = httpServer.listen(PORT, HOST, () => {
     console.log(
-      `[SATU DPBI] Server berjalan pada port ${PORT} | Mode: ${IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI'}`
+      `[SATU DPBI] Server berjalan pada port ${PORT} (${HOST}) | Mode: ${IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI'}`
     );
+    void ensureOfficialDemoPdfFiles(db).catch((err) => {
+      console.error('[SATU DPBI] Peringatan sinkronisasi PDF demo:', err);
+    });
   });
 
   let shuttingDown = false;

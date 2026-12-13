@@ -171,6 +171,11 @@ function makeTableRowXml(label: string, value: string): string {
   </w:tr>`;
 }
 
+import {
+  getOfficialDpbiLogoBytes,
+  getOfficialWatermarkPatternBytes,
+} from './docPdfService';
+
 export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Promise<Buffer> {
   const zip = new JSZip();
 
@@ -321,12 +326,24 @@ export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Prom
     )
   );
 
+  const watermarkEnabled = lh.watermarkEnabled !== false;
+  const watermarkSource = lh.watermarkSource === 'logo' ? 'logo' : 'pattern';
+  const wmBytes = watermarkEnabled
+    ? watermarkSource === 'logo'
+      ? getOfficialDpbiLogoBytes()
+      : getOfficialWatermarkPatternBytes()
+    : null;
+  const wmOpacityPct = Math.max(5, Math.min(35, Number(lh.watermarkOpacity ?? 15)));
+  const wmSizePt = Math.max(140, Math.min(340, Math.round((Number(lh.watermarkSize ?? 36) / 36) * 240)));
+
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  ${wmBytes ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}
 </Types>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -337,7 +354,36 @@ export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Prom
   const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${wmBytes ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : ''}
 </Relationships>`;
+
+  if (wmBytes) {
+    const headerRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdWm" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/watermark.png"/>
+</Relationships>`;
+    const headerXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+       xmlns:v="urn:schemas-microsoft-com:vml"
+       xmlns:o="urn:schemas-microsoft-com:office:office"
+       xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:p>
+    <w:r>
+      <w:pict>
+        <v:shape id="DPBIWatermarkObject" o:spid="_x0000_s2049"
+                 type="#_x0000_t75"
+                 style="position:absolute;margin-left:0;margin-top:0;width:${wmSizePt}pt;height:${wmSizePt}pt;z-index:-251658240;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin"
+                 o:allowincell="f">
+          <v:imagedata r:id="rIdWm" o:title="${escapeXml(lh.watermarkText || 'RESMI SATU DPBI')}" gain="${Math.round(wmOpacityPct * 2000)}f" blacklevel="22000f"/>
+        </v:shape>
+      </w:pict>
+    </w:r>
+  </w:p>
+</w:hdr>`;
+    zip.file('word/media/watermark.png', wmBytes);
+    zip.file('word/_rels/header1.xml.rels', headerRelsXml);
+    zip.file('word/header1.xml', headerXml);
+  }
 
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -352,10 +398,11 @@ export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Prom
 </w:styles>`;
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>
     ${bodyBlocks.join('\n    ')}
     <w:sectPr>
+      ${wmBytes ? '<w:headerReference w:type="default" r:id="rId2"/>' : ''}
       <w:pgSz w:w="11906" w:h="16838"/>
       <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/>
     </w:sectPr>

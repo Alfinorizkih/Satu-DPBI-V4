@@ -9,7 +9,7 @@ import {
   FileDropzone,
   GlassCard,
   LoadingSkeleton,
-  Modal,
+  PageShellHeader,
   Pagination,
   StatusIndicator,
 } from '../components/ui';
@@ -144,7 +144,13 @@ export function ProposalsPage({
       setFormErrors([]);
       setForm(defaultForm);
       setFormDirty(false);
+      setSelected(null);
+      const saved = loadOfflineDraft<typeof defaultForm>(user?.id, 'proposal_form');
+      setOfflineDraftBanner(saved ? { savedAt: saved.savedAt, data: saved.data } : null);
       setCreateOpen(true);
+    } else if (initialMode === 'list') {
+      setCreateOpen(false);
+      setSelected(null);
     }
   }, [initialMode]);
 
@@ -385,268 +391,22 @@ export function ProposalsPage({
   const filtered = proposals.filter((p) => !statusFilter || p.status === statusFilter);
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Manajemen Proposal Kegiatan</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Simpan draft atau ajukan proposal terstruktur + PDF, lihat tindakan berikutnya dengan jelas, dan kelola riwayat versi.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setShowMatrix(true)}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
-          >
-            Approval Matrix
-          </button>
-          {can('proposal', 'create') && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingDraftId(null);
-                setEditingUpdatedAt(null);
-                setConflictLatest(null);
-                setFormStep(0);
-                setFormErrors([]);
-                setForm(defaultForm);
-                setFormDirty(false);
-                const saved = loadOfflineDraft<typeof defaultForm>(user?.id, 'proposal_form');
-                setOfflineDraftBanner(saved ? { savedAt: saved.savedAt, data: saved.data } : null);
-                setCreateOpen(true);
-                navigate('/proposal/baru');
-              }}
-              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
-            >
-              <Plus className="w-4 h-4" /> Ajukan Proposal Baru
-            </button>
-          )}
-        </div>
-      </div>
+  if (createOpen) {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Proposal Kegiatan', onClick: closeCreateModal },
+            { label: editingDraftId ? 'Lanjutkan Draft Proposal' : 'Ajukan Proposal Baru' },
+          ]}
+          title={editingDraftId ? 'Lanjutkan Draft Proposal' : 'Ajukan Proposal Kegiatan Baru'}
+          description="Ikuti 4 langkah terstruktur di bawah agar proposal lengkap, bebas duplikasi, dan cepat ditinjau."
+          backLabel="Daftar Proposal"
+          onBack={closeCreateModal}
+          hasUnsavedChanges={formDirty}
+        />
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5 p-1 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 rounded-lg w-fit max-w-full overflow-x-auto">
-          {[
-            ['', 'Semua'],
-            ['draft', 'Draft'],
-            ['diajukan', 'Diajukan'],
-            ['menunggu_persetujuan_nasional', 'Menunggu Nasional'],
-            ['perlu_revisi', 'Perlu Revisi'],
-            ['disetujui', 'Disetujui'],
-            ['ditolak', 'Ditolak'],
-          ].map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setStatusFilter(val)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                statusFilter === val ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIncludeTrash((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
-              includeTrash
-                ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5" /> {includeTrash ? 'Sembunyikan Draft Terhapus' : 'Lihat Sampah Draft'}
-          </button>
-
-          {user?.role === 'pengurus_nasional' && user.bidang && (
-            <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
-              <button
-                type="button"
-                onClick={() => setBidangOnly(false)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                  !bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Semua Bidang
-              </button>
-              <button
-                type="button"
-                onClick={() => setBidangOnly(true)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                  bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Hanya Bidang Saya ({user.bidang.replace(/^Bidang\s+/i, '')})
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <GlassCard className="p-5 space-y-4">
-        {filtered.length === 0 ? (
-          <EmptyState
-            title="Belum ada proposal pada filter ini"
-            description="Simpan sebagai draft atau ajukan proposal kegiatan terstruktur dengan dokumen PDF pendukung."
-            actionLabel={can('proposal', 'create') ? 'Buat Proposal Pertama' : undefined}
-            onAction={can('proposal', 'create') ? () => setCreateOpen(true) : undefined}
-          />
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <tr>
-                    <th className="py-2.5 pr-4">Nomor Referensi</th>
-                    <th className="py-2.5 pr-4">Judul Kegiatan</th>
-                    <th className="py-2.5 pr-4">Pengaju & Wilayah</th>
-                    <th className="py-2.5 pr-4">Jadwal</th>
-                    <th className="py-2.5 pr-4">Status</th>
-                    <th className="py-2.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                  {paged.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="py-3 pr-4 font-mono tabular-nums">
-                        <p className="font-semibold text-[#0284C7]">{p.referenceNumber}</p>
-                        <p className="text-[11px] text-slate-400">Versi {p.version}</p>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <p className="font-semibold text-slate-900 dark:text-white">{p.title}</p>
-                        <p className="text-[11px] text-slate-500">{p.bidang} · Risiko {p.riskLevel} · {p.activityMode}</p>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <p>{p.applicantName}</p>
-                        <p className="text-[11px] text-slate-500">{p.provinceName}</p>
-                      </td>
-                      <td className="py-3 pr-4 tabular-nums">
-                        <p>{formatTanggalIndonesia(p.eventDate)}</p>
-                        <p className="text-[11px] text-slate-500">{p.estimatedParticipants} peserta</p>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <StatusIndicator status={p.softDeletedAt ? 'diarsipkan' : p.status} />
-                        {p.softDeletedAt && (
-                          <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">Di Tempat Sampah Draft</p>
-                        )}
-                      </td>
-                      <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
-                        {p.softDeletedAt ? (
-                          can('proposal', 'edit') && (
-                            <button
-                              type="button"
-                              onClick={() => handleRestoreDraft(p)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
-                            </button>
-                          )
-                        ) : (
-                          <>
-                            {p.status === 'draft' && can('proposal', 'edit') && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditDraft(p)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" /> Lanjutkan Draft
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmTrashProposal(p)}
-                                  aria-label={`Hapus draft ${p.referenceNumber}`}
-                                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openDetail(p)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white font-semibold transition-colors"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> Detail
-                            </button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Cards */}
-            <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
-              {paged.map((p) => (
-                <div key={p.id} className="py-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono text-[11px] text-[#0284C7]">{p.referenceNumber} · v{p.version}</p>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">{p.title}</p>
-                      <p className="text-[11px] text-slate-500">{p.applicantName} · {p.provinceName}</p>
-                    </div>
-                    <StatusIndicator status={p.softDeletedAt ? 'diarsipkan' : p.status} />
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    {p.softDeletedAt ? (
-                      can('proposal', 'edit') && (
-                        <button
-                          type="button"
-                          onClick={() => handleRestoreDraft(p)}
-                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> Pulihkan Draft
-                        </button>
-                      )
-                    ) : (
-                      <>
-                        {p.status === 'draft' && can('proposal', 'edit') && (
-                          <button
-                            type="button"
-                            onClick={() => openEditDraft(p)}
-                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" /> Lanjutkan Draft
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openDetail(p)}
-                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> Tinjau Proposal
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <Pagination page={page} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
-          </>
-        )}
-      </GlassCard>
-
-      {/* Create / Edit Draft Proposal Modal (4-Step Guided Stepper) */}
-      <Modal
-        open={createOpen}
-        onClose={closeCreateModal}
-        title={editingDraftId ? 'Lanjutkan Draft Proposal' : 'Ajukan Proposal Kegiatan Baru'}
-        subtitle="Ikuti 4 langkah terstruktur di bawah agar proposal lengkap dan cepat ditinjau."
-        maxWidth="max-w-3xl"
-      >
-        <div className="space-y-4 text-xs">
+        <GlassCard className="p-5 sm:p-6 space-y-4 text-xs">
           {conflictLatest && (
             <div
               role="alert"
@@ -885,247 +645,334 @@ export function ProposalsPage({
               </div>
             )}
           </GuidedStepperForm>
-        </div>
-      </Modal>
+        </GlassCard>
 
-      {/* Proposal Detail, Preview, Decision, & Revision Modal */}
-      <Modal
-        open={Boolean(selected)}
-        onClose={() => {
-          setSelected(null);
-          navigate('/proposal');
-        }}
-        title={selected?.title || 'Detail Proposal'}
-        subtitle={selected ? `${selected.referenceNumber} · Versi ${selected.version} · Peninjau: ${ROLE_LABELS[selected.assignedApproverRole] || selected.assignedApproverRole.replace(/_/g, ' ')}` : ''}
-        maxWidth="max-w-3xl"
-      >
-        {selected && (
-          <div className="space-y-5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-              <StatusIndicator status={selected.status} />
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPrintConfig({
-                      template: 'proposal',
-                      documentNumber: selected.referenceNumber,
-                      title: selected.title,
-                      subtitle: `${selected.bidang} · ${selected.category}`,
-                      issuedDate: selected.createdAt,
-                      metadata: [
-                        { label: 'Pengaju', value: selected.applicantName },
-                        { label: 'Wilayah', value: selected.provinceName },
-                        { label: 'Angkatan', value: selected.batchName },
-                        { label: 'Jadwal', value: `${formatTanggalIndonesia(selected.eventDate)} (${selected.eventTime})` },
-                        { label: 'Moda & Peserta', value: `${selected.activityMode} · ${selected.estimatedParticipants} orang` },
-                        { label: 'Status', value: selected.status.replace(/_/g, ' ') },
-                      ],
-                      sections: [
-                        { heading: 'Tujuan & Sasaran Kegiatan', body: selected.objective },
-                        { heading: 'Lokasi / Platform & Target Audiens', body: `${selected.location || '—'} · Target: ${selected.targetAudience}` },
-                        ...(selected.decisionNote
-                          ? [{ heading: `Catatan Keputusan (${selected.decidedBy || 'Peninjau'})`, body: selected.decisionNote }]
-                          : []),
-                      ],
-                      signatoryName: selected.decidedBy || selected.applicantName,
-                      signatoryRole: selected.decidedBy ? 'Pejabat Penyetuju Proposal DPBI' : 'Pengaju Proposal',
-                      signatoryLocation: selected.provinceName,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
-                </button>
-                {selected.pdfFileId && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewPdfId((prev) => (prev ? null : selected.pdfFileId))}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> {previewPdfId ? 'Tutup Pratinjau' : 'Pratinjau PDF'}
-                    </button>
-                    <a
-                      href={apiUrl(`/api/files/${selected.pdfFileId}`)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Unduh ({selected.pdfFileName})
-                    </a>
-                  </>
-                )}
-              </div>
-            </div>
+        <ConfirmDialog
+          open={showConfirmDialog}
+          title="Batalkan Perubahan Proposal?"
+          message="Anda memiliki perubahan formulir proposal yang belum disimpan. Yakin ingin keluar dan membuang perubahan?"
+          confirmLabel="Buang Perubahan"
+          cancelLabel="Lanjutkan Mengisi"
+          danger
+          onConfirm={confirmLeave}
+          onCancel={cancelLeave}
+        />
+      </div>
+    );
+  }
 
-            {/* Rich Process Tracker */}
-            <ProcessTracker entityType="proposal" entityId={selected.id} />
+  if (selected) {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Proposal Kegiatan', onClick: () => { setSelected(null); navigate('/proposal'); } },
+            { label: selected.referenceNumber },
+          ]}
+          title={selected.title}
+          description={`${selected.referenceNumber} · Versi ${selected.version} · Peninjau: ${ROLE_LABELS[selected.assignedApproverRole] || selected.assignedApproverRole.replace(/_/g, ' ')}`}
+          backLabel="Daftar Proposal"
+          onBack={() => { setSelected(null); navigate('/proposal'); }}
+          actions={<StatusIndicator status={selected.status} />}
+        />
 
-            {/* Clear Next Action Guidance */}
-            <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-2">
-              <div className="flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
-                <p className="text-slate-700 dark:text-slate-200 leading-relaxed">{getNextActionSummary(selected)}</p>
-              </div>
-              {selected.status === 'disetujui' && (
-                <div className="flex flex-wrap gap-2 pl-6">
+        <GlassCard className="p-5 sm:p-6 space-y-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+            <span className="text-slate-500">Diajukan oleh <strong className="text-slate-800 dark:text-slate-200">{selected.applicantName}</strong> ({selected.provinceName})</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPrintConfig({
+                    template: 'proposal',
+                    documentNumber: selected.referenceNumber,
+                    title: selected.title,
+                    subtitle: `${selected.bidang} · ${selected.category}`,
+                    issuedDate: selected.createdAt,
+                    metadata: [
+                      { label: 'Pengaju', value: selected.applicantName },
+                      { label: 'Wilayah', value: selected.provinceName },
+                      { label: 'Angkatan', value: selected.batchName },
+                      { label: 'Jadwal', value: `${formatTanggalIndonesia(selected.eventDate)} (${selected.eventTime})` },
+                      { label: 'Moda & Peserta', value: `${selected.activityMode} · ${selected.estimatedParticipants} orang` },
+                      { label: 'Status', value: selected.status.replace(/_/g, ' ') },
+                    ],
+                    sections: [
+                      { heading: 'Tujuan & Sasaran Kegiatan', body: selected.objective },
+                      { heading: 'Lokasi / Platform & Target Audiens', body: `${selected.location || '—'} · Target: ${selected.targetAudience}` },
+                      ...(selected.decisionNote
+                        ? [{ heading: `Catatan Keputusan (${selected.decidedBy || 'Peninjau'})`, body: selected.decisionNote }]
+                        : []),
+                    ],
+                    signatoryName: selected.decidedBy || selected.applicantName,
+                    signatoryRole: selected.decidedBy ? 'Pejabat Penyetuju Proposal DPBI' : 'Pengaju Proposal',
+                    signatoryLocation: selected.provinceName,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
+              </button>
+              {selected.pdfFileId && (
+                <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelected(null);
-                      navigate('/kalender');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
+                    onClick={() => setPreviewPdfId((prev) => (prev ? null : selected.pdfFileId))}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
                   >
-                    <Calendar className="w-3.5 h-3.5" /> Lihat Agenda di Kalender
+                    <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> {previewPdfId ? 'Tutup Pratinjau' : 'Pratinjau PDF'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelected(null);
-                      navigate('/tugas');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
+                  <a
+                    href={apiUrl(`/api/files/${selected.pdfFileId}`)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold"
                   >
-                    <CheckSquare className="w-3.5 h-3.5" /> Buka 4 Checklist Tugas
-                  </button>
-                  {can('lkl', 'create') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelected(null);
-                        navigate('/laporan-kegiatan/baru');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
-                    >
-                      Buat LKL Terkait
-                    </button>
-                  )}
-                </div>
+                    <Download className="w-3.5 h-3.5" /> Unduh ({selected.pdfFileName})
+                  </a>
+                </>
               )}
             </div>
+          </div>
 
-            {previewPdfId && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-950">
-                <iframe
-                  title="Pratinjau Dokumen Proposal PDF"
-                  src={apiUrl(`/api/files/${previewPdfId}/preview`)}
-                  className="w-full h-[55vh]"
-                />
-              </div>
-            )}
+          <ProcessTracker entityType="proposal" entityId={selected.id} />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <p><strong>Pengaju:</strong> {selected.applicantName}</p>
-              <p><strong>Wilayah:</strong> {selected.provinceName}</p>
-              <p><strong>Bidang:</strong> {selected.bidang}</p>
-              <p><strong>Jadwal:</strong> {formatTanggalIndonesia(selected.eventDate)} ({selected.eventTime})</p>
-              <p><strong>Lokasi:</strong> {selected.location || '—'}</p>
-              <p><strong>Estimasi Peserta:</strong> {selected.estimatedParticipants} ({selected.activityMode})</p>
-              {selected.programId && (
-                <p className="sm:col-span-2">
-                  <strong>Program Unggulan:</strong>{' '}
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] font-semibold">
-                    {programs.find((pr) => pr.id === selected.programId)?.name || selected.programId}
-                  </span>
-                </p>
-              )}
+          <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-2">
+            <div className="flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+              <p className="text-slate-700 dark:text-slate-200 leading-relaxed">{getNextActionSummary(selected)}</p>
             </div>
-
-            <div>
-              <p className="font-semibold mb-1">Tujuan Kegiatan:</p>
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selected.objective}</p>
-            </div>
-
-            {selected.decisionNote && (
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 border border-slate-200 dark:border-slate-700">
-                <p className="font-semibold">Catatan Keputusan ({selected.decidedBy}):</p>
-                <p className="mt-1">{selected.decisionNote}</p>
-              </div>
-            )}
-
-            {selected.status === 'draft' && can('proposal', 'edit') && (
-              <div className="pt-2">
+            {selected.status === 'disetujui' && (
+              <div className="flex flex-wrap gap-2 pl-6">
                 <button
                   type="button"
                   onClick={() => {
-                    const target = selected;
                     setSelected(null);
-                    openEditDraft(target);
+                    navigate('/kalender');
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
                 >
-                  Lanjutkan & Kirim Draft Ini
+                  <Calendar className="w-3.5 h-3.5" /> Lihat Agenda di Kalender
                 </button>
-              </div>
-            )}
-
-            {/* Version History */}
-            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <p className="font-semibold flex items-center gap-1.5"><History className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi Dokumen</p>
-              {versions.length === 0 ? (
-                <p className="text-slate-500">Belum ada riwayat versi tambahan.</p>
-              ) : (
-                versions.map((v) => (
-                  <div key={String(v.id)} className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
-                    <span>Versi {Number(v.version)} · {String(v.change_note)} ({String(v.uploaded_by)})</span>
-                    {v.pdf_file_id ? (
-                      <a href={apiUrl(`/api/files/${v.pdf_file_id}`)} target="_blank" rel="noreferrer" className="text-[#0284C7] font-semibold">PDF</a>
-                    ) : null}
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* Revision upload for applicant when perlu_revisi */}
-            {selected.status === 'perlu_revisi' && can('proposal', 'edit') && (
-              <form onSubmit={handleRevise} className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <p className="font-bold">Unggah Revisi Versi {selected.version + 1}</p>
-                <input required value={reviseNote} onChange={(e) => setReviseNote(e.target.value)} placeholder="Ringkasan perbaikan yang dilakukan..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                <FileDropzone
-                  label="Unggah PDF Revisi Baru"
-                  accept=".pdf,application/pdf"
-                  moduleName="proposal"
-                  uploadedFileName={reviseFile?.fileName}
-                  onUploaded={(res) => setReviseFile({ fileId: res.fileId, fileName: res.fileName })}
-                />
-                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Revisi</button>
-              </form>
-            )}
-
-            {/* Decision controls for authorized reviewers */}
-            {can('proposal', 'review') && user?.role !== 'duta' && selected.status !== 'draft' && (
-              <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <p className="font-bold">Keputusan Peninjau / Persetujuan</p>
-                <input
-                  value={decisionNote}
-                  onChange={(e) => setDecisionNote(e.target.value)}
-                  placeholder="Catatan persetujuan atau alasan wajib untuk revisi/penolakan..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setPendingDecision('disetujui')} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold">
-                    Setujui Proposal
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected(null);
+                    navigate('/tugas');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" /> Buka 4 Checklist Tugas
+                </button>
+                {can('lkl', 'create') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected(null);
+                      navigate('/laporan-kegiatan/baru');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                  >
+                    Buat LKL Terkait
                   </button>
-                  <button type="button" onClick={() => handleDecide('perlu_revisi')} className="px-3.5 py-2 rounded-xl bg-amber-500 text-white font-semibold">
-                    Minta Revisi
-                  </button>
-                  <button type="button" onClick={() => setPendingDecision('ditolak')} className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-semibold">
-                    Tolak
-                  </button>
-                </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </Modal>
 
-      <Modal open={showMatrix} onClose={() => setShowMatrix(false)} title="Approval Matrix Proposal SATU DPBI">
-        <div className="space-y-3 text-xs">
-          <p className="text-slate-600 dark:text-slate-400">
-            Aturan persetujuan menentukan peninjau akhir secara otomatis berdasarkan bidang, risiko, penggunaan identitas DPBI, dan kebutuhan izin eksternal.
+          {previewPdfId && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-100 dark:bg-slate-950">
+              <iframe
+                title="Pratinjau Dokumen Proposal PDF"
+                src={apiUrl(`/api/files/${previewPdfId}/preview`)}
+                className="w-full h-[55vh]"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <p><strong>Pengaju:</strong> {selected.applicantName}</p>
+            <p><strong>Wilayah:</strong> {selected.provinceName}</p>
+            <p><strong>Bidang:</strong> {selected.bidang}</p>
+            <p><strong>Jadwal:</strong> {formatTanggalIndonesia(selected.eventDate)} ({selected.eventTime})</p>
+            <p><strong>Lokasi:</strong> {selected.location || '—'}</p>
+            <p><strong>Estimasi Peserta:</strong> {selected.estimatedParticipants} ({selected.activityMode})</p>
+            {selected.programId && (
+              <p className="sm:col-span-2">
+                <strong>Program Unggulan:</strong>{' '}
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] font-semibold">
+                  {programs.find((pr) => pr.id === selected.programId)?.name || selected.programId}
+                </span>
+              </p>
+            )}
+          </div>
+
+          <div>
+            <p className="font-semibold mb-1">Tujuan Kegiatan:</p>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selected.objective}</p>
+          </div>
+
+          {selected.decisionNote && (
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 border border-slate-200 dark:border-slate-700">
+              <p className="font-semibold">Catatan Keputusan ({selected.decidedBy}):</p>
+              <p className="mt-1">{selected.decisionNote}</p>
+            </div>
+          )}
+
+          {selected.status === 'draft' && can('proposal', 'edit') && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selected;
+                  setSelected(null);
+                  openEditDraft(target);
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+              >
+                Lanjutkan & Kirim Draft Ini
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <p className="font-semibold flex items-center gap-1.5"><History className="w-3.5 h-3.5 text-[#0284C7]" /> Riwayat Versi Dokumen</p>
+            {versions.length === 0 ? (
+              <p className="text-slate-500">Belum ada riwayat versi tambahan.</p>
+            ) : (
+              versions.map((v) => (
+                <div key={String(v.id)} className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
+                  <span>Versi {Number(v.version)} · {String(v.change_note)} ({String(v.uploaded_by)})</span>
+                  {v.pdf_file_id ? (
+                    <a href={apiUrl(`/api/files/${v.pdf_file_id}`)} target="_blank" rel="noreferrer" className="text-[#0284C7] font-semibold">PDF</a>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </div>
+
+          {selected.status === 'perlu_revisi' && can('proposal', 'edit') && (
+            <form onSubmit={handleRevise} className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <p className="font-bold">Unggah Revisi Versi {selected.version + 1}</p>
+              <input required value={reviseNote} onChange={(e) => setReviseNote(e.target.value)} placeholder="Ringkasan perbaikan yang dilakukan..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              <FileDropzone
+                label="Unggah PDF Revisi Baru"
+                accept=".pdf,application/pdf"
+                moduleName="proposal"
+                uploadedFileName={reviseFile?.fileName}
+                onUploaded={(res) => setReviseFile({ fileId: res.fileId, fileName: res.fileName })}
+              />
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Revisi</button>
+            </form>
+          )}
+
+          {can('proposal', 'review') && user?.role !== 'duta' && selected.status !== 'draft' && (
+            <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <p className="font-bold">Keputusan Peninjau / Persetujuan</p>
+              <input
+                value={decisionNote}
+                onChange={(e) => setDecisionNote(e.target.value)}
+                placeholder="Catatan persetujuan atau alasan wajib untuk revisi/penolakan..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setPendingDecision('disetujui')} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold">
+                  Setujui Proposal
+                </button>
+                <button type="button" onClick={() => handleDecide('perlu_revisi')} className="px-3.5 py-2 rounded-xl bg-amber-500 text-white font-semibold">
+                  Minta Revisi
+                </button>
+                <button type="button" onClick={() => setPendingDecision('ditolak')} className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-semibold">
+                  Tolak
+                </button>
+              </div>
+            </div>
+          )}
+        </GlassCard>
+
+        <ConfirmDialog
+          open={Boolean(pendingDecision)}
+          title={pendingDecision === 'disetujui' ? 'Setujui Proposal & Buat Agenda Tugas?' : 'Konfirmasi Penolakan Proposal'}
+          message={
+            pendingDecision === 'disetujui'
+              ? 'Menyetujui proposal ini akan otomatis membuat agenda di Kalender Kerja serta 4 tugas pelaksanaan/pelaporan bertahap.'
+              : 'Proposal yang ditolak akan berstatus final dan tidak dapat dilanjutkan lagi. Pastikan alasan penolakan telah tertulis dengan jelas.'
+          }
+          confirmLabel={pendingDecision === 'disetujui' ? 'Ya, Setujui Proposal' : 'Ya, Tolak Proposal'}
+          danger={pendingDecision === 'ditolak'}
+          onConfirm={() => {
+            const dec = pendingDecision;
+            setPendingDecision(null);
+            if (dec) handleDecide(dec);
+          }}
+          onCancel={() => setPendingDecision(null)}
+        />
+
+        <A4PrintModal
+          open={Boolean(printConfig)}
+          config={printConfig}
+          onClose={() => setPrintConfig(null)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Manajemen Proposal Kegiatan</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Simpan draft atau ajukan proposal terstruktur + PDF, lihat tindakan berikutnya dengan jelas, dan kelola riwayat versi.
           </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowMatrix((prev) => !prev)}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+              showMatrix
+                ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+            }`}
+          >
+            {showMatrix ? 'Tutup Approval Matrix' : 'Approval Matrix'}
+          </button>
+          {can('proposal', 'create') && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingDraftId(null);
+                setEditingUpdatedAt(null);
+                setConflictLatest(null);
+                setFormStep(0);
+                setFormErrors([]);
+                setForm(defaultForm);
+                setFormDirty(false);
+                const saved = loadOfflineDraft<typeof defaultForm>(user?.id, 'proposal_form');
+                setOfflineDraftBanner(saved ? { savedAt: saved.savedAt, data: saved.data } : null);
+                setCreateOpen(true);
+                navigate('/proposal/baru');
+              }}
+              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" /> Ajukan Proposal Baru
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showMatrix && (
+        <GlassCard className="p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">Approval Matrix Proposal SATU DPBI</h2>
+              <p className="text-slate-500">Aturan persetujuan menentukan peninjau akhir otomatis berdasarkan bidang, risiko, penggunaan identitas DPBI, dan izin eksternal.</p>
+            </div>
+            <button type="button" onClick={() => setShowMatrix(false)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
+              Tutup
+            </button>
+          </div>
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {matrixRules.map((r) => (
               <div key={String(r.id)} className="py-2.5">
@@ -1135,37 +982,220 @@ export function ProposalsPage({
               </div>
             ))}
           </div>
+        </GlassCard>
+      )}
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5 p-1 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 rounded-lg w-fit max-w-full overflow-x-auto">
+          {[
+            ['', 'Semua'],
+            ['draft', 'Draft'],
+            ['diajukan', 'Diajukan'],
+            ['menunggu_persetujuan_nasional', 'Menunggu Nasional'],
+            ['perlu_revisi', 'Perlu Revisi'],
+            ['disetujui', 'Disetujui'],
+            ['ditolak', 'Ditolak'],
+          ].map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setStatusFilter(val)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                statusFilter === val ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-      </Modal>
 
-      <ConfirmDialog
-        open={showConfirmDialog}
-        title="Batalkan Perubahan Proposal?"
-        message="Anda memiliki perubahan formulir proposal yang belum disimpan. Yakin ingin keluar dan membuang perubahan?"
-        confirmLabel="Buang Perubahan"
-        cancelLabel="Lanjutkan Mengisi"
-        danger
-        onConfirm={confirmLeave}
-        onCancel={cancelLeave}
-      />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIncludeTrash((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+              includeTrash
+                ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" /> {includeTrash ? 'Sembunyikan Draft Terhapus' : 'Lihat Sampah Draft'}
+          </button>
 
-      <ConfirmDialog
-        open={Boolean(pendingDecision)}
-        title={pendingDecision === 'disetujui' ? 'Setujui Proposal & Buat Agenda Tugas?' : 'Konfirmasi Penolakan Proposal'}
-        message={
-          pendingDecision === 'disetujui'
-            ? 'Menyetujui proposal ini akan otomatis membuat agenda di Kalender Kerja serta 4 tugas pelaksanaan/pelaporan bertahap.'
-            : 'Proposal yang ditolak akan berstatus final dan tidak dapat dilanjutkan lagi. Pastikan alasan penolakan telah tertulis dengan jelas.'
-        }
-        confirmLabel={pendingDecision === 'disetujui' ? 'Ya, Setujui Proposal' : 'Ya, Tolak Proposal'}
-        danger={pendingDecision === 'ditolak'}
-        onConfirm={() => {
-          const dec = pendingDecision;
-          setPendingDecision(null);
-          if (dec) handleDecide(dec);
-        }}
-        onCancel={() => setPendingDecision(null)}
-      />
+          {user?.role === 'pengurus_nasional' && user.bidang && (
+            <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+              <button
+                type="button"
+                onClick={() => setBidangOnly(false)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                  !bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Semua Bidang
+              </button>
+              <button
+                type="button"
+                onClick={() => setBidangOnly(true)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                  bidangOnly ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Hanya Bidang Saya ({user.bidang.replace(/^Bidang\s+/i, '')})
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <GlassCard className="p-5 space-y-4">
+        {filtered.length === 0 ? (
+          <EmptyState
+            title="Belum ada proposal pada filter ini"
+            description="Simpan sebagai draft atau ajukan proposal kegiatan terstruktur dengan dokumen PDF pendukung."
+            actionLabel={can('proposal', 'create') ? 'Buat Proposal Pertama' : undefined}
+            onAction={can('proposal', 'create') ? () => setCreateOpen(true) : undefined}
+          />
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <tr>
+                    <th className="py-2.5 pr-4">Nomor Referensi</th>
+                    <th className="py-2.5 pr-4">Judul Kegiatan</th>
+                    <th className="py-2.5 pr-4">Pengaju & Wilayah</th>
+                    <th className="py-2.5 pr-4">Jadwal</th>
+                    <th className="py-2.5 pr-4">Status</th>
+                    <th className="py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {paged.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-4 font-mono tabular-nums">
+                        <p className="font-semibold text-[#0284C7]">{p.referenceNumber}</p>
+                        <p className="text-[11px] text-slate-400">Versi {p.version}</p>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-slate-900 dark:text-white">{p.title}</p>
+                        <p className="text-[11px] text-slate-500">{p.bidang} · Risiko {p.riskLevel} · {p.activityMode}</p>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p>{p.applicantName}</p>
+                        <p className="text-[11px] text-slate-500">{p.provinceName}</p>
+                      </td>
+                      <td className="py-3 pr-4 tabular-nums">
+                        <p>{formatTanggalIndonesia(p.eventDate)}</p>
+                        <p className="text-[11px] text-slate-500">{p.estimatedParticipants} peserta</p>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <StatusIndicator status={p.softDeletedAt ? 'diarsipkan' : p.status} />
+                        {p.softDeletedAt && (
+                          <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">Di Tempat Sampah Draft</p>
+                        )}
+                      </td>
+                      <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
+                        {p.softDeletedAt ? (
+                          can('proposal', 'edit') && (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreDraft(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                            </button>
+                          )
+                        ) : (
+                          <>
+                            {p.status === 'draft' && can('proposal', 'edit') && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditDraft(p)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" /> Lanjutkan Draft
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmTrashProposal(p)}
+                                  aria-label={`Hapus draft ${p.referenceNumber}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/70 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openDetail(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white font-semibold transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Detail
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
+              {paged.map((p) => (
+                <div key={p.id} className="py-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-mono text-[11px] text-[#0284C7]">{p.referenceNumber} · v{p.version}</p>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{p.title}</p>
+                      <p className="text-[11px] text-slate-500">{p.applicantName} · {p.provinceName}</p>
+                    </div>
+                    <StatusIndicator status={p.softDeletedAt ? 'diarsipkan' : p.status} />
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    {p.softDeletedAt ? (
+                      can('proposal', 'edit') && (
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreDraft(p)}
+                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Pulihkan Draft
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        {p.status === 'draft' && can('proposal', 'edit') && (
+                          <button
+                            type="button"
+                            onClick={() => openEditDraft(p)}
+                            className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Lanjutkan Draft
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openDetail(p)}
+                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Tinjau Proposal
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <Pagination page={page} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+          </>
+        )}
+      </GlassCard>
 
       <ConfirmDialog
         open={Boolean(confirmTrashProposal)}

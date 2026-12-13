@@ -31,7 +31,8 @@ import {
 } from '../lib/banners';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
-import { ConfirmDialog, EmptyState, GlassCard, LoadingSkeleton, Modal } from './ui/Primitives';
+import { ConfirmDialog, EmptyState, GlassCard, LoadingSkeleton } from './ui/Primitives';
+import { FormActionFooter } from './ui/PageScaffold';
 
 interface BannerFormState {
   internalTitle: string;
@@ -533,13 +534,25 @@ export function BannerManager() {
         )}
       </GlassCard>
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingId ? 'Ubah Banner Promosi Header (4:1)' : 'Tambah Banner Promosi Header (1920×480 px)'}
-        subtitle="Gunakan visual kontras tinggi dengan teks ringkas agar terbaca jelas di desktop maupun ponsel."
-        maxWidth="max-w-3xl"
-      >
+      {modalOpen && (
+        <GlassCard className="p-5 sm:p-6 space-y-4 border-2 border-[#0284C7]/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                {editingId ? 'Ubah Banner Promosi Header (4:1)' : 'Tambah Banner Promosi Header (1920×480 px)'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Gunakan visual kontras tinggi dengan teks ringkas agar terbaca jelas di desktop maupun ponsel.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
+            >
+              Tutup Editor
+            </button>
+          </div>
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Live Preview */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2.5">
@@ -937,24 +950,16 @@ export function BannerManager() {
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving || uploadingField !== null}
-              className="motion-cta px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
-            >
-              {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan Banner' : 'Simpan & Tambah Banner'}
-            </button>
-          </div>
+          <FormActionFooter
+            hasUnsavedChanges
+            onCancel={() => setModalOpen(false)}
+            submitLabel={saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan Banner' : 'Simpan & Tambah Banner'}
+            loading={saving}
+            disabled={uploadingField !== null}
+          />
         </form>
-      </Modal>
+        </GlassCard>
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}

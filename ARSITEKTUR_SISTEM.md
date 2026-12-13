@@ -38,10 +38,11 @@ Seluruh komponen antarmuka dipusatkan pada modul terpisah dan diekspor ulang mel
 - `Overlay.tsx`: `Modal`, `Dialog`, `ConfirmDialog`, `Drawer`, `DropdownMenu`, `Tabs`, `Tooltip` (dilengkapi *focus trap*, `Escape`, penguncian *scroll*, pemulihan fokus, dan `hasUnsavedChanges`).
 - `Feedback.tsx`: `EmptyState`, `LoadingSkeleton`, `ErrorView` (HTTP 400–503 termasuk layar khusus pemeliharaan `503`), `AccountPendingView`, `OfflineBanner`, `FormErrorSummary`.
 - `DocumentPreview.tsx`: `FileDropzone` / `FileUploader`, `DocumentPreview` (PDF iframe + gambar terautentikasi).
+- `PageScaffold.tsx`: `PageShellHeader`, `FormActionFooter`, `useUnsavedChangesGuard`, `InlineLeaveGuardBanner`, `OfflineSyncStatusStrip` untuk pola modal-ke-halaman yang konsisten.
 
 ### B. Routing URL Bersih, Code Splitting & Deep Linking (`src/App.tsx`, `src/lib/routes.ts`)
 - Seluruh halaman dimuat secara *lazy* melalui `React.lazy` + `<Suspense>` dengan pemisahan *vendorChunks* di `vite.config.ts` (`vendor-charts`, `vendor-pdf`, `vendor-motion`).
-- Seluruh rute privat menggunakan pola URL deterministik tanpa ketergantungan state memori sementara, seperti `/personalia/:id`, `/personalia/:id/ubah`, `/proposal/baru`, `/proposal/:id`, `/laporan-kegiatan/:id`, `/dokumen/:id`, `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/audit-log`, `/status-sistem`, `/admin-access`, `/superadmin-access`, `/pemeliharaan`, serta `/pengaturan/sesi` dan `/pengaturan/hak-akses`.
+- Seluruh rute privat menggunakan pola URL deterministik tanpa ketergantungan state memori sementara, seperti `/analitik`, `/pusat-dokumen`, `/personalia/:id`, `/personalia/:id/ubah`, `/personalia/import`, `/proposal/baru`, `/proposal/:id`, `/laporan-kegiatan/:id`, `/laporan-koordinator/baru`, `/tugas/baru`, `/dokumen/baru`, `/pengumuman/baru`, `/kalender/baru`, `/persuratan/baru`, `/kendala/:id`, `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/audit-log`, `/status-sistem`, `/admin-access`, `/superadmin-access`, `/pemeliharaan`, serta `/pengaturan/sesi` dan `/pengaturan/hak-akses`. Rute publik turut mencakup `/berita`, `/berita/:slug`, `/galeri`, `/formulir`, `/formulir/:slug`, `/mitra`, `/portofolio`, dan `/pengumuman/:slug`.
 - Segmen ID divalidasi (`safeSegment`) untuk mencegah *path traversal* sebelum mencocokkan komponen halaman.
 - Jika pengguna mengakses rute privat dalam kondisi belum login, sistem menampilkan `401` dan menyimpan `pendingRedirectPath` untuk dikembalikan tepat ke halaman tujuan setelah login berhasil.
 
@@ -57,13 +58,14 @@ Seluruh komponen antarmuka dipusatkan pada modul terpisah dan diekspor ulang mel
 | Berkas | Tanggung Jawab |
 |---|---|
 | `server.ts` | Entrypoint Express, CORS berbasis `CORS_ALLOWED_ORIGINS`, header keamanan HTTP, asset statis `/assets`, endpoint `/api/health`, `/api/ready`, `/api/system/version`, serta Vite/static fallback. |
-| `server/db.ts` | Koneksi SQLite `WAL` mode, foreign key aktif, pembuatan tabel idempoten, serta migrasi kolom dan indeks aman (termasuk Migrasi 18 untuk antrean penjadwal email & indeks komposit). |
+| `server/db.ts` | Koneksi SQLite `WAL` mode, foreign key aktif, pembuatan 103 tabel idempoten, serta 26 migrasi kolom dan indeks aman. |
 | `server/seed.ts` | Penanaman 38 provinsi Indonesia lengkap dengan batas koordinat (*bounding box*), 50 templat email bermerek, serta dataset simulasi bila `DEMO_MODE=true`. |
-| `server/security.ts` | Derivasi kata sandi `scrypt`, generasi token acak, rotasi sesi, *rate limiting* login, verifikasi OTP/perangkat tepercaya, middleware pemeliharaan `HTTP 503`, origin/CSRF check, pencatatan `audit_logs`, dan `system_errors`. |
+| `server/security.ts` | Derivasi kata sandi `scrypt`, penyensoran PII `redactPiiText`, generasi token acak, rotasi sesi, *rate limiting* login, verifikasi OTP/perangkat tepercaya, middleware pemeliharaan `HTTP 503`, origin/CSRF check, pencatatan `audit_logs`, dan `system_errors`. |
 | `server/email.ts` | Mesin HTML email berbasis tabel (*Dark Hero + Dual Logos + Floating White Card + Dark Footer*), 25 variabel ter-whitelist anti-XSS, serta penjadwal persisten `Asia/Jakarta` dengan *stale lock recovery* & *exponential backoff*. |
 | `server/routes.ts` | Autentikasi, manajemen sesi, publik, dashboard, organisasi/delegasi, personalia, wilayah 38 provinsi, angkatan, proposal, LKL, dan laporan koordinator. |
-| `server/routes_modules.ts` | Tugas, dokumen + bulk PDF/ZIP generator, pengumuman, kalender, notifikasi, aktivitas pribadi, perlindungan peserta, evaluasi, arsip & ekspor CSV, kontrol sistem/backup/pemeliharaan, dan pengaturan. |
+| `server/routes_modules.ts` | Tugas, dokumen + bulk PDF/ZIP generator, pengumuman, kalender, notifikasi, aktivitas pribadi, perlindungan peserta, evaluasi, arsip & ekspor CSV, kontrol sistem/backup/pemeliharaan, pengecualian TPA Super Admin, dan pengaturan. |
 | `server/routes_workflow_email.ts` | Mesin persetujuan berjenjang serta seluruh endpoint kampanye/templat/penjadwalan email. |
+| `server/routes_v47.ts` | Antrean aksi beranda (`/api/v47/dashboard-actions`), sinkronisasi LKL *offline* (`409` conflict guard), War Room 38 provinsi, Global Search RBAC, asisten redaksi AI bebas PII, impor Excel/CSV atomik, formulir dinamis, kemitraan publik token ter-hash, portofolio *opt-in*, promosi tiket ke FAQ, serta analitik dampak & *snapshot* SHA-256. |
 
 ---
 

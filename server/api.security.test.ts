@@ -1531,7 +1531,7 @@ test('v4.3.0 Structured Maintenance Snapshot, Role-Specific memberNumber Masking
 
     const sysOverview = await requestApi('/api/system/overview', { cookie: superCookie });
     assert.equal(sysOverview.status, 200);
-    assert.equal(sysOverview.json?.version, '4.6.0');
+    assert.equal(sysOverview.json?.version, '4.7.0');
     assert.equal(sysOverview.json?.maintenanceMode, true);
     assert.equal(sysOverview.json?.maintenanceBlockPublic, true);
     assert.equal(sysOverview.json?.maintenanceEta, '30 November 2026, 02:00 WIB');
@@ -2442,10 +2442,10 @@ test('v4.2.0 QA: SMTP health honesty, Helpdesk 2-way + video magic bytes, Emerge
   });
   assert.equal(ecDel.status, 200);
 
-  // 5. Two-Person Approval Rule (self-approval blocked with 403, second pimpinan succeeds)
+  // 5. Two-Person Approval Rule (non-super_admin self-approval blocked with 403, second pimpinan succeeds)
   const tpaCreate = await requestApi('/api/two-person-approvals', {
     method: 'POST',
-    cookie: superCookie,
+    cookie: wakilCookie,
     body: {
       actionType: 'role_elevation',
       targetType: 'user',
@@ -2460,14 +2460,14 @@ test('v4.2.0 QA: SMTP health honesty, Helpdesk 2-way + video magic bytes, Emerge
 
   const selfApprove = await requestApi(`/api/two-person-approvals/${tpaId}/decide`, {
     method: 'POST',
-    cookie: superCookie,
+    cookie: wakilCookie,
     body: { decision: 'disetujui', decisionNote: 'Self try' },
   });
   assert.equal(selfApprove.status, 403);
 
   const secondApprove = await requestApi(`/api/two-person-approvals/${tpaId}/decide`, {
     method: 'POST',
-    cookie: wakilCookie,
+    cookie: superCookie,
     body: { decision: 'disetujui', decisionNote: 'Diverifikasi pimpinan kedua' },
   });
   assert.equal(secondApprove.status, 200);
@@ -2510,7 +2510,7 @@ test('v4.4.0 Finalization: DOCX Inspection & Macro Blocking, Health Disk Stats v
   // 2. System Health reports real disk bytes and version 4.5.0
   const healthRes = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(healthRes.status, 200);
-  assert.equal(healthRes.json?.version, '4.6.0');
+  assert.equal(healthRes.json?.version, '4.7.0');
   const storageObj = healthRes.json?.storage as Record<string, unknown>;
   assert.equal(typeof storageObj.diskFreeBytes, 'number');
   assert.equal(typeof storageObj.diskTotalBytes, 'number');

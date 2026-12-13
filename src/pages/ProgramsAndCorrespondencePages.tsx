@@ -25,7 +25,8 @@ import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS } from '../lib/rbac';
 import type { BatchRecord, CorrespondenceRecord, FlagshipProgramRecord } from '../lib/types';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { EmptyState, GlassCard, Modal, PageHeader, Skeleton, StatusIndicator } from '../components/ui/Primitives';
+import { EmptyState, GlassCard, PageHeader, Skeleton, StatusIndicator } from '../components/ui/Primitives';
+import { FormActionFooter, InlineLeaveGuardBanner, PageShellHeader, useUnsavedChangesGuard } from '../components/ui/PageScaffold';
 import { ProcessTracker } from '../components/ProcessTracker';
 
 interface ProgramItem extends Omit<FlagshipProgramRecord, 'metrics'> {
@@ -125,9 +126,14 @@ export function ProgramsPage({
   const [regency, setRegency] = useState('');
   const [detailSlug, setDetailSlug] = useState<string | null>(initialSlug || null);
   const [detail, setDetail] = useState<ProgramDetailPayload | null>(null);
+  const [publicDetail, setPublicDetail] = useState<{
+    milestones: { title: string; targetDate?: string; status?: string }[];
+    partners: { name: string; role?: string }[];
+    gallery: { id: string; title: string; caption: string; image_url: string; photo_credit: string }[];
+  } | null>(null);
   const [detailTab, setDetailTab] = useState<'overview' | 'proposals' | 'lkl' | 'tasks' | 'docs' | 'evals'>('overview');
 
-  const [editModal, setEditModal] = useState<ProgramItem | null>(null);
+  const [editTarget, setEditTarget] = useState<ProgramItem | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
     tagline: '',
@@ -177,8 +183,25 @@ export function ProgramsPage({
   }, [loadPrograms]);
 
   useEffect(() => {
-    if (!detailSlug || isPublicMode || !user) {
+    if (!detailSlug) {
       setDetail(null);
+      setPublicDetail(null);
+      return;
+    }
+    if (isPublicMode || !user) {
+      setDetail(null);
+      apiGet<{
+        program: { milestones?: { title: string; targetDate?: string; status?: string }[]; partners?: { name: string; role?: string }[] };
+        gallery?: { id: string; title: string; caption: string; image_url: string; photo_credit: string }[];
+      }>(`/api/public/programs/${encodeURIComponent(detailSlug)}`, true)
+        .then((res) =>
+          setPublicDetail({
+            milestones: Array.isArray(res.program?.milestones) ? res.program.milestones : [],
+            partners: Array.isArray(res.program?.partners) ? res.program.partners : [],
+            gallery: Array.isArray(res.gallery) ? res.gallery : [],
+          })
+        )
+        .catch(() => setPublicDetail(null));
       return;
     }
     apiGet<ProgramDetailPayload>(`/api/programs/${encodeURIComponent(detailSlug)}`)
@@ -187,7 +210,7 @@ export function ProgramsPage({
   }, [detailSlug, isPublicMode, user]);
 
   const openEdit = (prog: ProgramItem) => {
-    setEditModal(prog);
+    setEditTarget(prog);
     setEditForm({
       name: prog.name,
       tagline: prog.tagline,
@@ -205,12 +228,12 @@ export function ProgramsPage({
 
   const handleSaveProgram = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editModal) return;
+    if (!editTarget) return;
     setSaving(true);
     try {
-      await apiPatch(`/api/programs/${editModal.id}`, editForm);
+      await apiPatch(`/api/programs/${editTarget.id}`, editForm);
       notify('Detail Program Unggulan berhasil diperbarui.', 'success');
-      setEditModal(null);
+      setEditTarget(null);
       await loadPrograms();
       if (detailSlug) {
         const d = await apiGet<ProgramDetailPayload>(`/api/programs/${encodeURIComponent(detailSlug)}`);
@@ -375,6 +398,53 @@ export function ProgramsPage({
               <p className="whitespace-pre-line">{selectedPublicProgram.objectives}</p>
             </div>
           </div>
+
+          {publicDetail && (publicDetail.milestones.length > 0 || publicDetail.partners.length > 0 || publicDetail.gallery.length > 0) && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+              {publicDetail.milestones.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Linimasa &amp; Capaian Utama</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    {publicDetail.milestones.map((m, idx) => (
+                      <div key={idx} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
+                        <p className="font-semibold text-slate-900 dark:text-white">{m.title}</p>
+                        {m.targetDate && <p className="text-[11px] text-slate-500 mt-0.5">{m.targetDate}</p>}
+                        {m.status && <p className="text-[11px] font-semibold text-[#0284C7] mt-1">{m.status}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {publicDetail.partners.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Mitra &amp; Jejaring Pendukung</h3>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {publicDetail.partners.map((pt, idx) => (
+                      <span key={idx} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 font-semibold">
+                        {pt.name}{pt.role ? ` (${pt.role})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {publicDetail.gallery.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Dokumentasi Kegiatan Terkurasi</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {publicDetail.gallery.map((g) => (
+                      <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                        <img src={g.image_url} alt={g.title} className="w-full h-36 object-cover" />
+                        <div className="p-2.5 text-xs">
+                          <p className="font-semibold text-slate-900 dark:text-white truncate">{g.title}</p>
+                          <p className="text-[11px] text-slate-500 truncate">Kredit: {g.photo_credit}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </GlassCard>
       ) : detailSlug && detail ? (
         <div className="space-y-5">
@@ -683,117 +753,132 @@ export function ProgramsPage({
         </div>
       )}
 
-      <Modal open={Boolean(editModal)} onClose={() => setEditModal(null)} title={`Perbarui ${editModal?.name || ''}`}>
-        <form onSubmit={handleSaveProgram} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {editTarget && (
+        <GlassCard className="p-5 sm:p-6 space-y-4 border-2 border-[#0284C7]/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
             <div>
-              <label htmlFor="ep-name" className="block text-xs font-semibold mb-1">Nama Program</label>
-              <input
-                id="ep-name"
-                required
-                value={editForm.name}
-                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7]">Editor Program Unggulan</p>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Perbarui {editTarget.name}
+              </h2>
             </div>
-            <div>
-              <label htmlFor="ep-lead" className="block text-xs font-semibold mb-1">Penanggung Jawab</label>
-              <input
-                id="ep-lead"
-                required
-                value={editForm.leadName}
-                onChange={(e) => setEditForm((f) => ({ ...f, leadName: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="ep-tagline" className="block text-xs font-semibold mb-1">Tagline Program</label>
-            <input
-              id="ep-tagline"
-              required
-              value={editForm.tagline}
-              onChange={(e) => setEditForm((f) => ({ ...f, tagline: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="ep-desc" className="block text-xs font-semibold mb-1">Deskripsi</label>
-            <textarea
-              id="ep-desc"
-              rows={3}
-              value={editForm.description}
-              onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="ep-obj" className="block text-xs font-semibold mb-1">Tujuan &amp; Sasaran</label>
-            <textarea
-              id="ep-obj"
-              rows={2}
-              value={editForm.objectives}
-              onChange={(e) => setEditForm((f) => ({ ...f, objectives: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="ep-status" className="block text-xs font-semibold mb-1">Status</label>
-              <select
-                id="ep-status"
-                value={editForm.status}
-                onChange={(e) => setEditForm((f) => ({ ...f, status: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="aktif">Aktif</option>
-                <option value="perencanaan">Perencanaan</option>
-                <option value="evaluasi">Evaluasi</option>
-                <option value="diarsipkan">Diarsipkan</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="ep-tprov" className="block text-xs font-semibold mb-1">Target Provinsi</label>
-              <input
-                id="ep-tprov"
-                type="number"
-                min={1}
-                max={38}
-                value={editForm.targetProvinces}
-                onChange={(e) => setEditForm((f) => ({ ...f, targetProvinces: Number(e.target.value) }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="ep-tpart" className="block text-xs font-semibold mb-1">Target Peserta</label>
-              <input
-                id="ep-tpart"
-                type="number"
-                min={1}
-                value={editForm.targetParticipants}
-                onChange={(e) => setEditForm((f) => ({ ...f, targetParticipants: Number(e.target.value) }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={editForm.isPublic}
-              onChange={(e) => setEditForm((f) => ({ ...f, isPublic: e.target.checked }))}
-            />
-            Tampilkan pada portal publik DPBI
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setEditModal(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
-              Batal
-            </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+            <button
+              type="button"
+              onClick={() => setEditTarget(null)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
+            >
+              Tutup Editor
             </button>
           </div>
-        </form>
-      </Modal>
+          <form onSubmit={handleSaveProgram} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="ep-name" className="block text-xs font-semibold mb-1">Nama Program</label>
+                <input
+                  id="ep-name"
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="ep-lead" className="block text-xs font-semibold mb-1">Penanggung Jawab</label>
+                <input
+                  id="ep-lead"
+                  required
+                  value={editForm.leadName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, leadName: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="ep-tagline" className="block text-xs font-semibold mb-1">Tagline Program</label>
+              <input
+                id="ep-tagline"
+                required
+                value={editForm.tagline}
+                onChange={(e) => setEditForm((f) => ({ ...f, tagline: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="ep-desc" className="block text-xs font-semibold mb-1">Deskripsi</label>
+              <textarea
+                id="ep-desc"
+                rows={3}
+                value={editForm.description}
+                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="ep-obj" className="block text-xs font-semibold mb-1">Tujuan &amp; Sasaran</label>
+              <textarea
+                id="ep-obj"
+                rows={2}
+                value={editForm.objectives}
+                onChange={(e) => setEditForm((f) => ({ ...f, objectives: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="ep-status" className="block text-xs font-semibold mb-1">Status</label>
+                <select
+                  id="ep-status"
+                  value={editForm.status}
+                  onChange={(e) => setEditForm((f) => ({ ...f, status: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="aktif">Aktif</option>
+                  <option value="perencanaan">Perencanaan</option>
+                  <option value="evaluasi">Evaluasi</option>
+                  <option value="diarsipkan">Diarsipkan</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="ep-tprov" className="block text-xs font-semibold mb-1">Target Provinsi</label>
+                <input
+                  id="ep-tprov"
+                  type="number"
+                  min={1}
+                  max={38}
+                  value={editForm.targetProvinces}
+                  onChange={(e) => setEditForm((f) => ({ ...f, targetProvinces: Number(e.target.value) }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="ep-tpart" className="block text-xs font-semibold mb-1">Target Peserta</label>
+                <input
+                  id="ep-tpart"
+                  type="number"
+                  min={1}
+                  value={editForm.targetParticipants}
+                  onChange={(e) => setEditForm((f) => ({ ...f, targetParticipants: Number(e.target.value) }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={editForm.isPublic}
+                onChange={(e) => setEditForm((f) => ({ ...f, isPublic: e.target.checked }))}
+              />
+              Tampilkan pada portal publik DPBI
+            </label>
+            <FormActionFooter
+              hasUnsavedChanges
+              onCancel={() => setEditTarget(null)}
+              submitLabel={saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+              loading={saving}
+            />
+          </form>
+        </GlassCard>
+      )}
     </div>
   );
 
@@ -828,16 +913,19 @@ interface CorrespondenceListItem extends CorrespondenceRecord {
   }[];
 }
 
-export function CorrespondencePage() {
+export function CorrespondencePage({
+  mode = 'list',
+  id,
+}: {
+  mode?: 'list' | 'create' | 'detail';
+  id?: string;
+} = {}) {
   const { can, notify, navigate } = useAuth();
   const [letters, setLetters] = useState<CorrespondenceListItem[]>([]);
   const [recipients, setRecipients] = useState<{ id: string; fullName: string; role: string; provinceCode: string | null }[]>([]);
   const [programs, setPrograms] = useState<{ id: string; name: string; slug: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [dirFilter, setDirFilter] = useState<'' | 'masuk' | 'keluar'>('');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [dispTarget, setDispTarget] = useState<CorrespondenceListItem | null>(null);
-  const [trackerTarget, setTrackerTarget] = useState<CorrespondenceListItem | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -856,19 +944,30 @@ export function CorrespondencePage() {
     fileName: '',
   });
 
+  // Safe AI Writing Assistant state
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiContext, setAiContext] = useState('');
+  const [aiTone, setAiTone] = useState('formal_kenegaraan');
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiDraftText, setAiDraftText] = useState('');
+  const [aiDisclaimer, setAiDisclaimer] = useState('');
+
   const [dispForm, setDispForm] = useState({
     toUserId: '',
     toUserName: '',
     instruction: '',
     dueDate: '',
   });
-
+  const [showInlineDispForm, setShowInlineDispForm] = useState(false);
   const [responseNotes, setResponseNotes] = useState<Record<string, string>>({});
+
+  const isFormDirty = Boolean(form.subject.trim() || form.senderName.trim() || form.recipientName.trim() || form.summary.trim());
+  const { confirmLeaveOpen, guardAction, confirmLeave, cancelLeave } = useUnsavedChangesGuard(mode === 'create' && isFormDirty);
 
   const loadLetters = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = dirFilter ? `?direction=${dirFilter}` : '';
+      const qs = dirFilter && mode === 'list' ? `?direction=${dirFilter}` : '';
       const res = await apiGet<{
         letters: CorrespondenceListItem[];
         recipients: { id: string; fullName: string; role: string; provinceCode: string | null }[];
@@ -882,7 +981,7 @@ export function CorrespondencePage() {
     } finally {
       setLoading(false);
     }
-  }, [dirFilter, notify]);
+  }, [dirFilter, mode, notify]);
 
   useEffect(() => {
     loadLetters();
@@ -901,13 +1000,41 @@ export function CorrespondencePage() {
     }
   };
 
+  const handleGenerateAiDraft = async () => {
+    const topicText = aiTopic.trim() || form.subject.trim();
+    if (topicText.length < 6) {
+      notify('Isi topik/perihal surat minimal 6 karakter terlebih dahulu untuk menyusun draf bantu.', 'warning');
+      return;
+    }
+    setAiDrafting(true);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        draftText: string;
+        aiDisclaimer: string;
+        mode: string;
+      }>('/api/v47/writing-assistant/draft', {
+        kind: 'surat_resmi',
+        topic: topicText,
+        context: aiContext.trim() || form.summary.trim(),
+        tone: aiTone,
+      });
+      setAiDraftText(res.draftText || '');
+      setAiDisclaimer(res.aiDisclaimer || 'Draf bantu wajib diperiksa manusia sebelum diterbitkan.');
+      notify('Draf awal berhasil disusun dengan penyaringan PII otomatis.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyusun draf bantu surat.', 'error');
+    } finally {
+      setAiDrafting(false);
+    }
+  };
+
   const handleCreateLetter = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiPost('/api/correspondence', form);
+      const created = await apiPost<{ id?: string }>('/api/correspondence', form);
       notify('Surat resmi berhasil dicatat ke buku agenda persuratan.', 'success');
-      setCreateOpen(false);
       setForm({
         direction: 'masuk',
         letterType: 'Surat Undangan',
@@ -922,7 +1049,9 @@ export function CorrespondencePage() {
         fileId: '',
         fileName: '',
       });
+      setAiDraftText('');
       await loadLetters();
+      navigate(created?.id ? `/persuratan/${created.id}` : '/persuratan');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mencatat surat.', 'error');
     } finally {
@@ -930,14 +1059,13 @@ export function CorrespondencePage() {
     }
   };
 
-  const handleDispose = async (e: React.FormEvent) => {
+  const handleDispose = async (e: React.FormEvent, letterId: string) => {
     e.preventDefault();
-    if (!dispTarget) return;
     setSaving(true);
     try {
-      await apiPost(`/api/correspondence/${dispTarget.id}/dispose`, dispForm);
+      await apiPost(`/api/correspondence/${letterId}/dispose`, dispForm);
       notify('Disposisi surat berhasil dikirim dengan notifikasi penerima.', 'success');
-      setDispTarget(null);
+      setShowInlineDispForm(false);
       setDispForm({ toUserId: '', toUserName: '', instruction: '', dueDate: '' });
       await loadLetters();
     } catch (err) {
@@ -960,6 +1088,517 @@ export function CorrespondencePage() {
     }
   };
 
+  if (mode === 'create') {
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Persuratan & Disposisi', onClick: () => guardAction(() => navigate('/persuratan')) },
+            { label: 'Catat Agenda Surat Resmi' },
+          ]}
+          title="Catat Agenda Surat Resmi"
+          description="Catat surat masuk atau surat keluar organisasi ke buku agenda persuratan, lengkap dengan asisten draf terverifikasi."
+          backLabel="Kembali ke Agenda Persuratan"
+          onBack={() => guardAction(() => navigate('/persuratan'))}
+          hasUnsavedChanges={isFormDirty}
+        />
+
+        <InlineLeaveGuardBanner
+          open={confirmLeaveOpen}
+          onContinueEditing={cancelLeave}
+          onDiscard={() => {
+            cancelLeave();
+            navigate('/persuratan');
+          }}
+        />
+
+        {/* Safe AI Writing Assistant */}
+        <GlassCard className="p-5 space-y-3 border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#0284C7]" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Asisten Penulis Draf Surat Resmi (Dengan Penyaringan PII)
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              Wajib Verifikasi Manusia
+            </span>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            Susun kerangka awal naskah atau ringkasan surat. Data pribadi sensitif (NIK, nomor telepon, email) disamarkan otomatis sebelum diproses, dan nomor surat maupun dasar hukum tidak pernah dikarang otomatis.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="md:col-span-2">
+              <label htmlFor="ai-topic" className="block font-semibold mb-1">Topik / Inti Surat *</label>
+              <input
+                id="ai-topic"
+                value={aiTopic}
+                onChange={(e) => setAiTopic(e.target.value)}
+                placeholder="Contoh: Undangan Rapat Koordinasi Budaya Masuk Sekolah Wilayah Jawa Tengah"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-tone" className="block font-semibold mb-1">Gaya Bahasa</label>
+              <select
+                id="ai-tone"
+                value={aiTone}
+                onChange={(e) => setAiTone(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="formal_kenegaraan">Formal Organisasi DPBI</option>
+                <option value="ringkas_operasional">Ringkas Operasional</option>
+                <option value="kolaboratif_kemitraan">Kolaboratif Kemitraan Sekolah</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={aiContext}
+              onChange={(e) => setAiContext(e.target.value)}
+              placeholder="Konteks tambahan (opsional, mis. target peserta / tujuan kegiatan)..."
+              className="flex-1 min-w-[220px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={aiDrafting}
+              onClick={handleGenerateAiDraft}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {aiDrafting ? 'Menyusun Draf...' : 'Susun Draf Bantu'}
+            </button>
+          </div>
+          {aiDraftText && (
+            <div className="space-y-2 pt-2">
+              {aiDisclaimer && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                  {aiDisclaimer}
+                </div>
+              )}
+              <textarea
+                rows={6}
+                value={aiDraftText}
+                onChange={(e) => setAiDraftText(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono leading-relaxed"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((f) => ({
+                      ...f,
+                      subject: f.subject.trim() || aiTopic.trim(),
+                      summary: aiDraftText,
+                    }));
+                    notify('Draf bantu dimasukkan ke ringkasan isi surat. Periksa kembali sebelum menyimpan.', 'info');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+                >
+                  Salin ke Ringkasan Surat
+                </button>
+              </div>
+            </div>
+          )}
+        </GlassCard>
+
+        <GlassCard className="p-5 sm:p-6">
+          <form onSubmit={handleCreateLetter} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="c-dir" className="block text-xs font-semibold mb-1">Arah Surat</label>
+                <select
+                  id="c-dir"
+                  value={form.direction}
+                  onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value as 'masuk' | 'keluar' }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="masuk">Surat Masuk</option>
+                  <option value="keluar">Surat Keluar</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="c-type" className="block text-xs font-semibold mb-1">Jenis Surat</label>
+                <select
+                  id="c-type"
+                  value={form.letterType}
+                  onChange={(e) => setForm((f) => ({ ...f, letterType: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="Surat Undangan">Surat Undangan</option>
+                  <option value="Surat Tugas">Surat Tugas</option>
+                  <option value="Surat Keputusan">Surat Keputusan (SK)</option>
+                  <option value="Surat Rekomendasi">Surat Rekomendasi</option>
+                  <option value="Surat Kemitraan">Surat Kemitraan</option>
+                  <option value="Surat Pemberitahuan">Surat Pemberitahuan</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="c-urg" className="block text-xs font-semibold mb-1">Sifat / Urgensi</label>
+                <select
+                  id="c-urg"
+                  value={form.urgency}
+                  onChange={(e) => setForm((f) => ({ ...f, urgency: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="biasa">Biasa</option>
+                  <option value="segera">Segera</option>
+                  <option value="sangat_segera">Sangat Segera</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="c-subj" className="block text-xs font-semibold mb-1">Perihal Surat *</label>
+              <input
+                id="c-subj"
+                required
+                value={form.subject}
+                onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="c-sender" className="block text-xs font-semibold mb-1">Pengirim *</label>
+                <input
+                  id="c-sender"
+                  required
+                  value={form.senderName}
+                  onChange={(e) => setForm((f) => ({ ...f, senderName: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="c-rec" className="block text-xs font-semibold mb-1">Penerima *</label>
+                <input
+                  id="c-rec"
+                  required
+                  value={form.recipientName}
+                  onChange={(e) => setForm((f) => ({ ...f, recipientName: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="c-date" className="block text-xs font-semibold mb-1">Tanggal Surat</label>
+                <input
+                  id="c-date"
+                  type="date"
+                  value={form.letterDate}
+                  onChange={(e) => setForm((f) => ({ ...f, letterDate: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="c-prov" className="block text-xs font-semibold mb-1">Wilayah Terkait</label>
+                <select
+                  id="c-prov"
+                  value={form.provinceCode}
+                  onChange={(e) => setForm((f) => ({ ...f, provinceCode: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="">Nasional</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="c-prog" className="block text-xs font-semibold mb-1">Program Unggulan</label>
+                <select
+                  id="c-prog"
+                  value={form.programId}
+                  onChange={(e) => setForm((f) => ({ ...f, programId: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="">Umum / Non-program</option>
+                  {programs.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="c-sum" className="block text-xs font-semibold mb-1">Ringkasan Isi Surat</label>
+              <textarea
+                id="c-sum"
+                rows={4}
+                value={form.summary}
+                onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="c-file" className="block text-xs font-semibold mb-1">Lampiran PDF / Scan Surat (Opsional)</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="c-file"
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleUploadAttachment(file);
+                  }}
+                  className="text-xs"
+                />
+                {uploading && <span className="text-xs text-[#0284C7]">Mengunggah...</span>}
+                {form.fileName && <span className="text-xs text-emerald-600">{form.fileName}</span>}
+              </div>
+            </div>
+
+            <FormActionFooter
+              hasUnsavedChanges={isFormDirty}
+              onCancel={() => guardAction(() => navigate('/persuratan'))}
+              submitLabel={saving ? 'Menyimpan...' : 'Simpan Surat ke Agenda'}
+              loading={saving}
+              disabled={uploading}
+            />
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (mode === 'detail' && id) {
+    const letter = letters.find((l) => l.id === id || l.referenceNumber === id);
+    if (loading && !letter) return <Skeleton rows={5} />;
+    if (!letter) {
+      return (
+        <div className="space-y-4">
+          <PageShellHeader
+            breadcrumbs={[
+              { label: 'Persuratan & Disposisi', onClick: () => navigate('/persuratan') },
+              { label: 'Tidak Ditemukan' },
+            ]}
+            title="Surat Tidak Ditemukan"
+            onBack={() => navigate('/persuratan')}
+          />
+          <EmptyState
+            title="Agenda surat tidak ditemukan"
+            description="Surat mungkin telah diarsipkan atau ID tidak tersedia pada cakupan Anda."
+            actionLabel="Kembali ke Daftar Surat"
+            onAction={() => navigate('/persuratan')}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        <PageShellHeader
+          breadcrumbs={[
+            { label: 'Persuratan & Disposisi', onClick: () => navigate('/persuratan') },
+            { label: letter.referenceNumber },
+          ]}
+          title={letter.subject}
+          description={`${letter.referenceNumber} · ${letter.direction === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} · ${letter.letterType} · ${letter.provinceName || 'Nasional'}`}
+          backLabel="Kembali ke Agenda Persuratan"
+          onBack={() => navigate('/persuratan')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusIndicator status={letter.status} />
+              {letter.fileId && (
+                <a
+                  href={`/api/files/${letter.fileId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Lampiran
+                </a>
+              )}
+              {can('persuratan', 'edit') && (
+                <button
+                  type="button"
+                  onClick={() => setShowInlineDispForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+                >
+                  <Send className="w-3.5 h-3.5" /> {showInlineDispForm ? 'Tutup Form Disposisi' : 'Buat Disposisi Baru'}
+                </button>
+              )}
+            </div>
+          }
+        />
+
+        <GlassCard className="p-5 space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <p className="text-slate-500">Pengirim</p>
+              <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{letter.senderName}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Penerima</p>
+              <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{letter.recipientName}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Tanggal Surat</p>
+              <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{formatTanggalIndonesia(letter.letterDate)}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Sifat / Urgensi</p>
+              <p className="font-semibold text-slate-900 dark:text-white mt-0.5 uppercase">{letter.urgency.replace('_', ' ')}</p>
+            </div>
+          </div>
+          {letter.summary && (
+            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800">
+              <p className="text-slate-500 font-semibold mb-1">Ringkasan / Isi Naskah Surat</p>
+              <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed">{letter.summary}</p>
+            </div>
+          )}
+        </GlassCard>
+
+        {showInlineDispForm && can('persuratan', 'edit') && (
+          <GlassCard className="p-5 space-y-3 border-2 border-[#0284C7]/40">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kirim Disposisi Baru — {letter.referenceNumber}</h2>
+            <form onSubmit={(e) => handleDispose(e, letter.id)} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="d-user-inline" className="block font-semibold mb-1">Teruskan Kepada Pengguna</label>
+                  <select
+                    id="d-user-inline"
+                    value={dispForm.toUserId}
+                    onChange={(e) => {
+                      const chosen = recipients.find((r) => r.id === e.target.value);
+                      setDispForm((f) => ({
+                        ...f,
+                        toUserId: e.target.value,
+                        toUserName: chosen ? chosen.fullName : f.toUserName,
+                      }));
+                    }}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Pilih Pengurus / Koordinator --</option>
+                    {recipients.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.fullName} ({r.role.replace(/_/g, ' ')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="d-name-inline" className="block font-semibold mb-1">Atau Nama Penerima Manual</label>
+                  <input
+                    id="d-name-inline"
+                    value={dispForm.toUserName}
+                    onChange={(e) => setDispForm((f) => ({ ...f, toUserName: e.target.value }))}
+                    placeholder="Contoh: Kepala Bidang Pendidikan & Kebudayaan"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="d-inst-inline" className="block font-semibold mb-1">Instruksi Tindak Lanjut *</label>
+                <textarea
+                  id="d-inst-inline"
+                  required
+                  rows={3}
+                  value={dispForm.instruction}
+                  onChange={(e) => setDispForm((f) => ({ ...f, instruction: e.target.value }))}
+                  placeholder="Jelaskan tindak lanjut yang diperlukan..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <label htmlFor="d-due-inline" className="block font-semibold mb-1">Tenggat Waktu (Opsional)</label>
+                  <input
+                    id="d-due-inline"
+                    type="date"
+                    value={dispForm.dueDate}
+                    onChange={(e) => setDispForm((f) => ({ ...f, dueDate: e.target.value }))}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShowInlineDispForm(false)} className="px-4 py-2 rounded-xl border font-semibold">
+                    Batal
+                  </button>
+                  <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                    {saving ? 'Mengirim...' : 'Kirim Disposisi'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </GlassCard>
+        )}
+
+        <GlassCard className="p-5 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Riwayat Disposisi ({letter.dispositions.length})
+          </h2>
+          {letter.dispositions.length === 0 ? (
+            <p className="text-xs text-slate-500">Belum ada disposisi untuk surat ini.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {letter.dispositions.map((d) => (
+                <div
+                  key={d.id}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      {d.fromUserName} → {d.toUserName}
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-300">Instruksi: {d.instruction}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {formatTanggalIndonesia(d.createdAt, true)}
+                      {d.dueDate ? ` · Tenggat: ${formatTanggalIndonesia(d.dueDate)}` : ''}
+                      {d.responseNote ? ` · Catatan: ${d.responseNote}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <StatusIndicator status={d.status} />
+                    {d.status !== 'selesai' && (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Catatan tindak lanjut..."
+                          value={responseNotes[d.id] || ''}
+                          onChange={(e) => setResponseNotes((prev) => ({ ...prev, [d.id]: e.target.value }))}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] w-40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleDispositionStatus(d.id, 'ditindaklanjuti')}
+                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
+                        >
+                          Proses
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDispositionStatus(d.id, 'selesai')}
+                          className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                        >
+                          Selesai
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+
+        <GlassCard className="p-5 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Pelacakan Proses Surat</h2>
+          <ProcessTracker entityType="persuratan" entityId={letter.id} />
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -969,7 +1608,7 @@ export function CorrespondencePage() {
           can('persuratan', 'create') ? (
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
+              onClick={() => navigate('/persuratan/baru')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shadow-sm"
             >
               <Plus className="w-4 h-4" /> Catat Surat Resmi
@@ -983,7 +1622,7 @@ export function CorrespondencePage() {
           <FileCheck2 className="w-5 h-5 text-[#0284C7] shrink-0 mt-0.5" />
           <div className="text-xs">
             <p className="font-bold text-slate-900 dark:text-white">
-              Butuh Surat Resmi dengan Nomor Terpusat & QR Verifikasi Digital?
+              Butuh Surat Resmi dengan Nomor Terpusat &amp; QR Verifikasi Digital?
             </p>
             <p className="text-slate-600 dark:text-slate-300 mt-0.5">
               Terbitkan Surat Keputusan, Surat Tugas, Surat Undangan, dan Nota Dinas dengan pratinjau PDF + persetujuan TTE Super Admin di Pusat Dokumen Resmi.
@@ -1067,7 +1706,7 @@ export function CorrespondencePage() {
                     {formatTanggalIndonesia(letter.letterDate)} · {letter.provinceName || 'Nasional'}
                   </p>
                   {letter.summary && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 pt-1 leading-relaxed">{letter.summary}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 pt-1 leading-relaxed line-clamp-3">{letter.summary}</p>
                   )}
                 </div>
 
@@ -1075,10 +1714,10 @@ export function CorrespondencePage() {
                   <StatusIndicator status={letter.status} />
                   <button
                     type="button"
-                    onClick={() => setTrackerTarget(letter)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:border-[#0284C7]"
+                    onClick={() => navigate(`/persuratan/${letter.id}`)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold"
                   >
-                    <Clock className="w-3.5 h-3.5 text-[#0284C7]" /> Lacak Proses
+                    <Clock className="w-3.5 h-3.5" /> Detail &amp; Disposisi
                   </button>
                   {letter.fileId && (
                     <a
@@ -1089,18 +1728,6 @@ export function CorrespondencePage() {
                     >
                       <FileText className="w-3.5 h-3.5" /> Lampiran
                     </a>
-                  )}
-                  {can('persuratan', 'edit') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDispTarget(letter);
-                        setDispForm({ toUserId: '', toUserName: '', instruction: '', dueDate: '' });
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold"
-                    >
-                      <Send className="w-3 h-3" /> Disposisi
-                    </button>
                   )}
                 </div>
               </div>
@@ -1166,248 +1793,6 @@ export function CorrespondencePage() {
           ))}
         </div>
       )}
-
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Catat Agenda Surat Resmi">
-        <form onSubmit={handleCreateLetter} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="c-dir" className="block text-xs font-semibold mb-1">Arah Surat</label>
-              <select
-                id="c-dir"
-                value={form.direction}
-                onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value as 'masuk' | 'keluar' }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="masuk">Surat Masuk</option>
-                <option value="keluar">Surat Keluar</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="c-type" className="block text-xs font-semibold mb-1">Jenis Surat</label>
-              <select
-                id="c-type"
-                value={form.letterType}
-                onChange={(e) => setForm((f) => ({ ...f, letterType: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="Surat Undangan">Surat Undangan</option>
-                <option value="Surat Tugas">Surat Tugas</option>
-                <option value="Surat Keputusan">Surat Keputusan (SK)</option>
-                <option value="Surat Rekomendasi">Surat Rekomendasi</option>
-                <option value="Surat Kemitraan">Surat Kemitraan</option>
-                <option value="Surat Pemberitahuan">Surat Pemberitahuan</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="c-urg" className="block text-xs font-semibold mb-1">Sifat / Urgensi</label>
-              <select
-                id="c-urg"
-                value={form.urgency}
-                onChange={(e) => setForm((f) => ({ ...f, urgency: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="biasa">Biasa</option>
-                <option value="segera">Segera</option>
-                <option value="sangat_segera">Sangat Segera</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="c-subj" className="block text-xs font-semibold mb-1">Perihal Surat *</label>
-            <input
-              id="c-subj"
-              required
-              value={form.subject}
-              onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="c-sender" className="block text-xs font-semibold mb-1">Pengirim *</label>
-              <input
-                id="c-sender"
-                required
-                value={form.senderName}
-                onChange={(e) => setForm((f) => ({ ...f, senderName: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="c-rec" className="block text-xs font-semibold mb-1">Penerima *</label>
-              <input
-                id="c-rec"
-                required
-                value={form.recipientName}
-                onChange={(e) => setForm((f) => ({ ...f, recipientName: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="c-date" className="block text-xs font-semibold mb-1">Tanggal Surat</label>
-              <input
-                id="c-date"
-                type="date"
-                value={form.letterDate}
-                onChange={(e) => setForm((f) => ({ ...f, letterDate: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="c-prov" className="block text-xs font-semibold mb-1">Wilayah Terkait</label>
-              <select
-                id="c-prov"
-                value={form.provinceCode}
-                onChange={(e) => setForm((f) => ({ ...f, provinceCode: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="">Nasional</option>
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="c-prog" className="block text-xs font-semibold mb-1">Program Unggulan</label>
-              <select
-                id="c-prog"
-                value={form.programId}
-                onChange={(e) => setForm((f) => ({ ...f, programId: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="">Umum / Non-program</option>
-                {programs.map((pr) => (
-                  <option key={pr.id} value={pr.id}>
-                    {pr.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="c-sum" className="block text-xs font-semibold mb-1">Ringkasan Isi Surat</label>
-            <textarea
-              id="c-sum"
-              rows={2}
-              value={form.summary}
-              onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="c-file" className="block text-xs font-semibold mb-1">Lampiran PDF / Scan Surat (Opsional)</label>
-            <div className="flex items-center gap-2">
-              <input
-                id="c-file"
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleUploadAttachment(file);
-                }}
-                className="text-xs"
-              />
-              {uploading && <span className="text-xs text-[#0284C7]">Mengunggah...</span>}
-              {form.fileName && <span className="text-xs text-emerald-600">{form.fileName}</span>}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
-              Batal
-            </button>
-            <button type="submit" disabled={saving || uploading} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-              {saving ? 'Menyimpan...' : 'Simpan Surat'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={Boolean(dispTarget)} onClose={() => setDispTarget(null)} title={`Disposisi ${dispTarget?.referenceNumber || ''}`}>
-        <form onSubmit={handleDispose} className="space-y-3">
-          <div>
-            <label htmlFor="d-user" className="block text-xs font-semibold mb-1">Teruskan Kepada Pengguna</label>
-            <select
-              id="d-user"
-              value={dispForm.toUserId}
-              onChange={(e) => {
-                const chosen = recipients.find((r) => r.id === e.target.value);
-                setDispForm((f) => ({
-                  ...f,
-                  toUserId: e.target.value,
-                  toUserName: chosen ? chosen.fullName : f.toUserName,
-                }));
-              }}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
-              <option value="">-- Pilih Pengurus / Koordinator --</option>
-              {recipients.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.fullName} ({r.role.replace(/_/g, ' ')})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="d-name" className="block text-xs font-semibold mb-1">Atau Nama Penerima Manual</label>
-            <input
-              id="d-name"
-              value={dispForm.toUserName}
-              onChange={(e) => setDispForm((f) => ({ ...f, toUserName: e.target.value }))}
-              placeholder="Contoh: Kepala Bidang Pendidikan & Kebudayaan"
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="d-inst" className="block text-xs font-semibold mb-1">Instruksi Tindak Lanjut *</label>
-            <textarea
-              id="d-inst"
-              required
-              rows={3}
-              value={dispForm.instruction}
-              onChange={(e) => setDispForm((f) => ({ ...f, instruction: e.target.value }))}
-              placeholder="Jelaskan tindak lanjut yang diperlukan..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="d-due" className="block text-xs font-semibold mb-1">Tenggat Waktu (Opsional)</label>
-            <input
-              id="d-due"
-              type="date"
-              value={dispForm.dueDate}
-              onChange={(e) => setDispForm((f) => ({ ...f, dueDate: e.target.value }))}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setDispTarget(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
-              Batal
-            </button>
-            <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-              {saving ? 'Mengirim...' : 'Kirim Disposisi'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-      <Modal
-        open={Boolean(trackerTarget)}
-        onClose={() => setTrackerTarget(null)}
-        title={`Pelacak Proses Surat ${trackerTarget?.referenceNumber || ''}`}
-        subtitle={trackerTarget?.subject}
-        maxWidth="max-w-3xl"
-      >
-        {trackerTarget && <ProcessTracker entityType="persuratan" entityId={trackerTarget.id} />}
-      </Modal>
     </div>
   );
 }

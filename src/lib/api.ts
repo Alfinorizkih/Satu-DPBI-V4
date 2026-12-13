@@ -34,7 +34,7 @@ export function setApiHandlers(handlers: ApiHandlers): void {
   apiHandlers.onNetworkError = handlers.onNetworkError;
 }
 
-export const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+export const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export function apiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
@@ -233,4 +233,17 @@ export async function apiUploadProfileAvatar(
   );
   return handleResponse(res);
 }
+
+export async function apiPostFormData<T>(url: string, fd: FormData, timeoutMs = 35000): Promise<T> {
+  const res = await performFetch(
+    url,
+    {
+      method: 'POST',
+      body: fd,
+    },
+    timeoutMs
+  );
+  return handleResponse<T>(res);
+}
+
 

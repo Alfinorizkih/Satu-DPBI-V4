@@ -562,6 +562,7 @@ test('v4.2.0: supports all 25 email template variables, Flagship Program & Persu
     kind: 'correspondence',
     module: 'persuratan',
     title: 'Persuratan & Disposisi Resmi',
+    mode: 'list',
   });
   assert.equal(resolveBaseNavPath('/program/pelajar-berbudaya'), '/program');
   assert.equal(resolveBaseNavPath('/persuratan/corr-1'), '/persuratan');

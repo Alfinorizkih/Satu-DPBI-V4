@@ -30,6 +30,17 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
   const [provinceDetail, setProvinceDetail] = useState<
     (ProvinceRecord & { approvedLklCount?: number }) | null
   >(null);
+  const [impactSummary, setImpactSummary] = useState<{
+    approved: boolean;
+    kpis?: {
+      activeProvinces: number;
+      totalProvinces: number;
+      totalActiveDuta: number;
+      totalBeneficiaries: number;
+      lklApprovedCount: number;
+    };
+    methodologyNote?: string;
+  } | null>(null);
   const [searchProv, setSearchProv] = useState('');
   const [islandFilter, setIslandFilter] = useState('');
   const [searchReg, setSearchReg] = useState('');
@@ -44,6 +55,9 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
           setSelectedCode(d.provinces[0].code);
         }
       })
+      .catch(() => {});
+    apiGet<typeof impactSummary>('/api/public/impact-summary', true)
+      .then((d) => setImpactSummary(d))
       .catch(() => {});
   }, [initialCode]);
 
@@ -127,6 +141,35 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
             </button>
           )}
         </div>
+
+        {impactSummary?.approved && impactSummary.kpis && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <GlassCard className="p-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Provinsi Aktif</p>
+              <p className="font-mono text-2xl font-bold text-[#0284C7] tabular-nums mt-0.5">
+                {impactSummary.kpis.activeProvinces}/{impactSummary.kpis.totalProvinces}
+              </p>
+            </GlassCard>
+            <GlassCard className="p-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Duta Aktif Nasional</p>
+              <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {impactSummary.kpis.totalActiveDuta.toLocaleString('id-ID')}
+              </p>
+            </GlassCard>
+            <GlassCard className="p-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">LKL Tervalidasi</p>
+              <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {impactSummary.kpis.lklApprovedCount.toLocaleString('id-ID')}
+              </p>
+            </GlassCard>
+            <GlassCard className="p-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Penerima Manfaat LKL</p>
+              <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {impactSummary.kpis.totalBeneficiaries.toLocaleString('id-ID')}
+              </p>
+            </GlassCard>
+          </div>
+        )}
 
         {/* Interactive Map + Selected Province Card */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

@@ -3,7 +3,7 @@ import { Award, Download, FileSpreadsheet, Lock, PhoneCall, Plus, Printer, Shiel
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiDelete, apiGet, apiPatch, apiPost, apiUploadFile, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui/Primitives';
+import { EmptyState, GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
@@ -158,6 +158,179 @@ export function SafeguardingPage() {
         </button>
       </div>
 
+      {riskOpen && (
+        <GlassCard className="p-5 space-y-4 border-sky-200 dark:border-sky-800/80">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Formulir Penilaian Risiko Kegiatan</h2>
+            <button type="button" onClick={() => setRiskOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiPost('/api/safeguarding/risks', riskForm);
+                notify('Penilaian risiko disimpan.', 'success');
+                setRiskOpen(false);
+                load();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Gagal menyimpan penilaian risiko.', 'error');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="block font-semibold mb-1">Nama Kegiatan</label>
+              <input required value={riskForm.activityTitle} onChange={(e) => setRiskForm({ ...riskForm, activityTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Jumlah Pendamping Dewasa</label>
+                <input type="number" min={0} required value={riskForm.adultChaperoneCount} onChange={(e) => setRiskForm({ ...riskForm, adultChaperoneCount: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Kontak Darurat Lapangan</label>
+                <input required value={riskForm.emergencyContact} onChange={(e) => setRiskForm({ ...riskForm, emergencyContact: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Rencana Darurat &amp; Mitigasi</label>
+              <textarea rows={2} required value={riskForm.emergencyPlan} onChange={(e) => setRiskForm({ ...riskForm, emergencyPlan: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setRiskOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Penilaian Risiko</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {consentOpen && (
+        <GlassCard className="p-5 space-y-4 border-sky-200 dark:border-sky-800/80">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Catat Persetujuan Terpisah Peserta</h2>
+            <button type="button" onClick={() => setConsentOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiPost('/api/safeguarding/consents', consentForm);
+                notify('Persetujuan terpisah tercatat.', 'success');
+                setConsentOpen(false);
+                load();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Gagal mencatat persetujuan.', 'error');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="block font-semibold mb-1">Nama Kegiatan</label>
+              <input required value={consentForm.activityTitle} onChange={(e) => setConsentForm({ ...consentForm, activityTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentParticipation} onChange={(e) => setConsentForm({ ...consentForm, consentParticipation: e.target.checked })} /> Persetujuan Mengikuti Kegiatan</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentGuardian} onChange={(e) => setConsentForm({ ...consentForm, consentGuardian: e.target.checked })} /> Persetujuan Orang Tua / Wali (Di Bawah 18 Tahun)</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentDocumentation} onChange={(e) => setConsentForm({ ...consentForm, consentDocumentation: e.target.checked })} /> Persetujuan Dokumentasi Arsip Internal</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentPublication} onChange={(e) => setConsentForm({ ...consentForm, consentPublication: e.target.checked })} /> Persetujuan Terpisah Publikasi Foto/Video</label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setConsentOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Persetujuan</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {incOpen && (
+        <GlassCard className="p-5 space-y-4 border-rose-200 dark:border-rose-800/80">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Laporkan Insiden Kegiatan</h2>
+            <button type="button" onClick={() => setIncOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/incidents', incForm);
+                notify(`Laporan insiden ${res.referenceNumber} dieskalasikan ke Penanggung Jawab.`, 'success');
+                setIncOpen(false);
+                load();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Gagal mengirim laporan insiden.', 'error');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="block font-semibold mb-1">Lokasi Kejadian</label>
+              <input required value={incForm.location} onChange={(e) => setIncForm({ ...incForm, location: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Kronologi Faktual</label>
+              <textarea rows={3} required value={incForm.chronology} onChange={(e) => setIncForm({ ...incForm, chronology: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Tindakan Awal</label>
+              <input required value={incForm.initialAction} onChange={(e) => setIncForm({ ...incForm, initialAction: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setIncOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold">Kirim Laporan Insiden</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {aduOpen && (
+        <GlassCard className="p-5 space-y-4 border-slate-300 dark:border-slate-700">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kanal Pengaduan Internal &amp; Whistleblowing</h2>
+            <button type="button" onClick={() => setAduOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/whistleblowing', aduForm);
+                notify(`Pengaduan ${res.referenceNumber} dicatat secara rahasia.`, 'success');
+                setAduOpen(false);
+                load();
+              } catch (err) {
+                notify(err instanceof Error ? err.message : 'Gagal mengirim pengaduan.', 'error');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Kategori</label>
+                <input required value={aduForm.category} onChange={(e) => setAduForm({ ...aduForm, category: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Identitas Pelapor</label>
+                <select value={aduForm.reporterMode} onChange={(e) => setAduForm({ ...aduForm, reporterMode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                  <option value="rahasia">Dirahasiakan</option>
+                  <option value="terbuka">Terbuka</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Kronologi Laporan</label>
+              <textarea rows={3} required value={aduForm.chronology} onChange={(e) => setAduForm({ ...aduForm, chronology: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+            </div>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={aduForm.conflictWithPrimaryHandler} onChange={(e) => setAduForm({ ...aduForm, conflictWithPrimaryHandler: e.target.checked })} />
+              <span>Terdapat potensi konflik kepentingan dengan pemeriksa utama (alihkan ke pemeriksa alternatif)</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setAduOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold">Kirim Pengaduan</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
       {tab === 'risiko' && (
         <GlassCard className="p-5 divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
           {data.risks.length === 0 ? (
@@ -273,6 +446,10 @@ export function SafeguardingPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          if (editIncident && String(editIncident.id) === String(inc.id)) {
+                            setEditIncident(null);
+                            return;
+                          }
                           setEditIncident(inc);
                           setIncUpdateForm({
                             status: String(inc.status || 'ditangani'),
@@ -284,10 +461,95 @@ export function SafeguardingPage() {
                         }}
                         className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold text-slate-700 dark:text-slate-200"
                       >
-                        Perbarui Tindak Lanjut
+                        {editIncident && String(editIncident.id) === String(inc.id) ? 'Tutup Form Tindak Lanjut' : 'Perbarui Tindak Lanjut'}
                       </button>
                     )}
                   </div>
+                  {editIncident && String(editIncident.id) === String(inc.id) && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        try {
+                          await apiPatch(`/api/safeguarding/incidents/${String(editIncident.id)}`, incUpdateForm);
+                          notify('Tindak lanjut insiden berhasil disimpan.', 'success');
+                          setEditIncident(null);
+                          load();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Gagal memperbarui tindak lanjut insiden.', 'error');
+                        }
+                      }}
+                      className="mt-3 rounded-xl border border-sky-200 dark:border-sky-800/80 bg-slate-50/80 dark:bg-slate-900/60 p-4 space-y-3 text-xs"
+                    >
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        Tindak Lanjut Insiden {String(editIncident.reference_number)}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold mb-1">Status Penanganan</label>
+                          <select
+                            value={incUpdateForm.status}
+                            onChange={(e) => setIncUpdateForm({ ...incUpdateForm, status: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          >
+                            <option value="baru">Baru</option>
+                            <option value="ditangani">Ditangani</option>
+                            <option value="investigasi">Investigasi</option>
+                            <option value="eskalasi">Eskalasi</option>
+                            <option value="selesai">Selesai</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Tujuan Eskalasi / PIC</label>
+                          <input
+                            value={incUpdateForm.escalatedTo}
+                            onChange={(e) => setIncUpdateForm({ ...incUpdateForm, escalatedTo: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Catatan Tindak Lanjut Resmi</label>
+                        <textarea
+                          rows={3}
+                          required
+                          value={incUpdateForm.followUpNote}
+                          onChange={(e) => setIncUpdateForm({ ...incUpdateForm, followUpNote: e.target.value })}
+                          placeholder="Catat langkah penanganan, koordinasi wali/instansi, dan hasil akhir..."
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Lampiran Berita Acara / Bukti (Opsional)</label>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            setUploadingIncEvidence(true);
+                            try {
+                              const up = await apiUploadFile(f, 'insiden_perlindungan');
+                              setIncUpdateForm((prev) => ({ ...prev, evidenceFileId: up.fileId, evidenceFileName: up.fileName }));
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Gagal mengunggah bukti.', 'error');
+                            } finally {
+                              setUploadingIncEvidence(false);
+                            }
+                          }}
+                          className="w-full text-xs"
+                        />
+                        {incUpdateForm.evidenceFileName && (
+                          <p className="text-[11px] text-emerald-600 mt-1">Terlampir: {incUpdateForm.evidenceFileName}</p>
+                        )}
+                      </div>
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button type="button" onClick={() => setEditIncident(null)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+                        <button type="submit" disabled={uploadingIncEvidence} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
+                          {uploadingIncEvidence ? 'Mengunggah...' : 'Simpan Tindak Lanjut'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               ))
             )}
@@ -361,6 +623,114 @@ export function SafeguardingPage() {
             </div>
           </div>
 
+          {contactOpen && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await apiPost('/api/emergency-contacts', contactForm);
+                  notify('Kontak darurat provinsi berhasil disimpan.', 'success');
+                  setContactOpen(false);
+                  setContactForm({
+                    provinceCode: user?.provinceCode || '31',
+                    agencyName: '',
+                    serviceType: 'Medis / Puskesmas & RSUD',
+                    phone: '',
+                    publicAddress: '',
+                    serviceHours: '24 Jam',
+                    notes: '',
+                  });
+                  load();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Gagal menyimpan kontak darurat.', 'error');
+                }
+              }}
+              className="rounded-xl border border-sky-200 dark:border-sky-800/80 bg-slate-50/80 dark:bg-slate-900/60 p-4 space-y-3 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold text-slate-900 dark:text-white">Tambah Kontak Darurat Resmi Provinsi</p>
+                <button type="button" onClick={() => setContactOpen(false)} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Tutup</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Provinsi *</label>
+                  <select
+                    disabled={isKorwilRole}
+                    value={contactForm.provinceCode}
+                    onChange={(e) => setContactForm({ ...contactForm, provinceCode: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-70"
+                  >
+                    {INDONESIA_PROVINCES.map((p) => (
+                      <option key={p.code} value={p.code}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Jenis Layanan *</label>
+                  <input
+                    required
+                    value={contactForm.serviceType}
+                    onChange={(e) => setContactForm({ ...contactForm, serviceType: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Instansi / Posko *</label>
+                  <input
+                    required
+                    value={contactForm.agencyName}
+                    onChange={(e) => setContactForm({ ...contactForm, agencyName: e.target.value })}
+                    placeholder="Contoh: UPTD PPA / RSUD / Call Center 112"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Nomor Telepon / Hotline *</label>
+                  <input
+                    required
+                    value={contactForm.phone}
+                    onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                    placeholder="Contoh: 112 atau (021) 500-..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Jam Operasional</label>
+                  <input
+                    value={contactForm.serviceHours}
+                    onChange={(e) => setContactForm({ ...contactForm, serviceHours: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Alamat Singkat (Publik)</label>
+                  <input
+                    value={contactForm.publicAddress}
+                    onChange={(e) => setContactForm({ ...contactForm, publicAddress: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Catatan Koordinasi</label>
+                <textarea
+                  rows={2}
+                  value={contactForm.notes}
+                  onChange={(e) => setContactForm({ ...contactForm, notes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setContactOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Kontak Darurat</button>
+              </div>
+            </form>
+          )}
+
           {(() => {
             const visibleContacts = contactProvFilter
               ? emergencyContacts.filter((c) => c.provinceCode === contactProvFilter)
@@ -419,345 +789,11 @@ export function SafeguardingPage() {
           })()}
         </GlassCard>
       )}
-
-      {/* Modals */}
-      <Modal open={riskOpen} onClose={() => setRiskOpen(false)} title="Formulir Penilaian Risiko Kegiatan">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              await apiPost('/api/safeguarding/risks', riskForm);
-              notify('Penilaian risiko disimpan.', 'success');
-              setRiskOpen(false);
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal menyimpan penilaian risiko.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block font-semibold mb-1">Nama Kegiatan</label>
-            <input required value={riskForm.activityTitle} onChange={(e) => setRiskForm({ ...riskForm, activityTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Jumlah Pendamping Dewasa</label>
-              <input type="number" min={0} required value={riskForm.adultChaperoneCount} onChange={(e) => setRiskForm({ ...riskForm, adultChaperoneCount: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Kontak Darurat Lapangan</label>
-              <input required value={riskForm.emergencyContact} onChange={(e) => setRiskForm({ ...riskForm, emergencyContact: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Rencana Darurat & Mitigasi</label>
-            <textarea rows={2} required value={riskForm.emergencyPlan} onChange={(e) => setRiskForm({ ...riskForm, emergencyPlan: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Penilaian Risiko</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={consentOpen} onClose={() => setConsentOpen(false)} title="Catat Persetujuan Terpisah Peserta">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              await apiPost('/api/safeguarding/consents', consentForm);
-              notify('Persetujuan terpisah tercatat.', 'success');
-              setConsentOpen(false);
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal mencatat persetujuan.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block font-semibold mb-1">Nama Kegiatan</label>
-            <input required value={consentForm.activityTitle} onChange={(e) => setConsentForm({ ...consentForm, activityTitle: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="space-y-2 pt-1">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentParticipation} onChange={(e) => setConsentForm({ ...consentForm, consentParticipation: e.target.checked })} /> Persetujuan Mengikuti Kegiatan</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentGuardian} onChange={(e) => setConsentForm({ ...consentForm, consentGuardian: e.target.checked })} /> Persetujuan Orang Tua / Wali (Di Bawah 18 Tahun)</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentDocumentation} onChange={(e) => setConsentForm({ ...consentForm, consentDocumentation: e.target.checked })} /> Persetujuan Dokumentasi Arsip Internal</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={consentForm.consentPublication} onChange={(e) => setConsentForm({ ...consentForm, consentPublication: e.target.checked })} /> Persetujuan Terpisah Publikasi Foto/Video</label>
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Persetujuan</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={incOpen} onClose={() => setIncOpen(false)} title="Laporkan Insiden Kegiatan">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/incidents', incForm);
-              notify(`Laporan insiden ${res.referenceNumber} dieskalasikan ke Penanggung Jawab.`, 'success');
-              setIncOpen(false);
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal mengirim laporan insiden.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block font-semibold mb-1">Lokasi Kejadian</label>
-            <input required value={incForm.location} onChange={(e) => setIncForm({ ...incForm, location: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Kronologi Faktual</label>
-            <textarea rows={3} required value={incForm.chronology} onChange={(e) => setIncForm({ ...incForm, chronology: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Tindakan Awal</label>
-            <input required value={incForm.initialAction} onChange={(e) => setIncForm({ ...incForm, initialAction: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold">Kirim Laporan Insiden</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={aduOpen} onClose={() => setAduOpen(false)} title="Kanal Pengaduan Internal & Whistleblowing">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/whistleblowing', aduForm);
-              notify(`Pengaduan ${res.referenceNumber} dicatat secara rahasia.`, 'success');
-              setAduOpen(false);
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal mengirim pengaduan.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Kategori</label>
-              <input required value={aduForm.category} onChange={(e) => setAduForm({ ...aduForm, category: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Identitas Pelapor</label>
-              <select value={aduForm.reporterMode} onChange={(e) => setAduForm({ ...aduForm, reporterMode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                <option value="rahasia">Dirahasiakan</option>
-                <option value="terbuka">Terbuka</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Kronologi Laporan</label>
-            <textarea rows={3} required value={aduForm.chronology} onChange={(e) => setAduForm({ ...aduForm, chronology: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={aduForm.conflictWithPrimaryHandler} onChange={(e) => setAduForm({ ...aduForm, conflictWithPrimaryHandler: e.target.checked })} />
-            <span>Terdapat potensi konflik kepentingan dengan pemeriksa utama (alihkan ke pemeriksa alternatif)</span>
-          </label>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold">Kirim Pengaduan</button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Incident Follow-Up Modal */}
-      <Modal open={Boolean(editIncident)} onClose={() => setEditIncident(null)} title={`Tindak Lanjut Insiden ${editIncident ? String(editIncident.reference_number) : ''}`}>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!editIncident) return;
-            try {
-              await apiPatch(`/api/safeguarding/incidents/${String(editIncident.id)}`, incUpdateForm);
-              notify('Tindak lanjut insiden berhasil disimpan.', 'success');
-              setEditIncident(null);
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal memperbarui tindak lanjut insiden.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Status Penanganan</label>
-              <select
-                value={incUpdateForm.status}
-                onChange={(e) => setIncUpdateForm({ ...incUpdateForm, status: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="baru">Baru</option>
-                <option value="ditangani">Ditangani</option>
-                <option value="investigasi">Investigasi</option>
-                <option value="eskalasi">Eskalasi</option>
-                <option value="selesai">Selesai</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Tujuan Eskalasi / PIC</label>
-              <input
-                value={incUpdateForm.escalatedTo}
-                onChange={(e) => setIncUpdateForm({ ...incUpdateForm, escalatedTo: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Catatan Tindak Lanjut Resmi</label>
-            <textarea
-              rows={3}
-              required
-              value={incUpdateForm.followUpNote}
-              onChange={(e) => setIncUpdateForm({ ...incUpdateForm, followUpNote: e.target.value })}
-              placeholder="Catat langkah penanganan, koordinasi wali/instansi, dan hasil akhir..."
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Lampiran Berita Acara / Bukti (Opsional)</label>
-            <input
-              type="file"
-              accept="image/*,application/pdf"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                setUploadingIncEvidence(true);
-                try {
-                  const up = await apiUploadFile(f, 'insiden_perlindungan');
-                  setIncUpdateForm((prev) => ({ ...prev, evidenceFileId: up.fileId, evidenceFileName: up.fileName }));
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Gagal mengunggah bukti.', 'error');
-                } finally {
-                  setUploadingIncEvidence(false);
-                }
-              }}
-              className="w-full text-xs"
-            />
-            {incUpdateForm.evidenceFileName && (
-              <p className="text-[11px] text-emerald-600 mt-1">Terlampir: {incUpdateForm.evidenceFileName}</p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setEditIncident(null)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
-            <button type="submit" disabled={uploadingIncEvidence} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
-              {uploadingIncEvidence ? 'Mengunggah...' : 'Simpan Tindak Lanjut'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Emergency Contact Creation Modal */}
-      <Modal open={contactOpen} onClose={() => setContactOpen(false)} title="Tambah Kontak Darurat Resmi Provinsi">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              await apiPost('/api/emergency-contacts', contactForm);
-              notify('Kontak darurat provinsi berhasil disimpan.', 'success');
-              setContactOpen(false);
-              setContactForm({
-                provinceCode: user?.provinceCode || '31',
-                agencyName: '',
-                serviceType: 'Medis / Puskesmas & RSUD',
-                phone: '',
-                publicAddress: '',
-                serviceHours: '24 Jam',
-                notes: '',
-              });
-              load();
-            } catch (err) {
-              notify(err instanceof Error ? err.message : 'Gagal menyimpan kontak darurat.', 'error');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Provinsi *</label>
-              <select
-                disabled={isKorwilRole}
-                value={contactForm.provinceCode}
-                onChange={(e) => setContactForm({ ...contactForm, provinceCode: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-70"
-              >
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p.code} value={p.code}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Jenis Layanan *</label>
-              <input
-                required
-                value={contactForm.serviceType}
-                onChange={(e) => setContactForm({ ...contactForm, serviceType: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Nama Instansi / Posko *</label>
-              <input
-                required
-                value={contactForm.agencyName}
-                onChange={(e) => setContactForm({ ...contactForm, agencyName: e.target.value })}
-                placeholder="Contoh: UPTD PPA / RSUD / Call Center 112"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Nomor Telepon / Hotline *</label>
-              <input
-                required
-                value={contactForm.phone}
-                onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
-                placeholder="Contoh: 112 atau (021) 500-..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Jam Operasional</label>
-              <input
-                value={contactForm.serviceHours}
-                onChange={(e) => setContactForm({ ...contactForm, serviceHours: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Alamat Singkat (Publik)</label>
-              <input
-                value={contactForm.publicAddress}
-                onChange={(e) => setContactForm({ ...contactForm, publicAddress: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Catatan Koordinasi</label>
-            <textarea
-              rows={2}
-              value={contactForm.notes}
-              onChange={(e) => setContactForm({ ...contactForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setContactOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Kontak Darurat</button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }
+
+
 
 const EVALUATOR_TYPE_LABELS: Record<string, string> = {
   pengurus_nasional: 'Pengurus Nasional',
@@ -878,14 +914,90 @@ export function EvaluationsPage() {
           {can('evaluasi', 'create') && (
             <button
               type="button"
-              onClick={() => setOpen(true)}
+              onClick={() => setOpen((v) => !v)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
             >
-              <Plus className="w-4 h-4" /> Input Evaluasi
+              <Plus className="w-4 h-4" /> {open ? 'Tutup Form Evaluasi' : 'Input Evaluasi'}
             </button>
           )}
         </div>
       </div>
+
+      {open && (
+        <GlassCard className="p-5 space-y-4 border-sky-200 dark:border-sky-800/80">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Input Evaluasi Kinerja Personel</h2>
+            <button type="button" onClick={() => setOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+          </div>
+          <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Personel</label>
+              <select
+                required
+                value={form.personnelId}
+                onChange={(e) => setForm({ ...form, personnelId: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="">Pilih personel...</option>
+                {personnel.map((p) => (
+                  <option key={p.id} value={p.id}>{p.fullName} ({p.provinceName})</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Jenis Penilai (Perspektif 360°)</label>
+                <select
+                  value={form.evaluatorType}
+                  onChange={(e) => setForm({ ...form, evaluatorType: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  {Object.entries(EVALUATOR_TYPE_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Program Unggulan Terkait (Opsional)</label>
+                <select
+                  value={form.programId}
+                  onChange={(e) => setForm({ ...form, programId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">Lintas Program / Umum</option>
+                  {programs.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div><label className="block font-semibold mb-1">Tugas (30%)</label><input type="number" min={0} max={100} value={form.taskCompletionScore} onChange={(e) => setForm({ ...form, taskCompletionScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
+              <div><label className="block font-semibold mb-1">Ketepatan (25%)</label><input type="number" min={0} max={100} value={form.reportTimelinessScore} onChange={(e) => setForm({ ...form, reportTimelinessScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
+              <div><label className="block font-semibold mb-1">Kualitas (25%)</label><input type="number" min={0} max={100} value={form.reportQualityScore} onChange={(e) => setForm({ ...form, reportQualityScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
+              <div><label className="block font-semibold mb-1">Koordinasi (20%)</label><input type="number" min={0} max={100} value={form.coordinationScore} onChange={(e) => setForm({ ...form, coordinationScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Catatan &amp; Rekomendasi Pembinaan (Human Review)</label>
+              <textarea
+                rows={3}
+                required
+                value={form.coachingRecommendation}
+                onChange={(e) => setForm({ ...form, coachingRecommendation: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Evaluasi</button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
 
       {filteredEvaluations.length > 0 && (
         <GlassCard className="p-5 space-y-3">
@@ -989,74 +1101,6 @@ export function EvaluationsPage() {
         )}
       </GlassCard>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Input Evaluasi Kinerja Personel">
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Personel</label>
-            <select
-              required
-              value={form.personnelId}
-              onChange={(e) => setForm({ ...form, personnelId: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              <option value="">Pilih personel...</option>
-              {personnel.map((p) => (
-                <option key={p.id} value={p.id}>{p.fullName} ({p.provinceName})</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Jenis Penilai (Perspektif 360°)</label>
-              <select
-                value={form.evaluatorType}
-                onChange={(e) => setForm({ ...form, evaluatorType: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                {Object.entries(EVALUATOR_TYPE_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    {lbl}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Program Unggulan Terkait (Opsional)</label>
-              <select
-                value={form.programId}
-                onChange={(e) => setForm({ ...form, programId: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="">Lintas Program / Umum</option>
-                {programs.map((pr) => (
-                  <option key={pr.id} value={pr.id}>
-                    {pr.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div><label className="block font-semibold mb-1">Tugas (30%)</label><input type="number" min={0} max={100} value={form.taskCompletionScore} onChange={(e) => setForm({ ...form, taskCompletionScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
-            <div><label className="block font-semibold mb-1">Ketepatan (25%)</label><input type="number" min={0} max={100} value={form.reportTimelinessScore} onChange={(e) => setForm({ ...form, reportTimelinessScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
-            <div><label className="block font-semibold mb-1">Kualitas (25%)</label><input type="number" min={0} max={100} value={form.reportQualityScore} onChange={(e) => setForm({ ...form, reportQualityScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
-            <div><label className="block font-semibold mb-1">Koordinasi (20%)</label><input type="number" min={0} max={100} value={form.coordinationScore} onChange={(e) => setForm({ ...form, coordinationScore: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" /></div>
-          </div>
-          <div>
-            <label className="block font-semibold mb-1">Catatan & Rekomendasi Pembinaan (Human Review)</label>
-            <textarea
-              rows={3}
-              required
-              value={form.coachingRecommendation}
-              onChange={(e) => setForm({ ...form, coachingRecommendation: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            />
-          </div>
-          <div className="flex justify-end pt-2">
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan Evaluasi</button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

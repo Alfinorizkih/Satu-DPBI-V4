@@ -2007,7 +2007,235 @@ function initSchema(db: DatabaseSync): void {
     seedMaintStmt.run(mk, mv, migNow);
   }
 
-  // Record schema migration versions cleanly (1..22)
+  // Migration 23-26 (v4.7.0): Watermark configurability, Visual Audit Diff, Temporary Permissions,
+  // War Room Coordination, Dynamic Public Forms, Partner Portal, Duta Portfolios, Blog CMS, Gallery, FAQ Candidates, BI Snapshots & Excel Import History
+  addColumnIfMissing('letterhead_configs', 'watermark_source', "TEXT NOT NULL DEFAULT 'pattern'");
+  addColumnIfMissing('letterhead_configs', 'watermark_rotation', 'INTEGER NOT NULL DEFAULT -32');
+  addColumnIfMissing('audit_logs', 'before_json', 'TEXT');
+  addColumnIfMissing('audit_logs', 'after_json', 'TEXT');
+  addColumnIfMissing('audit_logs', 'reason', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('audit_logs', 'province_code', 'TEXT');
+  addColumnIfMissing('audit_logs', 'risk_level', "TEXT NOT NULL DEFAULT 'low'");
+  addColumnIfMissing('lkl_reports', 'offline_client_id', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'sync_version', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('lkl_reports', 'checklist_json', "TEXT DEFAULT '[]'");
+  addColumnIfMissing('flagship_programs', 'milestones_json', "TEXT DEFAULT '[]'");
+  addColumnIfMissing('flagship_programs', 'partners_json', "TEXT DEFAULT '[]'");
+  addColumnIfMissing('flagship_programs', 'schedule_text', "TEXT DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'summary_report', "TEXT DEFAULT ''");
+  addColumnIfMissing('personnel', 'public_consent_granted', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('users', 'last_access_review_at', 'TEXT');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS temporary_permissions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      module_code TEXT NOT NULL,
+      action_code TEXT NOT NULL,
+      province_code TEXT,
+      reason TEXT NOT NULL DEFAULT '',
+      granted_by_id TEXT NOT NULL,
+      granted_by_name TEXT NOT NULL,
+      starts_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_by TEXT,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_temp_perm_user ON temporary_permissions(user_id, status, expires_at);
+
+    CREATE TABLE IF NOT EXISTS war_room_briefs (
+      id TEXT PRIMARY KEY,
+      province_code TEXT,
+      province_name TEXT NOT NULL DEFAULT 'Nasional',
+      title TEXT NOT NULL,
+      agenda TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      decision_summary TEXT NOT NULL DEFAULT '',
+      pic_user_id TEXT,
+      pic_name TEXT NOT NULL DEFAULT '',
+      due_date TEXT,
+      priority TEXT NOT NULL DEFAULT 'sedang',
+      status TEXT NOT NULL DEFAULT 'terbuka',
+      linked_proposal_id TEXT,
+      linked_lkl_id TEXT,
+      linked_ticket_id TEXT,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_war_room_prov ON war_room_briefs(province_code, status);
+
+    CREATE TABLE IF NOT EXISTS dynamic_forms (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'kegiatan',
+      description TEXT NOT NULL DEFAULT '',
+      fields_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'draft',
+      is_public INTEGER NOT NULL DEFAULT 1,
+      quota INTEGER,
+      opens_at TEXT,
+      closes_at TEXT,
+      province_code TEXT,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS dynamic_form_submissions (
+      id TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      submission_code TEXT NOT NULL UNIQUE,
+      applicant_name TEXT NOT NULL,
+      applicant_email TEXT NOT NULL,
+      applicant_phone TEXT NOT NULL DEFAULT '',
+      province_code TEXT,
+      answers_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'diterima',
+      reviewer_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dyn_form_sub_form ON dynamic_form_submissions(form_id, status);
+
+    CREATE TABLE IF NOT EXISTS partner_proposals (
+      id TEXT PRIMARY KEY,
+      reference_code TEXT NOT NULL UNIQUE,
+      org_name TEXT NOT NULL,
+      contact_name TEXT NOT NULL,
+      contact_email TEXT NOT NULL,
+      contact_phone TEXT NOT NULL DEFAULT '',
+      sector TEXT NOT NULL DEFAULT 'Pendidikan',
+      province_code TEXT,
+      program_slug TEXT,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      attachment_file_id TEXT,
+      attachment_file_name TEXT,
+      status TEXT NOT NULL DEFAULT 'diajukan',
+      collaboration_progress TEXT NOT NULL DEFAULT 'Menunggu peninjauan sekretariat kemitraan.',
+      public_milestone_note TEXT NOT NULL DEFAULT '',
+      assigned_pic_name TEXT,
+      access_token_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_prop_status ON partner_proposals(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS duta_portfolios (
+      id TEXT PRIMARY KEY,
+      personnel_id TEXT,
+      user_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      province_code TEXT,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Prestasi Budaya',
+      description TEXT NOT NULL,
+      evidence_url TEXT NOT NULL DEFAULT '',
+      evidence_file_id TEXT,
+      achieved_at TEXT NOT NULL,
+      consent_public INTEGER NOT NULL DEFAULT 0,
+      moderation_status TEXT NOT NULL DEFAULT 'menunggu',
+      moderator_note TEXT NOT NULL DEFAULT '',
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_duta_port_mod ON duta_portfolios(moderation_status, is_featured);
+
+    CREATE TABLE IF NOT EXISTS blog_posts (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Berita Organisasi',
+      excerpt TEXT NOT NULL DEFAULT '',
+      body_markdown TEXT NOT NULL,
+      thumbnail_url TEXT NOT NULL DEFAULT '',
+      seo_title TEXT NOT NULL DEFAULT '',
+      seo_description TEXT NOT NULL DEFAULT '',
+      author_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      scheduled_publish_at TEXT,
+      published_at TEXT,
+      province_code TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_blog_status_pub ON blog_posts(status, published_at);
+
+    CREATE TABLE IF NOT EXISTS curated_gallery (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      caption TEXT NOT NULL DEFAULT '',
+      program_slug TEXT,
+      province_code TEXT,
+      image_url TEXT NOT NULL DEFAULT '',
+      file_id TEXT,
+      photo_credit TEXT NOT NULL,
+      usage_rights TEXT NOT NULL DEFAULT 'Hak Publikasi Internal & Publik DPBI',
+      pii_screened INTEGER NOT NULL DEFAULT 0,
+      moderation_status TEXT NOT NULL DEFAULT 'menunggu',
+      is_public INTEGER NOT NULL DEFAULT 0,
+      uploaded_by_id TEXT NOT NULL,
+      uploaded_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS faq_candidates (
+      id TEXT PRIMARY KEY,
+      source_ticket_id TEXT,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Umum',
+      pii_scrubbed INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'menunggu_persetujuan',
+      approved_by_name TEXT,
+      approved_at TEXT,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS analytics_snapshots (
+      id TEXT PRIMARY KEY,
+      period_type TEXT NOT NULL,
+      period_label TEXT NOT NULL,
+      province_code TEXT,
+      metrics_json TEXT NOT NULL,
+      methodology_note TEXT NOT NULL,
+      checksum_sha256 TEXT NOT NULL,
+      is_sealed INTEGER NOT NULL DEFAULT 1,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS excel_import_logs (
+      id TEXT PRIMARY KEY,
+      import_type TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      total_rows INTEGER NOT NULL DEFAULT 0,
+      valid_rows INTEGER NOT NULL DEFAULT 0,
+      duplicate_rows INTEGER NOT NULL DEFAULT 0,
+      error_rows INTEGER NOT NULL DEFAULT 0,
+      committed_rows INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'dikonfirmasi',
+      summary_note TEXT NOT NULL DEFAULT '',
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  // Record schema migration versions cleanly (1..26)
   const migStmt = db.prepare('INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)');
   migStmt.run(1, 'baseline_satu_dpbi_v4', migNow);
   migStmt.run(2, 'security_hardening_file_grants_and_24h_session_cap', migNow);
@@ -2031,6 +2259,10 @@ function initSchema(db: DatabaseSync): void {
   migStmt.run(20, 'v43_official_document_center_tte_qr_verify_bulk_and_inactive_reminders', migNow);
   migStmt.run(21, 'v44_configurable_certificate_types', migNow);
   migStmt.run(22, 'v44_audit_forensic_reconstruction', migNow);
+  migStmt.run(23, 'v47_watermark_config_and_visual_audit_diff', migNow);
+  migStmt.run(24, 'v47_superadmin_temp_permissions_and_war_room', migNow);
+  migStmt.run(25, 'v47_dynamic_forms_partner_portal_and_portfolios', migNow);
+  migStmt.run(26, 'v47_cms_blog_gallery_faq_bi_snapshots_and_excel_logs', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

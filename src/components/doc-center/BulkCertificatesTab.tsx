@@ -20,7 +20,7 @@ import type {
   DocumentBatchRecord,
   DocumentTemplateRecord,
 } from '../../lib/types';
-import { Button, Card, EmptyState, Input, Modal, Select, StatusIndicator } from '../ui';
+import { Button, Card, EmptyState, Input, Select, StatusIndicator } from '../ui';
 
 interface BulkCertificatesTabProps {
   templates: DocumentTemplateRecord[];
@@ -588,13 +588,28 @@ export function BulkCertificatesTab({
         )}
       </Card>
 
-      <Modal
-        open={detailModalOpen}
-        onClose={() => setDetailModalOpen(false)}
-        title={`Rincian Penerima Batch — ${String(selectedBatchDetail?.batch?.title || '')}`}
-        maxWidth="max-w-4xl"
-      >
-        {selectedBatchDetail && (
+      {detailModalOpen && selectedBatchDetail && (
+        <Card className="p-5 space-y-4 border-sky-200 dark:border-sky-800/70">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                Rincian Penerima Batch — {String(selectedBatchDetail.batch?.title || '')}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Total {selectedBatchDetail.items.length} baris penerima terdaftar pada batch ini.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDetailModalOpen(false);
+                setSelectedBatchDetail(null);
+              }}
+            >
+              Tutup Rincian
+            </Button>
+          </div>
           <div className="overflow-x-auto max-h-[65vh]">
             <table className="w-full text-left text-xs tabular-nums">
               <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
@@ -638,8 +653,8 @@ export function BulkCertificatesTab({
               </tbody>
             </table>
           </div>
-        )}
-      </Modal>
+        </Card>
+      )}
     </div>
   );
 }

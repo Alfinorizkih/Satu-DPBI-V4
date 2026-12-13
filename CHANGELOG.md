@@ -4,6 +4,35 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.7.0] — Arsitektur Modal-ke-Halaman, Analitik Dampak Nasional, Tata Kelola Super Admin, War Room Wilayah & Kanal Publik Terpadu
+
+**Tanggal Rilis:** 13 Desember 2026
+**Upgrade:** `4.6.0` → `4.7.0` (Minor release, kompatibel penuh ke belakang)
+
+### Arsitektur UI/UX Modal-ke-Halaman & Aksesibilitas
+- **Refactor Modal ke Rute/Panel Inline di 10 Modul Utama (`TasksAndDocsPages.tsx`, `CoordinatorReportsPage.tsx`, `CommsPages.tsx`, `ProgramsAndCorrespondencePages.tsx`, `OrganizationAndBatchesPages.tsx`, `ApprovalCenterPage.tsx`, `BannerManager.tsx`, `SafetyEvalArchivePages.tsx`, `SupportCenterPage.tsx`, `ProfilePage.tsx`)**: Menggantikan seluruh formulir tambah/ubah, pratinjau dokumen, detail alur, dan editor templat berbasis `<Modal>` menjadi halaman berute (`PageShellHeader`, `FormActionFooter`, `useUnsavedChangesGuard`) maupun panel ekspansi inline `GlassCard`. Hanya dialog konfirmasi destruktif (`ConfirmDialog`), cetak A4 (`A4PrintModal`), dan verifikasi GPS (`LocationVerifyModal`) yang tetap berupa modal terfokus.
+- **Beranda Prioritas & Pencarian Global (`BerandaPage.tsx`, `DashboardPage.tsx`, `CommandPalette.tsx`, `AppShell.tsx`)**: Menambahkan antrean aksi *"Prioritas Hari Ini"* (`/api/v47/dashboard-actions`), bilah status sinkronisasi *offline* (`OfflineSyncStatusStrip`), tombol instalasi PWA kondisional (`usePwaInstall`), serta pencarian cepat lintas entitas (`/api/v47/search`) sesuai cakupan RBAC pengguna.
+
+### Tata Kelola Super Admin, War Room, AI Draft & Impor Excel
+- **Pengecualian Two-Person Approval untuk Super Admin (`server/routes_modules.ts`)**: `super_admin` dapat mengesahkan tindakan administratif langsung dengan catatan audit minimal 8 karakter (`SUPER_ADMIN_DIRECT_OVERRIDE_TPA`), sementara peran non-Super Admin tetap tunduk pada aturan dua pimpinan (`403` untuk persetujuan diri sendiri), dengan penguncian akun `super_admin` tetap aktif.
+- **Analitik Dampak Nasional (`/analitik`, `AnalyticsPage.tsx`, `server/routes_v47.ts`)**: KPI penerima manfaat, tren kegiatan/peserta bulanan, perbandingan 38 provinsi ternormalisasi per Duta aktif, penyegelan *snapshot* berkala SHA-256 (`POST /api/v47/analytics/snapshots`), dan ringkasan publik tervalidasi privasi (`GET /api/public/impact-summary`).
+- **War Room Wilayah, Sinkronisasi LKL Offline, Asisten Redaksi AI & Impor Excel (`server/routes_v47.ts`, `src/lib/pwa.ts`, `PersonnelPage.tsx`)**:
+  - War Room 38 provinsi (`/api/v47/war-room`) terisolasi untuk Koordinator Wilayah;
+  - Sinkronisasi batch LKL *offline* (`POST /api/v47/lkl/sync`) tanpa auto-approval dan deteksi konflik versi (`409`);
+  - Asisten redaksi surat/pengumuman (`/api/v47/writing-assistant/draft`) dengan penyensoran PII (`redactPiiText`) dan disclaimer wajib tinjauan manusia;
+  - Pratinjau & komitmen atomik impor `.xlsx`/`.csv` (`POST /api/v47/import/preview` & `/commit`);
+  - Promosi tiket selesai menjadi kandidat FAQ publik bebas PII (`POST /api/v47/tickets/:id/promote-faq`).
+
+### Kanal Website Publik Baru (`PublicCommunityPages.tsx`, `HelpPage.tsx`)
+- **Rute Publik Baru**: `/berita` & `/berita/:slug`, `/galeri`, `/formulir` & `/formulir/:slug`, `/mitra` (pengajuan & pelacakan kode `MTR-...` dengan token ter-hash SHA-256 tanpa PII), `/portofolio` (karya Duta *opt-in* bermoderasi), serta integrasi FAQ hasil kurasi di `/bantuan`.
+
+### Hasil Pengujian Rilis `4.7.0`
+- **Automated Test Suite (`npm test`)**: **91/91** pengujian lulus (`0` gagal) di seluruh 12 berkas test (`server/v47.enhancement.test.ts` & `src/lib/v47.test.ts` terverifikasi penuh).
+- **Lint & Production Build**: `tsc --noEmit` (`0` galat) dan `vite build` + `esbuild` (`server.js`) bersih.
+- **Verifikasi Browser Nyata (`playwright-cli`)**: Desktop `1440×900` & Mobile `390×844` pada `/`, `/mitra`, `/berita`, `/portofolio`, `/login`, `/beranda`, `/analitik`, `/pusat-dokumen`, `/email`, `/tugas/baru`, `/pengaturan/hak-akses` (Round 1 & Round 2) lulus dengan `0` galat aplikasi, `0` error API, dan nol luapan horizontal.
+
+---
+
 ## [4.6.0] — Penyempurnaan Menyeluruh Modal, Ruang Chat Kendala, Generator Berita Acara PDF & DOCX, Pengumuman Publik & Kinerja Portal
 
 **Tanggal Rilis:** 11 Desember 2026

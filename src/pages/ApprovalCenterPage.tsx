@@ -24,7 +24,6 @@ import {
   ConfirmDialog,
   EmptyState,
   Input,
-  Modal,
   PageContainer,
   PageHeader,
   SearchBar,
@@ -33,6 +32,7 @@ import {
   StatusIndicator,
   Textarea,
 } from '../components/ui';
+import { PageShellHeader } from '../components/ui/PageScaffold';
 import { ProcessTracker } from '../components/ProcessTracker';
 
 const TYPE_LABELS: Record<ApprovalQueueItem['itemType'], string> = {
@@ -245,10 +245,10 @@ export function ApprovalCenterPage() {
   ) => {
     if (!selected) return;
     if (
-      ['reject', 'request_revision', 'request_completeness', 'cancel', 'escalate'].includes(action) &&
-      reason.trim().length < 5
+      ['approve', 'reject', 'request_revision', 'request_completeness', 'cancel', 'escalate'].includes(action) &&
+      reason.trim().length < 8
     ) {
-      notify('Alasan atau catatan wajib diisi minimal 5 karakter.', 'warning');
+      notify('Catatan / alasan keputusan wajib diisi minimal 8 karakter.', 'warning');
       return;
     }
     if (action === 'reassign' && reason.trim().length < 3) {
@@ -542,15 +542,21 @@ export function ApprovalCenterPage() {
         </>
       )}
 
-      {/* Detail & Action Modal */}
-      <Modal
-        open={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        title={selected ? `${selected.referenceNumber} — ${TYPE_LABELS[selected.itemType]}` : ''}
-        subtitle={selected ? `${selected.applicantName} · ${selected.provinceName || 'Nasional'}` : undefined}
-        maxWidth="max-w-2xl"
-      >
-        {selected && (
+      {/* Inline Review & Decision Inspector */}
+      {selected && (
+        <Card className="p-5 sm:p-6 space-y-4 border-2 border-[#0284C7]/40">
+          <PageShellHeader
+            breadcrumbs={[
+              { label: 'Pusat Persetujuan', onClick: () => setSelected(null) },
+              { label: selected.referenceNumber },
+            ]}
+            title={`${selected.referenceNumber} — ${TYPE_LABELS[selected.itemType]}`}
+            description={`${selected.applicantName} · ${selected.provinceName || 'Nasional'}`}
+            backLabel="Kembali ke Antrean Persetujuan"
+            onBack={() => setSelected(null)}
+            actions={<StatusIndicator status={selected.status} />}
+          />
+
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-950/50">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -589,27 +595,41 @@ export function ApprovalCenterPage() {
 
             {canReview && !['disetujui', 'diterima', 'ditolak', 'dibatalkan', 'diarsipkan'].includes(selected.status) && (
               <div className="space-y-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <Textarea
-                  label="Catatan / Alasan Keputusan (wajib min. 5 karakter untuk Revisi, Tolak, Eskalasi, Batalkan; min. 3 karakter untuk Alihkan)"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  rows={3}
-                  placeholder="Tuliskan pertimbangan verifikasi, kelengkapan yang kurang, atau instruksi tindak lanjut..."
-                />
+                <div className="space-y-1.5">
+                  <Textarea
+                    label="Catatan / Alasan Keputusan (wajib min. 8 karakter untuk Setujui, Tolak, Revisi, Eskalasi, Batalkan; min. 3 karakter untuk Alihkan)"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    rows={3}
+                    placeholder="Tuliskan pertimbangan verifikasi, kelengkapan yang kurang, atau instruksi tindak lanjut..."
+                  />
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className={reason.trim().length < 8 ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium'}>
+                      {reason.trim().length < 8
+                        ? `Minimal 8 karakter untuk catatan keputusan resmi (tersisa ${8 - reason.trim().length} karakter).`
+                        : 'Catatan keputusan memenuhi batas minimum.'}
+                    </span>
+                    <span className="font-mono text-slate-400 tabular-nums">{reason.trim().length} karakter</span>
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   {canApprove && (
                     <Button
                       variant="primary"
                       loading={submitting}
-                      onClick={() =>
+                      onClick={() => {
+                        if (reason.trim().length < 8) {
+                          notify('Isi catatan persetujuan minimal 8 karakter terlebih dahulu.', 'warning');
+                          return;
+                        }
                         setConfirmAction({
                           action: 'approve',
                           title: `Setujui ${selected.referenceNumber}?`,
                           message: `Item "${selected.title}" akan disahkan. Jika berupa Proposal, sistem otomatis membuat agenda kalender dan tugas tindak lanjut.`,
                           danger: false,
-                        })
-                      }
+                        });
+                      }}
                     >
                       <CheckCircle2 className="w-4 h-4" /> Setujui
                     </Button>
@@ -643,14 +663,18 @@ export function ApprovalCenterPage() {
                     <Button
                       variant="danger"
                       loading={submitting}
-                      onClick={() =>
+                      onClick={() => {
+                        if (reason.trim().length < 8) {
+                          notify('Alasan penolakan wajib diisi minimal 8 karakter terlebih dahulu.', 'warning');
+                          return;
+                        }
                         setConfirmAction({
                           action: 'reject',
                           title: `Tolak ${selected.referenceNumber}?`,
                           message: `Item "${selected.title}" akan berstatus ditolak secara permanen dengan alasan yang Anda catat.`,
                           danger: true,
-                        })
-                      }
+                        });
+                      }}
                     >
                       <XCircle className="w-4 h-4" /> Tolak
                     </Button>
@@ -695,14 +719,18 @@ export function ApprovalCenterPage() {
                           size="sm"
                           variant="danger"
                           loading={submitting}
-                          onClick={() =>
+                          onClick={() => {
+                            if (reason.trim().length < 8) {
+                              notify('Alasan pembatalan wajib diisi minimal 8 karakter terlebih dahulu.', 'warning');
+                              return;
+                            }
                             setConfirmAction({
                               action: 'cancel',
                               title: `Batalkan Proposal ${selected.referenceNumber}?`,
                               message: 'Pembatalan akan menghentikan seluruh proses tinjauan dengan alasan tercatat.',
                               danger: true,
-                            })
-                          }
+                            });
+                          }}
                         >
                           Batalkan
                         </Button>
@@ -759,8 +787,8 @@ export function ApprovalCenterPage() {
               )}
             </div>
           </div>
-        )}
-      </Modal>
+        </Card>
+      )}
 
       {canViewTwoPerson && (
         <Card className="p-5 space-y-3">

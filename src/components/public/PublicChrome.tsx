@@ -181,6 +181,21 @@ export function PublicFooter({
               <button type="button" onClick={() => navigate('/wilayah')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Direktori 38 Provinsi
               </button>
+              <button type="button" onClick={() => navigate('/berita')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Berita &amp; Warta DPBI
+              </button>
+              <button type="button" onClick={() => navigate('/galeri')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Galeri Budaya Nusantara
+              </button>
+              <button type="button" onClick={() => navigate('/formulir')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Formulir Kegiatan
+              </button>
+              <button type="button" onClick={() => navigate('/mitra')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Portal Kemitraan
+              </button>
+              <button type="button" onClick={() => navigate('/portofolio')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Portofolio Duta
+              </button>
               <button type="button" onClick={() => navigate('/tentang')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Profil Organisasi
               </button>
@@ -215,7 +230,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.6.0</p>
+          <p className="font-mono">SATU DPBI v4.7.0</p>
         </div>
       </div>
     </footer>

@@ -444,11 +444,13 @@ export interface LetterheadConfigData {
   dividerThickness: number;
   headerImageFileId: string | null;
   watermarkEnabled: boolean;
+  watermarkSource: 'pattern' | 'logo';
   watermarkText: string;
   watermarkOpacity: number;
   watermarkSize: number;
   watermarkPosition: 'diagonal' | 'center' | 'tile';
   watermarkSpacing: number;
+  watermarkRotation: number;
   watermarkRepeat: boolean;
   isDefault: boolean;
   updatedBy: string;
@@ -484,11 +486,13 @@ export function mapLetterheadRow(row: Record<string, unknown>): LetterheadConfig
     dividerThickness: Math.max(1, Math.min(4, Number(row.divider_thickness ?? 2) || 2)),
     headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
     watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
+    watermarkSource: row.watermark_source === 'logo' ? 'logo' : 'pattern',
     watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
     watermarkOpacity: Math.max(5, Math.min(35, Number(row.watermark_opacity ?? 15))),
     watermarkSize: Math.max(20, Math.min(64, Number(row.watermark_size ?? 36) || 36)),
     watermarkPosition: (wmPos === 'center' || wmPos === 'tile' ? wmPos : 'diagonal') as LetterheadConfigData['watermarkPosition'],
     watermarkSpacing: Math.max(80, Math.min(280, Number(row.watermark_spacing ?? 140) || 140)),
+    watermarkRotation: Math.max(-85, Math.min(85, Number(row.watermark_rotation ?? -32))),
     watermarkRepeat: Number(row.watermark_repeat ?? 1) === 1,
     isDefault: Number(row.is_default ?? 0) === 1,
     updatedBy: String(row.updated_by || 'system'),
@@ -518,11 +522,13 @@ export function getStaticDefaultLetterhead(): LetterheadConfigData {
     dividerThickness: 2,
     headerImageFileId: null,
     watermarkEnabled: true,
+    watermarkSource: 'pattern',
     watermarkText: 'RESMI SATU DPBI',
     watermarkOpacity: 15,
     watermarkSize: 36,
     watermarkPosition: 'diagonal',
     watermarkSpacing: 140,
+    watermarkRotation: -32,
     watermarkRepeat: true,
     isDefault: true,
     updatedBy: 'system',
@@ -655,37 +661,54 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
     const wmOpacity = Math.max(0.05, Math.min(0.35, Number(lh.watermarkOpacity ?? 15) / 100));
     const wmPos = lh.watermarkPosition || 'diagonal';
     const wmSize = Math.max(18, Math.min(54, Number(lh.watermarkSize || (orientation === 'landscape' ? 42 : 34))));
+    const wmSource = lh.watermarkSource === 'logo' ? 'logo' : 'pattern';
+    const wmRotationDeg = Number.isFinite(Number(lh.watermarkRotation))
+      ? Math.max(-85, Math.min(85, Number(lh.watermarkRotation)))
+      : 32;
 
-    // Draw subtle compressed pattern watermark image when available
-    const wmPatternBytes = getOfficialWatermarkPatternBytes();
-    if (wmPatternBytes) {
+    // Draw official organizational watermark image (DPBI logo or verified pattern asset) preserving exact aspect ratio
+    const wmBytes = wmSource === 'logo' ? getOfficialDpbiLogoBytes() : getOfficialWatermarkPatternBytes();
+    if (wmBytes) {
       try {
-        const embeddedPattern = await pdfDoc.embedPng(wmPatternBytes);
-        const patSize = wmPos === 'center' ? Math.min(width, height) * 0.42 : 170;
-        if (wmPos === 'tile' || lh.watermarkRepeat) {
+        const embeddedAsset =
+          wmSource === 'logo' && embeddedLogo ? embeddedLogo : await pdfDoc.embedPng(wmBytes);
+        const rawDims = embeddedAsset.scale(1);
+        const ratio = rawDims.height > 0 ? rawDims.width / rawDims.height : 1;
+        const baseTargetSize =
+          wmPos === 'center'
+            ? Math.min(width, height) * (wmSource === 'logo' ? 0.36 : 0.42) * (wmSize / 36)
+            : (wmSource === 'logo' ? 128 : 148) * (wmSize / 36);
+        const drawW = ratio >= 1 ? baseTargetSize : baseTargetSize * ratio;
+        const drawH = ratio >= 1 ? baseTargetSize / ratio : baseTargetSize;
+
+        if (wmPos === 'tile' || (wmPos === 'diagonal' && lh.watermarkRepeat)) {
           const step = Math.max(110, Math.min(260, Number(lh.watermarkSpacing || 160)));
+          const tileW = Math.min(drawW, 110);
+          const tileH = tileW / (ratio || 1);
           for (let py = 95; py < height - 130; py += step * 1.45) {
             for (let px = 55; px < width - 100; px += step * 1.45) {
-              page.drawImage(embeddedPattern, {
+              page.drawImage(embeddedAsset, {
                 x: px,
                 y: py,
-                width: 96,
-                height: 96,
-                opacity: wmOpacity * 0.45,
+                width: tileW,
+                height: tileH,
+                opacity: wmOpacity * 0.48,
+                rotate: wmPos === 'diagonal' ? degrees(wmRotationDeg * 0.35) : undefined,
               });
             }
           }
         } else {
-          page.drawImage(embeddedPattern, {
-            x: (width - patSize) / 2,
-            y: (height - patSize) / 2,
-            width: patSize,
-            height: patSize,
-            opacity: wmOpacity * 0.55,
+          page.drawImage(embeddedAsset, {
+            x: (width - drawW) / 2,
+            y: (height - drawH) / 2,
+            width: drawW,
+            height: drawH,
+            opacity: wmOpacity * 0.52,
+            rotate: wmPos === 'diagonal' ? degrees(wmRotationDeg * 0.25) : undefined,
           });
         }
       } catch {
-        // continue with vector text watermark
+        // continue cleanly with institutional text watermark if image embed fails
       }
     }
 
@@ -697,21 +720,21 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
         size: wmSize,
         font: fontBold,
         color: rgb(0.45, 0.52, 0.62),
-        opacity: wmOpacity,
+        opacity: wmOpacity * 0.72,
       });
     } else if (wmPos === 'tile') {
-      const tileSize = Math.max(16, Math.min(28, wmSize * 0.65));
-      const tileStep = Math.max(120, Math.min(260, Number(lh.watermarkSpacing || 160)));
-      for (let ty = 120; ty < height - 140; ty += tileStep) {
-        for (let tx = 40; tx < width - 80; tx += tileStep * 1.25) {
+      const tileSize = Math.max(14, Math.min(24, wmSize * 0.58));
+      const tileStep = Math.max(130, Math.min(260, Number(lh.watermarkSpacing || 160)));
+      for (let ty = 125; ty < height - 140; ty += tileStep) {
+        for (let tx = 45; tx < width - 85; tx += tileStep * 1.3) {
           page.drawText(wmText, {
             x: tx,
             y: ty,
             size: tileSize,
             font: fontBold,
             color: rgb(0.45, 0.52, 0.62),
-            opacity: wmOpacity * 0.85,
-            rotate: degrees(32),
+            opacity: wmOpacity * 0.65,
+            rotate: degrees(Math.abs(wmRotationDeg) || 32),
           });
         }
       }
@@ -722,8 +745,8 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
         size: wmSize,
         font: fontBold,
         color: rgb(0.45, 0.52, 0.62),
-        opacity: wmOpacity,
-        rotate: degrees(42),
+        opacity: wmOpacity * 0.72,
+        rotate: degrees(Math.abs(wmRotationDeg) || 38),
       });
     }
   }

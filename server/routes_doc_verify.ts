@@ -2080,12 +2080,14 @@ export function registerDocVerifyRoutes(app: Express): void {
     const textAlign = b.textAlign === 'left' ? 'left' : 'center';
     const dividerThickness = Math.max(1, Math.min(4, Math.round(Number(b.dividerThickness ?? 2) || 2)));
     const watermarkEnabled = b.watermarkEnabled !== false && b.watermarkEnabled !== 0 ? 1 : 0;
+    const watermarkSource = b.watermarkSource === 'logo' ? 'logo' : 'pattern';
     const watermarkText = String(b.watermarkText ?? 'RESMI SATU DPBI').trim().slice(0, 60) || 'RESMI SATU DPBI';
     const watermarkOpacity = Math.max(5, Math.min(35, Math.round(Number(b.watermarkOpacity ?? 15) || 15)));
     const watermarkSize = Math.max(20, Math.min(64, Math.round(Number(b.watermarkSize ?? 36) || 36)));
     const watermarkPosition =
       b.watermarkPosition === 'center' || b.watermarkPosition === 'tile' ? b.watermarkPosition : 'diagonal';
     const watermarkSpacing = Math.max(80, Math.min(280, Math.round(Number(b.watermarkSpacing ?? 140) || 140)));
+    const watermarkRotation = Math.max(-85, Math.min(85, Math.round(Number(b.watermarkRotation ?? -32) || -32)));
     const watermarkRepeat = b.watermarkRepeat !== false && b.watermarkRepeat !== 0 ? 1 : 0;
     const headerImageFileId = b.headerImageFileId ? String(b.headerImageFileId).trim() : null;
 
@@ -2111,9 +2113,9 @@ export function registerDocVerifyRoutes(app: Express): void {
       `INSERT INTO letterhead_configs
        (id, name, scope, province_code, org_line_1, org_line_2, unit_name, address_line, phone_line, email_line, website_line, logo_url,
         border_style, font_family, font_size, spacing_px, text_align, divider_thickness, header_image_file_id,
-        watermark_enabled, watermark_text, watermark_opacity, watermark_size, watermark_position, watermark_spacing, watermark_repeat,
+        watermark_enabled, watermark_source, watermark_text, watermark_opacity, watermark_size, watermark_position, watermark_spacing, watermark_rotation, watermark_repeat,
         is_default, updated_by, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '/assets/aistudio/logotp_bf31c116.png', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '/assets/aistudio/logotp_bf31c116.png', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          scope = excluded.scope,
@@ -2133,11 +2135,13 @@ export function registerDocVerifyRoutes(app: Express): void {
          divider_thickness = excluded.divider_thickness,
          header_image_file_id = excluded.header_image_file_id,
          watermark_enabled = excluded.watermark_enabled,
+         watermark_source = excluded.watermark_source,
          watermark_text = excluded.watermark_text,
          watermark_opacity = excluded.watermark_opacity,
          watermark_size = excluded.watermark_size,
          watermark_position = excluded.watermark_position,
          watermark_spacing = excluded.watermark_spacing,
+         watermark_rotation = excluded.watermark_rotation,
          watermark_repeat = excluded.watermark_repeat,
          is_default = excluded.is_default,
          updated_by = excluded.updated_by,
@@ -2162,11 +2166,13 @@ export function registerDocVerifyRoutes(app: Express): void {
       dividerThickness,
       headerImageFileId,
       watermarkEnabled,
+      watermarkSource,
       watermarkText,
       watermarkOpacity,
       watermarkSize,
       watermarkPosition,
       watermarkSpacing,
+      watermarkRotation,
       watermarkRepeat,
       isDefaultFlag,
       user.fullName,
@@ -4711,4 +4717,241 @@ export function registerDocVerifyRoutes(app: Express): void {
       });
     }
   );
+
+  // Version Diff / Compare
+  app.get('/api/doc-center/documents/:id/compare', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const docId = String(req.params.id);
+    const row = db.prepare('SELECT * FROM official_documents WHERE id = ? OR verification_id = ? LIMIT 1').get(docId, docId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row || !canUserAccessOfficialDoc(user, row)) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan atau akses ditolak.', code: 404 });
+      return;
+    }
+    const versions = db
+      .prepare('SELECT * FROM document_versions WHERE document_id = ? ORDER BY version_number ASC')
+      .all(String(row.id)) as Record<string, unknown>[];
+    const v1Num = Number(req.query.v1 || Math.max(1, versions.length - 1));
+    const v2Num = Number(req.query.v2 || versions[versions.length - 1]?.version_number || 1);
+    const v1 = versions.find((v) => Number(v.version_number) === v1Num) || versions[0] || null;
+    const v2 = versions.find((v) => Number(v.version_number) === v2Num) || versions[versions.length - 1] || null;
+
+    res.json({
+      documentId: String(row.id),
+      title: String(row.title),
+      totalVersions: versions.length,
+      v1: v1
+        ? {
+            versionNumber: Number(v1.version_number),
+            fileName: String(v1.file_name),
+            fileSha256: String(v1.file_sha256),
+            inspectionStatus: String(v1.inspection_status),
+            changeNote: String(v1.change_note || ''),
+            uploadedByName: String(v1.uploaded_by_name),
+            createdAt: String(v1.created_at),
+            isSignedFinal: Number(v1.is_signed_final || 0) === 1,
+          }
+        : null,
+      v2: v2
+        ? {
+            versionNumber: Number(v2.version_number),
+            fileName: String(v2.file_name),
+            fileSha256: String(v2.file_sha256),
+            inspectionStatus: String(v2.inspection_status),
+            changeNote: String(v2.change_note || ''),
+            uploadedByName: String(v2.uploaded_by_name),
+            createdAt: String(v2.created_at),
+            isSignedFinal: Number(v2.is_signed_final || 0) === 1,
+          }
+        : null,
+      checksumChanged: v1 && v2 ? String(v1.file_sha256) !== String(v2.file_sha256) : false,
+    });
+  });
+
+  // Bulk Correction Preview & Atomic Commit (draft/perlu_perbaikan only — published docs stay immutable)
+  app.post('/api/doc-center/bulk-correct-preview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Tidak memiliki izin koreksi massal draf dokumen.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const docIds = Array.isArray(req.body?.documentIds) ? req.body.documentIds.map((id: unknown) => String(id)) : [];
+    const patch = (req.body?.patch && typeof req.body.patch === 'object' ? req.body.patch : {}) as Record<string, unknown>;
+    if (docIds.length === 0) {
+      res.status(422).json({ error: 'Pilih minimal 1 dokumen untuk pratinjau koreksi massal.', code: 422 });
+      return;
+    }
+    const eligible: { id: string; title: string; status: string; changes: Record<string, { before: string; after: string }> }[] = [];
+    const skipped: { id: string; title: string; status: string; reason: string }[] = [];
+    for (const docId of docIds.slice(0, 100)) {
+      const row = db.prepare('SELECT id, title, status, recipient_name, unit_or_region, subject, signer_name, signer_title FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown> | undefined;
+      if (!row) {
+        skipped.push({ id: docId, title: docId, status: '-', reason: 'Dokumen tidak ditemukan' });
+        continue;
+      }
+      const st = String(row.status);
+      if (!['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(st)) {
+        skipped.push({ id: docId, title: String(row.title), status: st, reason: 'Dokumen final/terbit bersifat imutabel' });
+        continue;
+      }
+      const changes: Record<string, { before: string; after: string }> = {};
+      if (patch.unitOrRegion && String(patch.unitOrRegion) !== String(row.unit_or_region || '')) {
+        changes.unitOrRegion = { before: String(row.unit_or_region || ''), after: String(patch.unitOrRegion) };
+      }
+      if (patch.signerName && String(patch.signerName) !== String(row.signer_name || '')) {
+        changes.signerName = { before: String(row.signer_name || ''), after: String(patch.signerName) };
+      }
+      if (patch.signerTitle && String(patch.signerTitle) !== String(row.signer_title || '')) {
+        changes.signerTitle = { before: String(row.signer_title || ''), after: String(patch.signerTitle) };
+      }
+      if (patch.subjectPrefix && !String(row.subject || '').startsWith(String(patch.subjectPrefix))) {
+        changes.subject = { before: String(row.subject || ''), after: `${String(patch.subjectPrefix)} ${String(row.subject || '')}`.trim() };
+      }
+      eligible.push({ id: docId, title: String(row.title), status: st, changes });
+    }
+    res.json({ ok: true, eligibleCount: eligible.length, skippedCount: skipped.length, eligible, skipped });
+  });
+
+  app.post('/api/doc-center/bulk-correct-commit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Tidak memiliki izin koreksi massal draf dokumen.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const docIds = Array.isArray(req.body?.documentIds) ? req.body.documentIds.map((id: unknown) => String(id)) : [];
+    const patch = (req.body?.patch && typeof req.body.patch === 'object' ? req.body.patch : {}) as Record<string, unknown>;
+    const reason = String(req.body?.reason || 'Koreksi metadata batch').trim();
+    if (docIds.length === 0) {
+      res.status(422).json({ error: 'Pilih minimal 1 dokumen untuk dikoreksi.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    let updatedCount = 0;
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      for (const docId of docIds.slice(0, 100)) {
+        const row = db.prepare('SELECT id, title, status, unit_or_region, subject, signer_name, signer_title FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown> | undefined;
+        if (!row || !['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(String(row.status))) continue;
+        const nextUnit = patch.unitOrRegion ? String(patch.unitOrRegion).trim() : String(row.unit_or_region || '');
+        const nextSigner = patch.signerName ? String(patch.signerName).trim() : String(row.signer_name || '');
+        const nextTitle = patch.signerTitle ? String(patch.signer_title).trim() : String(row.signer_title || '');
+        const nextSubject =
+          patch.subjectPrefix && !String(row.subject || '').startsWith(String(patch.subjectPrefix))
+            ? `${String(patch.subjectPrefix)} ${String(row.subject || '')}`.trim()
+            : String(row.subject || '');
+        db.prepare(
+          'UPDATE official_documents SET unit_or_region = ?, signer_name = ?, signer_title = ?, subject = ?, updated_at = ? WHERE id = ?'
+        ).run(nextUnit, nextSigner, nextTitle, nextSubject, now, docId);
+        writeDocumentAudit(db, {
+          documentId: docId,
+          action: 'BULK_CORRECT_METADATA',
+          fromStatus: String(row.status),
+          toStatus: String(row.status),
+          actorId: user.id,
+          actorName: user.fullName,
+          actorRole: user.role,
+          note: reason,
+        });
+        updatedCount += 1;
+      }
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+    writeAuditLog(db, user, 'BULK_CORRECT_DOCUMENTS', 'official_documents', `${updatedCount} docs`, 'berhasil', reason, {
+      after: { updatedCount, patch },
+      reason,
+      riskLevel: 'medium',
+    });
+    res.json({ ok: true, updatedCount });
+  });
+
+  // Restore revoked/expired or draft document back to perlu_perbaikan (Super Admin only, preserves document_number history)
+  app.post('/api/doc-center/documents/:id/restore', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang memulihkan status dokumen.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const docId = String(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 5) {
+      res.status(422).json({ error: 'Alasan pemulihan minimal 5 karakter wajib diisi.' });
+      return;
+    }
+    const row = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    const prevStatus = String(row.status);
+    if (!['ditolak', 'dicabut', 'kedaluwarsa'].includes(prevStatus)) {
+      res.status(409).json({ error: 'Hanya dokumen berstatus ditolak, dicabut, atau kedaluwarsa yang dapat dipulihkan.' });
+      return;
+    }
+    const targetStatus: OfficialDocumentLifecycleStatus = prevStatus === 'dicabut' ? 'diterbitkan' : 'perlu_perbaikan';
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE official_documents SET status = ?, public_preview_allowed = ?, revoked_at = NULL, revocation_reason_public = NULL, revocation_reason_internal = NULL, updated_at = ? WHERE id = ?`
+    ).run(targetStatus, targetStatus === 'diterbitkan' ? 1 : Number(row.public_preview_allowed || 0), now, docId);
+    writeDocumentAudit(db, {
+      documentId: docId,
+      action: 'RESTORE_DOCUMENT_STATUS',
+      fromStatus: prevStatus,
+      toStatus: targetStatus,
+      actorId: user.id,
+      actorName: user.fullName,
+      actorRole: user.role,
+      note: reason,
+    });
+    writeAuditLog(db, user, 'RESTORE_OFFICIAL_DOCUMENT', 'official_documents', String(row.verification_id), 'berhasil', reason, {
+      before: { status: prevStatus },
+      after: { status: targetStatus },
+      reason,
+      riskLevel: 'high',
+    });
+    res.json({ ok: true, status: targetStatus });
+  });
+
+  // Certificate Inventory with filter, verification URL, & status
+  app.get('/api/doc-center/certificates', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const statusFilter = String(req.query.status || '').trim();
+    const yearFilter = String(req.query.year || '').trim();
+    const batchFilter = String(req.query.batchCode || '').trim().toUpperCase();
+
+    const rows = db
+      .prepare(
+        `SELECT * FROM official_documents
+         WHERE document_kind IN ('sertifikat', 'piagam_penghargaan')
+         ORDER BY created_at DESC LIMIT 300`
+      )
+      .all() as Record<string, unknown>[];
+
+    const filtered = rows
+      .filter((r) => canUserAccessOfficialDoc(user, r))
+      .filter((r) => {
+        if (statusFilter && String(r.status) !== statusFilter) return false;
+        if (yearFilter && !String(r.issued_date || '').startsWith(yearFilter)) return false;
+        if (batchFilter && String(r.batch_code || '').toUpperCase() !== batchFilter) return false;
+        if (!q) return true;
+        return (
+          String(r.recipient_name || '').toLowerCase().includes(q) ||
+          String(r.title || '').toLowerCase().includes(q) ||
+          String(r.document_number || '').toLowerCase().includes(q) ||
+          String(r.verification_id || '').toLowerCase().includes(q)
+        );
+      })
+      .map((r) => mapOfficialDocRow(r, user));
+
+    res.json({ certificates: filtered });
+  });
 }

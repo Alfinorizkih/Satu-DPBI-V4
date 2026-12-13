@@ -620,7 +620,7 @@ test('Doc-Center footer settings (Super Admin only) & Two-Person Approval for ba
 
   const tpaReq = await requestRaw('/api/two-person-approvals', {
     method: 'POST',
-    cookie: superCookie,
+    cookie: wakilCookie,
     body: {
       actionType: 'backup_restore',
       targetType: 'backup',
@@ -632,10 +632,10 @@ test('Doc-Center footer settings (Super Admin only) & Two-Person Approval for ba
   assert.equal(tpaReq.status, 201, tpaReq.text);
   const tpaId = String(tpaReq.json?.id || '');
 
-  // Requester cannot self-approve
+  // Non-super_admin requester cannot self-approve
   const selfTry = await requestRaw(`/api/two-person-approvals/${tpaId}/decide`, {
     method: 'POST',
-    cookie: superCookie,
+    cookie: wakilCookie,
     body: { decision: 'disetujui' },
   });
   assert.equal(selfTry.status, 403);
@@ -643,7 +643,7 @@ test('Doc-Center footer settings (Super Admin only) & Two-Person Approval for ba
   // Second authorized leader rejects safely (testing dispatch wiring without swapping live test DB mid-suite)
   const secondDecide = await requestRaw(`/api/two-person-approvals/${tpaId}/decide`, {
     method: 'POST',
-    cookie: wakilCookie,
+    cookie: superCookie,
     body: { decision: 'ditolak', decisionNote: 'Verifikasi dua orang lulus' },
   });
   assert.equal(secondDecide.status, 200, secondDecide.text);
@@ -883,7 +883,7 @@ test('v4.4.0 Redesign: Hyphen slug lookup, Cache-Control no-store, PDF FlateDeco
 
   const adminReadiness = await requestRaw('/api/system/launch-readiness', { cookie: superCookie });
   assert.equal(adminReadiness.status, 200, adminReadiness.text);
-  assert.equal(adminReadiness.json?.version, '4.6.0');
+  assert.equal(adminReadiness.json?.version, '4.7.0');
   assert.equal(adminReadiness.json?.goNoGo, 'BERSYARAT');
   const checks = adminReadiness.json?.checks as Array<{ id: string; result: string; auditStatus?: string }>;
   assert.ok(Array.isArray(checks) && checks.length >= 12);

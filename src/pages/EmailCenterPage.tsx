@@ -9,7 +9,7 @@ import {
   FileText,
   History,
   Lock,
-  Mail,
+  Monitor,
   Paperclip,
   Pause,
   Play,
@@ -18,6 +18,8 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -40,7 +42,6 @@ import {
   ConfirmDialog,
   EmptyState,
   Input,
-  Modal,
   PageContainer,
   PageHeader,
   Select,
@@ -50,6 +51,7 @@ import {
   Tabs,
   Textarea,
 } from '../components/ui';
+import { FormActionFooter, PageShellHeader } from '../components/ui/PageScaffold';
 
 interface EmailOverviewResponse {
   runtime: {
@@ -81,6 +83,13 @@ interface AudiencePreviewResponse {
   sample: { email: string; fullName: string; jabatan: string; provinsi: string }[];
 }
 
+interface RenderedPreviewPayload {
+  ok: boolean;
+  subject: string;
+  html: string;
+  plainText: string;
+}
+
 const ROLE_OPTIONS: RoleCode[] = [
   'super_admin',
   'wakil_super_admin',
@@ -92,8 +101,123 @@ const ROLE_OPTIONS: RoleCode[] = [
   'alumni',
 ];
 
-export function EmailCenterPage() {
-  const { user, can, notify } = useAuth();
+function BrandedEmailPreviewPane({
+  subject,
+  bodyText,
+  bodyHtml,
+  tautan,
+}: {
+  subject: string;
+  bodyText: string;
+  bodyHtml?: string;
+  tautan?: string;
+}) {
+  const [viewport, setViewport] = useState<'desktop' | 'mobile' | 'plain'>('desktop');
+  const [rendered, setRendered] = useState<RenderedPreviewPayload | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const effectiveBody = useMemo(() => {
+    if (bodyHtml && bodyHtml.trim()) {
+      return bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    return bodyText || 'Belum ada isi pesan.';
+  }, [bodyHtml, bodyText]);
+
+  const fetchRender = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiPost<RenderedPreviewPayload>('/api/v47/email/preview-render', {
+        subject: subject || '[SATU DPBI] Pratinjau Komunikasi Resmi',
+        body: effectiveBody,
+        ctaLabel: tautan ? 'Buka Tautan Resmi DPBI' : undefined,
+        ctaUrl: tautan || undefined,
+      });
+      setRendered(res);
+    } catch {
+      setRendered(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [effectiveBody, subject, tautan]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void fetchRender();
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [fetchRender]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900 p-3 sm:p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-slate-700 dark:text-slate-200">
+          Pratinjau Renderer Email Resmi SATU DPBI
+        </span>
+        <div className="inline-flex p-0.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setViewport('desktop')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold ${
+              viewport === 'desktop' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Monitor className="w-3.5 h-3.5" /> Desktop
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewport('mobile')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold ${
+              viewport === 'mobile' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" /> Mobile
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewport('plain')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold ${
+              viewport === 'plain' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" /> Plain-Text
+          </button>
+        </div>
+      </div>
+
+      {loading && !rendered ? (
+        <p className="text-slate-500 py-8 text-center">Merender tata letak email resmi...</p>
+      ) : viewport === 'plain' ? (
+        <pre className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 font-mono text-[11px] whitespace-pre-wrap text-slate-700 dark:text-slate-300 max-h-[420px] overflow-y-auto">
+          {rendered?.plainText || `${subject}\n\n${effectiveBody}`}
+        </pre>
+      ) : rendered?.html ? (
+        <div className="flex justify-center">
+          <iframe
+            title="Pratinjau Email HTML Resmi"
+            sandbox=""
+            srcDoc={rendered.html}
+            style={{ width: viewport === 'mobile' ? 375 : '100%', maxWidth: viewport === 'mobile' ? 375 : 640 }}
+            className="h-[440px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white shadow-sm"
+          />
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-2">
+          <p className="font-bold text-slate-900 dark:text-white">{subject || 'Pratinjau Komunikasi'}</p>
+          <p className="whitespace-pre-line text-slate-700 dark:text-slate-300 leading-relaxed">{effectiveBody}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function EmailCenterPage({
+  subKind,
+  subId,
+}: {
+  subKind?: 'template' | 'kampanye';
+  subId?: string;
+}) {
+  const { user, can, notify, navigate } = useAuth();
   const [data, setData] = useState<EmailOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('composer');
@@ -128,6 +252,13 @@ export function EmailCenterPage() {
     errorCsv: string;
   } | null>(null);
 
+  // AI Draft Assistant state
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiContext, setAiContext] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiDisclaimer, setAiDisclaimer] = useState('');
+
   const [preview, setPreview] = useState<AudiencePreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -147,8 +278,9 @@ export function EmailCenterPage() {
   const [campaignSearch, setCampaignSearch] = useState('');
   const [campaignStatusFilter, setCampaignStatusFilter] = useState('');
   const [campaignSort, setCampaignSort] = useState<'terbaru' | 'terlama' | 'jadwal' | 'judul'>('terbaru');
-  const [detailCampaign, setDetailCampaign] = useState<EmailCampaignRecord | null>(null);
-  const [editCampaign, setEditCampaign] = useState<EmailCampaignRecord | null>(null);
+
+  // Routed Campaign Detail/Edit state
+  const [campaignSubMode, setCampaignSubMode] = useState<'detail' | 'edit'>('detail');
   const [editTitle, setEditTitle] = useState('');
   const [editTemplateId, setEditTemplateId] = useState('');
   const [editSubject, setEditSubject] = useState('');
@@ -173,7 +305,6 @@ export function EmailCenterPage() {
 
   const [logCampaignFilter, setLogCampaignFilter] = useState('');
   const [cancelCampaignId, setCancelCampaignId] = useState<string | null>(null);
-  const [rescheduleCampaign, setRescheduleCampaign] = useState<EmailCampaignRecord | null>(null);
   const [rescheduleAt, setRescheduleAt] = useState('');
   const [rescheduling, setRescheduling] = useState(false);
   const [schedulerTicking, setSchedulerTicking] = useState(false);
@@ -194,23 +325,19 @@ export function EmailCenterPage() {
     >
   >({});
 
-  // Template create / edit / history / attachments / filters
+  // Routed Template Editor & History state
   const [tplSearch, setTplSearch] = useState('');
   const [tplCategoryFilter, setTplCategoryFilter] = useState('');
-  const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [tplName, setTplName] = useState('');
   const [tplCategory, setTplCategory] = useState('Koordinasi Nasional');
   const [tplSubject, setTplSubject] = useState('');
   const [tplBody, setTplBody] = useState('');
   const [tplBodyHtml, setTplBodyHtml] = useState('');
   const [savingTpl, setSavingTpl] = useState(false);
-  const [historyModalTpl, setHistoryModalTpl] = useState<EmailTemplateRecord | null>(null);
   const [tplHistory, setTplHistory] = useState<
     { id: string; version: number; subject: string; body_text: string; body_html: string | null; updated_by: string; created_at: string }[]
   >([]);
   const [tplHistoryLoading, setTplHistoryLoading] = useState(false);
-  const [attModalTpl, setAttModalTpl] = useState<EmailTemplateRecord | null>(null);
   const [uploadingTplAtt, setUploadingTplAtt] = useState(false);
 
   // Inactive login reminders (Super Admin / Wakil Super Admin)
@@ -223,6 +350,14 @@ export function EmailCenterPage() {
   const [savingInactiveCfg, setSavingInactiveCfg] = useState(false);
   const [runningSweep, setRunningSweep] = useState(false);
   const [exclusionReasonByUser, setExclusionReasonByUser] = useState<Record<string, string>>({});
+
+  const toLocalDateTimeInput = (iso?: string | null): string => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -260,6 +395,75 @@ export function EmailCenterPage() {
       loadInactiveReminders();
     }
   }, [activeTab, canManageInactiveReminders, loadInactiveReminders]);
+
+  const routedTemplate = useMemo(() => {
+    if (subKind !== 'template' || !subId || subId === 'baru' || !data) return null;
+    return data.templates.find((t) => t.id === subId || t.code === subId) || null;
+  }, [subKind, subId, data]);
+
+  const routedCampaign = useMemo(() => {
+    if (subKind !== 'kampanye' || !subId || !data) return null;
+    return data.campaigns.find((c) => c.id === subId) || null;
+  }, [subKind, subId, data]);
+
+  // Populate routed template form & history
+  useEffect(() => {
+    if (subKind !== 'template') return;
+    if (subId === 'baru') {
+      setTplName('');
+      setTplCategory('Koordinasi Nasional');
+      setTplSubject('');
+      setTplBody('');
+      setTplBodyHtml('');
+      setTplHistory([]);
+    } else if (routedTemplate) {
+      setTplName(routedTemplate.name);
+      setTplCategory(routedTemplate.category);
+      setTplSubject(routedTemplate.subject);
+      setTplBody(routedTemplate.bodyText);
+      setTplBodyHtml(routedTemplate.bodyHtml || '');
+      setTplHistoryLoading(true);
+      apiGet<{
+        history: { id: string; version: number; subject: string; body_text: string; body_html: string | null; updated_by: string; created_at: string }[];
+      }>(`/api/email/templates/${routedTemplate.id}/history`)
+        .then((res) => setTplHistory(res.history || []))
+        .catch(() => setTplHistory([]))
+        .finally(() => setTplHistoryLoading(false));
+    }
+  }, [subKind, subId, routedTemplate]);
+
+  // Populate routed campaign form
+  useEffect(() => {
+    if (subKind !== 'kampanye' || !routedCampaign) return;
+    const af = routedCampaign.audienceFilter || { mode: 'single' };
+    setEditTitle(routedCampaign.title);
+    setEditTemplateId(routedCampaign.templateId || '');
+    setEditSubject(routedCampaign.subject);
+    setEditBodyText(routedCampaign.bodyText);
+    setEditBodyHtml(routedCampaign.bodyHtml || '');
+    setEditAudienceMode(af.mode === 'bulk' ? 'bulk' : 'single');
+    setEditAllActive(Boolean(af.allActive));
+    setEditRoles(Array.isArray(af.roles) ? af.roles : []);
+    setEditBidang(af.bidang || '');
+    setEditProvinceCode(af.provinceCode || '');
+    setEditBatchId(af.batchId || '');
+    setEditManualEmailsText(Array.isArray(af.manualEmails) ? af.manualEmails.join(', ') : '');
+    setEditPreviewCount(routedCampaign.totalRecipients ?? null);
+    setEditAttachments(
+      (routedCampaign.attachments || []).map((a) => ({
+        fileId: a.fileId,
+        fileName: a.fileName,
+        sizeBytes: a.sizeBytes,
+      }))
+    );
+    setEditScheduledAt(toLocalDateTimeInput(routedCampaign.scheduledAt));
+    setRescheduleAt(toLocalDateTimeInput(routedCampaign.scheduledAt));
+    setEditPaused(Boolean(routedCampaign.paused));
+    const isEditable = ['draft', 'terjadwal', 'gagal', 'menunggu_percobaan_ulang', 'dibatalkan'].includes(
+      routedCampaign.status
+    );
+    if (!isEditable) setCampaignSubMode('detail');
+  }, [subKind, routedCampaign]);
 
   const handleSaveInactiveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -393,6 +597,35 @@ export function EmailCenterPage() {
           }))
         );
       }
+    }
+  };
+
+  const handleAiGenerateDraft = async () => {
+    if (aiTopic.trim().length < 6) {
+      notify('Isi topik pesan minimal 6 karakter terlebih dahulu.', 'warning');
+      return;
+    }
+    setAiGenerating(true);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        draftText: string;
+        aiDisclaimer: string;
+      }>('/api/v47/writing-assistant/draft', {
+        kind: 'email_kampanye',
+        topic: aiTopic.trim(),
+        context: aiContext.trim(),
+        tone: 'formal_kenegaraan',
+      });
+      if (!subject.trim()) setSubject(`[SATU DPBI] ${aiTopic.trim()}`);
+      setBodyText(res.draftText);
+      setComposerView('text');
+      setAiDisclaimer(res.aiDisclaimer);
+      notify('Kerangka draf disusun oleh asisten penulisan (PII disamarkan). Mohon tinjau sebelum mengirim.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyusun draf bantu.', 'error');
+    } finally {
+      setAiGenerating(false);
     }
   };
 
@@ -535,9 +768,7 @@ export function EmailCenterPage() {
       });
 
       const modeInfo =
-        res.deliveryMode === 'smtp_live'
-          ? 'melalui Server SMTP Resmi'
-          : 'ke Antrean Internal Sistem';
+        res.deliveryMode === 'smtp_live' ? 'melalui Server SMTP Resmi' : 'ke Antrean Internal Sistem';
       if (actionMode === 'save_draft') {
         notify('Draf kampanye email berhasil disimpan.', 'success');
       } else if (actionMode === 'schedule') {
@@ -558,16 +789,7 @@ export function EmailCenterPage() {
       setConfirmSendOpen(false);
       await loadOverview();
       if (res.campaignId && res.queuedCount && res.queuedCount > 0) {
-        apiGet<{
-          status: string;
-          totalRecipients: number;
-          sentCount: number;
-          failedCount: number;
-          queuedCount: number;
-          processingCount: number;
-          progressPercent: number;
-          processingDurationMs: number;
-        }>(`/api/email/campaigns/${res.campaignId}/progress`)
+        apiGet<any>(`/api/email/campaigns/${res.campaignId}/progress`)
           .then((prog) => setLiveProgressById((prev) => ({ ...prev, [res.campaignId]: prog })))
           .catch(() => {});
       }
@@ -642,15 +864,10 @@ export function EmailCenterPage() {
   const handleSchedulerTick = async () => {
     setSchedulerTicking(true);
     try {
-      const res = await apiPost<{
-        summary?: { checked: number; started: number; processed: number };
-      }>('/api/email/scheduler/tick');
+      const res = await apiPost<{ summary?: { checked: number; started: number; processed: number } }>('/api/email/scheduler/tick');
       const started = res.summary?.started ?? 0;
       const processed = res.summary?.processed ?? 0;
-      notify(
-        `Tick penjadwal selesai: ${started} jadwal dimulai, ${processed} penerima diproses.`,
-        'success'
-      );
+      notify(`Tick penjadwal selesai: ${started} jadwal dimulai, ${processed} penerima diproses.`, 'success');
       await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menjalankan tick penjadwal email.', 'error');
@@ -661,16 +878,14 @@ export function EmailCenterPage() {
 
   const handleSaveReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleCampaign || !rescheduleAt) return;
+    if (!routedCampaign || !rescheduleAt) return;
     setRescheduling(true);
     try {
-      await apiPatch(`/api/email/campaigns/${rescheduleCampaign.id}/schedule`, {
+      await apiPatch(`/api/email/campaigns/${routedCampaign.id}/schedule`, {
         scheduledAt: new Date(rescheduleAt).toISOString(),
         timezone: 'Asia/Jakarta',
       });
       notify('Jadwal kampanye diperbarui (Zona Waktu Asia/Jakarta).', 'success');
-      setRescheduleCampaign(null);
-      setRescheduleAt('');
       await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menjadwal ulang kampanye.', 'error');
@@ -706,14 +921,6 @@ export function EmailCenterPage() {
     } finally {
       setVerifyingSmtp(false);
     }
-  };
-
-  const toLocalDateTimeInput = (iso?: string | null): string => {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const buildEditAudienceFilter = () => {
@@ -766,39 +973,12 @@ export function EmailCenterPage() {
     }
   };
 
-  const openEditCampaignModal = (c: EmailCampaignRecord) => {
-    const af = c.audienceFilter || { mode: 'single' };
-    setEditCampaign(c);
-    setEditTitle(c.title);
-    setEditTemplateId(c.templateId || '');
-    setEditSubject(c.subject);
-    setEditBodyText(c.bodyText);
-    setEditBodyHtml(c.bodyHtml || '');
-    setEditAudienceMode(af.mode === 'bulk' ? 'bulk' : 'single');
-    setEditAllActive(Boolean(af.allActive));
-    setEditRoles(Array.isArray(af.roles) ? af.roles : []);
-    setEditBidang(af.bidang || '');
-    setEditProvinceCode(af.provinceCode || '');
-    setEditBatchId(af.batchId || '');
-    setEditManualEmailsText(Array.isArray(af.manualEmails) ? af.manualEmails.join(', ') : '');
-    setEditPreviewCount(c.totalRecipients ?? null);
-    setEditAttachments(
-      (c.attachments || []).map((a) => ({
-        fileId: a.fileId,
-        fileName: a.fileName,
-        sizeBytes: a.sizeBytes,
-      }))
-    );
-    setEditScheduledAt(toLocalDateTimeInput(c.scheduledAt));
-    setEditPaused(Boolean(c.paused));
-  };
-
   const handleSaveEditCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editCampaign) return;
+    if (!routedCampaign) return;
     setSavingEdit(true);
     try {
-      await apiPatch(`/api/email/campaigns/${editCampaign.id}`, {
+      await apiPatch(`/api/email/campaigns/${routedCampaign.id}`, {
         title: editTitle.trim(),
         templateId: editTemplateId || null,
         subject: editSubject.trim(),
@@ -811,7 +991,7 @@ export function EmailCenterPage() {
         timezone: 'Asia/Jakarta',
       });
       notify('Perubahan kampanye email berhasil disimpan.', 'success');
-      setEditCampaign(null);
+      setCampaignSubMode('detail');
       await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memperbarui kampanye email.', 'error');
@@ -826,8 +1006,10 @@ export function EmailCenterPage() {
     try {
       await apiDelete(`/api/email/campaigns/${deleteCampaignTarget.id}`);
       notify(`Kampanye "${deleteCampaignTarget.title}" berhasil dihapus.`, 'success');
+      const wasCurrent = subKind === 'kampanye' && subId === deleteCampaignTarget.id;
       setDeleteCampaignTarget(null);
       await loadOverview();
+      if (wasCurrent) navigate('/email');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menghapus kampanye email.', 'error');
     } finally {
@@ -835,48 +1017,12 @@ export function EmailCenterPage() {
     }
   };
 
-  const openCreateTemplateModal = () => {
-    setEditingTemplateId(null);
-    setTplName('');
-    setTplCategory('Koordinasi Nasional');
-    setTplSubject('');
-    setTplBody('');
-    setTplBodyHtml('');
-    setTemplateModalOpen(true);
-  };
-
-  const openEditTemplateModal = (tpl: EmailTemplateRecord) => {
-    setEditingTemplateId(tpl.id);
-    setTplName(tpl.name);
-    setTplCategory(tpl.category);
-    setTplSubject(tpl.subject);
-    setTplBody(tpl.bodyText);
-    setTplBodyHtml(tpl.bodyHtml || '');
-    setTemplateModalOpen(true);
-  };
-
-  const openTemplateHistory = async (tpl: EmailTemplateRecord) => {
-    setHistoryModalTpl(tpl);
-    setTplHistory([]);
-    setTplHistoryLoading(true);
-    try {
-      const res = await apiGet<{
-        history: { id: string; version: number; subject: string; body_text: string; body_html: string | null; updated_by: string; created_at: string }[];
-      }>(`/api/email/templates/${tpl.id}/history`);
-      setTplHistory(res.history || []);
-    } catch {
-      setTplHistory([]);
-    } finally {
-      setTplHistoryLoading(false);
-    }
-  };
-
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingTpl(true);
     try {
-      if (editingTemplateId) {
-        const res = await apiPut<{ version: number }>(`/api/email/templates/${editingTemplateId}`, {
+      if (routedTemplate) {
+        const res = await apiPut<{ version: number }>(`/api/email/templates/${routedTemplate.id}`, {
           name: tplName,
           category: tplCategory,
           subject: tplSubject,
@@ -894,13 +1040,9 @@ export function EmailCenterPage() {
         });
         notify('Templat email resmi berhasil ditambahkan.', 'success');
       }
-      setTemplateModalOpen(false);
-      setEditingTemplateId(null);
-      setTplName('');
-      setTplSubject('');
-      setTplBody('');
-      setTplBodyHtml('');
       await loadOverview();
+      setActiveTab('templates');
+      navigate('/email');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan templat.', 'error');
     } finally {
@@ -924,16 +1066,13 @@ export function EmailCenterPage() {
 
   const handleAttachFileToTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !attModalTpl) return;
+    if (!file || !routedTemplate) return;
     setUploadingTplAtt(true);
     try {
       const up = await apiUploadFile(file, 'email');
-      await apiPost(`/api/email/templates/${attModalTpl.id}/attachments`, { fileId: up.fileId });
+      await apiPost(`/api/email/templates/${routedTemplate.id}/attachments`, { fileId: up.fileId });
       notify(`Lampiran "${up.fileName}" ditambahkan ke templat.`, 'success');
-      const refreshed = await apiGet<EmailOverviewResponse>('/api/email/overview');
-      setData(refreshed);
-      const updated = refreshed.templates.find((item) => item.id === attModalTpl.id) || null;
-      setAttModalTpl(updated);
+      await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menambahkan lampiran templat.', 'error');
     } finally {
@@ -946,10 +1085,7 @@ export function EmailCenterPage() {
     try {
       await apiDelete(`/api/email/templates/${templateId}/attachments/${attachmentId}`);
       notify('Lampiran templat dihapus.', 'info');
-      const refreshed = await apiGet<EmailOverviewResponse>('/api/email/overview');
-      setData(refreshed);
-      const updated = refreshed.templates.find((item) => item.id === templateId) || null;
-      setAttModalTpl(updated);
+      await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menghapus lampiran templat.', 'error');
     }
@@ -1046,6 +1182,536 @@ export function EmailCenterPage() {
     );
   }
 
+  // ==================== ROUTED SUB-VIEW 1: TEMPLATE EDITOR / HISTORY / ATTACHMENTS ====================
+  if (subKind === 'template') {
+    const isNew = subId === 'baru';
+    return (
+      <PageContainer>
+        <PageShellHeader
+          backLabel="Kembali ke Pusat Email"
+          onBack={() => {
+            setActiveTab('templates');
+            navigate('/email');
+          }}
+          breadcrumbs={[
+            { label: 'Pusat Email', onClick: () => { setActiveTab('templates'); navigate('/email'); } },
+            { label: isNew ? 'Templat Baru' : `${routedTemplate?.code || subId} · v${routedTemplate?.version || 1}` },
+          ]}
+          title={isNew ? 'Buat Templat Email Resmi' : routedTemplate ? `Kelola Templat — ${routedTemplate.name}` : 'Templat Tidak Ditemukan'}
+          description={`Variabel valid: ${ALLOWED_EMAIL_VARIABLES.map((v) => `{{${v}}}`).join(', ')}`}
+          actions={routedTemplate ? <StatusIndicator status={routedTemplate.isActive ? 'aktif' : 'nonaktif'} /> : undefined}
+        />
+
+        {!isNew && !routedTemplate ? (
+          <EmptyState
+            variant="email"
+            title="Templat tidak ditemukan"
+            description="Templat email mungkin sudah dihapus atau ID URL tidak sesuai."
+          />
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <Card className="lg:col-span-2 p-5">
+              <form onSubmit={handleSaveTemplate} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Nama Templat *"
+                    required
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                    placeholder="Mis. Surat Undangan Rapat Koordinasi Nasional"
+                  />
+                  <Input
+                    label="Kategori *"
+                    required
+                    value={tplCategory}
+                    onChange={(e) => setTplCategory(e.target.value)}
+                  />
+                </div>
+                <Input
+                  label="Subjek Email *"
+                  required
+                  value={tplSubject}
+                  onChange={(e) => setTplSubject(e.target.value)}
+                  placeholder="[SATU DPBI] Undangan Koordinasi {{provinsi}}"
+                />
+                <Textarea
+                  label="Isi Teks Templat *"
+                  required
+                  rows={6}
+                  value={tplBody}
+                  onChange={(e) => setTplBody(e.target.value)}
+                  placeholder="Yth. {{nama}} ({{jabatan}}), ..."
+                />
+                <Textarea
+                  label="Isi HTML Templat (Opsional)"
+                  rows={4}
+                  value={tplBodyHtml}
+                  onChange={(e) => setTplBodyHtml(e.target.value)}
+                  placeholder="<p>Yth. <strong>{{nama}}</strong> ({{jabatan}}), ...</p>"
+                />
+
+                <BrandedEmailPreviewPane subject={tplSubject} bodyText={tplBody} bodyHtml={tplBodyHtml} />
+
+                <FormActionFooter
+                  onCancel={() => {
+                    setActiveTab('templates');
+                    navigate('/email');
+                  }}
+                  submitLabel={routedTemplate ? 'Simpan Versi Baru' : 'Simpan Templat'}
+                  loading={savingTpl}
+                />
+              </form>
+            </Card>
+
+            <div className="space-y-5">
+              {routedTemplate && (
+                <>
+                  <Card className="p-5 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Paperclip className="w-4 h-4 text-[#0284C7]" /> Lampiran Default Templat
+                      </h3>
+                      <span className="font-mono text-slate-500">{routedTemplate.attachments?.length || 0} berkas</span>
+                    </div>
+                    {can('email', 'edit') && (
+                      <label className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 font-semibold cursor-pointer hover:border-[#0284C7]">
+                        <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                        {uploadingTplAtt ? 'Mengunggah Berkas...' : 'Unggah & Pasang Lampiran Baru'}
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt"
+                          onChange={handleAttachFileToTemplate}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                    {!routedTemplate.attachments || routedTemplate.attachments.length === 0 ? (
+                      <p className="text-slate-500 py-2">Belum ada lampiran pada templat ini.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {routedTemplate.attachments.map((att) => (
+                          <div key={att.id} className="py-2.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-white truncate">{att.fileName}</p>
+                              <p className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                {Math.max(1, Math.round(att.sizeBytes / 1024))} KB · {att.mimeType}
+                              </p>
+                            </div>
+                            {can('email', 'edit') && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                onClick={() => handleRemoveTemplateAttachment(routedTemplate.id, att.id)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Hapus
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+
+                  <Card className="p-5 space-y-3 text-xs">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <History className="w-4 h-4 text-[#0284C7]" /> Riwayat Versi Templat (v{routedTemplate.version || 1})
+                    </h3>
+                    {tplHistoryLoading ? (
+                      <p className="text-slate-500 py-3">Memuat riwayat versi...</p>
+                    ) : tplHistory.length === 0 ? (
+                      <p className="text-slate-500 py-2">
+                        Templat ini masih pada versi awal dan belum memiliki arsip revisi sebelumnya.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+                        {tplHistory.map((h) => (
+                          <div
+                            key={h.id}
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1 bg-slate-50/70 dark:bg-slate-900/50"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-[#0284C7]">Versi {h.version}</span>
+                              <span className="text-slate-500 tabular-nums">
+                                {h.updated_by} · {formatTanggalIndonesia(h.created_at, true)}
+                              </span>
+                            </div>
+                            <p className="font-semibold text-slate-900 dark:text-white">Subjek: {h.subject}</p>
+                            <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{h.body_text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </PageContainer>
+    );
+  }
+
+  // ==================== ROUTED SUB-VIEW 2: CAMPAIGN DETAIL / EDIT / SCHEDULE ====================
+  if (subKind === 'kampanye') {
+    if (!routedCampaign) {
+      return (
+        <PageContainer>
+          <PageShellHeader
+            backLabel="Kembali ke Pusat Email"
+            onBack={() => navigate('/email')}
+            title="Kampanye Email Tidak Ditemukan"
+          />
+          <EmptyState variant="email" title="Kampanye tidak ditemukan" description="Kampanye mungkin sudah dihapus." />
+        </PageContainer>
+      );
+    }
+
+    const isEditable = ['draft', 'terjadwal', 'gagal', 'menunggu_percobaan_ulang', 'dibatalkan'].includes(
+      routedCampaign.status
+    );
+    const campLogs = data.logs.filter((l) => l.campaignId === routedCampaign.id);
+
+    return (
+      <PageContainer>
+        <PageShellHeader
+          backLabel="Kembali ke Pusat Email"
+          onBack={() => {
+            setActiveTab('scheduled');
+            navigate('/email');
+          }}
+          breadcrumbs={[
+            { label: 'Pusat Email', onClick: () => { setActiveTab('scheduled'); navigate('/email'); } },
+            { label: routedCampaign.deliveryMode === 'smtp_live' ? 'Server SMTP Resmi' : 'Antrean Internal' },
+          ]}
+          title={routedCampaign.title}
+          description={`Subjek: ${routedCampaign.subject}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusIndicator status={routedCampaign.paused ? 'menunggu' : routedCampaign.status} />
+              {isEditable && canCreate && (
+                <Button
+                  size="sm"
+                  variant={campaignSubMode === 'edit' ? 'primary' : 'secondary'}
+                  onClick={() => setCampaignSubMode((m) => (m === 'edit' ? 'detail' : 'edit'))}
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> {campaignSubMode === 'edit' ? 'Lihat Pratinjau' : 'Edit Kampanye'}
+                </Button>
+              )}
+              {routedCampaign.status !== 'sedang_dikirim' && routedCampaign.status !== 'terkirim' && canCreate && (
+                <Button size="sm" variant="danger" onClick={() => setDeleteCampaignTarget(routedCampaign)}>
+                  <Trash2 className="w-3.5 h-3.5" /> Hapus Kampanye
+                </Button>
+              )}
+            </div>
+          }
+        />
+
+        {campaignSubMode === 'edit' && isEditable ? (
+          <Card className="p-5">
+            <form onSubmit={handleSaveEditCampaign} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input label="Judul Kampanye *" required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                <Select
+                  label="Gunakan / Ganti Templat Resmi"
+                  value={editTemplateId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setEditTemplateId(nextId);
+                    const tpl = data.templates.find((t) => t.id === nextId);
+                    if (tpl) {
+                      setEditSubject(tpl.subject);
+                      setEditBodyText(tpl.bodyText);
+                      setEditBodyHtml(tpl.bodyHtml || '');
+                    }
+                  }}
+                >
+                  <option value="">-- Tanpa Templat / Manual --</option>
+                  {data.templates.map((t) => (
+                    <option key={t.id} value={t.id} disabled={!t.isActive}>
+                      {t.name} ({t.category}){!t.isActive ? ' [Nonaktif]' : ''}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Input label="Subjek Email *" required value={editSubject} onChange={(e) => setEditSubject(e.target.value)} />
+              <Textarea label="Isi Teks Email *" required rows={5} value={editBodyText} onChange={(e) => setEditBodyText(e.target.value)} />
+              <Textarea label="Isi HTML Email (Opsional)" rows={3} value={editBodyHtml} onChange={(e) => setEditBodyHtml(e.target.value)} />
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#0284C7]" /> Target Penerima
+                    {editPreviewCount !== null && (
+                      <span className="font-mono text-[#0284C7] tabular-nums">({editPreviewCount} penerima)</span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditAudienceMode('single')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                        editAudienceMode === 'single'
+                          ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Manual / Tunggal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditAudienceMode('bulk')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                        editAudienceMode === 'bulk'
+                          ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Segmen Massal
+                    </button>
+                    <Button size="sm" variant="outline" loading={editPreviewLoading} onClick={handleEditAudiencePreview}>
+                      Hitung Penerima
+                    </Button>
+                  </div>
+                </div>
+
+                {editAudienceMode === 'bulk' && (
+                  <div className="space-y-2.5">
+                    <Switch label="Kirim ke seluruh akun aktif tervalidasi" checked={editAllActive} onChange={setEditAllActive} />
+                    {!editAllActive && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {ROLE_OPTIONS.map((r) => {
+                          const active = editRoles.includes(r);
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() =>
+                                setEditRoles((prev) => (prev.includes(r) ? prev.filter((item) => item !== r) : [...prev, r]))
+                              }
+                              className={`px-2 py-1 rounded-md text-[11px] font-semibold border ${
+                                active
+                                  ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {ROLE_LABELS[r]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <Select label="Filter Bidang" value={editBidang} onChange={(e) => setEditBidang(e.target.value)}>
+                        <option value="">Semua Bidang</option>
+                        {OFFICIAL_BIDANGS.map((b) => (
+                          <option key={b.id} value={b.id}>{b.label}</option>
+                        ))}
+                      </Select>
+                      <Select
+                        label="Filter Provinsi"
+                        value={editProvinceCode}
+                        disabled={user?.role === 'koordinator_wilayah'}
+                        onChange={(e) => setEditProvinceCode(e.target.value)}
+                      >
+                        <option value="">Semua Provinsi</option>
+                        {INDONESIA_PROVINCES.map((p) => (
+                          <option key={p.code} value={p.code}>{p.name}</option>
+                        ))}
+                      </Select>
+                      <Select label="Filter Angkatan" value={editBatchId} onChange={(e) => setEditBatchId(e.target.value)}>
+                        <option value="">Semua Angkatan</option>
+                        <option value="batch-3">Angkatan 3 (Aktif)</option>
+                        <option value="batch-2">Angkatan 2</option>
+                        <option value="batch-1">Angkatan 1</option>
+                      </Select>
+                    </div>
+                  </div>
+                )}
+
+                <Textarea
+                  label="Daftar Email Manual (pisah dengan koma atau baris baru)"
+                  rows={2}
+                  value={editManualEmailsText}
+                  onChange={(e) => setEditManualEmailsText(e.target.value)}
+                  placeholder="duta.jabar@dpbi.or.id, korwil@dpbi.or.id"
+                />
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 bg-slate-50/60 dark:bg-slate-900/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5 text-[#0284C7]" /> Lampiran ({editAttachments.length})
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-semibold cursor-pointer hover:border-[#0284C7]">
+                    <Upload className="w-3 h-3 text-[#0284C7]" />
+                    {uploadingEditAttachment ? 'Mengunggah...' : 'Tambah Lampiran'}
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt"
+                      onChange={handleEditAttachmentUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {editAttachments.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">Tidak ada berkas terlampir pada kampanye ini.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {editAttachments.map((f) => (
+                      <span
+                        key={f.fileId}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px]"
+                      >
+                        <Paperclip className="w-3 h-3 text-[#0284C7]" />
+                        <span className="truncate max-w-[180px]">{f.fileName}</span>
+                        <button
+                          type="button"
+                          onClick={() => setEditAttachments((prev) => prev.filter((item) => item.fileId !== f.fileId))}
+                          aria-label={`Hapus lampiran ${f.fileName}`}
+                          className="text-rose-500 hover:text-rose-700 ml-0.5"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <Input
+                  type="datetime-local"
+                  label="Waktu Penjadwalan (WIB — kosongkan untuk Draft)"
+                  value={editScheduledAt}
+                  onChange={(e) => setEditScheduledAt(e.target.value)}
+                />
+                <div className="pb-1">
+                  <Switch label="Tunda / Jeda jadwal pengiriman sementara" checked={editPaused} onChange={setEditPaused} />
+                </div>
+              </div>
+
+              <FormActionFooter
+                onCancel={() => setCampaignSubMode('detail')}
+                cancelLabel="Kembali ke Pratinjau"
+                submitLabel="Simpan Perubahan Kampanye"
+                loading={savingEdit}
+              />
+            </form>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 space-y-5">
+              <BrandedEmailPreviewPane
+                subject={routedCampaign.subject}
+                bodyText={routedCampaign.bodyText}
+                bodyHtml={routedCampaign.bodyHtml || undefined}
+              />
+
+              <Card className="p-5 space-y-3 text-xs">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Log Penerima Kampanye ({campLogs.length})
+                </h3>
+                {campLogs.length === 0 ? (
+                  <p className="text-slate-500">Belum ada log penerima tercatat untuk kampanye ini.</p>
+                ) : (
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-3">Penerima</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2">Waktu</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {campLogs.map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-2 pr-3">
+                              <p className="font-semibold text-slate-900 dark:text-white">{l.recipientName}</p>
+                              <p className="text-[11px] font-mono text-slate-500">{l.recipientEmail}</p>
+                            </td>
+                            <td className="py-2 pr-3"><StatusIndicator status={l.status} /></td>
+                            <td className="py-2 font-mono text-[11px] text-slate-500 tabular-nums">
+                              {formatTanggalIndonesia(l.sentAt || l.createdAt, true)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
+
+            <div className="space-y-5 text-xs">
+              <Card className="p-5 space-y-2.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ringkasan Pengiriman</h3>
+                <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900">
+                    <p className="text-slate-500 text-[10px]">Total</p>
+                    <p className="font-mono text-lg font-bold">{routedCampaign.totalRecipients}</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30">
+                    <p className="text-emerald-700 dark:text-emerald-300 text-[10px]">Terkirim</p>
+                    <p className="font-mono text-lg font-bold text-emerald-700 dark:text-emerald-300">{routedCampaign.sentCount}</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30">
+                    <p className="text-rose-700 dark:text-rose-300 text-[10px]">Gagal</p>
+                    <p className="font-mono text-lg font-bold text-rose-700 dark:text-rose-300">{routedCampaign.failedCount}</p>
+                  </div>
+                </div>
+                <div className="pt-2 space-y-1 text-slate-500 tabular-nums">
+                  <p>Pembuat: <strong className="text-slate-800 dark:text-slate-200">{routedCampaign.createdByName}</strong></p>
+                  <p>Dibuat: {formatTanggalIndonesia(routedCampaign.createdAt, true)}</p>
+                  <p>Jadwal: {routedCampaign.scheduledAt ? formatTanggalIndonesia(routedCampaign.scheduledAt, true) : '—'}</p>
+                  <p>Terkirim: {routedCampaign.sentAt ? formatTanggalIndonesia(routedCampaign.sentAt, true) : '—'}</p>
+                </div>
+                {routedCampaign.lastError && (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/30 p-3 text-rose-700 dark:text-rose-300">
+                    Catatan Error Terakhir: {routedCampaign.lastError}
+                  </div>
+                )}
+              </Card>
+
+              {['draft', 'terjadwal', 'menunggu_percobaan_ulang'].includes(routedCampaign.status) && canCreate && (
+                <Card className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Jadwalkan Ulang (WIB)</h3>
+                  <form onSubmit={handleSaveReschedule} className="space-y-3">
+                    <Input
+                      type="datetime-local"
+                      required
+                      label="Waktu Pengiriman Baru (Asia/Jakarta)"
+                      value={rescheduleAt}
+                      onChange={(e) => setRescheduleAt(e.target.value)}
+                    />
+                    <Button type="submit" className="w-full" loading={rescheduling} disabled={!rescheduleAt}>
+                      Simpan Jadwal Baru
+                    </Button>
+                  </form>
+                </Card>
+              )}
+            </div>
+          </div>
+        )}
+
+        <ConfirmDialog
+          open={Boolean(deleteCampaignTarget)}
+          title="Hapus Kampanye Email Permanen?"
+          message={
+            deleteCampaignTarget
+              ? `Kampanye "${deleteCampaignTarget.title}" beserta antrean dan log pengirimannya akan dihapus.`
+              : ''
+          }
+          danger
+          loading={deletingCampaign}
+          confirmLabel="Ya, Hapus"
+          onCancel={() => setDeleteCampaignTarget(null)}
+          onConfirm={handleDeleteCampaign}
+        />
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
       <PageHeader
@@ -1057,7 +1723,7 @@ export function EmailCenterPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={openCreateTemplateModal}
+                onClick={() => navigate('/email/template/baru')}
               >
                 <Plus className="w-4 h-4" /> Templat Baru
               </Button>
@@ -1186,31 +1852,70 @@ export function EmailCenterPage() {
 
       {activeTab === 'composer' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Left 2 Columns: Composer */}
           <Card className="lg:col-span-2 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">Susun Pesan Email</h2>
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setMode('single')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                    mode === 'single' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Penerima Tunggal / Manual
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('bulk')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                    mode === 'bulk' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Segmen Massal (Bulk)
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setAiOpen((v) => !v)}>
+                  <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" /> Asisten Draf
+                </Button>
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setMode('single')}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                      mode === 'single' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Penerima Tunggal / Manual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('bulk')}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                      mode === 'bulk' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Segmen Massal (Bulk)
+                  </button>
+                </div>
               </div>
             </div>
+
+            {aiOpen && (
+              <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[#0284C7]" /> Asisten Penyusun Draf Email (PII Disamarkan Otomatis)
+                  </p>
+                  <button type="button" onClick={() => setAiOpen(false)} className="text-slate-500 hover:underline">
+                    Tutup
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <Input
+                    label="Topik Pesan *"
+                    value={aiTopic}
+                    onChange={(e) => setAiTopic(e.target.value)}
+                    placeholder="Mis. Undangan Rapat Koordinasi Nasional Semester II"
+                  />
+                  <Input
+                    label="Konteks Tambahan (Tanpa Data Pribadi)"
+                    value={aiContext}
+                    onChange={(e) => setAiContext(e.target.value)}
+                    placeholder="Sasaran Koordinator Wilayah 38 Provinsi..."
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {aiDisclaimer || 'Seluruh hasil draf wajib ditinjau manusia sebelum dikirim.'}
+                  </span>
+                  <Button size="sm" loading={aiGenerating} onClick={handleAiGenerateDraft}>
+                    Buat Kerangka Draf
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Select
@@ -1249,7 +1954,7 @@ export function EmailCenterPage() {
                   {[
                     ['text', 'Teks Biasa'],
                     ['html', 'HTML Email'],
-                    ['preview', 'Pratinjau'],
+                    ['preview', 'Pratinjau Resmi'],
                   ].map(([k, lbl]) => (
                     <button
                       key={k}
@@ -1286,125 +1991,12 @@ export function EmailCenterPage() {
               )}
 
               {composerView === 'preview' && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900 p-3 sm:p-5 text-xs">
-                  <div className="max-w-[600px] mx-auto rounded-2xl overflow-hidden shadow-md border border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC]">
-                    {/* Dark Hero Slate-900 + Dual Brand Logos */}
-                    <div className="bg-[#0F172A] px-5 pt-5 pb-12 text-white">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <img
-                            src="/assets/optimized/logotp_bf31c116.webp"
-                            alt="Logo Resmi DPBI"
-                            width={32}
-                            height={32}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-8 w-auto object-contain shrink-0"
-                          />
-                          <span className="h-5 w-px bg-white/25 shrink-0" aria-hidden="true" />
-                          <img
-                            src="/assets/optimized/icon-utama_7bb14cc7.webp"
-                            alt="Logo SATU DPBI"
-                            width={76}
-                            height={28}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-7 w-auto object-contain shrink-0"
-                          />
-                        </div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
-                          KOORDINASI NASIONAL
-                        </span>
-                      </div>
-                      <h3 className="mt-4 font-display text-base sm:text-lg font-bold leading-snug text-white">
-                        {subject || 'Pemberitahuan Resmi SATU DPBI'}
-                      </h3>
-                      <p className="mt-1 text-[11px] text-slate-300">
-                        Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia · 38 Provinsi
-                      </p>
-                    </div>
-
-                    {/* Overlapping Floating White Card */}
-                    <div className="px-4 sm:px-6 -mt-8 pb-5">
-                      <div className="rounded-xl bg-white text-slate-800 border border-slate-200/90 shadow-sm p-5 space-y-3.5">
-                        {bodyHtml.trim() ? (
-                          <div className="space-y-2">
-                            <p className="text-[11px] text-[#0284C7] font-semibold">
-                              Pratinjau Konten HTML (Teks Terbersihkan Aman):
-                            </p>
-                            <p className="whitespace-pre-line text-slate-700 leading-relaxed">
-                              {bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-                            </p>
-                          </div>
-                        ) : (
-                          <p className="whitespace-pre-line text-slate-700 leading-relaxed">
-                            {bodyText || 'Belum ada isi pesan.'}
-                          </p>
-                        )}
-
-                        {(nomorSurat || tenggat) && (
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-[11px]">
-                            {nomorSurat && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500">Nomor Surat</span>
-                                <span className="font-mono font-semibold text-slate-900">{nomorSurat}</span>
-                              </div>
-                            )}
-                            {tenggat && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500">Batas Waktu</span>
-                                <span className="font-semibold text-slate-900">{tenggat}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {tautan && (
-                          <div className="pt-1">
-                            <span className="inline-block rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-bold text-white">
-                              Buka Tautan Resmi DPBI
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Dark Footer Slate-900 */}
-                    <div className="bg-[#0F172A] px-5 py-4 text-slate-300 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Didukung oleh
-                        </span>
-                        <div className="flex items-center gap-3">
-                          <img
-                            src="/assets/optimized/logotp_bf31c116.webp"
-                            alt="Logo DPBI"
-                            width={24}
-                            height={24}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-6 w-auto object-contain"
-                          />
-                          <img
-                            src="/assets/optimized/icon-utama_7bb14cc7.webp"
-                            alt="Logo SATU DPBI"
-                            width={64}
-                            height={24}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-6 w-auto object-contain"
-                          />
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-slate-400 leading-relaxed">
-                        Email ini dikirim secara otomatis oleh sistem SATU DPBI — mohon jangan membalas langsung ke alamat ini. Jaga kerahasiaan akun, kata sandi, dan kode OTP Anda dari pihak mana pun.
-                      </p>
-                      <p className="text-[10px] text-slate-400">
-                        © {new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia. Seluruh hak cipta dilindungi.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <BrandedEmailPreviewPane
+                  subject={subject}
+                  bodyText={bodyText}
+                  bodyHtml={bodyHtml}
+                  tautan={tautan}
+                />
               )}
             </div>
 
@@ -1517,18 +2109,10 @@ export function EmailCenterPage() {
 
             {canCreate && (
               <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <Button
-                  variant="secondary"
-                  loading={sending}
-                  onClick={() => submitCampaign('test_self')}
-                >
+                <Button variant="secondary" loading={sending} onClick={() => submitCampaign('test_self')}>
                   Uji Kirim ke Email Saya
                 </Button>
-                <Button
-                  variant="secondary"
-                  loading={sending}
-                  onClick={() => submitCampaign('save_draft')}
-                >
+                <Button variant="secondary" loading={sending} onClick={() => submitCampaign('save_draft')}>
                   Simpan Draft
                 </Button>
                 <Button
@@ -1553,7 +2137,6 @@ export function EmailCenterPage() {
             )}
           </Card>
 
-          {/* Right Column: Audience Builder & Deduplicated Preview */}
           <Card className="p-5 space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Users className="w-4 h-4 text-[#0284C7]" /> Target Penerima
@@ -1665,12 +2248,7 @@ export function EmailCenterPage() {
               </div>
             )}
 
-            <Button
-              variant="secondary"
-              className="w-full"
-              loading={previewLoading}
-              onClick={handlePreviewAudience}
-            >
+            <Button variant="secondary" className="w-full" loading={previewLoading} onClick={handlePreviewAudience}>
               <RefreshCw className="w-3.5 h-3.5" /> Hitung &amp; Pratinjau Penerima
             </Button>
 
@@ -1769,10 +2347,10 @@ export function EmailCenterPage() {
                 }
                 description={
                   activeTab === 'scheduled'
-                    ? 'Kampanye berstatus terjadwal, draft, atau dalam antrean pengiriman tampil di sini (terpisah dari yang sudah terkirim).'
+                    ? 'Kampanye berstatus terjadwal, draft, atau dalam antrean pengiriman tampil di sini.'
                     : activeTab === 'sent'
                     ? 'Kampanye dan notifikasi email yang telah selesai dikirim akan tercatat pada daftar ini.'
-                    : 'Kampanye yang mengalami kegagalan pengiriman atau dibatalkan akan tampil di sini untuk ditindaklanjuti.'
+                    : 'Kampanye yang mengalami kegagalan pengiriman atau dibatalkan akan tampil di sini.'
                 }
               />
             ) : (
@@ -1822,7 +2400,6 @@ export function EmailCenterPage() {
                           <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                             Total: {totalRecipients} email · Berhasil: <strong>{sentCount}/{totalRecipients}</strong> · Gagal:{' '}
                             {failedCount} · Antrean: {queuedCount} · Progres: <strong>{pct}%</strong>
-                            {live?.processingDurationMs ? ` (${(live.processingDurationMs / 1000).toFixed(1)}d)` : ''}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                             Oleh {c.createdByName} ·{' '}
@@ -1830,35 +2407,31 @@ export function EmailCenterPage() {
                               ? `Jadwal: ${formatTanggalIndonesia(c.scheduledAt, true)}`
                               : formatTanggalIndonesia(c.sentAt || c.scheduledAt || c.createdAt, true)}{' '}
                             ({c.timezone || 'Asia/Jakarta'})
-                            {(c.attempts ?? 0) > 0 && ` · Percobaan: ${c.attempts}/${c.maxAttempts ?? 3}`}
-                            {c.nextRetryAt && ` · Retry: ${formatTanggalIndonesia(c.nextRetryAt, true)}`}
                           </p>
-                          {c.lastError && (
-                            <p className="text-[11px] text-rose-600 dark:text-rose-400 truncate">
-                              Kendala terakhir: {c.lastError}
-                            </p>
-                          )}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <Button size="sm" variant="secondary" onClick={() => setDetailCampaign(c)}>
-                          <Eye className="w-3.5 h-3.5" /> Pratinjau
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setCampaignSubMode('detail');
+                            navigate(`/email/kampanye/${c.id}`);
+                          }}
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Detail &amp; Pratinjau
                         </Button>
-                        {isQueued && (
+                        {isEditable && canCreate && (
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={async () => {
-                              try {
-                                const prog = await apiGet<any>(`/api/email/campaigns/${c.id}/progress`);
-                                setLiveProgressById((prev) => ({ ...prev, [c.id]: prog }));
-                              } catch {
-                                // ignore transient
-                              }
+                            onClick={() => {
+                              setCampaignSubMode('edit');
+                              navigate(`/email/kampanye/${c.id}`);
                             }}
                           >
-                            <RefreshCw className="w-3.5 h-3.5" /> Segarkan
+                            <Edit3 className="w-3.5 h-3.5" /> Edit / Jadwal
                           </Button>
                         )}
                         <Button
@@ -1871,23 +2444,6 @@ export function EmailCenterPage() {
                         >
                           Log
                         </Button>
-                        {isEditable && canCreate && (
-                          <Button size="sm" variant="secondary" onClick={() => openEditCampaignModal(c)}>
-                            <Edit3 className="w-3.5 h-3.5" /> Edit
-                          </Button>
-                        )}
-                        {['draft', 'terjadwal', 'menunggu_percobaan_ulang'].includes(c.status) && canCreate && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                              setRescheduleCampaign(c);
-                              setRescheduleAt(toLocalDateTimeInput(c.scheduledAt));
-                            }}
-                          >
-                            Jadwal Ulang
-                          </Button>
-                        )}
                         {(isQueued || effectiveStatus === 'terjadwal') && canCreate && !c.paused && (
                           <Button
                             size="sm"
@@ -1905,7 +2461,7 @@ export function EmailCenterPage() {
                             loading={queueBusyId === c.id}
                             onClick={() => handleResumeCampaign(c.id)}
                           >
-                            <Play className="w-3.5 h-3.5" /> {effectiveStatus === 'terjadwal' ? 'Aktifkan Jadwal' : 'Lanjutkan'}
+                            <Play className="w-3.5 h-3.5" /> Lanjutkan
                           </Button>
                         )}
                         {isQueued && canCreate && (
@@ -2021,7 +2577,7 @@ export function EmailCenterPage() {
                 type="search"
                 value={tplSearch}
                 onChange={(e) => setTplSearch(e.target.value)}
-                placeholder="Cari dari 50+ templat email resmi berdasarkan nama, kode, atau subjek..."
+                placeholder="Cari templat email resmi berdasarkan nama, kode, atau subjek..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
               />
             </div>
@@ -2055,11 +2611,9 @@ export function EmailCenterPage() {
               }, {})
             ).map(([cat, tpls]) => (
               <div key={cat} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {cat} ({tpls.length})
-                  </h3>
-                </div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {cat} ({tpls.length})
+                </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {tpls.map((t) => (
                     <Card key={t.id} className="p-4 space-y-2.5">
@@ -2069,16 +2623,6 @@ export function EmailCenterPage() {
                             <p className="text-[11px] text-[#0284C7] font-semibold">
                               {t.category} · v{t.version || 1}
                             </p>
-                            {t.notificationClassification && (
-                              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                ·{' '}
-                                {t.notificationClassification === 'security_mandatory'
-                                  ? 'Keamanan Wajib'
-                                  : t.notificationClassification === 'transactional'
-                                  ? 'Transaksional'
-                                  : 'Operasional'}
-                              </span>
-                            )}
                             <StatusIndicator status={t.isActive ? 'aktif' : 'nonaktif'} />
                           </div>
                           <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5 mt-0.5">
@@ -2087,37 +2631,13 @@ export function EmailCenterPage() {
                           </h4>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => openTemplateHistory(t)}
-                          >
-                            <History className="w-3.5 h-3.5" /> Versi
+                          <Button size="sm" variant="secondary" onClick={() => navigate(`/email/template/${t.id}`)}>
+                            <History className="w-3.5 h-3.5" /> Kelola / Versi
                           </Button>
                           {can('email', 'edit') && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setAttModalTpl(t)}
-                              >
-                                <Paperclip className="w-3.5 h-3.5" /> {t.attachments?.length || 0}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => openEditTemplateModal(t)}
-                              >
-                                <Edit3 className="w-3.5 h-3.5" /> Ubah
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => handleToggleTemplateStatus(t)}
-                              >
-                                {t.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                              </Button>
-                            </>
+                            <Button size="sm" variant="secondary" onClick={() => handleToggleTemplateStatus(t)}>
+                              {t.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </Button>
                           )}
                           <Button
                             size="sm"
@@ -2134,18 +2654,6 @@ export function EmailCenterPage() {
                       </div>
                       <p className="text-xs font-medium text-slate-700 dark:text-slate-300">Subjek: {t.subject}</p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-pre-line line-clamp-3">{t.bodyText}</p>
-                      <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                        {t.bodyHtml && (
-                          <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 font-medium">
-                            <Eye className="w-3 h-3" /> Format HTML
-                          </span>
-                        )}
-                        {t.attachments && t.attachments.length > 0 && (
-                          <span className="text-[#0284C7] inline-flex items-center gap-1 font-medium">
-                            <Paperclip className="w-3 h-3" /> {t.attachments.length} lampiran default
-                          </span>
-                        )}
-                      </div>
                     </Card>
                   ))}
                 </div>
@@ -2163,16 +2671,9 @@ export function EmailCenterPage() {
             <>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <Card className="p-5 space-y-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Bell className="w-4 h-4 text-[#0284C7]" /> Kendali Sapuan 7 / 14 / 30 Hari
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Mengirim pengingat otomatis bertahap berdasarkan waktu login terakhir dan batas kuota harian.
-                      </p>
-                    </div>
-                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#0284C7]" /> Kendali Sapuan 7 / 14 / 30 Hari
+                  </h3>
                   <form onSubmit={handleSaveInactiveConfig} className="space-y-3 text-xs">
                     <Switch
                       checked={inactiveCfgEnabled}
@@ -2193,40 +2694,26 @@ export function EmailCenterPage() {
                       <div>Terkirim hari ini: <strong>{inactiveData.sentToday}</strong></div>
                       <div>Sisa kuota hari ini: <strong>{inactiveData.remainingToday}</strong></div>
                     </div>
-                    {isSuperAdmin ? (
+                    {isSuperAdmin && (
                       <div className="flex flex-wrap gap-2 pt-1">
-                        <Button type="submit" size="sm" loading={savingInactiveCfg}>
-                          Simpan Konfigurasi
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          loading={runningSweep}
-                          onClick={handleRunInactiveSweep}
-                        >
+                        <Button type="submit" size="sm" loading={savingInactiveCfg}>Simpan Konfigurasi</Button>
+                        <Button type="button" size="sm" variant="secondary" loading={runningSweep} onClick={handleRunInactiveSweep}>
                           <RefreshCw className="w-3.5 h-3.5" /> Jalankan Sapuan Sekarang
                         </Button>
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                        Mode baca saja. Hanya Super Admin yang dapat mengubah konfigurasi atau menjalankan sapuan.
-                      </p>
                     )}
                   </form>
                 </Card>
 
                 <Card className="lg:col-span-2 p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Users className="w-4 h-4 text-[#0284C7]" /> Kandidat & Tahapan Tidak Aktif ({inactiveData.candidates.length})
-                    </h3>
-                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#0284C7]" /> Kandidat Tidak Aktif ({inactiveData.candidates.length})
+                  </h3>
                   {inactiveData.candidates.length === 0 ? (
                     <EmptyState
                       variant="default"
-                      title="Semua akun aktif dalam rentang 7 hari terakhir"
-                      description="Tidak ada akun aktif yang memenuhi ambang batas 7, 14, atau 30 hari tidak aktif."
+                      title="Semua akun aktif dalam 7 hari terakhir"
+                      description="Tidak ada akun aktif yang memenuhi ambang batas 7, 14, atau 30 hari."
                     />
                   ) : (
                     <div className="overflow-x-auto max-h-80 overflow-y-auto">
@@ -2235,8 +2722,7 @@ export function EmailCenterPage() {
                           <tr>
                             <th className="py-2 pr-3">Pengguna</th>
                             <th className="py-2 pr-3">Tidak Aktif</th>
-                            <th className="py-2 pr-3">Tahap Layak</th>
-                            <th className="py-2 pr-3">Sudah Terkirim</th>
+                            <th className="py-2 pr-3">Tahap</th>
                             <th className="py-2 pr-3">Status</th>
                             {isSuperAdmin && <th className="py-2 text-right">Pengecualian</th>}
                           </tr>
@@ -2254,46 +2740,26 @@ export function EmailCenterPage() {
                               <td className="py-2.5 pr-3 font-semibold text-[#0284C7]">
                                 {cand.eligibleStage ? `H+${cand.eligibleStage}` : '—'}
                               </td>
-                              <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-500">
-                                {cand.sentStages.length > 0 ? cand.sentStages.map((s) => `H+${s}`).join(', ') : 'Belum ada'}
-                              </td>
                               <td className="py-2.5 pr-3">
-                                {cand.isExcluded ? (
-                                  <span className="text-[11px] font-semibold text-amber-600">Dikecualikan</span>
-                                ) : cand.optedOutByUser ? (
-                                  <span className="text-[11px] font-semibold text-slate-500">Opt-out Pengguna</span>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-emerald-600">Siap Disapa</span>
-                                )}
+                                <span className="text-[11px] font-semibold">
+                                  {cand.isExcluded ? 'Dikecualikan' : cand.optedOutByUser ? 'Opt-out' : 'Siap Disapa'}
+                                </span>
                               </td>
                               {isSuperAdmin && (
                                 <td className="py-2.5 text-right">
                                   {cand.isExcluded ? (
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      onClick={() => handleRemoveInactiveExclusion(cand.userId)}
-                                    >
+                                    <Button size="sm" variant="secondary" onClick={() => handleRemoveInactiveExclusion(cand.userId)}>
                                       Aktifkan Lagi
                                     </Button>
                                   ) : (
                                     <div className="inline-flex items-center gap-1.5">
                                       <input
                                         value={exclusionReasonByUser[cand.userId] || ''}
-                                        onChange={(e) =>
-                                          setExclusionReasonByUser((prev) => ({
-                                            ...prev,
-                                            [cand.userId]: e.target.value,
-                                          }))
-                                        }
+                                        onChange={(e) => setExclusionReasonByUser((prev) => ({ ...prev, [cand.userId]: e.target.value }))}
                                         placeholder="Alasan..."
                                         className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
                                       />
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={() => handleExcludeInactiveUser(cand.userId)}
-                                      >
+                                      <Button size="sm" variant="secondary" onClick={() => handleExcludeInactiveUser(cand.userId)}>
                                         Kecualikan
                                       </Button>
                                     </div>
@@ -2308,231 +2774,10 @@ export function EmailCenterPage() {
                   )}
                 </Card>
               </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <Card className="p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Lock className="w-4 h-4 text-amber-500" /> Daftar Pengecualian Aktif ({inactiveData.exclusions.length})
-                  </h3>
-                  {inactiveData.exclusions.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-3">Belum ada akun yang dikecualikan secara manual.</p>
-                  ) : (
-                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
-                      {inactiveData.exclusions.map((ex) => (
-                        <div key={ex.userId} className="py-2.5 flex items-center justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-slate-900 dark:text-white">{ex.fullName}</p>
-                            <p className="text-[11px] text-slate-500">
-                              {ex.email} · {ex.reason} (oleh {ex.excludedByName})
-                            </p>
-                          </div>
-                          {isSuperAdmin && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => handleRemoveInactiveExclusion(ex.userId)}
-                            >
-                              Cabut
-                            </Button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </Card>
-
-                <Card className="p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-500" /> Riwayat Pengiriman Pengingat ({inactiveData.logs.length})
-                  </h3>
-                  {inactiveData.logs.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-3">Belum ada riwayat pengiriman pengingat tidak aktif.</p>
-                  ) : (
-                    <div className="overflow-x-auto max-h-64 overflow-y-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                          <tr>
-                            <th className="py-2 pr-2">Penerima</th>
-                            <th className="py-2 pr-2">Tahap</th>
-                            <th className="py-2 pr-2">Status</th>
-                            <th className="py-2">Waktu</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                          {inactiveData.logs.map((l) => (
-                            <tr key={l.id}>
-                              <td className="py-2 pr-2">
-                                <p className="font-semibold text-slate-900 dark:text-white">{l.fullName}</p>
-                                <p className="text-[10px] font-mono text-slate-500">{l.email}</p>
-                              </td>
-                              <td className="py-2 pr-2 font-mono font-semibold text-[#0284C7]">H+{l.stageDays}</td>
-                              <td className="py-2 pr-2">
-                                <StatusIndicator status={l.status} />
-                              </td>
-                              <td className="py-2 font-mono text-[10px] text-slate-500 tabular-nums">
-                                {formatTanggalIndonesia(l.sentAt, true)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </Card>
-              </div>
             </>
           ) : null}
         </div>
       )}
-
-      {/* New / Edit Template Modal */}
-      <Modal
-        open={templateModalOpen}
-        onClose={() => {
-          setTemplateModalOpen(false);
-          setEditingTemplateId(null);
-        }}
-        title={editingTemplateId ? 'Ubah Templat Email Resmi' : 'Buat Templat Email Resmi'}
-        subtitle={`Variabel valid: ${ALLOWED_EMAIL_VARIABLES.map((v) => `{{${v}}}`).join(', ')}`}
-      >
-        <form onSubmit={handleSaveTemplate} className="space-y-3.5">
-          <Input
-            label="Nama Templat *"
-            required
-            value={tplName}
-            onChange={(e) => setTplName(e.target.value)}
-            placeholder="Mis. Surat Undangan Rapat Koordinasi Nasional"
-          />
-          <Input
-            label="Kategori *"
-            required
-            value={tplCategory}
-            onChange={(e) => setTplCategory(e.target.value)}
-          />
-          <Input
-            label="Subjek Email *"
-            required
-            value={tplSubject}
-            onChange={(e) => setTplSubject(e.target.value)}
-            placeholder="[SATU DPBI] Undangan Koordinasi {{provinsi}}"
-          />
-          <Textarea
-            label="Isi Teks Templat *"
-            required
-            rows={4}
-            value={tplBody}
-            onChange={(e) => setTplBody(e.target.value)}
-            placeholder="Yth. {{nama}} ({{jabatan}}), ..."
-          />
-          <Textarea
-            label="Isi HTML Templat (Opsional)"
-            rows={4}
-            value={tplBodyHtml}
-            onChange={(e) => setTplBodyHtml(e.target.value)}
-            placeholder="<p>Yth. <strong>{{nama}}</strong> ({{jabatan}}), ...</p>"
-          />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setTemplateModalOpen(false);
-                setEditingTemplateId(null);
-              }}
-            >
-              Batal
-            </Button>
-            <Button type="submit" loading={savingTpl}>
-              {editingTemplateId ? 'Simpan Versi Baru' : 'Simpan Templat'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Template Attachments Modal */}
-      <Modal
-        open={Boolean(attModalTpl)}
-        onClose={() => setAttModalTpl(null)}
-        title={`Lampiran Templat — ${attModalTpl?.name || ''}`}
-        subtitle="Lampiran ini akan otomatis disertakan saat Anda memakai templat di komposer."
-      >
-        {attModalTpl && (
-          <div className="space-y-4 text-xs">
-            <label className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 font-semibold cursor-pointer hover:border-[#0284C7]">
-              <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-              {uploadingTplAtt ? 'Mengunggah Berkas...' : 'Unggah & Pasang Lampiran Baru'}
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt"
-                onChange={handleAttachFileToTemplate}
-                className="hidden"
-              />
-            </label>
-            {!attModalTpl.attachments || attModalTpl.attachments.length === 0 ? (
-              <p className="text-slate-500 py-3 text-center">Belum ada lampiran pada templat ini.</p>
-            ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                {attModalTpl.attachments.map((att) => (
-                  <div key={att.id} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-900 dark:text-white truncate">{att.fileName}</p>
-                      <p className="text-[11px] font-mono text-slate-500 tabular-nums">
-                        {Math.max(1, Math.round(att.sizeBytes / 1024))} KB · {att.mimeType}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => handleRemoveTemplateAttachment(attModalTpl.id, att.id)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Hapus
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      {/* Template Version History Modal */}
-      <Modal
-        open={Boolean(historyModalTpl)}
-        onClose={() => setHistoryModalTpl(null)}
-        title={`Riwayat Versi Templat — ${historyModalTpl?.name || ''}`}
-        subtitle={`Versi aktif saat ini: v${historyModalTpl?.version || 1}`}
-        maxWidth="max-w-2xl"
-      >
-        {historyModalTpl && (
-          <div className="space-y-3 text-xs">
-            {tplHistoryLoading ? (
-              <p className="text-slate-500 py-4">Memuat riwayat versi templat...</p>
-            ) : tplHistory.length === 0 ? (
-              <p className="text-slate-500 py-4">
-                Templat ini masih berada pada versi awal (v{historyModalTpl.version || 1}) dan belum memiliki arsip revisi sebelumnya.
-              </p>
-            ) : (
-              <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                {tplHistory.map((h) => (
-                  <div
-                    key={h.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 bg-slate-50/70 dark:bg-slate-900/50"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-[#0284C7]">Versi {h.version}</span>
-                      <span className="text-slate-500 tabular-nums">
-                        Diubah oleh {h.updated_by} · {formatTanggalIndonesia(h.created_at, true)}
-                      </span>
-                    </div>
-                    <p className="font-semibold text-slate-900 dark:text-white">Subjek: {h.subject}</p>
-                    <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">{h.body_text}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
 
       <ConfirmDialog
         open={confirmSendOpen}
@@ -2559,323 +2804,6 @@ export function EmailCenterPage() {
         onCancel={() => setCancelCampaignId(null)}
         onConfirm={handleCancelCampaign}
       />
-
-      <Modal
-        open={Boolean(rescheduleCampaign)}
-        onClose={() => {
-          setRescheduleCampaign(null);
-          setRescheduleAt('');
-        }}
-        title={`Jadwalkan Ulang — ${rescheduleCampaign?.title || ''}`}
-        subtitle="Penjadwal persisten berjalan pada zona waktu Asia/Jakarta (WIB)."
-      >
-        <form onSubmit={handleSaveReschedule} className="space-y-4 text-xs">
-          <Input
-            type="datetime-local"
-            required
-            label="Waktu Pengiriman Baru (WIB)"
-            value={rescheduleAt}
-            onChange={(e) => setRescheduleAt(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setRescheduleCampaign(null);
-                setRescheduleAt('');
-              }}
-            >
-              Batal
-            </Button>
-            <Button type="submit" loading={rescheduling} disabled={!rescheduleAt}>
-              Simpan Jadwal Baru
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Campaign Detail & Preview Modal */}
-      <Modal
-        open={Boolean(detailCampaign)}
-        onClose={() => setDetailCampaign(null)}
-        title={`Detail Kampanye — ${detailCampaign?.title || ''}`}
-        subtitle={detailCampaign ? `Subjek: ${detailCampaign.subject}` : ''}
-        maxWidth="max-w-2xl"
-      >
-        {detailCampaign && (
-          <div className="space-y-4 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusIndicator status={detailCampaign.paused ? 'menunggu' : detailCampaign.status} />
-              <span className="font-mono text-slate-500">
-                Penerima: {detailCampaign.totalRecipients} · Terkirim: {detailCampaign.sentCount} · Gagal: {detailCampaign.failedCount}
-              </span>
-            </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-1.5">
-              <p className="font-semibold text-slate-900 dark:text-white">Isi Pesan Teks:</p>
-              <p className="whitespace-pre-line text-slate-700 dark:text-slate-300 leading-relaxed">
-                {detailCampaign.bodyText}
-              </p>
-            </div>
-            {detailCampaign.bodyHtml && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <p className="font-semibold text-slate-900 dark:text-white">Konten HTML Tersimpan (Teks Aman):</p>
-                <p className="whitespace-pre-line text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {detailCampaign.bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
-                </p>
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-500 tabular-nums">
-              <div>Dibuat oleh: {detailCampaign.createdByName}</div>
-              <div>Dibuat pada: {formatTanggalIndonesia(detailCampaign.createdAt, true)}</div>
-              <div>Jadwal: {detailCampaign.scheduledAt ? formatTanggalIndonesia(detailCampaign.scheduledAt, true) : '—'}</div>
-              <div>Terkirim: {detailCampaign.sentAt ? formatTanggalIndonesia(detailCampaign.sentAt, true) : '—'}</div>
-            </div>
-            {detailCampaign.lastError && (
-              <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/30 p-3 text-rose-700 dark:text-rose-300">
-                Catatan Error Terakhir: {detailCampaign.lastError}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      {/* Edit Campaign Modal */}
-      <Modal
-        open={Boolean(editCampaign)}
-        onClose={() => setEditCampaign(null)}
-        title={`Edit Email Terjadwal — ${editCampaign?.title || ''}`}
-        subtitle="Ubah templat, target penerima, subjek, isi email, lampiran, serta jadwal atau tunda pengiriman."
-        maxWidth="max-w-3xl"
-      >
-        <form onSubmit={handleSaveEditCampaign} className="space-y-4 text-xs max-h-[75vh] overflow-y-auto pr-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Judul Kampanye *"
-              required
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-            />
-            <Select
-              label="Gunakan / Ganti Templat Resmi"
-              value={editTemplateId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setEditTemplateId(nextId);
-                const tpl = data?.templates.find((t) => t.id === nextId);
-                if (tpl) {
-                  setEditSubject(tpl.subject);
-                  setEditBodyText(tpl.bodyText);
-                  setEditBodyHtml(tpl.bodyHtml || '');
-                }
-              }}
-            >
-              <option value="">-- Tanpa Templat / Manual --</option>
-              {data?.templates.map((t) => (
-                <option key={t.id} value={t.id} disabled={!t.isActive}>
-                  {t.name} ({t.category}){!t.isActive ? ' [Nonaktif]' : ''}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <Input
-            label="Subjek Email *"
-            required
-            value={editSubject}
-            onChange={(e) => setEditSubject(e.target.value)}
-          />
-          <Textarea
-            label="Isi Teks Email *"
-            required
-            rows={4}
-            value={editBodyText}
-            onChange={(e) => setEditBodyText(e.target.value)}
-          />
-          <Textarea
-            label="Isi HTML Email (Opsional)"
-            rows={3}
-            value={editBodyHtml}
-            onChange={(e) => setEditBodyHtml(e.target.value)}
-          />
-
-          {/* Audience / Recipient Segment Editing */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-[#0284C7]" /> Target Penerima
-                {editPreviewCount !== null && (
-                  <span className="font-mono text-[#0284C7] tabular-nums">({editPreviewCount} penerima)</span>
-                )}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setEditAudienceMode('single')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
-                    editAudienceMode === 'single'
-                      ? 'bg-[#0284C7] text-white border-[#0284C7]'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  Manual / Tunggal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditAudienceMode('bulk')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
-                    editAudienceMode === 'bulk'
-                      ? 'bg-[#0284C7] text-white border-[#0284C7]'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  Segmen Massal
-                </button>
-                <Button size="sm" variant="outline" loading={editPreviewLoading} onClick={handleEditAudiencePreview}>
-                  Hitung Penerima
-                </Button>
-              </div>
-            </div>
-
-            {editAudienceMode === 'bulk' && (
-              <div className="space-y-2.5">
-                <Switch
-                  label="Kirim ke seluruh akun aktif tervalidasi"
-                  checked={editAllActive}
-                  onChange={setEditAllActive}
-                />
-                {!editAllActive && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {ROLE_OPTIONS.map((r) => {
-                      const active = editRoles.includes(r);
-                      return (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() =>
-                            setEditRoles((prev) => (prev.includes(r) ? prev.filter((item) => item !== r) : [...prev, r]))
-                          }
-                          className={`px-2 py-1 rounded-md text-[11px] font-semibold border ${
-                            active
-                              ? 'bg-[#0284C7] text-white border-[#0284C7]'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {ROLE_LABELS[r]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <Select label="Filter Bidang" value={editBidang} onChange={(e) => setEditBidang(e.target.value)}>
-                    <option value="">Semua Bidang</option>
-                    {OFFICIAL_BIDANGS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select
-                    label="Filter Provinsi"
-                    value={editProvinceCode}
-                    disabled={user?.role === 'koordinator_wilayah'}
-                    onChange={(e) => setEditProvinceCode(e.target.value)}
-                  >
-                    <option value="">Semua Provinsi</option>
-                    {INDONESIA_PROVINCES.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select label="Filter Angkatan" value={editBatchId} onChange={(e) => setEditBatchId(e.target.value)}>
-                    <option value="">Semua Angkatan</option>
-                    <option value="batch-3">Angkatan 3 (Aktif)</option>
-                    <option value="batch-2">Angkatan 2</option>
-                    <option value="batch-1">Angkatan 1</option>
-                  </Select>
-                </div>
-              </div>
-            )}
-
-            <Textarea
-              label="Daftar Email Manual (pisah dengan koma atau baris baru)"
-              rows={2}
-              value={editManualEmailsText}
-              onChange={(e) => setEditManualEmailsText(e.target.value)}
-              placeholder="duta.jabar@dpbi.or.id, korwil@dpbi.or.id"
-            />
-          </div>
-
-          {/* Attachments Editing */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 bg-slate-50/60 dark:bg-slate-900/40">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Paperclip className="w-3.5 h-3.5 text-[#0284C7]" /> Lampiran ({editAttachments.length})
-              </span>
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-semibold cursor-pointer hover:border-[#0284C7]">
-                <Upload className="w-3 h-3 text-[#0284C7]" />
-                {uploadingEditAttachment ? 'Mengunggah...' : 'Tambah Lampiran'}
-                <input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt"
-                  onChange={handleEditAttachmentUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-            {editAttachments.length === 0 ? (
-              <p className="text-[11px] text-slate-500">Tidak ada berkas terlampir pada kampanye ini.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {editAttachments.map((f) => (
-                  <span
-                    key={f.fileId}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[11px]"
-                  >
-                    <Paperclip className="w-3 h-3 text-[#0284C7]" />
-                    <span className="truncate max-w-[180px]">{f.fileName}</span>
-                    <button
-                      type="button"
-                      onClick={() => setEditAttachments((prev) => prev.filter((item) => item.fileId !== f.fileId))}
-                      aria-label={`Hapus lampiran ${f.fileName}`}
-                      className="text-rose-500 hover:text-rose-700 ml-0.5"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-            <Input
-              type="datetime-local"
-              label="Waktu Penjadwalan (WIB — kosongkan untuk Draft)"
-              value={editScheduledAt}
-              onChange={(e) => setEditScheduledAt(e.target.value)}
-            />
-            <div className="pb-1">
-              <Switch
-                label="Tunda / Jeda jadwal pengiriman sementara"
-                checked={editPaused}
-                onChange={setEditPaused}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <Button type="button" variant="secondary" onClick={() => setEditCampaign(null)}>
-              Batal
-            </Button>
-            <Button type="submit" loading={savingEdit}>
-              Simpan Perubahan
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       <ConfirmDialog
         open={Boolean(deleteCampaignTarget)}

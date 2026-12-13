@@ -1,0 +1,58 @@
+{
+  "id": "/?source=pwa",
+  "name": "SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia",
+  "short_name": "SATU DPBI",
+  "description": "Portal administrasi, koordinasi wilayah, persuratan resmi, dan verifikasi dokumen Duta Pelajar Berbudaya Indonesia.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "id",
+  "dir": "ltr",
+  "theme_color": "#0284C7",
+  "background_color": "#F8FAFC",
+  "categories": ["education", "government", "productivity"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Beranda Portal",
+      "short_name": "Beranda",
+      "description": "Buka ruang kerja pribadi SATU DPBI",
+      "url": "/beranda",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Pusat Verifikasi",
+      "short_name": "Verifikasi",
+      "description": "Verifikasi keabsahan dokumen resmi DPBI",
+      "url": "/verify",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ajukan LKL Lapangan",
+      "short_name": "LKL Baru",
+      "description": "Catat laporan kegiatan lapangan (mendukung draf offline)",
+      "url": "/laporan-kegiatan/baru",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

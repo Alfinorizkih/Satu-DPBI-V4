@@ -34,6 +34,7 @@ const ROLE_ORDER: RoleCode[] = [
 export function HelpPage() {
   const { user, setTourOpen, navigate } = useAuth();
   const [articles, setArticles] = useState<HelpArticleRecord[]>([]);
+  const [dynamicFaqs, setDynamicFaqs] = useState<{ id: string; question: string; answer: string; category: string }[]>([]);
   const [activeTab, setActiveTab] = useState<HelpTab>('artikel');
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -52,6 +53,9 @@ export function HelpPage() {
         setArticles(d.articles || []);
         if (d.articles?.length) setOpenId(d.articles[0].id);
       })
+      .catch(() => {});
+    apiGet<{ faqs: { id: string; question: string; answer: string; category: string }[] }>('/api/public/faq', true)
+      .then((d) => setDynamicFaqs(d.faqs || []))
       .catch(() => {});
   }, []);
 
@@ -78,8 +82,28 @@ export function HelpPage() {
     });
   }, [articles, search, selectedCategory, selectedRole, q]);
 
+  const allFaqs = useMemo(() => {
+    const merged: { id: string; question: string; answer: string; category: string; actionPath?: string; actionLabel?: string }[] = [
+      ...FAQ_ITEMS,
+    ];
+    const seen = new Set(merged.map((f) => f.question.trim().toLowerCase()));
+    for (const f of dynamicFaqs) {
+      const key = f.question.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push({
+          id: f.id,
+          question: f.question,
+          answer: f.answer,
+          category: f.category || 'Tiket Terpublikasi',
+        });
+      }
+    }
+    return merged;
+  }, [dynamicFaqs]);
+
   const filteredFaqs = useMemo(() => {
-    return FAQ_ITEMS.filter((f) => {
+    return allFaqs.filter((f) => {
       if (!q) return true;
       return (
         f.question.toLowerCase().includes(q) ||
@@ -87,7 +111,7 @@ export function HelpPage() {
         f.category.toLowerCase().includes(q)
       );
     });
-  }, [q]);
+  }, [allFaqs, q]);
 
   const filteredGlossary = useMemo(() => {
     return DPBI_GLOSSARY.filter((g) => {

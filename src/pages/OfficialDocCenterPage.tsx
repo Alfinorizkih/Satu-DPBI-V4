@@ -8,6 +8,7 @@ import {
   FileBadge,
   FilePlus2,
   FileText,
+  GitCompare,
   Hash,
   History,
   Layers,
@@ -18,6 +19,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -46,9 +48,9 @@ import {
   Card,
   EmptyState,
   Input,
-  Modal,
   PageContainer,
   PageHeader,
+  PageShellHeader,
   ProcessTracker,
   Select,
   Skeleton,
@@ -102,9 +104,22 @@ interface NumberingResponse {
   sequences: { categoryKey: string; periodKey: string; lastSeq: number; updatedAt: string }[];
 }
 
-export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab?: string }) {
+function normalizeDocTab(tab?: string): string {
+  if (!tab || tab === 'dokumen') return 'ringkasan';
+  if (tab === 'koreksi-massal') return 'koreksi_massal';
+  if (tab === 'inventaris-sertifikat' || tab === 'inventaris') return 'inventaris_sertifikat';
+  return tab;
+}
+
+export function OfficialDocCenterPage({
+  initialTab = 'ringkasan',
+  initialDocId,
+}: {
+  initialTab?: string;
+  initialDocId?: string;
+}) {
   const { user, navigate, notify } = useAuth();
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState(() => normalizeDocTab(initialTab));
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [documents, setDocuments] = useState<OfficialDocumentRecord[]>([]);
@@ -264,6 +279,38 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
   const [busyCertCode, setBusyCertCode] = useState<string | null>(null);
   const [editingCertType, setEditingCertType] = useState<DocumentCertificateTypeRecord | null>(null);
 
+  // v4.7: AI Writing Assistant (Berita Acara), Version Diff, Restore Status, Cert Inventory, Bulk Correction
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [aiDisclaimer, setAiDisclaimer] = useState('');
+  const [diffV1, setDiffV1] = useState<number>(1);
+  const [diffV2, setDiffV2] = useState<number>(2);
+  const [diffResult, setDiffResult] = useState<{
+    checksumChanged: boolean;
+    v1: { versionNumber: number; fileName: string; fileSha256: string; inspectionStatus: string; changeNote: string; uploadedByName: string; createdAt: string; isSignedFinal: boolean };
+    v2: { versionNumber: number; fileName: string; fileSha256: string; inspectionStatus: string; changeNote: string; uploadedByName: string; createdAt: string; isSignedFinal: boolean };
+  } | null>(null);
+  const [loadingDiff, setLoadingDiff] = useState(false);
+  const [restoreReason, setRestoreReason] = useState('');
+  const [restoringDoc, setRestoringDoc] = useState(false);
+
+  const [certInventory, setCertInventory] = useState<OfficialDocumentRecord[]>([]);
+  const [certInvLoading, setCertInvLoading] = useState(false);
+  const [certQuery, setCertQuery] = useState('');
+  const [certStatusFilter, setCertStatusFilter] = useState('');
+  const [certYearFilter, setCertYearFilter] = useState('');
+  const [certBatchFilter, setCertBatchFilter] = useState('');
+
+  const [selectedBulkDocIds, setSelectedBulkDocIds] = useState<string[]>([]);
+  const [bulkPatch, setBulkPatch] = useState({ unitOrRegion: '', signerName: '', signerTitle: '', subjectPrefix: '' });
+  const [bulkPreview, setBulkPreview] = useState<{
+    eligibleCount: number;
+    skippedCount: number;
+    eligible: { id: string; title: string; status: string }[];
+    skipped: { id: string; title: string; status: string; reason: string }[];
+  } | null>(null);
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -333,8 +380,52 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
   }, [loadAll]);
 
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
+    setActiveTab(normalizeDocTab(initialTab));
   }, [initialTab]);
+
+  useEffect(() => {
+    if (initialDocId) {
+      setDetailModalDocId(initialDocId);
+      setDiffResult(null);
+      apiGet<typeof docDetail>(`/api/doc-center/documents/${encodeURIComponent(initialDocId)}`)
+        .then((res) => {
+          setDocDetail(res);
+          if (res && res.versions.length >= 2) {
+            setDiffV1(res.versions[0].versionNumber);
+            setDiffV2(res.versions[res.versions.length - 1].versionNumber);
+          }
+        })
+        .catch((err) => {
+          notify(err instanceof Error ? err.message : 'Gagal memuat rincian dokumen.', 'error');
+        });
+    } else if (initialTab !== 'dokumen') {
+      setDetailModalDocId(null);
+      setDocDetail(null);
+    }
+  }, [initialDocId, initialTab, notify]);
+
+  const loadCertInventory = useCallback(async () => {
+    setCertInvLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (certQuery.trim()) qs.set('q', certQuery.trim());
+      if (certStatusFilter) qs.set('status', certStatusFilter);
+      if (certYearFilter.trim()) qs.set('year', certYearFilter.trim());
+      if (certBatchFilter.trim()) qs.set('batchCode', certBatchFilter.trim());
+      const res = await apiGet<{ certificates: OfficialDocumentRecord[] }>(`/api/doc-center/certificates?${qs.toString()}`);
+      setCertInventory(res.certificates || []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat inventaris sertifikat.', 'error');
+    } finally {
+      setCertInvLoading(false);
+    }
+  }, [certBatchFilter, certQuery, certStatusFilter, certYearFilter, notify]);
+
+  useEffect(() => {
+    if (activeTab === 'inventaris_sertifikat') {
+      void loadCertInventory();
+    }
+  }, [activeTab, loadCertInventory]);
 
   const selectedTypeDef = OFFICIAL_DOCUMENT_TYPES.find((t) => t.kind === createForm.documentKind);
 
@@ -426,13 +517,150 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
     }
   };
 
-  const openDocumentDetail = async (docId: string) => {
+  const openDocumentDetail = async (docId: string, pushRoute = true) => {
     setDetailModalDocId(docId);
+    setDiffResult(null);
+    setRestoreReason('');
+    if (pushRoute) {
+      navigate(`/pusat-dokumen/dokumen/${encodeURIComponent(docId)}`);
+    }
     try {
-      const res = await apiGet<typeof docDetail>(`/api/doc-center/documents/${docId}`);
+      const res = await apiGet<typeof docDetail>(`/api/doc-center/documents/${encodeURIComponent(docId)}`);
       setDocDetail(res);
+      if (res && res.versions.length >= 2) {
+        setDiffV1(res.versions[0].versionNumber);
+        setDiffV2(res.versions[res.versions.length - 1].versionNumber);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat rincian dokumen.', 'error');
+    }
+  };
+
+  const closeDocumentDetail = () => {
+    setDetailModalDocId(null);
+    setDocDetail(null);
+    setDiffResult(null);
+    if (initialDocId) {
+      navigate('/pusat-dokumen');
+    }
+  };
+
+  const handleCompareVersions = async () => {
+    if (!detailModalDocId || diffV1 === diffV2) {
+      notify('Pilih dua nomor versi yang berbeda untuk dibandingkan.', 'info');
+      return;
+    }
+    setLoadingDiff(true);
+    try {
+      const res = await apiGet<typeof diffResult>(
+        `/api/doc-center/documents/${encodeURIComponent(detailModalDocId)}/compare?v1=${diffV1}&v2=${diffV2}`
+      );
+      setDiffResult(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membandingkan versi dokumen.', 'error');
+    } finally {
+      setLoadingDiff(false);
+    }
+  };
+
+  const handleRestoreDocumentStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailModalDocId || restoreReason.trim().length < 5) {
+      notify('Alasan pemulihan status dokumen minimal 5 karakter.', 'error');
+      return;
+    }
+    setRestoringDoc(true);
+    try {
+      await apiPost(`/api/doc-center/documents/${encodeURIComponent(detailModalDocId)}/restore`, {
+        reason: restoreReason.trim(),
+      });
+      notify('Dokumen berhasil dipulihkan ke status Perlu Perbaikan.', 'success');
+      setRestoreReason('');
+      await Promise.all([openDocumentDetail(detailModalDocId, false), loadAll()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memulihkan dokumen.', 'error');
+    } finally {
+      setRestoringDoc(false);
+    }
+  };
+
+  const handleDraftBaWithAi = async () => {
+    setAiDrafting(true);
+    try {
+      const res = await apiPost<{ ok: boolean; draftText: string; aiDisclaimer: string; mode: string }>(
+        '/api/v47/writing-assistant/draft',
+        {
+          kind: 'berita_acara',
+          topic: baForm.agenda || baForm.title || 'Rapat Koordinasi Program Budaya Pelajar',
+          context: `Tempat: ${baForm.tempat}, Pimpinan: ${baForm.pimpinan}, Wilayah: ${baForm.unitOrRegion}`,
+          tone: 'resmi',
+        }
+      );
+      setBaForm((prev) => ({
+        ...prev,
+        hasilKeputusan: res.draftText || prev.hasilKeputusan,
+      }));
+      setAiDisclaimer(res.aiDisclaimer || 'Draf berbantuan AI. Periksa akurasi sebelum disahkan.');
+      notify('Draf Berita Acara siap disunting.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyusun draf berbantuan AI.', 'error');
+    } finally {
+      setAiDrafting(false);
+    }
+  };
+
+  const handleBulkCorrectPreview = async () => {
+    if (selectedBulkDocIds.length === 0) {
+      notify('Pilih minimal 1 dokumen pada daftar untuk simulasi koreksi massal.', 'info');
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await apiPost<NonNullable<typeof bulkPreview>>('/api/doc-center/bulk-correct-preview', {
+        documentIds: selectedBulkDocIds,
+        patch: {
+          unitOrRegion: bulkPatch.unitOrRegion.trim() || undefined,
+          signerName: bulkPatch.signerName.trim() || undefined,
+          signerTitle: bulkPatch.signerTitle.trim() || undefined,
+          subjectPrefix: bulkPatch.subjectPrefix.trim() || undefined,
+        },
+      });
+      setBulkPreview(res);
+      notify(`Simulasi selesai: ${res.eligibleCount} layak, ${res.skippedCount} dilewati.`, 'info');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mensimulasikan koreksi massal.', 'error');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkCorrectCommit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedBulkDocIds.length === 0 || bulkReason.trim().length < 5) {
+      notify('Pilih dokumen dan isi alasan koreksi massal minimal 5 karakter.', 'error');
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; updatedCount: number }>('/api/doc-center/bulk-correct-commit', {
+        documentIds: selectedBulkDocIds,
+        patch: {
+          unitOrRegion: bulkPatch.unitOrRegion.trim() || undefined,
+          signerName: bulkPatch.signerName.trim() || undefined,
+          signerTitle: bulkPatch.signerTitle.trim() || undefined,
+          subjectPrefix: bulkPatch.subjectPrefix.trim() || undefined,
+        },
+        reason: bulkReason.trim(),
+      });
+      notify(`Berhasil memperbarui ${res.updatedCount} dokumen draf/revisi.`, 'success');
+      setSelectedBulkDocIds([]);
+      setBulkPreview(null);
+      setBulkReason('');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menerapkan koreksi massal.', 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -689,6 +917,8 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
       watermarkPosition: 'diagonal',
       watermarkSpacing: 140,
       watermarkRepeat: true,
+      watermarkSource: 'pattern',
+      watermarkRotation: -32,
       isDefault: false,
       updatedBy: user?.fullName || 'system',
       updatedAt: '',
@@ -955,6 +1185,342 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
     );
   }
 
+  // Routed Full-Page Document Detail View (replaces heavy Modal)
+  if (detailModalDocId && docDetail) {
+    const canRestore =
+      Boolean(overview.capabilities.canApproveDocs) &&
+      ['ditolak', 'dicabut', 'kedaluwarsa'].includes(docDetail.document.status);
+
+    return (
+      <PageContainer>
+        <PageShellHeader
+          backLabel="Kembali ke Pusat Dokumen"
+          onBack={closeDocumentDetail}
+          breadcrumbs={[
+            { label: 'Pusat Dokumen Resmi', onClick: closeDocumentDetail },
+            { label: docDetail.document.verificationId },
+          ]}
+          title={docDetail.document.title}
+          description={`${docDetail.document.documentNumber || 'Belum bernomor resmi'} · ${docDetail.document.verificationId} · ${docDetail.document.documentKindLabel}`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={apiUrl(`/api/doc-center/documents/${docDetail.document.id}/pdf?download=1`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" /> Unduh PDF
+              </a>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const targetKey =
+                    docDetail.document.status === 'diterbitkan' && docDetail.document.documentNumber
+                      ? docDetail.document.documentNumber
+                      : docDetail.document.verificationId;
+                  const slug = encodeURIComponent(targetKey.replace(/\//g, '-'));
+                  navigate(docDetail.document.status === 'diterbitkan' ? `/verify/valid/${slug}` : `/verify/invalid/${slug}`);
+                }}
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Buka /verify
+              </Button>
+            </div>
+          }
+        />
+
+        <div className="space-y-5 text-xs">
+          <Card className="p-5 space-y-4">
+            <ProcessTracker
+              steps={['Draft', 'Diajukan', 'Diperiksa', 'Disetujui', 'Diterbitkan']}
+              currentIndex={
+                docDetail.document.status === 'diterbitkan'
+                  ? 4
+                  : docDetail.document.status === 'menunggu_persetujuan_super_admin'
+                  ? 2
+                  : docDetail.document.status === 'siap_diajukan'
+                  ? 1
+                  : docDetail.document.status === 'dicabut'
+                  ? 4
+                  : docDetail.document.status === 'ditolak'
+                  ? 2
+                  : docDetail.document.status === 'perlu_perbaikan'
+                  ? 2
+                  : 0
+              }
+              branchLabel={
+                docDetail.document.status === 'perlu_perbaikan'
+                  ? 'Perlu Perbaikan'
+                  : docDetail.document.status === 'ditolak'
+                  ? 'Pengajuan Ditolak'
+                  : docDetail.document.status === 'dicabut'
+                  ? 'Dokumen Dicabut'
+                  : null
+              }
+              branchTone={docDetail.document.status === 'perlu_perbaikan' ? 'warning' : 'danger'}
+            />
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start pt-2">
+              <div className="md:col-span-2 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusIndicator status={docDetail.document.status} />
+                  {docDetail.document.submissionNumber && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      No. Pengajuan: {docDetail.document.submissionNumber}
+                    </span>
+                  )}
+                  <span className="font-mono text-slate-500">Versi aktif: v{docDetail.document.currentVersion}</span>
+                </div>
+
+                {docDetail.document.finalPdfSha256 && (
+                  <p className="font-mono text-[11px] break-all text-slate-600 dark:text-slate-300">
+                    SHA-256 Final: {docDetail.document.finalPdfSha256}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {docDetail.document.documentKind === 'berita_acara' && (
+                    <a
+                      href={apiUrl(`/api/doc-center/documents/${docDetail.document.id}/docx`)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0284C7] font-semibold"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Word (.docx)
+                    </a>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(docDetail.document.verificationUrl);
+                      notify('Tautan verifikasi disalin.', 'success');
+                    }}
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Salin Link Verify
+                  </Button>
+                  {docDetail.canEdit &&
+                    ['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(docDetail.document.status) && (
+                      <Button size="sm" onClick={() => handleSubmitDocFromArchive(docDetail.document.id)}>
+                        <Send className="w-3.5 h-3.5" /> Ajukan untuk Persetujuan
+                      </Button>
+                    )}
+                </div>
+
+                {docDetail.canEdit &&
+                  ['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(docDetail.document.status) && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                      <p className="font-bold text-slate-900 dark:text-white">Unggah Revisi Berkas Baru (.pdf / .docx)</p>
+                      <Input
+                        label="Catatan Perubahan Versi"
+                        value={newVersionNote}
+                        onChange={(e) => setNewVersionNote(e.target.value)}
+                        placeholder="Mis. Perbaikan lampiran halaman 2"
+                      />
+                      <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+                        <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                        {uploadingVersion ? 'Mengunggah...' : 'Pilih PDF / DOCX Versi Baru'}
+                        <input
+                          type="file"
+                          accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
+                          onChange={handleUploadNewVersion}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                {canRestore && (
+                  <form
+                    onSubmit={handleRestoreDocumentStatus}
+                    className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 space-y-2.5"
+                  >
+                    <p className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <RotateCcw className="w-3.5 h-3.5" /> Pemulihan Status Dokumen (Khusus Super Admin)
+                    </p>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      Dokumen yang berstatus {docDetail.document.status} dapat dipulihkan menjadi &ldquo;Perlu Perbaikan&rdquo; agar dapat direvisi dan diajukan kembali. Nomor resmi yang pernah terbit tetap tercatat di audit.
+                    </p>
+                    <Input
+                      label="Alasan Pemulihan Status *"
+                      required
+                      value={restoreReason}
+                      onChange={(e) => setRestoreReason(e.target.value)}
+                      placeholder="Minimal 5 karakter alasan pemulihan..."
+                    />
+                    <Button type="submit" size="sm" loading={restoringDoc}>
+                      <RotateCcw className="w-3.5 h-3.5" /> Pulihkan ke Perlu Perbaikan
+                    </Button>
+                  </form>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col items-center gap-2 bg-slate-50 dark:bg-slate-900/50">
+                <img
+                  src={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.svg`)}
+                  alt={`QR ${docDetail.document.verificationId}`}
+                  className="w-32 h-32 bg-white p-1.5 rounded-lg border border-slate-200"
+                />
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <a
+                    href={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.png?download=1`)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
+                  >
+                    <Download className="w-3 h-3 text-[#0284C7]" /> QR PNG
+                  </a>
+                  <a
+                    href={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.svg?download=1`)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
+                  >
+                    <Download className="w-3 h-3 text-[#0284C7]" /> QR SVG
+                  </a>
+                </div>
+                {docDetail.verification && (
+                  <p className="text-[11px] text-slate-500 tabular-nums">
+                    Dicek publik: <strong>{docDetail.verification.checkCount}×</strong>
+                  </p>
+                )}
+              </div>
+            </div>
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-slate-900 dark:text-white">
+                Lampiran Pendukung &amp; Berkas Sumber ({docDetail.attachments?.length || 0})
+              </p>
+              {docDetail.canEdit &&
+                !['diterbitkan', 'dicabut'].includes(docDetail.document.status) && (
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+                    <Upload className="w-3 h-3 text-[#0284C7]" />
+                    {uploadingAttachment ? 'Mengunggah...' : 'Tambah Lampiran'}
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.xlsx,.csv"
+                      onChange={handleUploadAttachment}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+            </div>
+            {(!docDetail.attachments || docDetail.attachments.length === 0) ? (
+              <p className="text-slate-500">Belum ada lampiran pendukung pada pengajuan ini.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {docDetail.attachments.map((att) => (
+                  <div key={att.id} className="py-2 flex items-center justify-between gap-2">
+                    <span className="truncate font-medium">
+                      {att.fileName} ({(att.sizeBytes / 1024).toFixed(1)} KB)
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={apiUrl(`/api/doc-center/attachments/${encodeURIComponent(att.id)}/download`)}
+                        className="text-[#0284C7] font-semibold hover:underline"
+                      >
+                        Unduh
+                      </a>
+                      {docDetail.canEdit &&
+                        !['diterbitkan', 'dicabut'].includes(docDetail.document.status) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAttachment(att.id)}
+                            className="text-rose-600 font-semibold hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-slate-900 dark:text-white">Riwayat Versi Berkas ({docDetail.versions.length})</p>
+              {docDetail.versions.length >= 2 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Versi pertama pembanding"
+                    value={diffV1}
+                    onChange={(e) => setDiffV1(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                  >
+                    {docDetail.versions.map((v) => (
+                      <option key={v.id} value={v.versionNumber}>
+                        v{v.versionNumber}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-slate-400">vs</span>
+                  <select
+                    aria-label="Versi kedua pembanding"
+                    value={diffV2}
+                    onChange={(e) => setDiffV2(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                  >
+                    {docDetail.versions.map((v) => (
+                      <option key={v.id} value={v.versionNumber}>
+                        v{v.versionNumber}
+                      </option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="outline" loading={loadingDiff} onClick={handleCompareVersions}>
+                    <GitCompare className="w-3.5 h-3.5" /> Bandingkan Versi
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {diffResult && (
+              <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/50 dark:bg-sky-950/20 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    Perbandingan Hash &amp; Metadata: v{diffResult.v1.versionNumber} vs v{diffResult.v2.versionNumber}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      diffResult.checksumChanged
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                    }`}
+                  >
+                    {diffResult.checksumChanged ? 'Checksum SHA-256 Berubah' : 'Checksum Identik'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                  {[diffResult.v1, diffResult.v2].map((ver) => (
+                    <div key={ver.versionNumber} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 space-y-1">
+                      <p className="font-bold text-[#0284C7]">Versi v{ver.versionNumber} · {ver.fileName}</p>
+                      <p className="font-mono break-all text-slate-500">SHA-256: {ver.fileSha256}</p>
+                      <p>Pengunggah: {ver.uploadedByName} · {formatTanggalIndonesia(ver.createdAt, true)}</p>
+                      <p className="text-slate-600 dark:text-slate-300">Catatan: {ver.changeNote || '-'}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {docDetail.versions.map((v) => (
+                <div key={v.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      v{v.versionNumber} · {v.fileName}{' '}
+                      {v.isSignedFinal ? '(Salinan Final Bertanda Tangan)' : ''}
+                    </p>
+                    <p className="text-slate-500">{v.changeNote || 'Unggahan berkas'}</p>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {formatTanggalIndonesia(v.createdAt, true)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
       <PageHeader
@@ -983,6 +1549,8 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
           { id: 'buat', label: 'Buat Dokumen' },
           { id: 'berita_acara', label: 'Berita Acara (PDF & DOCX)' },
           { id: 'sertifikat', label: `Sertifikat Massal (${overview.stats.totalBatches})` },
+          { id: 'inventaris_sertifikat', label: 'Inventaris Sertifikat' },
+          { id: 'koreksi_massal', label: 'Koreksi Massal' },
           { id: 'arsip', label: `Arsip & Pencarian (${documents.length})` },
           { id: 'template', label: `Templat & Kop (${templates.length})` },
           { id: 'penomoran', label: 'Penomoran & Collision' },
@@ -1453,14 +2021,34 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                 onChange={(e) => setBaForm({ ...baForm, pesertaText: e.target.value })}
                 placeholder={'Ketua Umum DPBI\nSekretaris Jenderal DPBI\nKoordinator Wilayah Jawa Barat'}
               />
-              <Textarea
-                label="Hasil Pembahasan & Keputusan *"
-                rows={4}
-                required
-                value={baForm.hasilKeputusan}
-                onChange={(e) => setBaForm({ ...baForm, hasilKeputusan: e.target.value })}
-                placeholder="Tuliskan poin keputusan resmi yang disepakati..."
-              />
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-semibold text-slate-800 dark:text-slate-200">
+                    Hasil Pembahasan &amp; Keputusan *
+                  </label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    loading={aiDrafting}
+                    onClick={handleDraftBaWithAi}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" /> Bantu Susun Draf (AI)
+                  </Button>
+                </div>
+                <Textarea
+                  rows={4}
+                  required
+                  value={baForm.hasilKeputusan}
+                  onChange={(e) => setBaForm({ ...baForm, hasilKeputusan: e.target.value })}
+                  placeholder="Tuliskan poin keputusan resmi yang disepakati..."
+                />
+                {aiDisclaimer && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
+                    {aiDisclaimer}
+                  </p>
+                )}
+              </div>
               <Textarea
                 label="Catatan Tambahan (Opsional)"
                 rows={2}
@@ -1640,6 +2228,215 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
         />
       )}
 
+      {/* TAB 4B: INVENTARIS SERTIFIKAT */}
+      {activeTab === 'inventaris_sertifikat' && (
+        <div className="space-y-4">
+          <Card className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <Input
+              label="Cari Penerima / Nomor"
+              value={certQuery}
+              onChange={(e) => setCertQuery(e.target.value)}
+              placeholder="Nama, nomor, ID verify..."
+            />
+            <Select label="Status Sertifikat" value={certStatusFilter} onChange={(e) => setCertStatusFilter(e.target.value)}>
+              <option value="">Semua Status</option>
+              <option value="diterbitkan">Diterbitkan</option>
+              <option value="menunggu_persetujuan_super_admin">Menunggu Pengesahan</option>
+              <option value="dicabut">Dicabut</option>
+            </Select>
+            <Input
+              label="Tahun"
+              value={certYearFilter}
+              onChange={(e) => setCertYearFilter(e.target.value)}
+              placeholder="2026"
+            />
+            <Input
+              label="Kode Angkatan / Batch"
+              value={certBatchFilter}
+              onChange={(e) => setCertBatchFilter(e.target.value.toUpperCase())}
+              placeholder="A4"
+            />
+            <Button size="sm" onClick={loadCertInventory} loading={certInvLoading}>
+              <Search className="w-3.5 h-3.5" /> Filter Inventaris
+            </Button>
+          </Card>
+
+          <Card className="p-5">
+            {certInvLoading ? (
+              <Skeleton rows={5} />
+            ) : certInventory.length === 0 ? (
+              <EmptyState
+                variant="document"
+                title="Belum ada data sertifikat cocok"
+                description="Sesuaikan filter pencarian atau terbitkan sertifikat tunggal/massal untuk mengisi inventaris."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs tabular-nums">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-4">Nomor Sertifikat</th>
+                      <th className="py-2 pr-4">Penerima &amp; Kegiatan</th>
+                      <th className="py-2 pr-4">Angkatan</th>
+                      <th className="py-2 pr-4">Status</th>
+                      <th className="py-2 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {certInventory.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-2.5 pr-4">
+                          <p className="font-mono font-bold text-[#0284C7]">{c.documentNumber || 'Menunggu Nomor'}</p>
+                          <p className="font-mono text-[11px] text-slate-500">{c.verificationId}</p>
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          <p className="font-semibold text-slate-900 dark:text-white">{c.recipientName || '-'}</p>
+                          <p className="text-[11px] text-slate-500">{c.title}</p>
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono">{c.batchCode || '-'}</td>
+                        <td className="py-2.5 pr-4"><StatusIndicator status={c.status} /></td>
+                        <td className="py-2.5 text-right whitespace-nowrap space-x-1.5">
+                          <Button size="sm" variant="outline" onClick={() => openDocumentDetail(c.id)}>
+                            <Eye className="w-3.5 h-3.5" /> Rincian
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate(`/verify/valid/${encodeURIComponent((c.documentNumber || c.verificationId).replace(/\//g, '-'))}`)}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" /> Verify
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 4C: KOREKSI MASSAL DOKUMEN DRAF / REVISI */}
+      {activeTab === 'koreksi_massal' && (
+        <div className="space-y-5">
+          <Card className="p-5 space-y-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                Koreksi Metadata Massal (Dry-Run &amp; Commit Terkendali)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Hanya dokumen berstatus <strong>Draft</strong>, <strong>Perlu Perbaikan</strong>, atau <strong>Siap Diajukan</strong> yang dapat dikoreksi massal. Dokumen yang sudah terbit resmi tetap terkunci (immutable).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <Input
+                label="Ubah Unit / Wilayah (Opsional)"
+                value={bulkPatch.unitOrRegion}
+                onChange={(e) => setBulkPatch({ ...bulkPatch, unitOrRegion: e.target.value })}
+                placeholder="Mis. Wilayah Jawa Barat"
+              />
+              <Input
+                label="Ubah Nama Penandatangan (Opsional)"
+                value={bulkPatch.signerName}
+                onChange={(e) => setBulkPatch({ ...bulkPatch, signerName: e.target.value })}
+              />
+              <Input
+                label="Ubah Jabatan Penandatangan (Opsional)"
+                value={bulkPatch.signerTitle}
+                onChange={(e) => setBulkPatch({ ...bulkPatch, signerTitle: e.target.value })}
+              />
+              <Input
+                label="Awalan Subjek Baru (Opsional)"
+                value={bulkPatch.subjectPrefix}
+                onChange={(e) => setBulkPatch({ ...bulkPatch, subjectPrefix: e.target.value })}
+                placeholder="Mis. [REVISI]"
+              />
+            </div>
+
+            <div className="overflow-x-auto max-h-72 border border-slate-200 dark:border-slate-800 rounded-xl">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 px-3">Pilih</th>
+                    <th className="py-2 pr-3">Judul &amp; Verifikasi</th>
+                    <th className="py-2 pr-3">Unit/Wilayah</th>
+                    <th className="py-2 pr-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {documents.slice(0, 60).map((d) => {
+                    const checked = selectedBulkDocIds.includes(d.id);
+                    return (
+                      <tr key={d.id}>
+                        <td className="py-2 px-3">
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih ${d.title}`}
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedBulkDocIds((prev) =>
+                                e.target.checked ? [...prev, d.id] : prev.filter((id) => id !== d.id)
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="py-2 pr-3">
+                          <p className="font-semibold text-slate-900 dark:text-white">{d.title}</p>
+                          <p className="font-mono text-[11px] text-slate-500">{d.verificationId}</p>
+                        </td>
+                        <td className="py-2 pr-3">{d.unitOrRegion || '-'}</td>
+                        <td className="py-2 pr-3"><StatusIndicator status={d.status} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500 tabular-nums">
+                {selectedBulkDocIds.length} dokumen dipilih
+              </span>
+              <Button type="button" variant="outline" loading={bulkBusy} onClick={handleBulkCorrectPreview}>
+                <Eye className="w-3.5 h-3.5" /> Simulasikan Dry-Run
+              </Button>
+            </div>
+
+            {bulkPreview && (
+              <form onSubmit={handleBulkCorrectCommit} className="rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50/40 dark:bg-sky-950/20 p-4 space-y-3 text-xs">
+                <p className="font-bold text-slate-900 dark:text-white tabular-nums">
+                  Hasil Simulasi: <span className="text-emerald-600">{bulkPreview.eligibleCount} layak diubah</span> ·{' '}
+                  <span className="text-amber-600">{bulkPreview.skippedCount} dilewati (immutable)</span>
+                </p>
+                {bulkPreview.skipped.length > 0 && (
+                  <ul className="list-disc list-inside text-[11px] text-amber-700 dark:text-amber-300 space-y-0.5">
+                    {bulkPreview.skipped.slice(0, 5).map((s) => (
+                      <li key={s.id}>{s.title} — {s.reason}</li>
+                    ))}
+                  </ul>
+                )}
+                {bulkPreview.eligibleCount > 0 && (
+                  <>
+                    <Input
+                      label="Alasan Koreksi Massal (Wajib dicatat di audit log) *"
+                      required
+                      value={bulkReason}
+                      onChange={(e) => setBulkReason(e.target.value)}
+                      placeholder="Mis. Penyesuaian nomenklatur Korwil Jawa Barat 2026"
+                    />
+                    <Button type="submit" loading={bulkBusy}>
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Terapkan Koreksi ke {bulkPreview.eligibleCount} Dokumen
+                    </Button>
+                  </>
+                )}
+              </form>
+            )}
+          </Card>
+        </div>
+      )}
+
       {/* TAB 5: ARSIP & PENCARIAN */}
       {activeTab === 'arsip' && (
         <div className="space-y-4">
@@ -1680,11 +2477,126 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
               ))}
             </Select>
             {user?.role !== 'alumni' && (
-              <Button size="sm" variant="outline" onClick={() => setExtRegOpen(true)}>
-                <FilePlus2 className="w-3.5 h-3.5" /> Registrasi Dokumen Eksternal
+              <Button size="sm" variant="outline" onClick={() => setExtRegOpen((v) => !v)}>
+                <FilePlus2 className="w-3.5 h-3.5" /> {extRegOpen ? 'Tutup Form Eksternal' : 'Registrasi Dokumen Eksternal'}
               </Button>
             )}
           </Card>
+
+          {extRegOpen && (
+            <Card className="p-5 space-y-4 border-sky-200 dark:border-sky-800/70">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    Registrasi Dokumen / Sertifikat Eksternal ke /verify
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Catat dokumen terbitan luar (SK, MoU, Sertifikat, Undangan) agar terindeks verifikasi SHA-256 dan nomor unik DPBI.
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setExtRegOpen(false)}>
+                  Tutup
+                </Button>
+              </div>
+              <form onSubmit={handleRegisterExternalDoc} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Nomor Dokumen Eksternal *"
+                    required
+                    value={extRegForm.documentNumber}
+                    onChange={(e) => setExtRegForm({ ...extRegForm, documentNumber: e.target.value })}
+                    placeholder="Mis. 042/KEMENBUD/XI/2026"
+                  />
+                  <Select
+                    label="Jenis Dokumen"
+                    value={extRegForm.documentKind}
+                    onChange={(e) => setExtRegForm({ ...extRegForm, documentKind: e.target.value as OfficialDocumentKind })}
+                  >
+                    {OFFICIAL_DOCUMENT_TYPES.map((t) => (
+                      <option key={t.kind} value={t.kind}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <Input
+                  label="Judul Dokumen Eksternal *"
+                  required
+                  value={extRegForm.title}
+                  onChange={(e) => setExtRegForm({ ...extRegForm, title: e.target.value })}
+                  placeholder="Mis. Nota Kesepahaman Mitra Budaya 2026"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    label="Instansi / Penerbit"
+                    value={extRegForm.issuerName}
+                    onChange={(e) => setExtRegForm({ ...extRegForm, issuerName: e.target.value })}
+                    placeholder={user?.fullName || 'Nama instansi'}
+                  />
+                  <Input
+                    label="Tanggal Terbit"
+                    type="date"
+                    value={extRegForm.issuedDate}
+                    onChange={(e) => setExtRegForm({ ...extRegForm, issuedDate: e.target.value })}
+                  />
+                  <Select
+                    label="Klasifikasi"
+                    value={extRegForm.classification}
+                    onChange={(e) =>
+                      setExtRegForm({
+                        ...extRegForm,
+                        classification: e.target.value as 'publik' | 'internal' | 'terbatas' | 'rahasia',
+                      })
+                    }
+                  >
+                    <option value="publik">Publik</option>
+                    <option value="internal">Internal</option>
+                    <option value="terbatas">Terbatas</option>
+                    <option value="rahasia">Rahasia</option>
+                  </Select>
+                </div>
+                <Input
+                  label="Nama Penerima / Tujuan (Opsional)"
+                  value={extRegForm.recipientName}
+                  onChange={(e) => setExtRegForm({ ...extRegForm, recipientName: e.target.value })}
+                />
+                <Textarea
+                  label="Keterangan Dokumen Eksternal"
+                  rows={2}
+                  value={extRegForm.description}
+                  onChange={(e) => setExtRegForm({ ...extRegForm, description: e.target.value })}
+                />
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-1.5">
+                  <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
+                    <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                    {extRegFile ? `Berkas: ${extRegFile.name}` : 'Unggah Berkas Eksternal (Opsional · PDF, Office, Gambar, ZIP)'}
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.zip"
+                      onChange={(e) => setExtRegFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={extRegForm.publicPreviewAllowed}
+                    onChange={(e) => setExtRegForm({ ...extRegForm, publicPreviewAllowed: e.target.checked })}
+                  />
+                  <span>Izinkan verifikasi publik di portal /verify</span>
+                </label>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={() => setExtRegOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" loading={extRegSaving}>
+                    Daftarkan Dokumen Eksternal
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
 
           <Card className="p-5">
             {filteredArchiveDocs.length === 0 ? (
@@ -1971,6 +2883,32 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                       </label>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      <Select
+                        label="Sumber Motif Watermark"
+                        value={letterhead.watermarkSource || 'pattern'}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkSource: e.target.value === 'logo' ? 'logo' : 'pattern',
+                          })
+                        }
+                      >
+                        <option value="pattern">Teks / Motif Tipografi</option>
+                        <option value="logo">Logo DPBI Resmi</option>
+                      </Select>
+                      <Input
+                        label="Sudut Rotasi (°)"
+                        type="number"
+                        min={-85}
+                        max={85}
+                        value={letterhead.watermarkRotation ?? -32}
+                        onChange={(e) =>
+                          setLetterhead({
+                            ...letterhead,
+                            watermarkRotation: Math.max(-85, Math.min(85, Number(e.target.value) || 0)),
+                          })
+                        }
+                      />
                       <Input
                         label="Teks Watermark"
                         value={letterhead.watermarkText}
@@ -2004,7 +2942,7 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                         <option value="tile">Pola Ubin Berulang</option>
                       </Select>
                       <Input
-                        label="Ukuran Teks WM"
+                        label="Ukuran Teks / Logo WM"
                         type="number"
                         min={20}
                         max={64}
@@ -2088,14 +3026,26 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                         className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
                         style={{ opacity: Math.min(0.35, Math.max(0.05, (letterhead.watermarkOpacity ?? 15) / 100)) }}
                       >
-                        <div
-                          className={`${
-                            letterhead.watermarkPosition === 'center' ? '' : '-rotate-24'
-                          } font-display font-extrabold tracking-widest text-slate-500 uppercase text-center`}
-                          style={{ fontSize: `${Math.min(28, Math.max(14, (letterhead.watermarkSize ?? 36) * 0.55))}px` }}
-                        >
-                          {letterhead.watermarkText || 'RESMI SATU DPBI'}
-                        </div>
+                        {letterhead.watermarkSource === 'logo' ? (
+                          <img
+                            src="/assets/aistudio/logotp_bf31c116.png"
+                            alt=""
+                            className="w-28 h-28 object-contain"
+                            style={{
+                              transform: `rotate(${letterhead.watermarkPosition === 'center' ? 0 : letterhead.watermarkRotation ?? -32}deg)`,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="font-display font-extrabold tracking-widest text-slate-500 uppercase text-center"
+                            style={{
+                              fontSize: `${Math.min(28, Math.max(14, (letterhead.watermarkSize ?? 36) * 0.55))}px`,
+                              transform: `rotate(${letterhead.watermarkPosition === 'center' ? 0 : letterhead.watermarkRotation ?? -32}deg)`,
+                            }}
+                          >
+                            {letterhead.watermarkText || 'RESMI SATU DPBI'}
+                          </div>
+                        )}
                       </div>
                     )}
                     {letterhead.borderStyle === 'custom_image' && letterhead.headerImageFileId ? (
@@ -2229,6 +3179,95 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
               </Card>
             ))}
           </div>
+
+          {newTplOpen && (
+            <Card className="p-5 space-y-4 border-sky-200 dark:border-sky-800/70">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                  Tambah atau Tingkatkan Versi Templat Resmi
+                </h3>
+                <Button size="sm" variant="outline" onClick={() => setNewTplOpen(false)}>
+                  Tutup
+                </Button>
+              </div>
+              <form onSubmit={handleCreateTemplateVersion} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Kode Templat *"
+                    required
+                    value={tplForm.code}
+                    onChange={(e) => setTplForm({ ...tplForm, code: e.target.value.toUpperCase() })}
+                    placeholder="Mis. SK_NASIONAL"
+                  />
+                  <Input
+                    label="Nama Templat *"
+                    required
+                    value={tplForm.name}
+                    onChange={(e) => setTplForm({ ...tplForm, name: e.target.value })}
+                  />
+                  <Select
+                    label="Jenis Dokumen"
+                    value={tplForm.documentKind}
+                    onChange={(e) => setTplForm({ ...tplForm, documentKind: e.target.value as OfficialDocumentKind })}
+                  >
+                    {OFFICIAL_DOCUMENT_TYPES.map((t) => (
+                      <option key={t.kind} value={t.kind}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    label="Orientasi Kertas"
+                    value={tplForm.orientation}
+                    onChange={(e) => setTplForm({ ...tplForm, orientation: e.target.value as 'portrait' | 'landscape' })}
+                  >
+                    <option value="portrait">Portrait (A4)</option>
+                    <option value="landscape">Landscape (A4)</option>
+                  </Select>
+                </div>
+                <Input
+                  label="Aturan Format Penomoran"
+                  value={tplForm.numberingRule}
+                  onChange={(e) => setTplForm({ ...tplForm, numberingRule: e.target.value })}
+                />
+                <Textarea
+                  label="Isi Templat (Placeholder: {{nama_penerima}}, {{nama_kegiatan}}, {{unit_wilayah}})"
+                  rows={4}
+                  required
+                  value={tplForm.bodyTemplate}
+                  onChange={(e) => setTplForm({ ...tplForm, bodyTemplate: e.target.value })}
+                />
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={() => setNewTplOpen(false)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" loading={savingTpl}>
+                    <FileBadge className="w-3.5 h-3.5" /> Simpan Versi Templat
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {previewTemplate && (
+            <Card className="p-5 space-y-3 border-sky-200 dark:border-sky-800/70">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Pratinjau Templat — {previewTemplate.name}
+                </h3>
+                <Button size="sm" variant="outline" onClick={() => setPreviewTemplate(null)}>
+                  Tutup Pratinjau
+                </Button>
+              </div>
+              <div className="h-[68vh] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
+                <iframe
+                  title={`Pratinjau ${previewTemplate.code}`}
+                  src={apiUrl(`/api/doc-center/templates/${previewTemplate.id}/preview`)}
+                  className="w-full h-full border-0"
+                />
+              </div>
+            </Card>
+          )}
         </div>
       )}
 
@@ -2324,6 +3363,37 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
             </div>
           </Card>
 
+          {seqAdjust && (
+            <Card className="p-5 space-y-3 border-sky-200 dark:border-sky-800/70">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Sesuaikan Counter Penomoran — {seqAdjust.categoryKey}
+                </h3>
+                <Button size="sm" variant="outline" onClick={() => setSeqAdjust(null)}>
+                  Tutup
+                </Button>
+              </div>
+              <form onSubmit={handleSaveSequenceAdjustment} className="space-y-3 text-xs">
+                <p className="text-slate-600 dark:text-slate-300">
+                  Demi mencegah bentrokan nomor resmi, counter hanya dapat dinaikkan (tidak dapat diturunkan di bawah angka saat ini).
+                </p>
+                <Input
+                  label={`Urutan Terakhir Periode ${seqAdjust.periodKey}`}
+                  type="number"
+                  min={seqAdjust.lastSeq}
+                  value={seqAdjust.lastSeq}
+                  onChange={(e) => setSeqAdjust({ ...seqAdjust, lastSeq: Number(e.target.value) || 0 })}
+                />
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setSeqAdjust(null)}>
+                    Batal
+                  </Button>
+                  <Button type="submit">Simpan Urutan</Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
           <Card className="p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -2371,6 +3441,51 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
                 <Button type="submit" loading={savingCertType}>
                   <Plus className="w-3.5 h-3.5" /> Tambah Kode Sertifikat
                 </Button>
+              </form>
+            )}
+
+            {editingCertType && (
+              <form
+                onSubmit={handleSaveEditedCertType}
+                className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-4 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    Edit Kode Jenis Sertifikat — {editingCertType.code}
+                  </p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditingCertType(null)}>
+                    Tutup
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Nama Jenis Sertifikat *"
+                    required
+                    value={editingCertType.label}
+                    onChange={(e) => setEditingCertType({ ...editingCertType, label: e.target.value })}
+                  />
+                  <Input
+                    label="Keterangan"
+                    value={editingCertType.description}
+                    onChange={(e) => setEditingCertType({ ...editingCertType, description: e.target.value })}
+                  />
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={editingCertType.isActive}
+                    onChange={(e) => setEditingCertType({ ...editingCertType, isActive: e.target.checked })}
+                  />
+                  <span>Aktif pada pilihan pembuatan dokumen &amp; sertifikat massal</span>
+                </label>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditingCertType(null)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" loading={busyCertCode === editingCertType.code}>
+                    Simpan Perubahan
+                  </Button>
+                </div>
               </form>
             )}
 
@@ -2479,485 +3594,6 @@ export function OfficialDocCenterPage({ initialTab = 'ringkasan' }: { initialTab
         </Card>
       )}
 
-      {/* Document Detail & Versioning Modal */}
-      <Modal
-        open={Boolean(detailModalDocId && docDetail)}
-        onClose={() => {
-          setDetailModalDocId(null);
-          setDocDetail(null);
-        }}
-        title={docDetail ? `${docDetail.document.title}` : 'Rincian Dokumen'}
-        subtitle={
-          docDetail
-            ? `${docDetail.document.documentNumber || 'Belum bernomor'} · ${docDetail.document.verificationId}`
-            : undefined
-        }
-        maxWidth="max-w-4xl"
-      >
-        {docDetail && (
-          <div className="space-y-4 text-xs max-h-[75vh] overflow-y-auto pr-1">
-            <ProcessTracker
-              steps={['Draft', 'Diajukan', 'Diperiksa', 'Disetujui', 'Diterbitkan']}
-              currentIndex={
-                docDetail.document.status === 'diterbitkan'
-                  ? 4
-                  : docDetail.document.status === 'menunggu_persetujuan_super_admin'
-                  ? 2
-                  : docDetail.document.status === 'siap_diajukan'
-                  ? 1
-                  : docDetail.document.status === 'dicabut'
-                  ? 4
-                  : docDetail.document.status === 'ditolak'
-                  ? 2
-                  : docDetail.document.status === 'perlu_perbaikan'
-                  ? 2
-                  : 0
-              }
-              branchLabel={
-                docDetail.document.status === 'perlu_perbaikan'
-                  ? 'Perlu Perbaikan'
-                  : docDetail.document.status === 'ditolak'
-                  ? 'Pengajuan Ditolak'
-                  : docDetail.document.status === 'dicabut'
-                  ? 'Dokumen Dicabut'
-                  : null
-              }
-              branchTone={docDetail.document.status === 'perlu_perbaikan' ? 'warning' : 'danger'}
-            />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-              <div className="md:col-span-2 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusIndicator status={docDetail.document.status} />
-                  {docDetail.document.submissionNumber && (
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      No. Pengajuan: {docDetail.document.submissionNumber}
-                    </span>
-                  )}
-                  <span className="font-mono text-slate-500">
-                    Versi aktif: v{docDetail.document.currentVersion}
-                  </span>
-                </div>
-                {docDetail.document.finalPdfSha256 && (
-                  <p className="font-mono text-[11px] break-all text-slate-600 dark:text-slate-300">
-                    SHA-256 Final: {docDetail.document.finalPdfSha256}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={apiUrl(`/api/doc-center/documents/${docDetail.document.id}/pdf?download=1`)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Unduh PDF
-                  </a>
-                  {docDetail.document.documentKind === 'berita_acara' && (
-                    <a
-                      href={apiUrl(`/api/doc-center/documents/${docDetail.document.id}/docx`)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0284C7] font-semibold"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Word (.docx)
-                    </a>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(docDetail.document.verificationUrl);
-                      notify('Tautan verifikasi disalin.', 'success');
-                    }}
-                  >
-                    <Copy className="w-3.5 h-3.5" /> Salin Link Verify
-                  </Button>
-                  {docDetail.canEdit &&
-                    ['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(docDetail.document.status) && (
-                      <Button size="sm" onClick={() => handleSubmitDocFromArchive(docDetail.document.id)}>
-                        <Send className="w-3.5 h-3.5" /> Ajukan untuk Persetujuan
-                      </Button>
-                    )}
-                </div>
-
-                {docDetail.canEdit &&
-                  ['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(docDetail.document.status) && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                      <p className="font-bold text-slate-900 dark:text-white">Unggah Revisi Berkas Baru (.pdf / .docx)</p>
-                      <Input
-                        label="Catatan Perubahan Versi"
-                        value={newVersionNote}
-                        onChange={(e) => setNewVersionNote(e.target.value)}
-                        placeholder="Mis. Perbaikan lampiran halaman 2"
-                      />
-                      <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
-                        <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-                        {uploadingVersion ? 'Mengunggah...' : 'Pilih PDF / DOCX Versi Baru'}
-                        <input
-                          type="file"
-                          accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
-                          onChange={handleUploadNewVersion}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  )}
-              </div>
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col items-center gap-2 bg-slate-50 dark:bg-slate-900/50">
-                <img
-                  src={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.svg`)}
-                  alt={`QR ${docDetail.document.verificationId}`}
-                  className="w-28 h-28 bg-white p-1.5 rounded-lg border border-slate-200"
-                />
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <a
-                    href={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.png?download=1`)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
-                  >
-                    <Download className="w-3 h-3 text-[#0284C7]" /> QR PNG
-                  </a>
-                  <a
-                    href={apiUrl(`/api/public/verify/${encodeURIComponent(docDetail.document.verificationId)}/qr.svg?download=1`)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
-                  >
-                    <Download className="w-3 h-3 text-[#0284C7]" /> QR SVG
-                  </a>
-                </div>
-                {docDetail.verification && (
-                  <p className="text-[11px] text-slate-500 tabular-nums">
-                    Dicek publik: <strong>{docDetail.verification.checkCount}×</strong>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold text-slate-900 dark:text-white">
-                  Lampiran Pendukung &amp; Berkas Sumber ({docDetail.attachments?.length || 0})
-                </p>
-                {docDetail.canEdit &&
-                  !['diterbitkan', 'dicabut'].includes(docDetail.document.status) && (
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
-                      <Upload className="w-3 h-3 text-[#0284C7]" />
-                      {uploadingAttachment ? 'Mengunggah...' : 'Tambah Lampiran'}
-                      <input
-                        type="file"
-                        accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.xlsx,.csv"
-                        onChange={handleUploadAttachment}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-              </div>
-              {(!docDetail.attachments || docDetail.attachments.length === 0) ? (
-                <p className="text-slate-500">Belum ada lampiran pendukung pada pengajuan ini.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {docDetail.attachments.map((att) => (
-                    <div key={att.id} className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">
-                        {att.fileName} ({(att.sizeBytes / 1024).toFixed(1)} KB)
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <a
-                          href={apiUrl(`/api/doc-center/attachments/${encodeURIComponent(att.id)}/download`)}
-                          className="text-[#0284C7] font-semibold hover:underline"
-                        >
-                          Unduh
-                        </a>
-                        {docDetail.canEdit &&
-                          !['diterbitkan', 'dicabut'].includes(docDetail.document.status) && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAttachment(att.id)}
-                              className="text-rose-600 font-semibold hover:underline"
-                            >
-                              Hapus
-                            </button>
-                          )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <p className="font-bold text-slate-900 dark:text-white">Riwayat Versi Berkas ({docDetail.versions.length})</p>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {docDetail.versions.map((v) => (
-                  <div key={v.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-900 dark:text-white">
-                        v{v.versionNumber} · {v.fileName}{' '}
-                        {v.isSignedFinal ? '(Salinan Final Bertanda Tangan)' : ''}
-                      </p>
-                      <p className="text-slate-500">{v.changeNote || 'Unggahan berkas'}</p>
-                    </div>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {formatTanggalIndonesia(v.createdAt, true)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Template Sample PDF Preview Modal */}
-      <Modal
-        open={Boolean(previewTemplate)}
-        onClose={() => setPreviewTemplate(null)}
-        title={`Pratinjau Templat — ${previewTemplate?.name || ''}`}
-        maxWidth="max-w-4xl"
-      >
-        {previewTemplate && (
-          <div className="h-[70vh] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
-            <iframe
-              title={`Pratinjau ${previewTemplate.code}`}
-              src={apiUrl(`/api/doc-center/templates/${previewTemplate.id}/preview`)}
-              className="w-full h-full border-0"
-            />
-          </div>
-        )}
-      </Modal>
-
-      {/* Create Template Version Modal */}
-      <Modal
-        open={newTplOpen}
-        onClose={() => setNewTplOpen(false)}
-        title="Tambah atau Tingkatkan Versi Templat Resmi"
-      >
-        <form onSubmit={handleCreateTemplateVersion} className="space-y-3 text-xs">
-          <Input
-            label="Kode Templat *"
-            required
-            value={tplForm.code}
-            onChange={(e) => setTplForm({ ...tplForm, code: e.target.value.toUpperCase() })}
-            placeholder="Mis. SK_NASIONAL"
-          />
-          <Input
-            label="Nama Templat *"
-            required
-            value={tplForm.name}
-            onChange={(e) => setTplForm({ ...tplForm, name: e.target.value })}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Select
-              label="Jenis Dokumen"
-              value={tplForm.documentKind}
-              onChange={(e) => setTplForm({ ...tplForm, documentKind: e.target.value as OfficialDocumentKind })}
-            >
-              {OFFICIAL_DOCUMENT_TYPES.map((t) => (
-                <option key={t.kind} value={t.kind}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              label="Orientasi Kertas"
-              value={tplForm.orientation}
-              onChange={(e) => setTplForm({ ...tplForm, orientation: e.target.value as 'portrait' | 'landscape' })}
-            >
-              <option value="portrait">Portrait (A4)</option>
-              <option value="landscape">Landscape (A4)</option>
-            </Select>
-          </div>
-          <Input
-            label="Aturan Format Penomoran"
-            value={tplForm.numberingRule}
-            onChange={(e) => setTplForm({ ...tplForm, numberingRule: e.target.value })}
-          />
-          <Textarea
-            label="Isi Templat (Placeholder: {{nama_penerima}}, {{nama_kegiatan}}, {{unit_wilayah}})"
-            rows={4}
-            required
-            value={tplForm.bodyTemplate}
-            onChange={(e) => setTplForm({ ...tplForm, bodyTemplate: e.target.value })}
-          />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setNewTplOpen(false)}>
-              Batal
-            </Button>
-            <Button type="submit" loading={savingTpl}>
-              <FileBadge className="w-3.5 h-3.5" /> Simpan Versi Templat
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Adjust Sequence Modal */}
-      <Modal
-        open={Boolean(seqAdjust)}
-        onClose={() => setSeqAdjust(null)}
-        title={`Sesuaikan Counter Penomoran — ${seqAdjust?.categoryKey || ''}`}
-      >
-        {seqAdjust && (
-          <form onSubmit={handleSaveSequenceAdjustment} className="space-y-3 text-xs">
-            <p className="text-slate-600 dark:text-slate-300">
-              Demi mencegah bentrokan nomor resmi, counter hanya dapat dinaikkan (tidak dapat diturunkan di bawah angka
-              saat ini).
-            </p>
-            <Input
-              label={`Urutan Terakhir Periode ${seqAdjust.periodKey}`}
-              type="number"
-              min={seqAdjust.lastSeq}
-              value={seqAdjust.lastSeq}
-              onChange={(e) => setSeqAdjust({ ...seqAdjust, lastSeq: Number(e.target.value) || 0 })}
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setSeqAdjust(null)}>
-                Batal
-              </Button>
-              <Button type="submit">Simpan Urutan</Button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Edit Certificate Type Modal */}
-      <Modal
-        open={Boolean(editingCertType)}
-        onClose={() => setEditingCertType(null)}
-        title={`Edit Kode Jenis Sertifikat — ${editingCertType?.code || ''}`}
-      >
-        {editingCertType && (
-          <form onSubmit={handleSaveEditedCertType} className="space-y-3 text-xs">
-            <Input
-              label="Nama Jenis Sertifikat *"
-              required
-              value={editingCertType.label}
-              onChange={(e) => setEditingCertType({ ...editingCertType, label: e.target.value })}
-            />
-            <Input
-              label="Keterangan"
-              value={editingCertType.description}
-              onChange={(e) => setEditingCertType({ ...editingCertType, description: e.target.value })}
-            />
-            <label className="flex items-center gap-2 cursor-pointer font-medium">
-              <input
-                type="checkbox"
-                checked={editingCertType.isActive}
-                onChange={(e) => setEditingCertType({ ...editingCertType, isActive: e.target.checked })}
-              />
-              <span>Aktif pada pilihan pembuatan dokumen &amp; sertifikat massal</span>
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setEditingCertType(null)}>
-                Batal
-              </Button>
-              <Button type="submit" loading={busyCertCode === editingCertType.code}>
-                Simpan Perubahan
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Register External Document Modal */}
-      <Modal
-        open={extRegOpen}
-        onClose={() => setExtRegOpen(false)}
-        title="Registrasi Dokumen / Sertifikat Eksternal ke /verify"
-        subtitle="Catat dokumen terbitan luar (SK, MoU, Sertifikat, Undangan) agar terindeks verifikasi SHA-256 dan nomor unik DPBI."
-        maxWidth="max-w-2xl"
-      >
-        <form onSubmit={handleRegisterExternalDoc} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Nomor Dokumen Eksternal *"
-              required
-              value={extRegForm.documentNumber}
-              onChange={(e) => setExtRegForm({ ...extRegForm, documentNumber: e.target.value })}
-              placeholder="Mis. 042/KEMENBUD/XI/2026"
-            />
-            <Select
-              label="Jenis Dokumen"
-              value={extRegForm.documentKind}
-              onChange={(e) => setExtRegForm({ ...extRegForm, documentKind: e.target.value as OfficialDocumentKind })}
-            >
-              {OFFICIAL_DOCUMENT_TYPES.map((t) => (
-                <option key={t.kind} value={t.kind}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <Input
-            label="Judul Dokumen Eksternal *"
-            required
-            value={extRegForm.title}
-            onChange={(e) => setExtRegForm({ ...extRegForm, title: e.target.value })}
-            placeholder="Mis. Nota Kesepahaman Mitra Budaya 2026"
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Input
-              label="Instansi / Penerbit"
-              value={extRegForm.issuerName}
-              onChange={(e) => setExtRegForm({ ...extRegForm, issuerName: e.target.value })}
-              placeholder={user?.fullName || 'Nama instansi'}
-            />
-            <Input
-              label="Tanggal Terbit"
-              type="date"
-              value={extRegForm.issuedDate}
-              onChange={(e) => setExtRegForm({ ...extRegForm, issuedDate: e.target.value })}
-            />
-            <Select
-              label="Klasifikasi"
-              value={extRegForm.classification}
-              onChange={(e) =>
-                setExtRegForm({
-                  ...extRegForm,
-                  classification: e.target.value as 'publik' | 'internal' | 'terbatas' | 'rahasia',
-                })
-              }
-            >
-              <option value="publik">Publik</option>
-              <option value="internal">Internal</option>
-              <option value="terbatas">Terbatas</option>
-              <option value="rahasia">Rahasia</option>
-            </Select>
-          </div>
-          <Input
-            label="Nama Penerima / Tujuan (Opsional)"
-            value={extRegForm.recipientName}
-            onChange={(e) => setExtRegForm({ ...extRegForm, recipientName: e.target.value })}
-          />
-          <Textarea
-            label="Keterangan Dokumen Eksternal"
-            rows={2}
-            value={extRegForm.description}
-            onChange={(e) => setExtRegForm({ ...extRegForm, description: e.target.value })}
-          />
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-1.5">
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold hover:border-[#0284C7]">
-              <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-              {extRegFile ? `Berkas: ${extRegFile.name}` : 'Unggah Berkas Eksternal (Opsional · PDF, Office, Gambar, ZIP)'}
-              <input
-                type="file"
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.zip"
-                onChange={(e) => setExtRegFile(e.target.files?.[0] || null)}
-                className="hidden"
-              />
-            </label>
-          </div>
-          <label className="flex items-center gap-2 cursor-pointer font-medium">
-            <input
-              type="checkbox"
-              checked={extRegForm.publicPreviewAllowed}
-              onChange={(e) => setExtRegForm({ ...extRegForm, publicPreviewAllowed: e.target.checked })}
-            />
-            <span>Izinkan verifikasi publik di portal /verify</span>
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setExtRegOpen(false)}>
-              Batal
-            </Button>
-            <Button type="submit" loading={extRegSaving}>
-              Daftarkan Dokumen Eksternal
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </PageContainer>
   );
 }

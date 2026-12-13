@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   Award,
+  BarChart3,
   Bell,
   Building2,
   Calendar,
@@ -13,6 +14,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  Download,
   FileCheck2,
   FileSpreadsheet,
   FolderOpen,
@@ -44,12 +46,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiGet, apiPost, apiUrl } from '../lib/api';
+import { flushLklSyncQueue, loadLklSyncQueue, usePwaInstall } from '../lib/pwa';
 import type { ModuleCode, NotificationRecord, PermissionAction } from '../lib/types';
 import { getRouteTitle, resolveBaseNavPath } from '../lib/routes';
 import { resolveMobileBottomTabs, type MobileTabIcon } from '../lib/navigation';
 import { CommandPalette } from './CommandPalette';
 import { ContextualHelpDrawer, RoleTourModal } from './HelpTourDrawer';
 import { OfflineBanner } from './ui';
+import { OfflineSyncStatusStrip } from './ui/PageScaffold';
 import { formatTanggalIndonesia } from '../lib/rbac';
 
 const MOBILE_TAB_ICONS: Record<MobileTabIcon, React.ComponentType<{ className?: string }>> = {
@@ -90,6 +94,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Beranda Saya', path: '/beranda', module: 'dashboard', icon: Home },
       { label: 'Dashboard', path: '/dashboard', module: 'dashboard', icon: LayoutDashboard },
+      { label: 'Analitik Dampak', path: '/analitik', module: 'dashboard', icon: BarChart3 },
       { label: 'Aktivitas Saya', path: '/aktivitas-saya', module: 'dashboard', icon: Activity },
       { label: 'Tugas Saya', path: '/tugas-saya', module: 'tugas', icon: CheckSquare },
     ],
@@ -183,6 +188,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setHelpDrawerOpen,
   } = useAuth();
 
+  const { canInstall, online: pwaOnline, promptInstall } = usePwaInstall();
+  const [lklQueueCount, setLklQueueCount] = useState(0);
+  const [syncingLkl, setSyncingLkl] = useState(false);
+
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -193,6 +202,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setLklQueueCount(0);
+      return;
+    }
+    setLklQueueCount(loadLklSyncQueue(user.id).length);
+  }, [user?.id, currentPath, offline, pwaOnline]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -560,6 +577,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {offline && <OfflineBanner onRetry={refreshUser} />}
+        {(offline || !pwaOnline || lklQueueCount > 0) && (
+          <div className="px-4 lg:px-6 pt-2 no-print">
+            <OfflineSyncStatusStrip
+              offline={offline || !pwaOnline}
+              queueCount={lklQueueCount}
+              syncing={syncingLkl}
+              onSyncNow={async () => {
+                if (!user?.id) return;
+                setSyncingLkl(true);
+                try {
+                  const res = await flushLklSyncQueue(user.id);
+                  setLklQueueCount(res.remainingQueue.length);
+                } finally {
+                  setSyncingLkl(false);
+                }
+              }}
+            />
+          </div>
+        )}
 
         {isDemoMode && (
           <div className="hidden sm:flex bg-amber-50/90 dark:bg-amber-950/70 border-b border-amber-200 dark:border-amber-800 px-4 py-1 text-[11px] text-amber-900 dark:text-amber-200 items-center justify-between gap-2 no-print">
@@ -628,6 +664,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Ctrl+K
               </kbd>
             </button>
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => promptInstall()}
+                aria-label="Pasang aplikasi SATU DPBI"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7] transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Pasang Aplikasi</span>
+              </button>
+            )}
 
             <button
               type="button"

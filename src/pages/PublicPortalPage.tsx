@@ -952,6 +952,31 @@ export function PublicPortalPage({
                 );
               })}
             </div>
+
+            <div className="glass-surface rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs">
+                <span className="font-bold text-slate-900 dark:text-white">Kanal Publik &amp; Kolaborasi DPBI:</span>{' '}
+                <span className="text-slate-500 dark:text-slate-400">Informasi terbuka &amp; partisipasi mitra</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                {[
+                  { label: 'Berita & Artikel', path: '/berita' },
+                  { label: 'Galeri Nusantara', path: '/galeri' },
+                  { label: 'Formulir Kegiatan', path: '/formulir' },
+                  { label: 'Portal Kemitraan', path: '/mitra' },
+                  { label: 'Portofolio Duta', path: '/portofolio' },
+                ].map((link) => (
+                  <button
+                    key={link.path}
+                    type="button"
+                    onClick={() => navigate(link.path)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7] hover:text-[#0284C7] transition-colors cursor-pointer"
+                  >
+                    {link.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </section>
 
           {/* Compact Access Guide & Interactive Map Preview */}

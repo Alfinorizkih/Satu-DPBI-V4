@@ -4,7 +4,7 @@ Basis data **SATU DPBI** dirancang dalam dua representasi yang sinkron:
 1. **SQLite (`node:sqlite` WAL + Foreign Keys)**: Digunakan langsung oleh `server/db.ts` untuk pengembangan lokal, staging, maupun server Node.js mandiri (`data/satu_dpbi_demo.db` atau `data/satu_dpbi_prod.db`).
 2. **MySQL / MariaDB InnoDB (`database/schema_mysql.sql`)**: Skema relasional `utf8mb4_unicode_ci` siap impor ke phpMyAdmin / cPanel / VPS untuk lingkungan produksi berbasis MySQL.
 
-Total terdapat **38 tabel** yang terbagi ke dalam 7 domain utama:
+Total terdapat **103 tabel** SQLite (terkelola dalam 26 versi `schema_migrations`) beserta skema relasional MySQL/MariaDB padanan untuk modul utama:
 
 ---
 
@@ -89,5 +89,9 @@ Total terdapat **38 tabel** yang terbagi ke dalam 7 domain utama:
 | `system_settings` | Pasangan kunci-nilai konfigurasi organisasi (kebijakan sesi, nama organisasi, mode pemeliharaan `maintenance_mode` & `maintenance_eta`). | `key_name` (PK), `value_text` |
 | `system_errors` | Catatan kesalahan internal HTTP 500 beserta kode referensi untuk investigasi administrator. | `id` (PK), `reference_id` (UNIQUE), `route`, `created_at` |
 
-> **Catatan Migrasi 18 (`v4.2.0`)**: Menambahkan kolom pelacakan penjadwalan persisten pada `email_campaigns` & `email_queue` (`scheduler_timezone`, `locked_at`, `attempts`, `max_attempts`, `next_retry_at`, `last_error`, `cancelled_at`) serta 4 indeks komposit untuk kueri tugas, kampanye, antrean email, dan notifikasi.
+> **Catatan Migrasi 18–26 (`v4.2.0` → `v4.7.0`)**:
+> - **Migrasi 18 (`v4.2.0`)**: Kolom pelacakan penjadwalan persisten pada `email_campaigns` & `email_queue` serta 4 indeks komposit.
+> - **Migrasi 19–22 (`v4.3.0` → `v4.6.0`)**: `ticket_messages`, `support_ticket_routing`, `support_ticket_routing_history`, `support_ticket_typing`, `emergency_contacts`, `two_person_approvals`, `official_documents`, `document_templates`, `document_verifications`, `document_batches`, `document_batch_items`, `document_audit_logs`, `document_certificate_types`, `document_number_sequences`, `notification_preferences`, `inactive_reminder_logs`, `inactive_reminder_exclusions`, `role_document_requirements`, `personnel_documents`, `letterhead_configs`, dan `cms_content_history`.
+> - **Migrasi 23–26 (`v4.7.0`)**: `temporary_permissions` (delegasi/izin sementara Super Admin), `war_room_briefs` (koordinasi wilayah 38 provinsi), `dynamic_forms` & `dynamic_form_submissions`, `partner_proposals` (kemitraan berbasis `access_token_hash`), `duta_portfolios` (karya opt-in bermoderasi), `blog_posts`, `curated_gallery`, `faq_candidates` (promosi tiket bebas PII), `analytics_snapshots` (segel integritas SHA-256), serta `excel_import_logs`.
+
 

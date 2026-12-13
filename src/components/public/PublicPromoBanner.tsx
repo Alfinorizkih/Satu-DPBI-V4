@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import {
   filterActivePublicBanners,
   resolveBannerHref,
@@ -213,52 +213,35 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
             })}
           </div>
         )}
-
-        {count > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={goPrev}
-              aria-label="Banner sebelumnya"
-              className="absolute left-2 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-slate-950/65 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={goNext}
-              aria-label="Banner berikutnya"
-              className="absolute right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-slate-950/65 hover:bg-slate-950/85 text-white flex items-center justify-center border border-white/20 transition-opacity opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-
-            <div
-              role="tablist"
-              aria-label="Pilih slide banner"
-              className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 inline-flex items-center px-1.5 rounded-full bg-slate-950/55 backdrop-blur-xs border border-white/15"
-            >
-              {activeBanners.map((b, idx) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={idx === safeIndex}
-                  aria-label={`Slide ${idx + 1} dari ${count}: ${b.internalTitle}`}
-                  onClick={() => setActiveIndex(idx)}
-                  className="min-h-[44px] min-w-[44px] px-2 inline-flex items-center justify-center cursor-pointer"
-                >
-                  <span
-                    className={`block h-2 rounded-full transition-all ${
-                      idx === safeIndex ? 'w-5 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </div>
+
+      {count > 1 && (
+        <div
+          role="tablist"
+          aria-label="Pilih slide banner"
+          className="flex items-center justify-center gap-1 pt-2.5"
+        >
+          {activeBanners.map((b, idx) => (
+            <button
+              key={b.id}
+              type="button"
+              role="tab"
+              aria-selected={idx === safeIndex}
+              aria-label={`Banner ${idx + 1} dari ${count}: ${b.internalTitle}`}
+              onClick={() => setActiveIndex(idx)}
+              className="min-h-[32px] px-1.5 inline-flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`block h-1.5 rounded-full transition-all duration-300 ${
+                  idx === safeIndex
+                    ? 'w-5 bg-[#0284C7] dark:bg-sky-400'
+                    : 'w-1.5 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
+                }`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

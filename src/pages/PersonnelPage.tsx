@@ -9,6 +9,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
   FileText,
   Link2,
   Lock,
@@ -22,7 +23,7 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiPut, apiUrl } from '../lib/api';
 import { parseCsvObjects } from '../lib/csvParser';
 import { csvSafeCell } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +36,7 @@ import {
   FormErrorSummary,
   GlassCard,
   LoadingSkeleton,
-  Modal,
+  PageShellHeader,
   Pagination,
   StatusIndicator,
 } from '../components/ui';
@@ -135,12 +136,14 @@ export function PersonnelPage({
   initialMode = 'list',
   initialId,
 }: {
-  initialMode?: 'list' | 'create' | 'detail' | 'edit' | 'history';
+  initialMode?: 'list' | 'create' | 'detail' | 'edit' | 'history' | 'import';
   initialId?: string;
 }) {
   const { user, can, notify, navigate } = useAuth();
   const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '');
-  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor' | 'syarat_dokumen'>('direktori');
+  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor' | 'syarat_dokumen'>(
+    initialMode === 'import' ? 'impor' : 'direktori'
+  );
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [requests, setRequests] = useState<AccountRequest[]>([]);
   const [corrections, setCorrections] = useState<DataCorrectionRequest[]>([]);
@@ -329,16 +332,62 @@ export function PersonnelPage({
   });
   const [latestInviteLink, setLatestInviteLink] = useState<{ link?: string; token?: string; email: string } | null>(null);
 
+  // v4.7 Excel (.xlsx/.csv) Unified Import Wizard state
+  const [xlsxUploading, setXlsxUploading] = useState(false);
+  const [xlsxCommitting, setXlsxCommitting] = useState(false);
+  const [xlsxPreview, setXlsxPreview] = useState<{
+    fileName: string;
+    totalRows: number;
+    validCount: number;
+    duplicateCount: number;
+    errorCount: number;
+    rows: Array<{
+      rowIndex: number;
+      rowId: string;
+      status: 'valid' | 'duplicate' | 'error';
+      errors: string[];
+      normalized: {
+        fullName: string;
+        email: string;
+        provinceCode: string;
+        provinceName: string;
+        roleCode: string;
+        bidang: string;
+        phone: string;
+        schoolName: string;
+        regency: string;
+      };
+    }>;
+  } | null>(null);
+  const [xlsxSelectedIds, setXlsxSelectedIds] = useState<string[]>([]);
+  const [xlsxLogs, setXlsxLogs] = useState<
+    Array<{
+      id: string;
+      import_type: string;
+      file_name: string;
+      total_rows: number;
+      valid_rows: number;
+      duplicate_rows: number;
+      error_rows: number;
+      committed_rows: number;
+      status: string;
+      summary_note: string;
+      actor_name: string;
+      created_at: string;
+    }>
+  >([]);
+
   const load = async () => {
     setLoading(true);
     try {
-      const [pRes, rRes, invRes, batchRes, corrRes, reqDocRes] = await Promise.all([
+      const [pRes, rRes, invRes, batchRes, corrRes, reqDocRes, xlsxHistRes] = await Promise.all([
         apiGet<{ personnel: PersonnelRecord[] }>(`/api/personnel${includeArchived ? '?includeArchived=1' : ''}`),
         apiGet<{ requests: AccountRequest[] }>('/api/account-requests'),
         apiGet<{ invitations: (InvitationRecord & { roleLabel?: string; provinceName?: string })[] }>('/api/invitations').catch(() => ({ invitations: [] })),
         apiGet<{ batches: ImportBatchRecord[] }>('/api/personnel/import-batches').catch(() => ({ batches: [] })),
         apiGet<{ requests: DataCorrectionRequest[] }>('/api/data-correction-requests').catch(() => ({ requests: [] })),
         apiGet<{ requirements: RoleDocumentRequirement[] }>('/api/role-document-requirements').catch(() => ({ requirements: [] })),
+        apiGet<{ logs: typeof xlsxLogs }>('/api/v47/import/history').catch(() => ({ logs: [] })),
       ]);
       setPersonnel(pRes.personnel);
       setRequests(rRes.requests);
@@ -346,6 +395,7 @@ export function PersonnelPage({
       setImportBatches(batchRes.batches || []);
       setCorrections(corrRes.requests || []);
       setAllRoleRequirements(reqDocRes.requirements || []);
+      setXlsxLogs(xlsxHistRes.logs || []);
     } finally {
       setLoading(false);
     }
@@ -557,6 +607,10 @@ export function PersonnelPage({
 
   useEffect(() => {
     if (loading) return;
+    if (initialMode === 'import') {
+      setTab('impor');
+      return;
+    }
     if (initialMode === 'create' && can('personalia', 'create')) {
       openCreateForm(false);
       return;
@@ -1086,6 +1140,57 @@ export function PersonnelPage({
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mencoba ulang pengiriman undangan.', 'error');
+    }
+  };
+
+  const handleXlsxUpload = async (file: File) => {
+    setXlsxUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('importType', 'personnel');
+      const json = await apiPostFormData<any>('/api/v47/import/preview', fd);
+      setXlsxPreview(json);
+      setXlsxSelectedIds(
+        (json.rows || [])
+          .filter((r: { status: string }) => r.status === 'valid')
+          .map((r: { rowId: string }) => r.rowId)
+      );
+      notify(`Pratinjau ${json.totalRows} baris selesai (${json.validCount} valid).`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membaca berkas Excel/CSV.', 'error');
+    } finally {
+      setXlsxUploading(false);
+    }
+  };
+
+  const handleXlsxCommit = async () => {
+    if (!xlsxPreview) return;
+    const rowsToCommit = xlsxPreview.rows
+      .filter((r) => r.status === 'valid' && xlsxSelectedIds.includes(r.rowId))
+      .map((r) => r.normalized);
+    if (rowsToCommit.length === 0) {
+      notify('Pilih minimal 1 baris berstatus valid untuk disimpan.', 'error');
+      return;
+    }
+    setXlsxCommitting(true);
+    try {
+      const res = await apiPost<{ committedRows: number; batchId: string }>('/api/v47/import/commit', {
+        importType: 'personnel',
+        fileName: xlsxPreview.fileName,
+        totalRows: xlsxPreview.totalRows,
+        duplicateRows: xlsxPreview.duplicateCount,
+        errorRows: xlsxPreview.errorCount,
+        rows: rowsToCommit,
+      });
+      notify(`Impor atomik berhasil: ${res.committedRows} personel disimpan (Batch ${res.batchId}).`, 'success');
+      setXlsxPreview(null);
+      setXlsxSelectedIds([]);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengimpor data ke database.', 'error');
+    } finally {
+      setXlsxCommitting(false);
     }
   };
 
@@ -1860,6 +1965,348 @@ export function PersonnelPage({
     );
   }
 
+  if (selected) {
+    return (
+      <div className="max-w-5xl mx-auto space-y-5">
+        <PageShellHeader
+          backLabel="Kembali ke Direktori Personalia"
+          onBack={() => {
+            setSelected(null);
+            navigate('/personalia');
+          }}
+          breadcrumbs={[
+            { label: 'Personalia', onClick: () => { setSelected(null); navigate('/personalia'); } },
+            { label: selected.memberNumber || selected.referenceNumber },
+          ]}
+          title={selected.fullName}
+          description={`${selected.positionTitle} · ${selected.provinceName} · Kelengkapan ${selected.completenessScore}%`}
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrintConfig({
+                    template: 'arsip',
+                    documentNumber: selected.referenceNumber || selected.memberNumber,
+                    title: `Ringkasan Profil Personel — ${selected.fullName}`,
+                    subtitle: `${selected.positionTitle} · ${selected.batchName}`,
+                    issuedDate: new Date().toISOString().slice(0, 10),
+                    metadata: [
+                      { label: 'Nomor Anggota', value: selected.memberNumber || '—' },
+                      { label: 'Provinsi Domisili', value: selected.provinceName },
+                      { label: 'Provinsi Penugasan', value: selected.assignmentProvinceName || selected.provinceName },
+                      { label: 'Sekolah', value: selected.schoolName || '—' },
+                      { label: 'Status Verifikasi', value: selected.verificationStatus.replace(/_/g, ' ') },
+                      { label: 'Kelengkapan', value: `${selected.completenessScore}%` },
+                    ],
+                    sections: [
+                      {
+                        heading: 'Identitas & Bidang Tugas',
+                        body: `Jabatan: ${selected.positionTitle}\nBidang: ${selected.bidang || 'Umum'}\nAngkatan: ${selected.batchName}\nMinat Budaya: ${selected.culturalInterests || '—'}`,
+                      },
+                      {
+                        heading: 'Pendidikan & Pengalaman',
+                        body: `Sekolah: ${selected.schoolName || '—'} (${selected.educationLevel} Kelas ${selected.gradeClass})\nKabupaten/Kota: ${selected.regency || '—'}\nPengalaman Organisasi: ${selected.orgExperience || '—'}`,
+                      },
+                    ],
+                    signatoryName: user?.fullName || 'Sekretariat Nasional DPBI',
+                    signatoryRole: user?.roleLabel || 'Pengurus DPBI',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-xs font-semibold"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
+              </button>
+              {can('personalia', 'edit') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selected;
+                    setSelected(null);
+                    openEditForm(target, true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Ubah Data Profil
+                </button>
+              )}
+            </>
+          }
+        />
+
+        <GlassCard className="p-6 space-y-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-3.5">
+              {selected.avatarFileId ? (
+                <img
+                  src={apiUrl(`/api/files/${selected.avatarFileId}/preview`)}
+                  alt={`Foto profil ${selected.fullName}`}
+                  className="w-16 h-16 rounded-2xl object-cover border border-slate-200 dark:border-slate-700"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-[#0284C7]/10 text-[#0284C7] font-bold text-xl flex items-center justify-center">
+                  {selected.fullName.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div>
+                <p className="text-base font-bold text-slate-900 dark:text-white">{selected.fullName}</p>
+                <p className="text-slate-500">{selected.positionTitle} · {selected.provinceName}</p>
+                <div className="mt-1">
+                  <StatusIndicator status={selected.verificationStatus} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
+            {(
+              [
+                ['identitas', 'Identitas'],
+                ['pendidikan', 'Pendidikan'],
+                ['domisili', 'Domisili & Wali'],
+                ['penugasan', 'Jabatan & Masa Tugas'],
+                ['dokumen', 'Dokumen & Verifikasi'],
+                ['riwayat', 'Riwayat Kegiatan & Organisasi'],
+              ] as [DetailTab, string][]
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setDetailTab(k)}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                  detailTab === k ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          {detailTab === 'identitas' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <p><span className="text-slate-500">Nama Panggilan:</span> {selected.nickname || '—'}</p>
+                <p><span className="text-slate-500">Tempat, Tanggal Lahir:</span> {selected.birthPlace}, {selected.birthDate}</p>
+                <p><span className="text-slate-500">Jenis Kelamin:</span> {selected.gender || '—'}</p>
+                <p><span className="text-slate-500">Email Resmi:</span> {selected.email}</p>
+                <p><span className="text-slate-500">Nomor Telepon:</span> {selected.phone}</p>
+              </div>
+              <div className="space-y-2">
+                <p><span className="text-slate-500">Minat Budaya:</span> {selected.culturalInterests || '—'}</p>
+                <p><span className="text-slate-500">Minat Kegiatan:</span> {selected.activityInterests || '—'}</p>
+                <p><span className="text-slate-500">Keahlian:</span> {selected.skills || '—'}</p>
+              </div>
+            </div>
+          )}
+
+          {detailTab === 'pendidikan' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <p><span className="text-slate-500">Asal Sekolah:</span> {selected.schoolName || '—'}</p>
+                <p><span className="text-slate-500">Jenjang / Kelas:</span> {selected.educationLevel} · Kelas {selected.gradeClass}</p>
+                <p><span className="text-slate-500">Jurusan / Peminatan:</span> {selected.major || '—'}</p>
+              </div>
+              <div className="space-y-2">
+                <p><span className="text-slate-500">NPSN:</span> <span className="font-mono tabular-nums">{selected.npsn || '—'}</span></p>
+                <p><span className="text-slate-500">NISN (Terbatas):</span> <span className="font-mono tabular-nums">{selected.nisn || '—'}</span></p>
+                <p><span className="text-slate-500">Tahun Masuk / Lulus:</span> <span className="tabular-nums">{selected.entryYear} / {selected.expectedGradYear}</span></p>
+              </div>
+            </div>
+          )}
+
+          {detailTab === 'domisili' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <p className="font-bold text-slate-900 dark:text-white">Domisili & Wilayah</p>
+                <p><span className="text-slate-500">Provinsi:</span> {selected.provinceName}</p>
+                <p><span className="text-slate-500">Kabupaten / Kota:</span> {selected.regency || '—'}</p>
+                <p><span className="text-slate-500">Kecamatan / Kelurahan:</span> {selected.district || '—'} / {selected.village || '—'}</p>
+                <p><span className="text-slate-500">Alamat Lengkap (Terbatas):</span> {selected.fullAddress}</p>
+              </div>
+              <div className="space-y-2">
+                <p className="font-bold text-slate-900 dark:text-white">Kontak Orang Tua / Wali (Terbatas)</p>
+                <p><span className="text-slate-500">Nama Wali:</span> {selected.guardianName} ({selected.guardianRelation})</p>
+                <p><span className="text-slate-500">Kontak Wali:</span> {selected.guardianPhone}</p>
+              </div>
+            </div>
+          )}
+
+          {detailTab === 'penugasan' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <p><span className="text-slate-500">Nomor Anggota:</span> <span className="font-mono tabular-nums">{selected.memberNumber || '—'}</span></p>
+                <p><span className="text-slate-500">Angkatan:</span> {selected.batchName}</p>
+                <p><span className="text-slate-500">Jabatan:</span> {selected.positionTitle}</p>
+                <p><span className="text-slate-500">Bidang:</span> {selected.bidang || 'Umum'}</p>
+              </div>
+              <div className="space-y-2">
+                <p><span className="text-slate-500">Status Keaktifan:</span> <StatusIndicator status={selected.personnelStatus} /></p>
+                <p><span className="text-slate-500">Tanggal Penetapan:</span> {selected.appointedAt || '—'}</p>
+                <p><span className="text-slate-500">Masa Tugas:</span> {selected.termStartsAt || '—'} s/d {selected.termEndsAt || '—'}</p>
+              </div>
+            </div>
+          )}
+
+          {detailTab === 'dokumen' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Pas Foto: {selected.docsChecklist.pasFoto ? 'Lengkap' : 'Belum'}</p>
+                <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Kartu Pelajar: {selected.docsChecklist.kartuPelajar ? 'Lengkap' : 'Belum'}</p>
+                <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Rekomendasi Sekolah: {selected.docsChecklist.suratSekolah ? 'Lengkap' : 'Belum'}</p>
+                <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Izin Orang Tua/Wali: {selected.docsChecklist.izinWali ? 'Lengkap' : 'Belum'}</p>
+                <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Kesediaan Mengabdi: {selected.docsChecklist.suratKesediaan ? 'Lengkap' : 'Belum'}</p>
+              </div>
+              {detailDocs.requirements.length > 0 && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <p className="font-bold text-slate-900 dark:text-white">Berkas Persyaratan Peran ({ROLE_LABELS[selected.roleCode]})</p>
+                  {detailDocs.requirements.map((reqItem) => {
+                    const uploaded = detailDocs.documents.find((d) => d.docKey === reqItem.docKey);
+                    const dDraft = driveDrafts[reqItem.docKey] || { url: uploaded?.driveUrl || '', confirmed: Boolean(uploaded?.driveAccessConfirmed) };
+                    return (
+                      <div key={reqItem.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">{reqItem.label} {reqItem.isRequired ? <span className="text-rose-600">*</span> : '(Opsional)'}</p>
+                            <p className="text-[11px] text-slate-500">{reqItem.description}</p>
+                          </div>
+                          <StatusIndicator status={uploaded ? uploaded.verificationStatus : 'menunggu_verifikasi'} />
+                        </div>
+                        {uploaded && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-[11px]">
+                            <div className="min-w-0 truncate">
+                              {uploaded.sourceType === 'drive' && uploaded.driveUrl ? (
+                                <a href={uploaded.driveUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline">
+                                  <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan Google Drive
+                                </a>
+                              ) : uploaded.fileId ? (
+                                <a href={apiUrl(`/api/files/${uploaded.fileId}/preview`)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline">
+                                  <FileText className="w-3.5 h-3.5" /> {uploaded.fileName || 'Lihat Berkas Terunggah'}
+                                </a>
+                              ) : null}
+                            </div>
+                            {can('personalia', 'review') && (
+                              <div className="flex items-center gap-1.5">
+                                <button type="button" onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'terverifikasi')} className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold">Sah</button>
+                                <button type="button" onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'perlu_perbaikan')} className="px-2 py-1 rounded bg-amber-500 text-white font-semibold">Revisi</button>
+                                <button type="button" onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'tidak_valid')} className="px-2 py-1 rounded bg-rose-600 text-white font-semibold">Tolak</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {(user?.personnelId === selected.id || can('personalia', 'edit')) && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                            <FileDropzone
+                              label={uploaded ? 'Ganti dengan File Baru' : 'Unggah File (PDF / Gambar)'}
+                              accept=".pdf,image/png,image/jpeg,image/webp"
+                              moduleName="personalia_docs"
+                              onUploaded={(f) => handleUploadPersonnelDoc(selected.id, { docKey: reqItem.docKey, label: reqItem.label, sourceType: 'file', fileId: f.fileId, fileName: f.fileName })}
+                            />
+                            {reqItem.allowDriveLink && (
+                              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
+                                <input type="url" value={dDraft.url} onChange={(e) => setDriveDrafts((prev) => ({ ...prev, [reqItem.docKey]: { ...dDraft, url: e.target.value } }))} placeholder="https://drive.google.com/..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]" />
+                                <label className="flex items-start gap-1.5 text-[10px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                                  <input type="checkbox" checked={dDraft.confirmed} onChange={(e) => setDriveDrafts((prev) => ({ ...prev, [reqItem.docKey]: { ...dDraft, confirmed: e.target.checked } }))} className="mt-0.5" />
+                                  <span>Link Drive terbuka untuk dilihat</span>
+                                </label>
+                                <button type="button" onClick={() => handleUploadPersonnelDoc(selected.id, { docKey: reqItem.docKey, label: reqItem.label, sourceType: 'drive', driveUrl: dDraft.url, driveAccessConfirmed: dDraft.confirmed })} className="px-2.5 py-1 rounded bg-[#0284C7] text-white text-[11px] font-semibold">Simpan Link Drive</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {selected.verificationNote && (
+                <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-slate-600 dark:text-slate-300">
+                  <strong>Catatan Verifikasi Terakhir:</strong> {selected.verificationNote}
+                </p>
+              )}
+              {can('personalia', 'review') && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <p className="font-bold text-slate-900 dark:text-white">Verifikasi Berkas & Status Profil</p>
+                  <input type="text" value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} placeholder="Catatan pemeriksaan verifikasi..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs" />
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => handleVerify(selected.id, 'terverifikasi')} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold">Tandai Terverifikasi</button>
+                    <button type="button" onClick={() => handleVerify(selected.id, 'perlu_perbaikan')} className="px-3.5 py-2 rounded-xl bg-amber-500 text-white font-semibold">Perlu Perbaikan</button>
+                    <button type="button" onClick={() => handleVerify(selected.id, 'tidak_valid')} className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-semibold">Tidak Valid</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {detailTab === 'riwayat' && (
+            <div className="space-y-4">
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white mb-1">Pengalaman Organisasi Tercatat</p>
+                <p className="text-slate-600 dark:text-slate-300">{selected.orgExperience || 'Belum ada catatan pengalaman organisasi.'}</p>
+              </div>
+              {historyLoading ? (
+                <LoadingSkeleton rows={3} />
+              ) : history ? (
+                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat Proposal ({history.proposals.length})</p>
+                    {history.proposals.length === 0 ? (
+                      <p className="text-slate-500">Belum ada proposal yang diajukan.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                        {history.proposals.map((pr) => (
+                          <div key={pr.id} className="py-1.5 flex items-center justify-between gap-2">
+                            <span><span className="font-mono text-[#0284C7]">{pr.reference_number}</span> · {pr.title}</span>
+                            <StatusIndicator status={pr.status} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat LKL ({history.lkl.length})</p>
+                    {history.lkl.length === 0 ? (
+                      <p className="text-slate-500">Belum ada LKL yang dikirim.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                        {history.lkl.map((l) => (
+                          <div key={l.id} className="py-1.5 flex items-center justify-between gap-2">
+                            <span><span className="font-mono text-[#0284C7]">{l.reference_number}</span> · {l.activity_name} ({l.participant_count} peserta)</span>
+                            <StatusIndicator status={l.status} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat Jabatan &amp; Mutasi Organisasi ({history.positionHistory?.length ?? 0})</p>
+                    {!history.positionHistory || history.positionHistory.length === 0 ? (
+                      <p className="text-slate-500">Belum ada catatan mutasi jabatan organisasi.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                        {history.positionHistory.map((ph) => (
+                          <div key={ph.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-slate-900 dark:text-white">{ph.position_title} ({ph.bidang})</p>
+                              <p className="text-[11px] text-slate-500">{ph.change_reason} · {ph.sk_number ? `SK: ${ph.sk_number} · ` : ''}oleh {ph.actor_name}</p>
+                            </div>
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              {formatTanggalIndonesia(ph.started_at)} – {ph.ended_at ? formatTanggalIndonesia(ph.ended_at) : 'Aktif'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </GlassCard>
+        <A4PrintModal open={Boolean(printConfig)} config={printConfig} onClose={() => setPrintConfig(null)} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1880,8 +2327,25 @@ export function PersonnelPage({
           )}
           {can('personalia', 'create') && user?.role !== 'duta' && (
             <>
-              <button type="button" onClick={() => setReqOpen(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('permintaan');
+                  setReqOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+              >
                 <UserCheck className="w-4 h-4 text-[#0284C7]" /> Ajukan Akun Duta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('impor');
+                  navigate('/personalia/import');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Impor Excel
               </button>
               <button type="button" onClick={() => openCreateForm(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
                 <Plus className="w-4 h-4" /> Tambah Personel
@@ -1930,6 +2394,30 @@ export function PersonnelPage({
 
       {tab === 'direktori' && (
         <GlassCard className="p-5 space-y-4">
+          {confirmArchive && (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold text-amber-900 dark:text-amber-200">
+                  Arsipkan Data Personel: {confirmArchive.fullName}
+                </p>
+                <button type="button" onClick={() => setConfirmArchive(null)} className="text-slate-500 hover:underline">Batal</button>
+              </div>
+              <p className="text-slate-600 dark:text-slate-300">
+                Data yang diarsipkan akan disembunyikan dari direktori operasional harian namun seluruh riwayat proposal, LKL, dan evaluasinya tetap terjaga dan dapat dipulihkan sewaktu-waktu.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={confirmArchive.reason}
+                  onChange={(e) => setConfirmArchive({ ...confirmArchive, reason: e.target.value })}
+                  placeholder="Alasan pengarsipan (misal: Selesai masa tugas / pindah domisili)"
+                  className="flex-1 min-w-[220px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <button type="button" onClick={handleArchivePerson} className="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold">
+                  Ya, Arsipkan Personel
+                </button>
+              </div>
+            </div>
+          )}
           {user?.role !== 'duta' && (
             <div className="flex flex-wrap items-center gap-3">
               <input
@@ -2153,14 +2641,137 @@ export function PersonnelPage({
 
       {tab === 'permintaan' && (
         <GlassCard className="p-5 space-y-4">
-          <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/60 p-3.5 text-xs space-y-1">
-            <p className="font-bold text-slate-900 dark:text-white">
-              Jalur 1 Onboarding Duta (Korwil → Verifikasi Sekretariat/Nasional → Undangan Aktivasi)
-            </p>
-            <p className="text-slate-600 dark:text-slate-300">
-              Pengurus &amp; Admin juga dapat menerbitkan akun secara langsung melalui <strong>Jalur 2 (Tab Undangan Akun)</strong>. Jika kebijakan persetujuan otomatis aktif di Pengaturan Sistem dan syarat Duta lengkap, token undangan langsung terbit.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/60 p-3.5 text-xs">
+            <div className="space-y-1 flex-1 min-w-[240px]">
+              <p className="font-bold text-slate-900 dark:text-white">
+                Jalur 1 Onboarding Duta (Korwil → Verifikasi Sekretariat/Nasional → Undangan Aktivasi)
+              </p>
+              <p className="text-slate-600 dark:text-slate-300">
+                Pengurus &amp; Admin juga dapat menerbitkan akun secara langsung melalui <strong>Jalur 2 (Tab Undangan Akun)</strong>.
+              </p>
+            </div>
+            {can('personalia', 'create') && (
+              <button
+                type="button"
+                onClick={() => setReqOpen((v) => !v)}
+                className="px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold shrink-0"
+              >
+                {reqOpen ? 'Tutup Formulir Pengajuan' : '+ Ajukan Akun Duta Baru'}
+              </button>
+            )}
           </div>
+
+          {reqOpen && (
+            <form onSubmit={handleCreateReq} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-sm text-slate-900 dark:text-white">Ajukan Permintaan Akun Duta Baru (Jalur 1)</p>
+                <button type="button" onClick={() => setReqOpen(false)} className="text-slate-500 hover:underline">Tutup</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Calon Duta *</label>
+                  <input required value={newReq.fullName} onChange={(e) => setNewReq({ ...newReq, fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Email *</label>
+                  <input type="email" required value={newReq.email} onChange={(e) => setNewReq({ ...newReq, email: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Telepon / WhatsApp *</label>
+                  <input required value={newReq.phone} onChange={(e) => setNewReq({ ...newReq, phone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Provinsi *</label>
+                  <select value={newReq.provinceCode} onChange={(e) => setNewReq({ ...newReq, provinceCode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Asal Sekolah *</label>
+                  <input required value={newReq.schoolName} onChange={(e) => setNewReq({ ...newReq, schoolName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">NPSN Sekolah &amp; Nama Wali</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={newReq.schoolNpsn} onChange={(e) => setNewReq({ ...newReq, schoolNpsn: e.target.value })} placeholder="NPSN" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                    <input value={newReq.guardianName} onChange={(e) => setNewReq({ ...newReq, guardianName: e.target.value })} placeholder="Nama Wali" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-3 pt-1">
+                {([['pasFoto', 'Pas Foto'], ['kartuPelajar', 'Kartu Pelajar'], ['suratSekolah', 'Surat Sekolah'], ['izinWali', 'Izin Orang Tua/Wali']] as const).map(([k, lbl]) => (
+                  <label key={k} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(newReq.docsChecklist[k])} onChange={(e) => setNewReq({ ...newReq, docsChecklist: { ...newReq.docsChecklist, [k]: e.target.checked } })} />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setReqOpen(false)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Akun</button>
+              </div>
+            </form>
+          )}
+
+          {reqDecisionModal && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!reqDecisionModal.note.trim()) {
+                  notify('Alasan atau catatan pemeriksa wajib diisi.', 'error');
+                  return;
+                }
+                const target = reqDecisionModal;
+                setReqDecisionModal(null);
+                await handleDecideReq(target.id, target.decision, target.note);
+              }}
+              className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3 text-xs"
+            >
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-slate-900 dark:text-white">
+                  {reqDecisionModal.decision === 'perlu_revisi' ? 'Minta Revisi' : 'Tolak'} Permintaan Akun — {reqDecisionModal.fullName}
+                </p>
+                <button type="button" onClick={() => setReqDecisionModal(null)} className="text-slate-500 hover:underline">Batal</button>
+              </div>
+              <textarea
+                rows={3}
+                required
+                value={reqDecisionModal.note}
+                onChange={(e) => setReqDecisionModal({ ...reqDecisionModal, note: e.target.value })}
+                placeholder="Tuliskan alasan/catatan perbaikan yang jelas untuk Koordinator Wilayah..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setReqDecisionModal(null)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+                <button type="submit" className={`px-4 py-2 rounded-xl text-white font-semibold ${reqDecisionModal.decision === 'perlu_revisi' ? 'bg-amber-600' : 'bg-rose-600'}`}>
+                  {reqDecisionModal.decision === 'perlu_revisi' ? 'Kembalikan untuk Revisi' : 'Tolak Permintaan'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {resubmitReqModal && (
+            <form onSubmit={handleResubmitReq} className="rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/20 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-slate-900 dark:text-white">Perbaiki &amp; Ajukan Ulang — {resubmitReqModal.referenceNumber}</p>
+                <button type="button" onClick={() => setResubmitReqModal(null)} className="text-slate-500 hover:underline">Batal</button>
+              </div>
+              {resubmitReqModal.decisionNote && (
+                <p className="text-amber-800 dark:text-amber-200 font-semibold">Catatan Revisi: {resubmitReqModal.decisionNote}</p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input required value={resubmitForm.fullName} onChange={(e) => setResubmitForm({ ...resubmitForm, fullName: e.target.value })} placeholder="Nama Calon Duta *" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <input required value={resubmitForm.phone} onChange={(e) => setResubmitForm({ ...resubmitForm, phone: e.target.value })} placeholder="Telepon / WhatsApp *" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <input required value={resubmitForm.schoolName} onChange={(e) => setResubmitForm({ ...resubmitForm, schoolName: e.target.value })} placeholder="Asal Sekolah *" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <input value={resubmitForm.guardianName} onChange={(e) => setResubmitForm({ ...resubmitForm, guardianName: e.target.value })} placeholder="Nama Wali" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setResubmitReqModal(null)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan &amp; Ajukan Ulang</button>
+              </div>
+            </form>
+          )}
+
           {issuedToken && (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 p-4 text-xs">
               <p className="font-bold text-emerald-900 dark:text-emerald-200">Token Undangan Satu Kali Pakai Diterbitkan:</p>
@@ -2282,14 +2893,76 @@ export function PersonnelPage({
                 )}
                 <button
                   type="button"
-                  onClick={() => setInvModalOpen(true)}
+                  onClick={() => setInvModalOpen((v) => !v)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
                 >
-                  <Plus className="w-4 h-4" /> Kirim Undangan Baru
+                  <Plus className="w-4 h-4" /> {invModalOpen ? 'Tutup Form Undangan' : 'Kirim Undangan Baru'}
                 </button>
               </div>
             )}
           </div>
+
+          {invModalOpen && (
+            <form onSubmit={handleCreateInvitation} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-sm text-slate-900 dark:text-white">Kirim Undangan Aktivasi Akun Resmi</p>
+                <button type="button" onClick={() => setInvModalOpen(false)} className="text-slate-500 hover:underline">Tutup</button>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Tautkan ke Personel Induk (Opsional)</label>
+                <select
+                  value={invForm.personnelId}
+                  onChange={(e) => {
+                    const p = personnel.find((item) => item.id === e.target.value);
+                    setInvForm((f) => ({
+                      ...f,
+                      personnelId: e.target.value,
+                      fullName: p ? p.fullName : f.fullName,
+                      email: p ? p.email : f.email,
+                      provinceCode: p ? p.provinceCode : f.provinceCode,
+                    }));
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">-- Buat undangan mandiri --</option>
+                  {personnel.filter((p) => !p.userId).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName}{p.memberNumber ? ` (${p.memberNumber})` : ` (${p.positionTitle})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Lengkap *</label>
+                  <input required value={invForm.fullName} onChange={(e) => setInvForm({ ...invForm, fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Email Penerima *</label>
+                  <input type="email" required value={invForm.email} onChange={(e) => setInvForm({ ...invForm, email: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Peran Sistem (RBAC)</label>
+                  <select value={invForm.role} onChange={(e) => setInvForm({ ...invForm, role: e.target.value as RoleCode })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    <option value="duta">Duta Pelajar</option>
+                    <option value="koordinator_wilayah">Koordinator Wilayah</option>
+                    <option value="pengurus_nasional">Pengurus Nasional</option>
+                    <option value="sekretariat_nasional">Sekretariat Nasional</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Provinsi</label>
+                  <select value={invForm.provinceCode} onChange={(e) => setInvForm({ ...invForm, provinceCode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setInvModalOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Terbitkan &amp; Kirim Undangan</button>
+              </div>
+            </form>
+          )}
 
           {latestInviteLink && (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 p-4 text-xs space-y-1">
@@ -2389,21 +3062,77 @@ export function PersonnelPage({
                 type="button"
                 onClick={() => {
                   const p = personnel.find((item) => item.id === user?.personnelId) || personnel[0];
-                  setCorrectionModal({
-                    personnelId: p.id,
-                    personnelName: p.fullName,
-                    fieldName: 'full_name',
-                    currentValue: p.fullName,
-                    requestedValue: '',
-                    reason: '',
-                  });
+                  setCorrectionModal(
+                    correctionModal
+                      ? null
+                      : {
+                          personnelId: p.id,
+                          personnelName: p.fullName,
+                          fieldName: 'full_name',
+                          currentValue: p.fullName,
+                          requestedValue: '',
+                          reason: '',
+                        }
+                  );
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
               >
-                <Plus className="w-4 h-4" /> Ajukan Koreksi Data
+                <Plus className="w-4 h-4" /> {correctionModal ? 'Tutup Form Koreksi' : 'Ajukan Koreksi Data'}
               </button>
             )}
           </div>
+
+          {correctionModal && (
+            <form onSubmit={handleSubmitCorrection} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-bold text-sm text-slate-900 dark:text-white">Ajukan Permintaan Koreksi Data Inti — {correctionModal.personnelName}</p>
+                <button type="button" onClick={() => setCorrectionModal(null)} className="text-slate-500 hover:underline">Batal</button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Kolom Data yang Dikoreksi *</label>
+                  <select
+                    value={correctionModal.fieldName}
+                    onChange={(e) => {
+                      const fn = e.target.value as 'full_name' | 'email' | 'province_code' | 'position_title' | 'school_name';
+                      const target = personnel.find((p) => p.id === correctionModal.personnelId);
+                      const curMap: Record<string, string> = {
+                        full_name: target?.fullName || '',
+                        email: target?.email || '',
+                        province_code: target?.provinceCode || '',
+                        position_title: target?.positionTitle || '',
+                        school_name: target?.schoolName || '',
+                      };
+                      setCorrectionModal({ ...correctionModal, fieldName: fn, currentValue: curMap[fn] || '' });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="full_name">Nama Lengkap (full_name)</option>
+                    <option value="email">Alamat Email Resmi (email)</option>
+                    <option value="school_name">Nama Sekolah (school_name)</option>
+                    <option value="position_title">Jabatan (position_title)</option>
+                    <option value="province_code">Kode Provinsi (province_code)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Nilai Tercatat Saat Ini</label>
+                  <input disabled value={correctionModal.currentValue} className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Nilai Baru yang Diusulkan *</label>
+                <input required value={correctionModal.requestedValue} onChange={(e) => setCorrectionModal({ ...correctionModal, requestedValue: e.target.value })} placeholder="Masukkan penulisan yang benar..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Alasan / Dasar Koreksi (min. 6 karakter) *</label>
+                <textarea rows={2} required minLength={6} value={correctionModal.reason} onChange={(e) => setCorrectionModal({ ...correctionModal, reason: e.target.value })} placeholder="Misal: Perbaikan ejaan ijazah / surat tugas resmi..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setCorrectionModal(null)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Koreksi</button>
+              </div>
+            </form>
+          )}
 
           {corrections.length === 0 ? (
             <EmptyState title="Belum ada permintaan koreksi data" description="Permintaan perubahan nama, email, sekolah, atau provinsi akan tercatat dan diproses di sini." />
@@ -2458,10 +3187,113 @@ export function PersonnelPage({
 
       {tab === 'impor' && (
         <div className="space-y-5">
+          {/* v4.7 Structured Excel (.xlsx) & CSV Import Wizard */}
+          <GlassCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
+                  <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Excel (.xlsx) &amp; CSV Terstruktur v4.7
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Unggah berkas Excel (.xlsx) atau CSV untuk validasi format, deteksi duplikat otomatis, dan konfirmasi transaksi atomik.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{xlsxUploading ? 'Memvalidasi Berkas...' : 'Unggah File .xlsx / .csv'}</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.csv"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleXlsxUpload(f);
+                  }}
+                />
+              </label>
+            </div>
+
+            {xlsxPreview && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs bg-slate-50/70 dark:bg-slate-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      Pratinjau: {xlsxPreview.fileName} ({xlsxPreview.totalRows} baris)
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                      <span className="text-emerald-600 font-semibold">{xlsxPreview.validCount} Valid</span> ·{' '}
+                      <span className="text-amber-600 font-semibold">{xlsxPreview.duplicateCount} Duplikat</span> ·{' '}
+                      <span className="text-rose-600 font-semibold">{xlsxPreview.errorCount} Galat</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setXlsxPreview(null)} className="px-3 py-1.5 rounded-lg border font-semibold">Batal</button>
+                    <button
+                      type="button"
+                      disabled={xlsxCommitting || xlsxSelectedIds.length === 0}
+                      onClick={() => void handleXlsxCommit()}
+                      className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      {xlsxCommitting ? 'Menyimpan...' : `Konfirmasi & Impor (${xlsxSelectedIds.length} Baris)`}
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-64 overflow-y-auto border-t border-slate-200 dark:border-slate-800 pt-2 divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {xlsxPreview.rows.map((r) => (
+                    <label key={r.rowId} className="py-2 flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={r.status !== 'valid'}
+                        checked={xlsxSelectedIds.includes(r.rowId)}
+                        onChange={(e) =>
+                          setXlsxSelectedIds((prev) =>
+                            e.target.checked ? [...prev, r.rowId] : prev.filter((id) => id !== r.rowId)
+                          )
+                        }
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          #{r.rowIndex} · {r.normalized.fullName || '—'} ({r.normalized.email || '—'})
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {r.normalized.provinceName} · {r.normalized.schoolName || 'Sekolah tidak diisi'} · {r.normalized.roleCode}
+                        </p>
+                        {r.errors.length > 0 && (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">{r.errors.join(' · ')}</p>
+                        )}
+                      </div>
+                      <StatusIndicator status={r.status === 'valid' ? 'terverifikasi' : r.status === 'duplicate' ? 'perlu_revisi' : 'ditolak'} />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {xlsxLogs.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <p className="font-bold text-slate-900 dark:text-white">Riwayat Impor Excel Terbaru ({xlsxLogs.length})</p>
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                  {xlsxLogs.slice(0, 6).map((l) => (
+                    <div key={l.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-white">{l.file_name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {l.actor_name} · {l.committed_rows}/{l.total_rows} tersimpan · {formatTanggalIndonesia(l.created_at, true)}
+                        </p>
+                      </div>
+                      <StatusIndicator status={l.status} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </GlassCard>
+
           <GlassCard className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Upload className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Personel CSV (Pratinjau Server → Validasi → Transaksi)
+                <Upload className="w-4 h-4 text-[#0284C7]" /> Impor CSV Manual &amp; Rollback Batch
               </h2>
               <a
                 href={apiUrl('/api/personnel/import-template')}
@@ -2789,740 +3621,6 @@ export function PersonnelPage({
         </GlassCard>
       )}
 
-      {/* Multi-Tab Detail & Verification Modal */}
-      <Modal
-        open={Boolean(selected)}
-        onClose={() => {
-          setSelected(null);
-          navigate('/personalia');
-        }}
-        title={selected?.fullName || 'Detail Profil'}
-        subtitle={
-          selected
-            ? `${selected.memberNumber ? `${selected.memberNumber} · ` : ''}${selected.referenceNumber} · Kelengkapan ${selected.completenessScore}%`
-            : ''
-        }
-        maxWidth="max-w-3xl"
-      >
-        {selected && (
-          <div className="space-y-5 text-xs">
-            {/* Profile Header & Avatar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-3.5">
-                {selected.avatarFileId ? (
-                  <img
-                    src={apiUrl(`/api/files/${selected.avatarFileId}/preview`)}
-                    alt={`Foto profil ${selected.fullName}`}
-                    className="w-14 h-14 rounded-2xl object-cover border border-slate-200 dark:border-slate-700"
-                  />
-                ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-[#0284C7]/10 text-[#0284C7] font-bold text-lg flex items-center justify-center">
-                    {selected.fullName.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <p className="text-base font-bold text-slate-900 dark:text-white">{selected.fullName}</p>
-                  <p className="text-slate-500">{selected.positionTitle} · {selected.provinceName}</p>
-                  <div className="mt-1">
-                    <StatusIndicator status={selected.verificationStatus} />
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPrintConfig({
-                      template: 'arsip',
-                      documentNumber: selected.referenceNumber || selected.memberNumber,
-                      title: `Ringkasan Profil Personel — ${selected.fullName}`,
-                      subtitle: `${selected.positionTitle} · ${selected.batchName}`,
-                      issuedDate: new Date().toISOString().slice(0, 10),
-                      metadata: [
-                        { label: 'Nomor Anggota', value: selected.memberNumber || '—' },
-                        { label: 'Provinsi Domisili', value: selected.provinceName },
-                        { label: 'Provinsi Penugasan', value: selected.assignmentProvinceName || selected.provinceName },
-                        { label: 'Sekolah', value: selected.schoolName || '—' },
-                        { label: 'Status Verifikasi', value: selected.verificationStatus.replace(/_/g, ' ') },
-                        { label: 'Kelengkapan', value: `${selected.completenessScore}%` },
-                      ],
-                      sections: [
-                        {
-                          heading: 'Identitas & Bidang Tugas',
-                          body: `Jabatan: ${selected.positionTitle}\nBidang: ${selected.bidang || 'Umum'}\nAngkatan: ${selected.batchName}\nMinat Budaya: ${selected.culturalInterests || '—'}`,
-                        },
-                        {
-                          heading: 'Pendidikan & Pengalaman',
-                          body: `Sekolah: ${selected.schoolName || '—'} (${selected.educationLevel} Kelas ${selected.gradeClass})\nKabupaten/Kota: ${selected.regency || '—'}\nPengalaman Organisasi: ${selected.orgExperience || '—'}`,
-                        },
-                      ],
-                      signatoryName: user?.fullName || 'Sekretariat Nasional DPBI',
-                      signatoryRole: user?.roleLabel || 'Pengurus DPBI',
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
-                </button>
-                {can('personalia', 'edit') && (
-                  <button
-                    type="button"
-                    onClick={() => openEditForm(selected)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> Ubah Data Profil
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Detail Section Tabs */}
-            <div className="flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
-              {(
-                [
-                  ['identitas', 'Identitas'],
-                  ['pendidikan', 'Pendidikan'],
-                  ['domisili', 'Domisili & Wali'],
-                  ['penugasan', 'Jabatan & Masa Tugas'],
-                  ['dokumen', 'Dokumen & Verifikasi'],
-                  ['riwayat', 'Riwayat Kegiatan & Organisasi'],
-                ] as [DetailTab, string][]
-              ).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setDetailTab(k)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                    detailTab === k ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-
-            {detailTab === 'identitas' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">Nama Panggilan:</span> {selected.nickname || '—'}</p>
-                  <p><span className="text-slate-500">Tempat, Tanggal Lahir:</span> {selected.birthPlace}, {selected.birthDate}</p>
-                  <p><span className="text-slate-500">Jenis Kelamin:</span> {selected.gender || '—'}</p>
-                  <p><span className="text-slate-500">Email Resmi:</span> {selected.email}</p>
-                  <p><span className="text-slate-500">Nomor Telepon:</span> {selected.phone}</p>
-                </div>
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">Minat Budaya:</span> {selected.culturalInterests || '—'}</p>
-                  <p><span className="text-slate-500">Minat Kegiatan:</span> {selected.activityInterests || '—'}</p>
-                  <p><span className="text-slate-500">Keahlian:</span> {selected.skills || '—'}</p>
-                </div>
-              </div>
-            )}
-
-            {detailTab === 'pendidikan' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">Asal Sekolah:</span> {selected.schoolName || '—'}</p>
-                  <p><span className="text-slate-500">Jenjang / Kelas:</span> {selected.educationLevel} · Kelas {selected.gradeClass}</p>
-                  <p><span className="text-slate-500">Jurusan / Peminatan:</span> {selected.major || '—'}</p>
-                </div>
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">NPSN:</span> <span className="font-mono tabular-nums">{selected.npsn || '—'}</span></p>
-                  <p><span className="text-slate-500">NISN (Terbatas):</span> <span className="font-mono tabular-nums">{selected.nisn || '—'}</span></p>
-                  <p><span className="text-slate-500">Tahun Masuk / Lulus:</span> <span className="tabular-nums">{selected.entryYear} / {selected.expectedGradYear}</span></p>
-                </div>
-              </div>
-            )}
-
-            {detailTab === 'domisili' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <p className="font-bold text-slate-900 dark:text-white">Domisili & Wilayah</p>
-                  <p><span className="text-slate-500">Provinsi:</span> {selected.provinceName}</p>
-                  <p><span className="text-slate-500">Kabupaten / Kota:</span> {selected.regency || '—'}</p>
-                  <p><span className="text-slate-500">Kecamatan / Kelurahan:</span> {selected.district || '—'} / {selected.village || '—'}</p>
-                  <p><span className="text-slate-500">Alamat Lengkap (Terbatas):</span> {selected.fullAddress}</p>
-                </div>
-                <div className="space-y-2">
-                  <p className="font-bold text-slate-900 dark:text-white">Kontak Orang Tua / Wali (Terbatas)</p>
-                  <p><span className="text-slate-500">Nama Wali:</span> {selected.guardianName} ({selected.guardianRelation})</p>
-                  <p><span className="text-slate-500">Kontak Wali:</span> {selected.guardianPhone}</p>
-                </div>
-              </div>
-            )}
-
-            {detailTab === 'penugasan' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">Nomor Anggota:</span> <span className="font-mono tabular-nums">{selected.memberNumber || '—'}</span></p>
-                  <p><span className="text-slate-500">Angkatan:</span> {selected.batchName}</p>
-                  <p><span className="text-slate-500">Jabatan:</span> {selected.positionTitle}</p>
-                  <p><span className="text-slate-500">Bidang:</span> {selected.bidang || 'Umum'}</p>
-                </div>
-                <div className="space-y-2">
-                  <p><span className="text-slate-500">Status Keaktifan:</span> <StatusIndicator status={selected.personnelStatus} /></p>
-                  <p><span className="text-slate-500">Tanggal Penetapan:</span> {selected.appointedAt || '—'}</p>
-                  <p><span className="text-slate-500">Masa Tugas:</span> {selected.termStartsAt || '—'} s/d {selected.termEndsAt || '—'}</p>
-                </div>
-              </div>
-            )}
-
-            {detailTab === 'dokumen' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Pas Foto: {selected.docsChecklist.pasFoto ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Kartu Pelajar: {selected.docsChecklist.kartuPelajar ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Rekomendasi Sekolah: {selected.docsChecklist.suratSekolah ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Izin Orang Tua/Wali: {selected.docsChecklist.izinWali ? 'Lengkap' : 'Belum'}</p>
-                  <p className="flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Surat Kesediaan Mengabdi: {selected.docsChecklist.suratKesediaan ? 'Lengkap' : 'Belum'}</p>
-                </div>
-
-                {detailDocs.requirements.length > 0 && (
-                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <p className="font-bold text-slate-900 dark:text-white">
-                      Berkas Persyaratan Peran ({ROLE_LABELS[selected.roleCode]})
-                    </p>
-                    {detailDocs.requirements.map((reqItem) => {
-                      const uploaded = detailDocs.documents.find((d) => d.docKey === reqItem.docKey);
-                      const dDraft = driveDrafts[reqItem.docKey] || { url: uploaded?.driveUrl || '', confirmed: Boolean(uploaded?.driveAccessConfirmed) };
-                      return (
-                        <div key={reqItem.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-slate-900 dark:text-white">
-                                {reqItem.label} {reqItem.isRequired ? <span className="text-rose-600">*</span> : '(Opsional)'}
-                              </p>
-                              <p className="text-[11px] text-slate-500">{reqItem.description}</p>
-                            </div>
-                            <StatusIndicator status={uploaded ? uploaded.verificationStatus : 'menunggu_verifikasi'} />
-                          </div>
-
-                          {uploaded && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-[11px]">
-                              <div className="min-w-0 truncate">
-                                {uploaded.sourceType === 'drive' && uploaded.driveUrl ? (
-                                  <a
-                                    href={uploaded.driveUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
-                                  >
-                                    <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan Google Drive
-                                  </a>
-                                ) : uploaded.fileId ? (
-                                  <a
-                                    href={apiUrl(`/api/files/${uploaded.fileId}/preview`)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
-                                  >
-                                    <FileText className="w-3.5 h-3.5" /> {uploaded.fileName || 'Lihat Berkas Terunggah'}
-                                  </a>
-                                ) : null}
-                              </div>
-                              {can('personalia', 'review') && (
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'terverifikasi')}
-                                    className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
-                                  >
-                                    Sah
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'perlu_perbaikan')}
-                                    className="px-2 py-1 rounded bg-amber-500 text-white font-semibold"
-                                  >
-                                    Revisi
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleVerifySingleDoc(selected.id, uploaded.id, 'tidak_valid')}
-                                    className="px-2 py-1 rounded bg-rose-600 text-white font-semibold"
-                                  >
-                                    Tolak
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {(user?.personnelId === selected.id || can('personalia', 'edit')) && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                              <FileDropzone
-                                label={uploaded ? 'Ganti dengan File Baru' : 'Unggah File (PDF / Gambar)'}
-                                accept=".pdf,image/png,image/jpeg,image/webp"
-                                moduleName="personalia_docs"
-                                onUploaded={(f) =>
-                                  handleUploadPersonnelDoc(selected.id, {
-                                    docKey: reqItem.docKey,
-                                    label: reqItem.label,
-                                    sourceType: 'file',
-                                    fileId: f.fileId,
-                                    fileName: f.fileName,
-                                  })
-                                }
-                              />
-                              {reqItem.allowDriveLink && (
-                                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
-                                  <input
-                                    type="url"
-                                    value={dDraft.url}
-                                    onChange={(e) =>
-                                      setDriveDrafts((prev) => ({
-                                        ...prev,
-                                        [reqItem.docKey]: { ...dDraft, url: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="https://drive.google.com/..."
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
-                                  />
-                                  <label className="flex items-start gap-1.5 text-[10px] text-amber-700 dark:text-amber-300 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={dDraft.confirmed}
-                                      onChange={(e) =>
-                                        setDriveDrafts((prev) => ({
-                                          ...prev,
-                                          [reqItem.docKey]: { ...dDraft, confirmed: e.target.checked },
-                                        }))
-                                      }
-                                      className="mt-0.5"
-                                    />
-                                    <span>Link Drive terbuka untuk dilihat</span>
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUploadPersonnelDoc(selected.id, {
-                                        docKey: reqItem.docKey,
-                                        label: reqItem.label,
-                                        sourceType: 'drive',
-                                        driveUrl: dDraft.url,
-                                        driveAccessConfirmed: dDraft.confirmed,
-                                      })
-                                    }
-                                    className="px-2.5 py-1 rounded bg-[#0284C7] text-white text-[11px] font-semibold"
-                                  >
-                                    Simpan Link Drive
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {(() => {
-                  const folderDoc = detailDocs.documents.find((d) => d.docKey === 'folder_berkas_lengkap');
-                  if (!folderDoc) return null;
-                  return (
-                    <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/20 p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <Link2 className="w-3.5 h-3.5 text-[#0284C7]" /> {folderDoc.label}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Diunggah oleh {folderDoc.uploadedBy} · {formatTanggalIndonesia(folderDoc.updatedAt, true)}
-                          </p>
-                        </div>
-                        <StatusIndicator status={folderDoc.verificationStatus} />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-slate-900/60 px-3 py-2 text-[11px]">
-                        {folderDoc.driveUrl && (
-                          <a
-                            href={folderDoc.driveUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[#0284C7] font-semibold hover:underline"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" /> Buka Folder Berkas Google Drive
-                          </a>
-                        )}
-                        {can('personalia', 'review') && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'terverifikasi')}
-                              className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
-                            >
-                              Sah
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'perlu_perbaikan')}
-                              className="px-2 py-1 rounded bg-amber-500 text-white font-semibold"
-                            >
-                              Revisi
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleVerifySingleDoc(selected.id, folderDoc.id, 'tidak_valid')}
-                              className="px-2 py-1 rounded bg-rose-600 text-white font-semibold"
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {selected.verificationNote && (
-                  <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-slate-600 dark:text-slate-300">
-                    <strong>Catatan Verifikasi Terakhir:</strong> {selected.verificationNote}
-                  </p>
-                )}
-                {can('personalia', 'review') && (
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                    <p className="font-bold text-slate-900 dark:text-white">Verifikasi Berkas & Status Profil</p>
-                    <input
-                      type="text"
-                      value={verifyNote}
-                      onChange={(e) => setVerifyNote(e.target.value)}
-                      placeholder="Catatan pemeriksaan verifikasi..."
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => handleVerify(selected.id, 'terverifikasi')} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-semibold">
-                        Tandai Terverifikasi
-                      </button>
-                      <button type="button" onClick={() => handleVerify(selected.id, 'perlu_perbaikan')} className="px-3.5 py-2 rounded-xl bg-amber-500 text-white font-semibold">
-                        Perlu Perbaikan
-                      </button>
-                      <button type="button" onClick={() => handleVerify(selected.id, 'tidak_valid')} className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-semibold">
-                        Tidak Valid
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {detailTab === 'riwayat' && (
-              <div className="space-y-4">
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-white mb-1">Pengalaman Organisasi Tercatat</p>
-                  <p className="text-slate-600 dark:text-slate-300">{selected.orgExperience || 'Belum ada catatan pengalaman organisasi.'}</p>
-                </div>
-                {historyLoading ? (
-                  <LoadingSkeleton rows={3} />
-                ) : history ? (
-                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <div>
-                      <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat Proposal ({history.proposals.length})</p>
-                      {history.proposals.length === 0 ? (
-                        <p className="text-slate-500">Belum ada proposal yang diajukan.</p>
-                      ) : (
-                        <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                          {history.proposals.map((pr) => (
-                            <div key={pr.id} className="py-1.5 flex items-center justify-between gap-2">
-                              <span><span className="font-mono text-[#0284C7]">{pr.reference_number}</span> · {pr.title}</span>
-                              <StatusIndicator status={pr.status} />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat LKL ({history.lkl.length})</p>
-                      {history.lkl.length === 0 ? (
-                        <p className="text-slate-500">Belum ada LKL yang dikirim.</p>
-                      ) : (
-                        <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                          {history.lkl.map((l) => (
-                            <div key={l.id} className="py-1.5 flex items-center justify-between gap-2">
-                              <span><span className="font-mono text-[#0284C7]">{l.reference_number}</span> · {l.activity_name} ({l.participant_count} peserta)</span>
-                              <StatusIndicator status={l.status} />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    {history.evaluations.length > 0 && (
-                      <div>
-                        <p className="font-bold text-slate-900 dark:text-white mb-1">Riwayat Evaluasi ({history.evaluations.length})</p>
-                        {history.evaluations.map((ev) => (
-                          <p key={ev.id} className="text-slate-600 dark:text-slate-300">
-                            Skor <span className="font-mono font-bold tabular-nums">{ev.total_score}</span> · {ev.coaching_recommendation} · oleh {ev.evaluator_name} ({formatTanggalIndonesia(ev.created_at)})
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                    <div>
-                      <p className="font-bold text-slate-900 dark:text-white mb-1">
-                        Riwayat Jabatan &amp; Mutasi Organisasi ({history.positionHistory?.length ?? 0})
-                      </p>
-                      {!history.positionHistory || history.positionHistory.length === 0 ? (
-                        <p className="text-slate-500">Belum ada catatan mutasi jabatan organisasi.</p>
-                      ) : (
-                        <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                          {history.positionHistory.map((ph) => (
-                            <div key={ph.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <p className="font-semibold text-slate-900 dark:text-white">
-                                  {ph.position_title} ({ph.bidang})
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  {ph.change_reason} · {ph.sk_number ? `SK: ${ph.sk_number} · ` : ''}oleh {ph.actor_name}
-                                </p>
-                              </div>
-                              <span className="text-[11px] text-slate-500 tabular-nums">
-                                {formatTanggalIndonesia(ph.started_at)} – {ph.ended_at ? formatTanggalIndonesia(ph.ended_at) : 'Aktif'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      <ConfirmDialog
-        open={confirmDiscardOpen}
-        title="Buang Perubahan Belum Disimpan?"
-        message="Anda memiliki perubahan formulir yang belum disimpan. Yakin ingin menutup formulir?"
-        confirmLabel="Ya, Tutup Formulir"
-        danger
-        onConfirm={() => {
-          setConfirmDiscardOpen(false);
-          setFormDirty(false);
-          setFormMode(null);
-          navigate('/personalia');
-        }}
-        onCancel={() => setConfirmDiscardOpen(false)}
-      />
-
-      {/* Account Request Modal */}
-      <Modal open={reqOpen} onClose={() => setReqOpen(false)} title="Ajukan Permintaan Akun Duta Baru (Jalur 1)">
-        <form onSubmit={handleCreateReq} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Nama Calon Duta *</label>
-            <input required value={newReq.fullName} onChange={(e) => setNewReq({ ...newReq, fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Email *</label>
-              <input type="email" required value={newReq.email} onChange={(e) => setNewReq({ ...newReq, email: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Telepon / WhatsApp *</label>
-              <input required value={newReq.phone} onChange={(e) => setNewReq({ ...newReq, phone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Provinsi *</label>
-              <select value={newReq.provinceCode} onChange={(e) => setNewReq({ ...newReq, provinceCode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Asal Sekolah *</label>
-              <input required value={newReq.schoolName} onChange={(e) => setNewReq({ ...newReq, schoolName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">NPSN Sekolah (Opsional)</label>
-              <input value={newReq.schoolNpsn} onChange={(e) => setNewReq({ ...newReq, schoolNpsn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Nama Orang Tua / Wali</label>
-              <input value={newReq.guardianName} onChange={(e) => setNewReq({ ...newReq, guardianName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-          </div>
-          <div className="pt-1 space-y-1.5">
-            <p className="font-semibold text-slate-700 dark:text-slate-300">Kelengkapan Berkas Calon Duta:</p>
-            <div className="flex flex-wrap gap-3">
-              {(
-                [
-                  ['pasFoto', 'Pas Foto'],
-                  ['kartuPelajar', 'Kartu Pelajar'],
-                  ['suratSekolah', 'Surat Sekolah'],
-                  ['izinWali', 'Izin Orang Tua/Wali'],
-                ] as const
-              ).map(([k, lbl]) => (
-                <label key={k} className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(newReq.docsChecklist[k])}
-                    onChange={(e) =>
-                      setNewReq({
-                        ...newReq,
-                        docsChecklist: { ...newReq.docsChecklist, [k]: e.target.checked },
-                      })
-                    }
-                  />
-                  <span>{lbl}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setReqOpen(false)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Akun</button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Account Request Revision / Reject Modal */}
-      <Modal
-        open={Boolean(reqDecisionModal)}
-        onClose={() => setReqDecisionModal(null)}
-        title={reqDecisionModal?.decision === 'perlu_revisi' ? 'Minta Revisi Permintaan Akun Duta' : 'Tolak Permintaan Akun Duta'}
-        subtitle={reqDecisionModal?.fullName || ''}
-      >
-        {reqDecisionModal && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!reqDecisionModal.note.trim()) {
-                notify('Alasan atau catatan pemeriksa wajib diisi.', 'error');
-                return;
-              }
-              const target = reqDecisionModal;
-              setReqDecisionModal(null);
-              await handleDecideReq(target.id, target.decision, target.note);
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div>
-              <label className="block font-semibold mb-1">
-                {reqDecisionModal.decision === 'perlu_revisi' ? 'Catatan Bagian yang Perlu Diperbaiki *' : 'Alasan Penolakan *'}
-              </label>
-              <textarea
-                rows={4}
-                required
-                value={reqDecisionModal.note}
-                onChange={(e) => setReqDecisionModal({ ...reqDecisionModal, note: e.target.value })}
-                placeholder="Tuliskan penjelasan yang jelas agar Koordinator Wilayah dapat menindaklanjuti..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setReqDecisionModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button
-                type="submit"
-                className={`px-4 py-2 rounded-xl text-white font-semibold ${
-                  reqDecisionModal.decision === 'perlu_revisi' ? 'bg-amber-600' : 'bg-rose-600'
-                }`}
-              >
-                {reqDecisionModal.decision === 'perlu_revisi' ? 'Kembalikan untuk Revisi' : 'Tolak Permintaan'}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Account Request Resubmit Modal */}
-      <Modal
-        open={Boolean(resubmitReqModal)}
-        onClose={() => setResubmitReqModal(null)}
-        title="Perbaiki & Ajukan Ulang Permintaan Akun Duta"
-        subtitle={resubmitReqModal?.referenceNumber || ''}
-      >
-        {resubmitReqModal && (
-          <form onSubmit={handleResubmitReq} className="space-y-3 text-xs">
-            {resubmitReqModal.decisionNote && (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-200">
-                <p className="font-bold">Catatan Revisi Pemeriksa:</p>
-                <p className="mt-0.5">{resubmitReqModal.decisionNote}</p>
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold mb-1">Nama Calon Duta *</label>
-                <input required value={resubmitForm.fullName} onChange={(e) => setResubmitForm({ ...resubmitForm, fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Telepon / WhatsApp *</label>
-                <input required value={resubmitForm.phone} onChange={(e) => setResubmitForm({ ...resubmitForm, phone: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Asal Sekolah *</label>
-                <input required value={resubmitForm.schoolName} onChange={(e) => setResubmitForm({ ...resubmitForm, schoolName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">NPSN Sekolah</label>
-                <input value={resubmitForm.schoolNpsn} onChange={(e) => setResubmitForm({ ...resubmitForm, schoolNpsn: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-              </div>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Nama Orang Tua / Wali</label>
-              <input value={resubmitForm.guardianName} onChange={(e) => setResubmitForm({ ...resubmitForm, guardianName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-            <div className="flex flex-wrap gap-3 pt-1">
-              {(
-                [
-                  ['pasFoto', 'Pas Foto'],
-                  ['kartuPelajar', 'Kartu Pelajar'],
-                  ['suratSekolah', 'Surat Sekolah'],
-                  ['izinWali', 'Izin Orang Tua/Wali'],
-                ] as const
-              ).map(([k, lbl]) => (
-                <label key={k} className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(resubmitForm.docsChecklist[k])}
-                    onChange={(e) =>
-                      setResubmitForm({
-                        ...resubmitForm,
-                        docsChecklist: { ...resubmitForm.docsChecklist, [k]: e.target.checked },
-                      })
-                    }
-                  />
-                  <span>{lbl}</span>
-                </label>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setResubmitReqModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Simpan &amp; Ajukan Ulang</button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Archive Personnel Modal */}
-      <Modal
-        open={Boolean(confirmArchive)}
-        onClose={() => setConfirmArchive(null)}
-        title="Arsipkan Data Personel?"
-        subtitle={confirmArchive?.fullName || ''}
-      >
-        {confirmArchive && (
-          <div className="space-y-3 text-xs">
-            <p className="text-slate-600 dark:text-slate-300">
-              Data yang diarsipkan akan disembunyikan dari direktori operasional harian namun seluruh riwayat proposal, LKL, dan evaluasinya tetap terjaga dan dapat dipulihkan sewaktu-waktu.
-            </p>
-            <div>
-              <label className="block font-semibold mb-1">Alasan Pengarsipan</label>
-              <input
-                value={confirmArchive.reason}
-                onChange={(e) => setConfirmArchive({ ...confirmArchive, reason: e.target.value })}
-                placeholder="Misal: Selesai masa tugas / pindah domisili"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setConfirmArchive(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button type="button" onClick={handleArchivePerson} className="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold">Ya, Arsipkan</button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
       <ConfirmDialog
         open={Boolean(confirmRestore)}
         title="Pulihkan Personel dari Arsip?"
@@ -3545,138 +3643,6 @@ export function PersonnelPage({
         onConfirm={handleDeletePersonPerm}
         onCancel={() => setConfirmDeletePerm(null)}
       />
-
-      <Modal open={invModalOpen} onClose={() => setInvModalOpen(false)} title="Kirim Undangan Aktivasi Akun Resmi">
-        <form onSubmit={handleCreateInvitation} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Tautkan ke Personel Induk (Opsional)</label>
-            <select
-              value={invForm.personnelId}
-              onChange={(e) => {
-                const p = personnel.find((item) => item.id === e.target.value);
-                setInvForm((f) => ({
-                  ...f,
-                  personnelId: e.target.value,
-                  fullName: p ? p.fullName : f.fullName,
-                  email: p ? p.email : f.email,
-                  provinceCode: p ? p.provinceCode : f.provinceCode,
-                }));
-              }}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-            >
-              <option value="">-- Buat undangan mandiri --</option>
-              {personnel.filter((p) => !p.userId).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName}{p.memberNumber ? ` (${p.memberNumber})` : ` (${p.positionTitle})`}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Nama Lengkap *</label>
-              <input required value={invForm.fullName} onChange={(e) => setInvForm({ ...invForm, fullName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Email Penerima *</label>
-              <input type="email" required value={invForm.email} onChange={(e) => setInvForm({ ...invForm, email: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold mb-1">Peran Sistem (RBAC)</label>
-              <select value={invForm.role} onChange={(e) => setInvForm({ ...invForm, role: e.target.value as RoleCode })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                <option value="duta">Duta Pelajar</option>
-                <option value="koordinator_wilayah">Koordinator Wilayah</option>
-                <option value="pengurus_nasional">Pengurus Nasional</option>
-                <option value="sekretariat_nasional">Sekretariat Nasional</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Provinsi</label>
-              <select value={invForm.provinceCode} onChange={(e) => setInvForm({ ...invForm, provinceCode: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                {INDONESIA_PROVINCES.map((pr) => <option key={pr.code} value={pr.code}>{pr.name}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setInvModalOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Terbitkan &amp; Kirim Undangan</button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Core Identity Data Correction Modal */}
-      <Modal
-        open={Boolean(correctionModal)}
-        onClose={() => setCorrectionModal(null)}
-        title="Ajukan Permintaan Koreksi Data Inti"
-        subtitle={correctionModal?.personnelName || ''}
-      >
-        {correctionModal && (
-          <form onSubmit={handleSubmitCorrection} className="space-y-3 text-xs">
-            <div>
-              <label className="block font-semibold mb-1">Kolom Data yang Dikoreksi *</label>
-              <select
-                value={correctionModal.fieldName}
-                onChange={(e) => {
-                  const fn = e.target.value as 'full_name' | 'email' | 'province_code' | 'position_title' | 'school_name';
-                  const target = personnel.find((p) => p.id === correctionModal.personnelId);
-                  const curMap: Record<string, string> = {
-                    full_name: target?.fullName || '',
-                    email: target?.email || '',
-                    province_code: target?.provinceCode || '',
-                    position_title: target?.positionTitle || '',
-                    school_name: target?.schoolName || '',
-                  };
-                  setCorrectionModal({ ...correctionModal, fieldName: fn, currentValue: curMap[fn] || '' });
-                }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              >
-                <option value="full_name">Nama Lengkap (full_name)</option>
-                <option value="email">Alamat Email Resmi (email)</option>
-                <option value="school_name">Nama Sekolah (school_name)</option>
-                <option value="position_title">Jabatan (position_title)</option>
-                <option value="province_code">Kode Provinsi (province_code)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Nilai Tercatat Saat Ini</label>
-              <input
-                disabled
-                value={correctionModal.currentValue}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 px-3 py-2 text-slate-500"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Nilai Baru yang Diusulkan *</label>
-              <input
-                required
-                value={correctionModal.requestedValue}
-                onChange={(e) => setCorrectionModal({ ...correctionModal, requestedValue: e.target.value })}
-                placeholder="Masukkan penulisan yang benar..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Alasan / Dasar Koreksi (min. 6 karakter) *</label>
-              <textarea
-                rows={3}
-                required
-                minLength={6}
-                value={correctionModal.reason}
-                onChange={(e) => setCorrectionModal({ ...correctionModal, reason: e.target.value })}
-                placeholder="Misal: Perbaikan ejaan ijazah / surat tugas resmi..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setCorrectionModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Kirim Permintaan Koreksi</button>
-            </div>
-          </form>
-        )}
-      </Modal>
 
       <A4PrintModal open={Boolean(printConfig)} config={printConfig} onClose={() => setPrintConfig(null)} />
     </div>

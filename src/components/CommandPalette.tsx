@@ -8,10 +8,12 @@ import { useAccessibleOverlay } from './ui/Overlay';
 const QUICK_ROUTES: { label: string; path: string; module?: ModuleCode }[] = [
   { label: 'Beranda Saya (Ruang Kerja Pribadi)', path: '/beranda', module: 'dashboard' },
   { label: 'Buka Dashboard & Command Center', path: '/dashboard', module: 'dashboard' },
+  { label: 'Analitik Dampak Nasional (KPI 38 Provinsi)', path: '/analitik', module: 'dashboard' },
   { label: 'Aktivitas Saya', path: '/aktivitas-saya', module: 'dashboard' },
   { label: 'Tugas Saya (Fokus Pribadi)', path: '/tugas-saya', module: 'tugas' },
   { label: 'Data Personalia & Profil Duta', path: '/personalia', module: 'personalia' },
-  { label: 'Peta & Pengelolaan 38 Provinsi', path: '/wilayah', module: 'wilayah' },
+  { label: 'Impor Excel Personel Massal', path: '/personalia/import', module: 'personalia' },
+  { label: 'Peta & War Room 38 Provinsi', path: '/wilayah', module: 'wilayah' },
   { label: 'Manajemen Batch & Angkatan', path: '/angkatan', module: 'angkatan' },
   { label: 'Direktori & Akses Alumni', path: '/alumni', module: 'arsip' },
   { label: 'Program Unggulan Nasional DPBI', path: '/program', module: 'program' },
@@ -21,7 +23,9 @@ const QUICK_ROUTES: { label: string; path: string; module?: ModuleCode }[] = [
   { label: 'Laporan Kegiatan Lapangan (LKL)', path: '/laporan-kegiatan', module: 'lkl' },
   { label: 'Laporan Koordinator Wilayah', path: '/laporan-koordinator', module: 'laporan_koordinator' },
   { label: 'Task Management Center', path: '/tugas', module: 'tugas' },
+  { label: 'Pusat Dokumen Resmi & TTE Internal', path: '/pusat-dokumen', module: 'dokumen' },
   { label: 'Digital Document Center & SOP', path: '/dokumen', module: 'dokumen' },
+  { label: 'Pengumuman Resmi', path: '/pengumuman', module: 'pengumuman' },
   { label: 'Pusat Email & Pengiriman Massal', path: '/email', module: 'email' },
   { label: 'Kalender Organisasi', path: '/kalender', module: 'kalender' },
   { label: 'Arsip Organisasi & Ekspor', path: '/arsip', module: 'arsip' },
@@ -61,10 +65,17 @@ export function CommandPalette({
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await apiGet<{ results: { type: string; title: string; subtitle: string; path: string }[] }>(
-          `/api/search?q=${encodeURIComponent(query.trim())}`
+        const res = await apiGet<{
+          results: { category?: string; type?: string; title: string; subtitle: string; path: string }[];
+        }>(`/api/v47/search?q=${encodeURIComponent(query.trim())}`);
+        setResults(
+          (res.results || []).map((r) => ({
+            type: r.category || r.type || 'Data',
+            title: r.title,
+            subtitle: r.subtitle,
+            path: r.path,
+          }))
         );
-        setResults(res.results);
       } catch {
         setResults([]);
       } finally {

@@ -148,6 +148,12 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
   const [governanceBusy, setGovernanceBusy] = useState(false);
   const [showRejectCloseForm, setShowRejectCloseForm] = useState(false);
   const [rejectCloseReason, setRejectCloseReason] = useState('');
+  const [faqOpen, setFaqOpen] = useState(false);
+  const [faqQuestion, setFaqQuestion] = useState('');
+  const [faqAnswer, setFaqAnswer] = useState('');
+  const [faqCategory, setFaqCategory] = useState('Umum');
+  const [faqApproveNow, setFaqApproveNow] = useState(false);
+  const [promotingFaq, setPromotingFaq] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const canEditRouting = user?.role === 'super_admin';
@@ -326,6 +332,11 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
     setShowRejectCloseForm(false);
     setRejectCloseReason('');
     setTicketDetailOpen(false);
+    setFaqOpen(false);
+    setFaqQuestion(t.title || '');
+    setFaqAnswer(t.resolutionNote || t.description || '');
+    setFaqCategory(CATEGORY_LABELS[t.category] || t.category || 'Umum');
+    setFaqApproveNow(false);
     setTriageStatus(t.status);
     setTriagePriority(t.priority);
     setTriagePicId(t.assignedToId || '');
@@ -602,6 +613,38 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
       notify(err instanceof Error ? err.message : 'Gagal memperbarui tiket.', 'error');
     } finally {
       setUpdatingTriage(false);
+    }
+  };
+
+  const handlePromoteFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket) return;
+    if (!faqQuestion.trim() || !faqAnswer.trim()) {
+      notify('Pertanyaan dan jawaban bebas PII wajib diisi.', 'warning');
+      return;
+    }
+    setPromotingFaq(true);
+    try {
+      const res = await apiPost<{ ok: boolean; id: string; status: string }>(
+        `/api/v47/tickets/${selectedTicket.id}/promote-faq`,
+        {
+          question: faqQuestion.trim(),
+          answer: faqAnswer.trim(),
+          category: faqCategory.trim() || 'Umum',
+          approveNow: user?.role === 'super_admin' && faqApproveNow,
+        }
+      );
+      notify(
+        res.status === 'disetujui'
+          ? 'Tiket berhasil dipromosikan dan langsung terbit ke FAQ Publik.'
+          : 'Kandidat FAQ bebas PII berhasil disimpan dan menunggu persetujuan Super Admin.',
+        'success'
+      );
+      setFaqOpen(false);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mempromosikan tiket ke FAQ.', 'error');
+    } finally {
+      setPromotingFaq(false);
     }
   };
 
@@ -1192,6 +1235,85 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
               )}
             </GlassCard>
           )}
+
+          {/* Promote Resolved Ticket to Public FAQ (PII-scrubbed) */}
+          {['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '') &&
+            ['selesai', 'ditutup'].includes(selectedTicket.status) && (
+              <GlassCard className="p-4 sm:p-5 text-xs space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setFaqOpen((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left font-bold text-slate-900 dark:text-white"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <LifeBuoy className="w-4 h-4 text-[#0284C7]" />
+                    Promosikan Tiket ke FAQ Publik (Bebas PII)
+                  </span>
+                  {faqOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {faqOpen && (
+                  <form onSubmit={handlePromoteFaq} className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                    <div className="rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 p-3 text-[11px] text-sky-900 dark:text-sky-200">
+                      Seluruh email, nomor telepon, NIK/NIP, atau identitas pribadi disaring otomatis di server sebelum masuk ke halaman Bantuan Publik.
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="faq-q" className="block font-semibold mb-1">Pertanyaan Umum (Publik)</label>
+                        <input
+                          id="faq-q"
+                          required
+                          value={faqQuestion}
+                          onChange={(e) => setFaqQuestion(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="faq-cat" className="block font-semibold mb-1">Kategori FAQ</label>
+                        <input
+                          id="faq-cat"
+                          value={faqCategory}
+                          onChange={(e) => setFaqCategory(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="faq-a" className="block font-semibold mb-1">Jawaban Solusi (Bebas Identitas Pelapor)</label>
+                      <textarea
+                        id="faq-a"
+                        rows={3}
+                        required
+                        value={faqAnswer}
+                        onChange={(e) => setFaqAnswer(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {user?.role === 'super_admin' ? (
+                        <label className="inline-flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={faqApproveNow}
+                            onChange={(e) => setFaqApproveNow(e.target.checked)}
+                            className="rounded border-emerald-400 text-emerald-600"
+                          />
+                          <span>Setujui &amp; Terbitkan Langsung ke Bantuan Publik</span>
+                        </label>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">Status awal: Menunggu Persetujuan Super Admin</span>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={promotingFaq}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                      >
+                        {promotingFaq ? 'Menyimpan...' : 'Kirim ke Antrean FAQ'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </GlassCard>
+            )}
         </div>
       </PageContainer>
     );

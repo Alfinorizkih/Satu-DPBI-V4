@@ -5,7 +5,14 @@ import type { Request, Response, NextFunction } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { getDb, IS_DEMO_MODE } from './db';
 import { hasPermission, hasScopedPermission, resolveEffectivePermissions, ROLE_LABELS } from '../src/lib/rbac';
-import type { AuthUser, DelegationRecord, ModuleCode, PermissionAction, RoleCode } from '../src/lib/types';
+import type {
+  AuthUser,
+  DelegationRecord,
+  ModuleCode,
+  PermissionAction,
+  RoleCode,
+  TemporaryPermissionRecord,
+} from '../src/lib/types';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 
 const SESSION_COOKIE_NAME = IS_DEMO_MODE ? 'satu_dpbi_demo_sid' : 'satu_dpbi_sid';
@@ -303,6 +310,7 @@ export function getSessionTokenFromReq(req: Request): string | null {
 export function hydrateAuthUser(db: DatabaseSync, userRow: Record<string, unknown>): AuthUser {
   const role = userRow.role as RoleCode;
   const userId = String(userRow.id);
+  const nowIso = new Date().toISOString();
   const delegationsRows = db
     .prepare(
       `SELECT id, delegate_user_id, delegate_name, grantor_user_id, grantor_name,
@@ -327,8 +335,47 @@ export function hydrateAuthUser(db: DatabaseSync, userRow: Record<string, unknow
     status: d.status as 'aktif' | 'dicabut' | 'kedaluwarsa',
   }));
 
+  let temporaryPermissions: TemporaryPermissionRecord[] = [];
+  try {
+    const tempRows = db
+      .prepare(
+        `SELECT id, user_id, user_name, module_code, action_code, province_code, reason, granted_by_id, granted_by_name, starts_at, expires_at, revoked_at
+         FROM temporary_permissions
+         WHERE user_id = ? AND status = 'aktif' AND revoked_at IS NULL AND expires_at > ? AND starts_at <= ?`
+      )
+      .all(userId, nowIso, nowIso) as Record<string, unknown>[];
+    temporaryPermissions = tempRows.map((t) => ({
+      id: String(t.id),
+      userId: String(t.user_id),
+      userName: t.user_name ? String(t.user_name) : undefined,
+      module: t.module_code as ModuleCode,
+      action: t.action_code as PermissionAction,
+      provinceCode: t.province_code ? String(t.province_code) : null,
+      reason: String(t.reason || ''),
+      grantedById: String(t.granted_by_id || ''),
+      grantedByName: String(t.granted_by_name || ''),
+      startsAt: String(t.starts_at),
+      expiresAt: String(t.expires_at),
+      revokedAt: t.revoked_at ? String(t.revoked_at) : null,
+    }));
+  } catch {
+    temporaryPermissions = [];
+  }
+
+  const permissions = resolveEffectivePermissions(role, activeDelegations);
+  for (const tp of temporaryPermissions) {
+    if (permissions[tp.module] && !permissions[tp.module].includes(tp.action)) {
+      permissions[tp.module].push(tp.action);
+    }
+  }
+
   const provCode = userRow.province_code ? String(userRow.province_code) : null;
   const provName = provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : null;
+  const rawDensity = String(userRow.preferred_density || 'nyaman');
+  const preferredDensity = (['nyaman', 'kompak', 'cetak'].includes(rawDensity) ? rawDensity : 'nyaman') as
+    | 'nyaman'
+    | 'kompak'
+    | 'cetak';
 
   return {
     id: userId,
@@ -346,8 +393,10 @@ export function hydrateAuthUser(db: DatabaseSync, userRow: Record<string, unknow
     alumniAccessExpiresAt: userRow.alumni_access_expires_at
       ? String(userRow.alumni_access_expires_at)
       : null,
-    permissions: resolveEffectivePermissions(role, activeDelegations),
+    preferredDensity,
+    permissions,
     activeDelegations,
+    temporaryPermissions,
   };
 }
 
@@ -590,6 +639,19 @@ export function requirePermission(module: ModuleCode, action: PermissionAction) 
     }
     next();
   };
+}
+
+export function requireSuperAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const user = req.authUser;
+  if (!user) {
+    res.status(401).json({ error: 'Autentikasi diperlukan.', code: 401 });
+    return;
+  }
+  if (user.role !== 'super_admin') {
+    res.status(403).json({ error: 'Akses eksklusif Super Admin SATU DPBI.', code: 403 });
+    return;
+  }
+  next();
 }
 
 export function hasScopedUserPermission(
@@ -934,18 +996,75 @@ export function inspectFileMagicBytes(
   };
 }
 
+function sanitizeAuditSnapshot(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  try {
+    const scrub = (v: unknown): unknown => {
+      if (v === null || v === undefined) return v;
+      if (Array.isArray(v)) return v.slice(0, 40).map(scrub);
+      if (typeof v === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+          if (/password|hash|secret|token|otp|nik|cookie|key/i.test(k)) {
+            out[k] = '[TERLINDUNGI]';
+          } else {
+            out[k] = scrub(val);
+          }
+        }
+        return out;
+      }
+      if (typeof v === 'string' && v.length > 400) {
+        return `${v.slice(0, 397)}...`;
+      }
+      return v;
+    };
+    return JSON.stringify(scrub(value)).slice(0, 4000);
+  } catch {
+    return null;
+  }
+}
+
+export function redactPiiText(raw: string): string {
+  return String(raw || '')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL_TERSARING]')
+    .replace(/\b(?:\+?62|08)\d[\d\s-]{7,13}\b/g, '[KONTAK_TERSARING]')
+    .replace(/\b\d{16}\b/g, '[NIK_TERSARING]')
+    .replace(/\b\d{10}\b/g, '[NISN_TERSARING]');
+}
+
+export interface AuditLogExtra {
+  before?: unknown;
+  after?: unknown;
+  reason?: string;
+  provinceCode?: string | null;
+  riskLevel?: 'low' | 'medium' | 'high' | 'critical';
+}
+
 export function writeAuditLog(
   db: DatabaseSync,
-  actor: { id: string; fullName: string; role: string },
+  actor: { id: string; fullName: string; role: string; provinceCode?: string | null },
   action: string,
   targetType: string,
   targetId: string,
   outcome: 'berhasil' | 'ditolak' | 'gagal' = 'berhasil',
-  contextNote = ''
+  contextNote = '',
+  extra?: AuditLogExtra
 ): void {
+  const beforeJson = sanitizeAuditSnapshot(extra?.before);
+  const afterJson = sanitizeAuditSnapshot(extra?.after);
+  const reason = (extra?.reason || '').trim().slice(0, 500);
+  const prov = extra?.provinceCode ?? actor.provinceCode ?? null;
+  const inferredRisk =
+    extra?.riskLevel ||
+    (/DELETE|RESTORE|REVOKE|SUSPEND|ROLE|SUPER_ADMIN|MAINTENANCE|BACKUP/i.test(action)
+      ? 'high'
+      : /APPROVE|REJECT|CREATE_USER|PERMISSION|DELEGATION/i.test(action)
+      ? 'medium'
+      : 'low');
+
   db.prepare(
-    `INSERT INTO audit_logs (id, actor_user_id, actor_name, actor_role, action, target_type, target_id, outcome, context_note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO audit_logs (id, actor_user_id, actor_name, actor_role, action, target_type, target_id, outcome, context_note, before_json, after_json, reason, province_code, risk_level, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     crypto.randomUUID(),
     actor.id,
@@ -956,6 +1075,11 @@ export function writeAuditLog(
     targetId,
     outcome,
     contextNote,
+    beforeJson,
+    afterJson,
+    reason,
+    prov,
+    inferredRisk,
     new Date().toISOString()
   );
 }
@@ -1038,9 +1162,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.6.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.7.0';
   } catch {
-    cachedAppVersion = '4.6.0';
+    cachedAppVersion = '4.7.0';
   }
   return cachedAppVersion;
 }

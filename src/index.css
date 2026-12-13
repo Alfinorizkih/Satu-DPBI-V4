@@ -44,6 +44,37 @@
     font-size: 17.5px;
   }
 
+  html.density-kompak table th,
+  html.density-kompak table td {
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+    font-size: 0.8125rem;
+  }
+
+  html.density-kompak .density-card {
+    padding: 0.75rem 1rem;
+  }
+
+  html.density-cetak {
+    background-color: #FFFFFF;
+    color: #0F172A;
+  }
+
+  html.density-cetak .glass-surface,
+  html.density-cetak .gov-surface {
+    background: #FFFFFF;
+    backdrop-filter: none;
+    box-shadow: none;
+    border-color: #CBD5E1;
+  }
+
+  html.density-cetak table th,
+  html.density-cetak table td {
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+    border-color: #CBD5E1;
+  }
+
   html.dark {
     background-color: #090D16;
     color: #F1F5F9;

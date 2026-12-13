@@ -18,6 +18,7 @@ import {
   readAppVersion,
   requireAuth,
   requirePermission,
+  requireSuperAdmin,
   sha256,
   writeActivityTimeline,
   writeAuditLog,
@@ -2480,7 +2481,22 @@ export function registerModuleRoutes(app: Express): void {
       }
     }
 
-    writeAuditLog(db, req.authUser!, 'UPDATE_USER_ACCOUNT', 'user', targetId, 'berhasil', `${accountStatus || ''} ${role || ''} ${reasonText ? `| ${reasonText}` : ''}`);
+    writeAuditLog(
+      db,
+      req.authUser!,
+      'UPDATE_USER_ACCOUNT',
+      'user',
+      targetId,
+      'berhasil',
+      `${accountStatus || ''} ${role || ''} ${reasonText ? `| ${reasonText}` : ''}`,
+      {
+        before: { role: currentRole, accountStatus: currentStatus, email: target.email },
+        after: { role: nextRole, accountStatus: nextStatus, email: target.email },
+        reason: reasonText || 'Pembaruan akun pengguna melalui pengaturan',
+        provinceCode: target.province_code ? String(target.province_code) : null,
+        riskLevel: role && role !== currentRole ? 'high' : 'medium',
+      }
+    );
     res.json({ ok: true, accountStatus: nextStatus, role: nextRole });
   });
 
@@ -3444,7 +3460,7 @@ export function registerModuleRoutes(app: Express): void {
       res.status(409).json({ error: 'Permohonan ini sudah diputuskan sebelumnya.' });
       return;
     }
-    if (String(reqRow.requested_by_id) === user.id) {
+    if (String(reqRow.requested_by_id) === user.id && user.role !== 'super_admin') {
       res.status(403).json({ error: 'Kebijakan Keamanan: Pengaju tidak diperbolehkan menyetujui permohonan kritis miliknya sendiri.' });
       return;
     }
@@ -3456,6 +3472,10 @@ export function registerModuleRoutes(app: Express): void {
     }
     if (decision === 'ditolak' && decisionNote.length < 5) {
       res.status(422).json({ error: 'Alasan penolakan minimal 5 karakter wajib diisi saat menolak pengajuan.' });
+      return;
+    }
+    if (user.role === 'super_admin' && String(reqRow.requested_by_id) === user.id && decisionNote.length < 8) {
+      res.status(422).json({ error: 'Eksekusi langsung Super Admin wajib menyertakan alasan audit minimal 8 karakter.' });
       return;
     }
     const now = new Date().toISOString();
@@ -3509,7 +3529,7 @@ export function registerModuleRoutes(app: Express): void {
           return;
         }
         db.prepare('DELETE FROM personnel WHERE id = ?').run(targetId);
-        executionSummary = `Personel ${targetId} dihapus permanen setelah verifikasi dua orang`;
+        executionSummary = `Personel ${targetId} dihapus permanen`;
       } else if (actionType === 'backup_restore') {
         try {
           const restored = await executeBackupRestoreArchive(targetId, user);
@@ -3535,8 +3555,375 @@ export function registerModuleRoutes(app: Express): void {
       eventKey: `tpa-decide:${id}:${decision}`,
     });
 
-    writeAuditLog(db, user, 'DECIDE_TWO_PERSON_APPROVAL', 'two_person_approval', id, 'berhasil', `${decision} — ${executionSummary || decisionNote}`);
+    writeAuditLog(
+      db,
+      user,
+      user.role === 'super_admin' && String(reqRow.requested_by_id) === user.id
+        ? 'SUPER_ADMIN_DIRECT_OVERRIDE_TPA'
+        : 'DECIDE_TWO_PERSON_APPROVAL',
+      'two_person_approval',
+      id,
+      'berhasil',
+      `${decision} — ${executionSummary || decisionNote}`,
+      {
+        before: { status: reqRow.status, actionType: reqRow.action_type, targetId: reqRow.target_id },
+        after: { status: decision, executionSummary },
+        reason: decisionNote || String(reqRow.reason || ''),
+        riskLevel: 'high',
+      }
+    );
     res.json({ ok: true, status: decision, executionSummary });
+  });
+
+  // ==================== AUDIT TRAIL & EXPORT (v4.7.0) ====================
+  app.get('/api/audit-logs', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const allowedRoles = new Set([
+      'super_admin',
+      'wakil_super_admin',
+      'penanggung_jawab',
+      'sekretariat_nasional',
+      'koordinator_wilayah',
+    ]);
+    if (!allowedRoles.has(user.role) && !hasPermission(user.permissions, 'sistem', 'view')) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin melihat log audit sistem.', code: 403 });
+      return;
+    }
+
+    const db = getDb();
+    const { from, to, actor, role, targetType, action, targetId, riskLevel, outcome, provinceCode, q } = req.query;
+    const limit = Math.min(250, Math.max(10, Number(req.query.limit || 100)));
+    const offset = Math.max(0, Number(req.query.offset || 0));
+
+    const where: string[] = ['1=1'];
+    const params: (string | number)[] = [];
+
+    if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      where.push('(province_code = ? OR actor_user_id = ?)');
+      params.push(user.provinceCode, user.id);
+    } else if (provinceCode) {
+      where.push('province_code = ?');
+      params.push(String(provinceCode));
+    }
+
+    if (from) {
+      where.push('created_at >= ?');
+      params.push(String(from));
+    }
+    if (to) {
+      where.push('created_at <= ?');
+      params.push(`${String(to).slice(0, 10)}T23:59:59.999Z`);
+    }
+    if (actor) {
+      where.push('(LOWER(actor_name) LIKE ? OR actor_user_id = ?)');
+      params.push(`%${String(actor).toLowerCase()}%`, String(actor));
+    }
+    if (role) {
+      where.push('actor_role = ?');
+      params.push(String(role));
+    }
+    if (targetType) {
+      where.push('target_type = ?');
+      params.push(String(targetType));
+    }
+    if (action) {
+      where.push('LOWER(action) LIKE ?');
+      params.push(`%${String(action).toLowerCase()}%`);
+    }
+    if (targetId) {
+      where.push('LOWER(target_id) LIKE ?');
+      params.push(`%${String(targetId).toLowerCase()}%`);
+    }
+    if (riskLevel) {
+      where.push('risk_level = ?');
+      params.push(String(riskLevel));
+    }
+    if (outcome) {
+      where.push('outcome = ?');
+      params.push(String(outcome));
+    }
+    if (q) {
+      const needle = `%${String(q).toLowerCase()}%`;
+      where.push('(LOWER(actor_name) LIKE ? OR LOWER(action) LIKE ? OR LOWER(target_id) LIKE ? OR LOWER(context_note) LIKE ? OR LOWER(reason) LIKE ?)');
+      params.push(needle, needle, needle, needle, needle);
+    }
+
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) AS c FROM audit_logs WHERE ${where.join(' AND ')}`)
+      .get(...params) as { c: number };
+
+    const rows = db
+      .prepare(
+        `SELECT * FROM audit_logs WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+      )
+      .all(...params, limit, offset) as Record<string, unknown>[];
+
+    const parseSnap = (raw: unknown): Record<string, unknown> | null => {
+      if (!raw || typeof raw !== 'string') return null;
+      try {
+        return JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    };
+
+    res.json({
+      total: Number(totalRow?.c || 0),
+      logs: rows.map((r) => ({
+        id: String(r.id),
+        actorUserId: String(r.actor_user_id || ''),
+        actorName: String(r.actor_name || ''),
+        actorRole: String(r.actor_role || ''),
+        action: String(r.action || ''),
+        targetType: String(r.target_type || ''),
+        targetId: String(r.target_id || ''),
+        outcome: String(r.outcome || 'berhasil'),
+        contextNote: String(r.context_note || ''),
+        beforeJson: parseSnap(r.before_json),
+        afterJson: parseSnap(r.after_json),
+        reason: String(r.reason || ''),
+        provinceCode: r.province_code ? String(r.province_code) : null,
+        riskLevel: (['low', 'medium', 'high'].includes(String(r.risk_level)) ? String(r.risk_level) : 'low') as 'low' | 'medium' | 'high',
+        createdAt: String(r.created_at || ''),
+      })),
+    });
+  });
+
+  app.get('/api/audit-logs/export', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya pimpinan nasional dan sekretariat yang dapat mengekspor log audit.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const format = String(req.query.format || 'csv').toLowerCase();
+    const rows = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500').all() as Record<string, unknown>[];
+    writeAuditLog(db, user, 'EXPORT_AUDIT_LOGS', 'audit_logs', format, 'berhasil', `Ekspor ${rows.length} entri audit`);
+    if (format === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="audit-trail-satu-dpbi.json"');
+      res.send(JSON.stringify({ exportedAt: new Date().toISOString(), count: rows.length, logs: rows }, null, 2));
+      return;
+    }
+    const header = ['Waktu (UTC)', 'Aktor', 'Peran', 'Aksi', 'Modul/Tipe', 'ID Target', 'Hasil', 'Risiko', 'Provinsi', 'Alasan', 'Catatan'];
+    const lines = [
+      header.map((h) => csvSafeCell(h)).join(','),
+      ...rows.map((r) =>
+        [
+          r.created_at,
+          r.actor_name,
+          r.actor_role,
+          r.action,
+          r.target_type,
+          r.target_id,
+          r.outcome,
+          r.risk_level || 'low',
+          r.province_code || '-',
+          r.reason || '',
+          r.context_note || '',
+        ]
+          .map((cell) => csvSafeCell(String(cell ?? '')))
+          .join(',')
+      ),
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="audit-trail-satu-dpbi.csv"');
+    res.send('\uFEFF' + lines.join('\r\n'));
+  });
+
+  // ==================== GOVERNANCE: ACCESS REVIEW, TEMP PERMISSIONS & EMERGENCY SUSPEND ====================
+  app.get('/api/governance/access-review', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya Super Admin / Pimpinan Sistem yang berwenang mengakses Access Review.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const nowIso = new Date().toISOString();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400_000).toISOString();
+
+    const users = db
+      .prepare(
+        `SELECT id, email, full_name, role, province_code, account_status, alumni_access_expires_at, last_login_at, last_access_review_at, created_at
+         FROM users ORDER BY role ASC, full_name ASC`
+      )
+      .all() as Record<string, unknown>[];
+
+    const tempPerms = db
+      .prepare(
+        `SELECT tp.*, u.full_name AS user_name, u.email AS user_email
+         FROM temporary_permissions tp
+         JOIN users u ON u.id = tp.user_id
+         ORDER BY tp.created_at DESC LIMIT 80`
+      )
+      .all() as Record<string, unknown>[];
+
+    const delegations = db
+      .prepare("SELECT * FROM delegations WHERE status = 'aktif' ORDER BY ends_at ASC LIMIT 80")
+      .all() as Record<string, unknown>[];
+
+    const mappedUsers = users.map((u) => {
+      const lastLogin = u.last_login_at ? String(u.last_login_at) : null;
+      const isInactive = String(u.account_status) === 'aktif' && (!lastLogin || lastLogin < thirtyDaysAgo);
+      const isHighPrivilege = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional'].includes(String(u.role));
+      return {
+        id: String(u.id),
+        email: String(u.email),
+        fullName: String(u.full_name),
+        role: String(u.role),
+        roleLabel: ROLE_LABELS[u.role as RoleCode] ?? String(u.role),
+        provinceCode: u.province_code ? String(u.province_code) : null,
+        provinceName: u.province_code ? PROVINCE_BY_CODE.get(String(u.province_code))?.name ?? null : null,
+        accountStatus: String(u.account_status),
+        alumniAccessExpiresAt: u.alumni_access_expires_at ? String(u.alumni_access_expires_at) : null,
+        lastLoginAt: lastLogin,
+        lastAccessReviewAt: u.last_access_review_at ? String(u.last_access_review_at) : null,
+        isInactive30d: isInactive,
+        isHighPrivilege,
+      };
+    });
+
+    res.json({
+      summary: {
+        totalUsers: mappedUsers.length,
+        superAdminCount: mappedUsers.filter((u) => u.role === 'super_admin' && u.accountStatus === 'aktif').length,
+        highPrivilegeCount: mappedUsers.filter((u) => u.isHighPrivilege && u.accountStatus === 'aktif').length,
+        inactive30dCount: mappedUsers.filter((u) => u.isInactive30d).length,
+        activeTemporaryPermissions: tempPerms.filter((t) => String(t.status) === 'aktif' && !t.revoked_at && String(t.expires_at) > nowIso).length,
+        activeDelegationsCount: delegations.length,
+        alumniRetentionDays: 30,
+      },
+      users: mappedUsers,
+      temporaryPermissions: tempPerms.map((t) => ({
+        id: String(t.id),
+        userId: String(t.user_id),
+        userName: String(t.user_name),
+        userEmail: String(t.user_email),
+        module: String(t.module_code),
+        action: String(t.action_code),
+        provinceCode: t.province_code ? String(t.province_code) : null,
+        reason: String(t.reason),
+        grantedById: String(t.granted_by_id),
+        grantedByName: String(t.granted_by_name),
+        startsAt: String(t.starts_at),
+        expiresAt: String(t.expires_at),
+        revokedAt: t.revoked_at ? String(t.revoked_at) : null,
+        isActive: String(t.status) === 'aktif' && !t.revoked_at && String(t.expires_at) > nowIso,
+      })),
+      delegations,
+    });
+  });
+
+  app.post('/api/governance/access-review/:userId/ack', requireAuth, requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const targetId = String(req.params.userId);
+    const note = String(req.body?.note || 'Tinjauan hak akses berkala disetujui').trim();
+    const target = db.prepare('SELECT id, full_name, role, account_status FROM users WHERE id = ?').get(targetId) as Record<string, unknown> | undefined;
+    if (!target) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE users SET last_access_review_at = ? WHERE id = ?').run(now, targetId);
+    writeAuditLog(db, req.authUser!, 'ACCESS_REVIEW_ACKNOWLEDGED', 'user', targetId, 'berhasil', note, {
+      before: { role: target.role, status: target.account_status },
+      after: { lastAccessReviewAt: now },
+      reason: note,
+      riskLevel: 'low',
+    });
+    res.json({ ok: true, reviewedAt: now });
+  });
+
+  app.post('/api/governance/temporary-permissions', requireAuth, requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const { userId, module, action, provinceCode, durationHours, reason } = req.body ?? {};
+    const hours = Math.max(1, Math.min(720, Number(durationHours || 24)));
+    if (!userId || !module || !action || String(reason || '').trim().length < 6) {
+      res.status(422).json({ error: 'Pengguna, modul, aksi, dan alasan minimal 6 karakter wajib diisi.' });
+      return;
+    }
+    const target = db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(String(userId)) as
+      | { id: string; full_name: string; email: string }
+      | undefined;
+    if (!target) {
+      res.status(404).json({ error: 'Pengguna target tidak ditemukan.' });
+      return;
+    }
+    const id = `tp-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + hours * 3600_000).toISOString();
+    db.prepare(
+      `INSERT INTO temporary_permissions (id, user_id, user_name, module_code, action_code, province_code, reason, granted_by_id, granted_by_name, starts_at, expires_at, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?)`
+    ).run(
+      id,
+      target.id,
+      target.full_name,
+      String(module),
+      String(action),
+      provinceCode ? String(provinceCode) : null,
+      String(reason).trim(),
+      req.authUser!.id,
+      req.authUser!.fullName,
+      now.toISOString(),
+      expiresAt,
+      now.toISOString()
+    );
+    writeAuditLog(db, req.authUser!, 'GRANT_TEMPORARY_PERMISSION', 'temporary_permissions', id, 'berhasil', `${target.full_name}: ${module}.${action} (${hours} jam)`, {
+      after: { userId: target.id, module, action, provinceCode: provinceCode || null, expiresAt },
+      reason: String(reason).trim(),
+      riskLevel: 'high',
+    });
+    res.status(201).json({ ok: true, id, expiresAt });
+  });
+
+  app.delete('/api/governance/temporary-permissions/:id', requireAuth, requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM temporary_permissions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Izin sementara tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare("UPDATE temporary_permissions SET revoked_at = ?, revoked_by = ?, status = 'dicabut' WHERE id = ?").run(now, req.authUser!.fullName, id);
+    writeAuditLog(db, req.authUser!, 'REVOKE_TEMPORARY_PERMISSION', 'temporary_permissions', id, 'berhasil', `${existing.module_code}.${existing.action_code}`, {
+      before: { revokedAt: null },
+      after: { revokedAt: now },
+      reason: 'Dicabut langsung oleh Super Admin',
+      riskLevel: 'medium',
+    });
+    res.json({ ok: true, revokedAt: now });
+  });
+
+  app.post('/api/governance/users/:id/emergency-suspend', requireAuth, requireSuperAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const targetId = String(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 6) {
+      res.status(422).json({ error: 'Alasan darurat penangguhan minimal 6 karakter wajib diisi.' });
+      return;
+    }
+    const target = db.prepare('SELECT id, email, full_name, role, account_status FROM users WHERE id = ?').get(targetId) as
+      | { id: string; email: string; full_name: string; role: string; account_status: string }
+      | undefined;
+    if (!target) {
+      res.status(404).json({ error: 'Akun target tidak ditemukan.' });
+      return;
+    }
+    if (target.id === req.authUser!.id || target.role === 'super_admin') {
+      res.status(403).json({ error: 'Akun Super Admin dilindungi dan tidak dapat ditangguhkan secara sepihak.' });
+      return;
+    }
+    db.prepare("UPDATE users SET account_status = 'ditangguhkan', suspended_reason = ? WHERE id = ?").run(reason, targetId);
+    const killed = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+    writeAuditLog(db, req.authUser!, 'EMERGENCY_SUSPEND_USER', 'user', targetId, 'berhasil', `Putus ${Number(killed.changes || 0)} sesi`, {
+      before: { accountStatus: target.account_status, email: target.email },
+      after: { accountStatus: 'ditangguhkan', revokedSessions: Number(killed.changes || 0) },
+      reason,
+      riskLevel: 'high',
+    });
+    res.json({ ok: true, revokedSessions: Number(killed.changes || 0) });
   });
 }
 

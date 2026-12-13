@@ -111,6 +111,21 @@ export type TaskStatus =
   | 'selesai'
   | 'dibatalkan';
 
+export interface TemporaryPermissionRecord {
+  id: string;
+  userId: string;
+  userName?: string;
+  module: ModuleCode;
+  action: PermissionAction;
+  provinceCode: string | null;
+  reason: string;
+  grantedById: string;
+  grantedByName: string;
+  startsAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -125,8 +140,10 @@ export interface AuthUser {
   avatarFileId?: string | null;
   accountStatus: 'aktif' | 'nonaktif' | 'terkunci' | 'ditangguhkan' | 'dibatalkan' | 'menunggu_aktivasi' | 'menunggu_persetujuan' | 'alumni_terbatas';
   alumniAccessExpiresAt: string | null;
+  preferredDensity?: 'nyaman' | 'kompak' | 'cetak';
   permissions: Record<ModuleCode, PermissionAction[]>;
   activeDelegations: DelegationRecord[];
+  temporaryPermissions?: TemporaryPermissionRecord[];
 }
 
 export type HttpErrorCode = 400 | 401 | 403 | 404 | 419 | 422 | 429 | 500 | 502 | 503;
@@ -528,6 +545,8 @@ export interface LetterheadConfigRecord {
   watermarkPosition: 'diagonal' | 'center' | 'tile';
   watermarkSpacing: number;
   watermarkRepeat: boolean;
+  watermarkSource?: 'pattern' | 'logo';
+  watermarkRotation?: number;
   isDefault: boolean;
   updatedBy: string;
   updatedAt: string;
@@ -1495,6 +1514,154 @@ export interface InactiveReminderOverview {
   }[];
 }
 
+export interface AuditLogRecord {
+  id: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  outcome: string;
+  contextNote: string;
+  beforeJson: Record<string, unknown> | null;
+  afterJson: Record<string, unknown> | null;
+  reason: string;
+  provinceCode: string | null;
+  riskLevel: 'low' | 'medium' | 'high';
+  createdAt: string;
+}
 
+export interface WarRoomBriefRecord {
+  id: string;
+  provinceCode: string;
+  title: string;
+  summary: string;
+  actionRequired: string;
+  priority: 'rendah' | 'sedang' | 'tinggi' | 'kritis';
+  status: 'terbuka' | 'ditindaklanjuti' | 'selesai';
+  linkedEntityType: string | null;
+  linkedEntityId: string | null;
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
+export interface DynamicFormField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'email' | 'tel' | 'select' | 'date' | 'number' | 'checkbox';
+  required?: boolean;
+  options?: string[];
+  placeholder?: string;
+}
 
+export interface DynamicFormRecord {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  category: string;
+  fields: DynamicFormField[];
+  status: 'draft' | 'aktif' | 'ditutup';
+  requiresReview: boolean;
+  provinceScope: string | null;
+  submissionCount?: number;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicFormSubmissionRecord {
+  id: string;
+  formId: string;
+  referenceCode: string;
+  submitterName: string;
+  submitterEmail: string;
+  provinceCode: string | null;
+  answers: Record<string, unknown>;
+  status: 'masuk' | 'ditinjau' | 'disetujui' | 'ditolak';
+  reviewNote: string;
+  createdAt: string;
+}
+
+export interface PartnerProposalRecord {
+  id: string;
+  trackingCode: string;
+  organizationName: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  partnershipType: string;
+  provinceCode: string | null;
+  title: string;
+  summary: string;
+  proposedStartDate: string | null;
+  status: 'diterima' | 'ditinjau' | 'disetujui' | 'ditolak' | 'arsip';
+  picName: string | null;
+  decisionNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DutaPortfolioRecord {
+  id: string;
+  personnelId: string | null;
+  slug: string;
+  displayName: string;
+  provinceCode: string | null;
+  provinceName?: string | null;
+  batchLabel: string;
+  title: string;
+  headline: string;
+  bio: string;
+  achievements: string[];
+  coverUrl: string | null;
+  consentVerified: boolean;
+  status: 'draft' | 'diterbitkan' | 'arsip';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BlogPostRecord {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  content: string;
+  category: string;
+  coverImageUrl: string | null;
+  provinceCode: string | null;
+  authorName: string;
+  status: 'draft' | 'ditinjau' | 'diterbitkan' | 'arsip';
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CuratedGalleryRecord {
+  id: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  category: string;
+  provinceCode: string | null;
+  provinceName?: string | null;
+  eventDate: string | null;
+  attribution: string;
+  status: 'draft' | 'diterbitkan' | 'arsip';
+  createdAt: string;
+}
+
+export interface FaqCandidateRecord {
+  id: string;
+  question: string;
+  answer: string;
+  category: string;
+  sourceTicketId: string | null;
+  isPublic: boolean;
+  helpfulCount: number;
+  createdByName: string;
+  createdAt: string;
+}

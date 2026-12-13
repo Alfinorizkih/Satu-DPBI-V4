@@ -6,3 +6,4 @@ export * from './Feedback';
 export * from './DocumentPreview';
 export * from './CharacterHeroCard';
 export * from './MotionPrimitives';
+export * from './PageScaffold';

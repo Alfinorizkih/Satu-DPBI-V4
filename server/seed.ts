@@ -2141,6 +2141,88 @@ function seedDemoOfficialDocumentsSync(db: DatabaseSync, now: string) {
      (id, batch_id, row_index, idempotency_key, recipient_name, cert_type_code, batch_code, year, activity_name, issued_date, signer_title, notes, status, created_at, updated_at)
      VALUES (?, 'batch-demo-1', ?, ?, ?, 'PT', 'A3', 2026, 'Simposium Nasional Pelajar Berbudaya 2026', '2026-09-10', 'Ketua Umum DPBI', 'Peserta Aktif', 'menunggu', ?, ?)`
   ).run('bitem-demo-2', 2, 'batch-demo-1-row-2', 'Raka Pratama', now, now);
+
+  // v4.7.0 Seed: Dynamic Forms, Blog CMS, Curated Gallery, Approved FAQs, Duta Portfolio & War Room Brief
+  db.prepare(
+    `INSERT OR IGNORE INTO dynamic_forms
+     (id, slug, title, category, description, fields_json, status, is_public, quota, province_code, created_by_id, created_by_name, created_at, updated_at)
+     VALUES ('df-demo-1', 'pendaftaran-relawan-budaya-2026', 'Pendaftaran Relawan Literasi Budaya Daerah 2026', 'rekruitmen', 'Formulir terbuka bagi pelajar dan pemuda yang ingin berpartisipasi pada program literasi budaya daerah bersama DPBI.', ?, 'aktif', 1, 250, NULL, 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', ?, ?)`
+  ).run(
+    JSON.stringify([
+      { key: 'asalSekolah', label: 'Asal Sekolah / Perguruan Tinggi', type: 'text', required: true, placeholder: 'Contoh: SMAN 1 Yogyakarta' },
+      { key: 'minatBidang', label: 'Minat Kontribusi', type: 'select', required: true, options: ['Literasi Aksara & Bahasa Daerah', 'Dokumentasi Budaya Visual', 'Pendampingan Komunitas'] },
+      { key: 'motivasi', label: 'Motivasi Singkat', type: 'textarea', required: true, placeholder: 'Ceritakan komitmen kontribusi budaya Anda' },
+    ]),
+    now,
+    now
+  );
+
+  db.prepare(
+    `INSERT OR IGNORE INTO dynamic_forms
+     (id, slug, title, category, description, fields_json, status, is_public, quota, province_code, created_by_id, created_by_name, created_at, updated_at)
+     VALUES ('df-demo-2', 'aspirasi-program-pelajar-daerah', 'Survei Aspirasi Program Pelajar Berbudaya', 'survei', 'Jaring aspirasi pelajar lintas provinsi untuk prioritas program kerja budaya semester berikutnya.', ?, 'aktif', 1, NULL, NULL, 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', ?, ?)`
+  ).run(
+    JSON.stringify([
+      { key: 'topikPrioritas', label: 'Topik Budaya Prioritas', type: 'select', required: true, options: ['Pelestarian Bahasa Ibu', 'Etika Digital & Literasi', 'Festival Kesenian Pelajar', 'Kepemimpinan Berbudaya'] },
+      { key: 'saranKegiatan', label: 'Usulan Format Kegiatan', type: 'textarea', required: false, placeholder: 'Lokakarya, pameran, atau forum daring' },
+    ]),
+    now,
+    now
+  );
+
+  db.prepare(
+    `INSERT OR IGNORE INTO blog_posts
+     (id, slug, title, category, excerpt, body_markdown, thumbnail_url, seo_title, seo_description, author_id, author_name, status, published_at, province_code, created_at, updated_at)
+     VALUES ('blg-demo-1', 'pedoman-verifikasi-sertifikat-digital-qr', 'Pedoman Verifikasi Keaslian Sertifikat & Surat Resmi Melalui QR SATU DPBI', 'Panduan Resmi', 'Setiap sertifikat dan surat keputusan resmi DPBI kini dilengkapi QR verifikasi langsung dengan penanda SHA-256 anti-manipulasi.', 'Seluruh sertifikat dan surat resmi yang diterbitkan melalui Pusat Dokumen Resmi SATU DPBI memiliki kode verifikasi unik serta QR digital.\n\nUntuk memeriksa keaslian dokumen secara mandiri:\n1. Buka halaman Verifikasi Dokumen (/verify).\n2. Pindai QR pada dokumen atau unggah berkas PDF resmi untuk pencocokan SHA-256.\n3. Pastikan status menunjukkan Terverifikasi & Aktif dengan nomor dokumen dan tanggal pengesahan yang sesuai.', '/assets/aistudio/assets-dokumen_524c5c68.png', 'Verifikasi Dokumen Resmi SATU DPBI', 'Panduan resmi pemeriksaan keaslian surat dan sertifikat DPBI via /verify.', 'usr-super', 'Raden Bagus Prasetyo (Simulasi)', 'diterbitkan', ?, NULL, ?, ?)`
+  ).run(now, now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO blog_posts
+     (id, slug, title, category, excerpt, body_markdown, thumbnail_url, seo_title, seo_description, author_id, author_name, status, published_at, province_code, created_at, updated_at)
+     VALUES ('blg-demo-2', 'sinergi-duta-pelajar-38-provinsi', 'Sinergi Koordinasi 38 Provinsi Duta Pelajar Berbudaya Indonesia', 'Kegiatan Nasional', 'Penguatan kolaborasi lintas wilayah antara Pengurus Nasional, Koordinator Wilayah, dan Duta Pelajar.', 'Melalui koordinasi terpadu lintas 38 provinsi, Duta Pelajar Berbudaya Indonesia terus mendorong gerakan pelajar yang berakar pada nilai kearifan lokal sekaligus adaptif terhadap perkembangan teknologi digital.\n\nSetiap laporan kegiatan lapangan (LKL) yang terverifikasi menjadi dasar evaluasi dampak budaya secara transparan dan akuntabel.', '/assets/aistudio/assets-bersama_e0ffac58.png', 'Sinergi 38 Provinsi DPBI', 'Kolaborasi program budaya Duta Pelajar Berbudaya Indonesia di 38 provinsi.', 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', 'diterbitkan', ?, NULL, ?, ?)`
+  ).run(now, now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO curated_gallery
+     (id, title, caption, program_slug, province_code, image_url, photo_credit, usage_rights, pii_screened, moderation_status, is_public, uploaded_by_id, uploaded_by_name, created_at, updated_at)
+     VALUES ('gal-demo-1', 'Ilustrasi Kolaborasi Pelajar Berbudaya Nasional', 'Dokumentasi visual agenda kolaborasi lintas provinsi dalam penguatan karakter pelajar.', 'literasi-budaya-daerah', '31', '/assets/aistudio/assets-bersama_e0ffac58.png', 'Tim Media & Publikasi DPBI', 'Hak Publikasi Resmi DPBI', 1, 'disetujui', 1, 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', ?, ?)`
+  ).run(now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO curated_gallery
+     (id, title, caption, program_slug, province_code, image_url, photo_credit, usage_rights, pii_screened, moderation_status, is_public, uploaded_by_id, uploaded_by_name, created_at, updated_at)
+     VALUES ('gal-demo-2', 'Sistem Tata Kelola Naskah & Verifikasi Resmi', 'Alur tata persuratan elektronik dan sertifikasi digital berbasis SHA-256.', 'digitalisasi-budaya', '34', '/assets/aistudio/assets-dokumen_524c5c68.png', 'Sekretariat Nasional DPBI', 'Hak Publikasi Resmi DPBI', 1, 'disetujui', 1, 'usr-sekretariat', 'Fajar Ramadhan (Simulasi)', ?, ?)`
+  ).run(now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO faq_candidates
+     (id, source_ticket_id, question, answer, category, pii_scrubbed, status, approved_by_name, approved_at, created_by_name, created_at, updated_at)
+     VALUES ('faq-demo-1', NULL, 'Bagaimana cara memverifikasi keaslian sertifikat atau surat tugas DPBI?', 'Buka halaman /verify lalu masukkan Kode Verifikasi (contoh: DPBI-VER-...), pindai kode QR melalui kamera, atau unggah berkas PDF resmi untuk memverifikasi checksum SHA-256 secara langsung.', 'Verifikasi Dokumen', 1, 'disetujui', 'Raden Bagus Prasetyo (Simulasi)', ?, 'Sekretariat Nasional', ?, ?)`
+  ).run(now, now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO faq_candidates
+     (id, source_ticket_id, question, answer, category, pii_scrubbed, status, approved_by_name, approved_at, created_by_name, created_at, updated_at)
+     VALUES ('faq-demo-2', NULL, 'Mengapa saya masih bisa mengedit draf LKL saat koneksi internet terputus?', 'SATU DPBI menyediakan penyimpanan draf lokal sementara. Setelah perangkat kembali terhubung ke internet, tekan tombol Sinkronkan Sekarang untuk mengirim draf dengan pengecekan konflik versi otomatis.', 'LKL & Offline', 1, 'disetujui', 'Raden Bagus Prasetyo (Simulasi)', ?, 'Sekretariat Nasional', ?, ?)`
+  ).run(now, now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO faq_candidates
+     (id, source_ticket_id, question, answer, category, pii_scrubbed, status, approved_by_name, approved_at, created_by_name, created_at, updated_at)
+     VALUES ('faq-demo-3', NULL, 'Berapa lama masa akses arsip bagi akun berstatus Alumni?', 'Akun Alumni memperoleh jendela akses arsip terbatas selama 30 hari sejak masa bakti berakhir, dengan opsi pengelolaan persetujuan tampil publik pada direktori portofolio resmi.', 'Keanggotaan & Alumni', 1, 'disetujui', 'Raden Bagus Prasetyo (Simulasi)', ?, 'Sekretariat Nasional', ?, ?)`
+  ).run(now, now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO duta_portfolios
+     (id, personnel_id, user_id, author_name, province_code, title, category, description, evidence_url, achieved_at, consent_public, moderation_status, moderator_note, is_featured, created_at, updated_at)
+     VALUES ('prt-demo-1', 'pers-duta-jabar', 'usr-duta-jabar', 'Nadia Putri Pratama (Simulasi)', '32', 'Inisiatif Pojok Aksara Sunda Pelajar Bandung', 'Pelestarian Bahasa Daerah', 'Menginisiasi program pengenalan aksara daerah dan etika literasi budaya di 12 sekolah menengah wilayah Jawa Barat dengan dukungan Koordinator Wilayah.', 'https://satu.dutapelajarberbudaya.web.id/program', '2026-08-18', 1, 'disetujui', 'Disetujui tampil publik dengan consent terverifikasi.', 1, ?, ?)`
+  ).run(now, now);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO war_room_briefs
+     (id, province_code, province_name, title, agenda, notes, decision_summary, pic_user_id, pic_name, due_date, priority, status, created_by_id, created_by_name, created_at, updated_at)
+     VALUES ('wrb-demo-1', '32', 'Jawa Barat', 'Sinkronisasi Verifikasi LKL & Persiapan Festival Pelajar Wilayah', 'Memastikan seluruh proposal yang melewati SLA 72 jam segera ditindaklanjuti dan laporan LKL bulan berjalan tervalidasi.', 'Koordinator Wilayah Jawa Barat memantau antrean 3 kegiatan sekolah binaan.', 'Prioritaskan pemeriksaan dokumen lampiran sebelum akhir pekan.', 'usr-korwil-jabar', 'Bagas Prakoso (Simulasi)', '2026-12-20', 'tinggi', 'terbuka', 'usr-super', 'Raden Bagus Prasetyo (Simulasi)', ?, ?)`
+  ).run(now, now);
 }
 
 /**
