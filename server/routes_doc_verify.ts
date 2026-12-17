@@ -20,6 +20,7 @@ import {
   loadDefaultLetterheadConfig,
   loadLetterheadConfigById,
   mapLetterheadRow,
+  renderPdfPagePreviewPng,
   type PdfInspectionResult,
 } from './docPdfService';
 import {
@@ -61,6 +62,7 @@ import {
   type PublicVerifyRecordInput,
   type SignaturePlacementConfig,
   type SignatureTrustLevel,
+  type StampMode,
   toSafeDocumentSlug,
   validateBulkCertificateRows,
   validateVerifyQrContent,
@@ -368,6 +370,11 @@ function mapOfficialDocRow(row: Record<string, unknown>, user?: NonNullable<Auth
     finalFileName: row.final_file_name ? String(row.final_file_name) : null,
     finalPdfSha256: row.final_pdf_sha256 ? String(row.final_pdf_sha256) : null,
     signatureTrustLevel: String(row.signature_trust_level || 'satu_dpbi_internal_tte') as SignatureTrustLevel,
+    stampMode: (['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(String(row.stamp_mode || ''))
+      ? String(row.stamp_mode)
+      : 'qr_and_tte') as StampMode,
+    psreDisclaimer:
+      'Pengesahan digital SATU DPBI merupakan TTE Internal & QR Verifikasi Organisasi (SHA-256), bukan sertifikat PSrE tersertifikasi Kominfo/BSrE eksternal.',
     placement: parseJsonSafe<SignaturePlacementConfig>(row.signature_placement_json, placementFallback),
     inspectionStatus: String(row.inspection_status || 'Memerlukan pemeriksaan manual'),
     inspectionReport: parseJsonSafe<Partial<PdfInspectionResult>>(row.inspection_report_json, {}),
@@ -1048,6 +1055,12 @@ function formatPublicVerifyApiPayload(
       row && payload.found
         ? (String(row.signature_trust_level || 'satu_dpbi_internal_tte') as SignatureTrustLevel)
         : null,
+    stampMode:
+      row && payload.found
+        ? (String(row.stamp_mode || 'qr_and_tte') as StampMode)
+        : null,
+    psreDisclaimer:
+      'Verifikasi SATU DPBI memeriksa keabsahan catatan dokumen digital & QR internal organisasi (bukan TTE tersertifikasi PSrE eksternal).',
     qrSvgUrl: verId ? `/api/public/verify/${encodeURIComponent(verId)}/qr.svg` : undefined,
     qrPngUrl: verId ? `/api/public/verify/${encodeURIComponent(verId)}/qr.png` : undefined,
     pdfPreviewUrl:
@@ -3055,19 +3068,25 @@ export function registerDocVerifyRoutes(app: Express): void {
       row.signature_placement_json,
       DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT
     );
+    const reqMode = String(req.body?.stampMode || cur.stampMode || row.stamp_mode || 'qr_and_tte');
+    const stampMode: StampMode = ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(reqMode)
+      ? (reqMode as StampMode)
+      : 'qr_and_tte';
     const nextPlacement: SignaturePlacementConfig = {
       page: Math.max(1, Math.round(Number(req.body?.page ?? cur.page) || 1)),
-      sigX: Math.max(24, Math.min(700, Number(req.body?.sigX ?? cur.sigX))),
-      sigY: Math.max(66, Math.min(760, Number(req.body?.sigY ?? cur.sigY))),
+      sigX: Math.max(20, Math.min(760, Number(req.body?.sigX ?? cur.sigX))),
+      sigY: Math.max(20, Math.min(760, Number(req.body?.sigY ?? cur.sigY))),
       sigWidth: Math.max(160, Math.min(290, Number(req.body?.sigWidth ?? cur.sigWidth))),
       sigHeight: Math.max(68, Math.min(110, Number(req.body?.sigHeight ?? cur.sigHeight))),
-      qrX: Math.max(24, Math.min(760, Number(req.body?.qrX ?? cur.qrX))),
-      qrY: Math.max(66, Math.min(760, Number(req.body?.qrY ?? cur.qrY))),
-      qrSize: Math.max(60, Math.min(130, Number(req.body?.qrSize ?? cur.qrSize))),
+      qrX: Math.max(20, Math.min(760, Number(req.body?.qrX ?? cur.qrX))),
+      qrY: Math.max(20, Math.min(760, Number(req.body?.qrY ?? cur.qrY))),
+      qrSize: Math.max(54, Math.min(150, Number(req.body?.qrSize ?? cur.qrSize))),
+      stampMode,
     };
 
-    db.prepare('UPDATE official_documents SET signature_placement_json = ?, updated_at = ? WHERE id = ?').run(
+    db.prepare('UPDATE official_documents SET signature_placement_json = ?, stamp_mode = ?, updated_at = ? WHERE id = ?').run(
       JSON.stringify(nextPlacement),
+      stampMode,
       new Date().toISOString(),
       docId
     );
@@ -3077,9 +3096,81 @@ export function registerDocVerifyRoutes(app: Express): void {
       actorId: user.id,
       actorName: user.fullName,
       actorRole: user.role,
-      note: `Hal ${nextPlacement.page} | TTE(${nextPlacement.sigX},${nextPlacement.sigY}) QR(${nextPlacement.qrX},${nextPlacement.qrY})`,
+      note: `Hal ${nextPlacement.page} | Mode=${stampMode} | TTE(${nextPlacement.sigX},${nextPlacement.sigY}) QR(${nextPlacement.qrX},${nextPlacement.qrY})`,
     });
-    res.json({ ok: true, placement: nextPlacement });
+    res.json({ ok: true, placement: nextPlacement, stampMode });
+  });
+
+  // Real Ghostscript PDF Page PNG Preview for interactive signature/QR placement
+  const handlePdfPagePreview = async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const row = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? OR verification_id = ? LIMIT 1')
+      .get(String(req.params.id), String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!row || !canUserAccessOfficialDoc(user, row)) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan atau akses ditolak.', code: 404 });
+      return;
+    }
+    const wantVersion = String(req.query.version || 'current');
+    const fileId =
+      wantVersion === 'final'
+        ? String(row.final_file_id || row.active_file_id || '')
+        : String(row.active_file_id || row.final_file_id || '');
+    const loaded = fileId ? loadStoredFileBuffer(db, fileId) : null;
+    if (!loaded) {
+      res.status(404).json({ error: 'Berkas PDF belum tersedia.', code: 404 });
+      return;
+    }
+    try {
+      const pageNum = Math.max(1, Number(req.query.page || 1) || 1);
+      const rendered = await renderPdfPagePreviewPng(loaded.buffer, pageNum, 144);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('X-Page-Count', String(rendered.pageCount));
+      res.setHeader('X-Current-Page', String(rendered.currentPage));
+      res.setHeader('X-Page-Width-Pt', String(rendered.widthPt));
+      res.setHeader('X-Page-Height-Pt', String(rendered.heightPt));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(rendered.pngBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal merender pratinjau halaman PDF.' });
+    }
+  };
+  app.get('/api/doc-center/documents/:id/page-preview', requireAuth, handlePdfPagePreview);
+  app.get('/api/doc-verify/:id/page-preview', requireAuth, handlePdfPagePreview);
+
+  app.get('/api/doc-center/documents/:id/page-meta', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const row = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? OR verification_id = ? LIMIT 1')
+      .get(String(req.params.id), String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!row || !canUserAccessOfficialDoc(user, row)) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan atau akses ditolak.', code: 404 });
+      return;
+    }
+    const fileId = String(row.active_file_id || row.final_file_id || '');
+    const loaded = fileId ? loadStoredFileBuffer(db, fileId) : null;
+    if (!loaded) {
+      res.status(404).json({ error: 'Berkas PDF belum tersedia.', code: 404 });
+      return;
+    }
+    try {
+      const { PDFDocument } = await import('pdf-lib');
+      const pdfDoc = await PDFDocument.load(loaded.buffer, { ignoreEncryption: false });
+      const pages = pdfDoc.getPages().map((p, idx) => {
+        const s = p.getSize();
+        return { page: idx + 1, widthPt: Math.round(s.width), heightPt: Math.round(s.height) };
+      });
+      res.json({
+        pageCount: pages.length,
+        pages,
+        stampMode: String(row.stamp_mode || 'qr_and_tte'),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membaca dimensi PDF.' });
+    }
   });
 
   // Re-run automated PDF inspection
@@ -3417,9 +3508,16 @@ export function registerDocVerifyRoutes(app: Express): void {
           ? DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE
           : DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT
       );
+      const rawStampMode = String(
+        req.body?.stampMode || placementOverride?.stampMode || savedPlacement.stampMode || row.stamp_mode || 'qr_and_tte'
+      );
+      const stampMode: StampMode = ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(rawStampMode)
+        ? (rawStampMode as StampMode)
+        : 'qr_and_tte';
       const mergedPlacement: SignaturePlacementConfig = {
         ...savedPlacement,
         ...(placementOverride || {}),
+        stampMode,
       };
 
       // Reserve/allocate document number safely before rendering final PDF
@@ -3489,6 +3587,7 @@ export function registerDocVerifyRoutes(app: Express): void {
         trustLevel,
         signedAtIso: nowIso,
         placement: mergedPlacement,
+        stampMode,
         stampFooterIfMissing: true,
         footerText: officialFooterText,
       });
@@ -3527,7 +3626,7 @@ export function registerDocVerifyRoutes(app: Express): void {
         db.prepare(
           `UPDATE official_documents
            SET document_number = ?, status = 'diterbitkan', current_version = ?,
-               signer_name = ?, signer_title = ?, signature_trust_level = ?, signature_placement_json = ?,
+               signer_name = ?, signer_title = ?, signature_trust_level = ?, signature_placement_json = ?, stamp_mode = ?,
                final_file_id = ?, final_file_name = ?, final_pdf_sha256 = ?,
                inspection_status = ?, inspection_report_json = ?,
                approved_by_id = ?, approved_by_name = ?, approved_at = ?, signed_at = ?, issued_at = ?, updated_at = ?
@@ -3539,6 +3638,7 @@ export function registerDocVerifyRoutes(app: Express): void {
           customSignerTitle,
           trustLevel,
           JSON.stringify(mergedPlacement),
+          stampMode,
           savedFinal.fileId,
           finalFileName,
           signed.documentHashSha256,

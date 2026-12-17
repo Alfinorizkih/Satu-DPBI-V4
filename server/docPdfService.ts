@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { DatabaseSync } from 'node:sqlite';
 import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
@@ -22,7 +25,10 @@ import {
   type PdfInspectionStatus,
   type SignaturePlacementConfig,
   type SignatureTrustLevel,
+  type StampMode,
 } from '../src/lib/documentVerify';
+
+const execFileAsync = promisify(execFile);
 
 const DPBI_LOGO_PATH = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'logotp_bf31c116.png');
 const DPBI_WATERMARK_PATTERN_PATH = path.resolve(process.cwd(), 'public', 'assets', 'optimized', 'watermark-pattern.png');
@@ -1127,8 +1133,54 @@ export interface StampSignatureOptions {
   trustLevel: SignatureTrustLevel;
   signedAtIso: string;
   placement?: Partial<SignaturePlacementConfig>;
+  stampMode?: StampMode;
   stampFooterIfMissing?: boolean;
   footerText?: string | null;
+}
+
+export async function renderPdfPagePreviewPng(
+  pdfBuffer: Buffer,
+  pageNumber = 1,
+  dpi = 144
+): Promise<{ pngBuffer: Buffer; pageCount: number; currentPage: number; widthPt: number; heightPt: number }> {
+  const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: false });
+  const pageCount = pdfDoc.getPageCount();
+  if (pageCount < 1) {
+    throw new Error('Berkas PDF tidak memiliki halaman untuk dipratinjau.');
+  }
+  const currentPage = Math.max(1, Math.min(pageCount, Math.round(Number(pageNumber) || 1)));
+  const page = pdfDoc.getPage(currentPage - 1);
+  const { width: widthPt, height: heightPt } = page.getSize();
+  const safeDpi = Math.max(72, Math.min(220, Math.round(Number(dpi) || 144)));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dpbi-pdf-preview-'));
+  try {
+    const inPdf = path.join(tmpDir, 'input.pdf');
+    const outPng = path.join(tmpDir, 'page.png');
+    fs.writeFileSync(inPdf, pdfBuffer);
+    await execFileAsync(
+      '/usr/bin/gs',
+      [
+        '-dSAFER',
+        '-dBATCH',
+        '-dNOPAUSE',
+        '-sDEVICE=png16m',
+        `-r${safeDpi}`,
+        `-dFirstPage=${currentPage}`,
+        `-dLastPage=${currentPage}`,
+        `-sOutputFile=${outPng}`,
+        inPdf,
+      ],
+      { timeout: 15_000 }
+    );
+    if (!fs.existsSync(outPng)) {
+      throw new Error('Ghostscript gagal menghasilkan gambar halaman PDF.');
+    }
+    const pngBuffer = fs.readFileSync(outPng);
+    return { pngBuffer, pageCount, currentPage, widthPt: Math.round(widthPt), heightPt: Math.round(heightPt) };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 export async function stampSignatureAndQrOnPdf(
@@ -1159,6 +1211,13 @@ export async function stampSignatureAndQrOnPdf(
   const { width: firstW, height: firstH } = firstPage.getSize();
   const isLandscape = firstW > firstH;
   const defaults = isLandscape ? DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE : DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT;
+  const stampMode: StampMode =
+    opts.stampMode && ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(opts.stampMode)
+      ? opts.stampMode
+      : opts.placement?.stampMode && ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(opts.placement.stampMode)
+      ? opts.placement.stampMode
+      : 'qr_and_tte';
+
   const placement: SignaturePlacementConfig = {
     page: Math.max(1, Math.min(pages.length, Number(opts.placement?.page || defaults.page))),
     sigX: Number(opts.placement?.sigX ?? defaults.sigX),
@@ -1167,104 +1226,120 @@ export async function stampSignatureAndQrOnPdf(
     sigHeight: Math.max(68, Math.min(110, Number(opts.placement?.sigHeight ?? defaults.sigHeight))),
     qrX: Number(opts.placement?.qrX ?? defaults.qrX),
     qrY: Number(opts.placement?.qrY ?? defaults.qrY),
-    qrSize: Math.max(60, Math.min(130, Number(opts.placement?.qrSize ?? defaults.qrSize))),
+    qrSize: Math.max(54, Math.min(150, Number(opts.placement?.qrSize ?? defaults.qrSize))),
+    stampMode,
   };
 
   const targetPage = pages[placement.page - 1];
   const { width: pW, height: pH } = targetPage.getSize();
 
-  const qrX = Math.max(24, Math.min(pW - placement.qrSize - 24, placement.qrX));
-  const qrY = Math.max(66, Math.min(pH - placement.qrSize - 24, placement.qrY));
+  const minFloorY = stampMode === 'qr_only' ? 24 : 66;
+  const qrX = Math.max(20, Math.min(pW - placement.qrSize - 20, placement.qrX));
+  const qrY = Math.max(minFloorY, Math.min(pH - placement.qrSize - 20, placement.qrY));
 
   const sigX = Math.max(24, Math.min(pW - placement.sigWidth - 24, placement.sigX));
   const sigY = Math.max(66, Math.min(pH - placement.sigHeight - 24, placement.sigY));
 
   const verifyUrl = buildVerificationUrl(opts.verificationId);
 
-  // 1. Draw QR Code with Centered DPBI Emblem
+  // 1. Draw QR Code with Centered DPBI Emblem at the exact signature-column / configured coordinates
   await drawQrWithCenterLogoOnPdf(pdfDoc, targetPage, verifyUrl, qrX, qrY, placement.qrSize, embeddedLogo);
-  targetPage.drawText(sanitizeWinAnsiText(`ID: ${opts.verificationId}`), {
-    x: qrX,
-    y: Math.max(63, qrY - 9),
-    size: 6.5,
-    font: fontBold,
-    color: rgb(0.24, 0.3, 0.38),
-  });
 
-  // 2. Draw Positioned Internal TTE Signature Box
-  targetPage.drawRectangle({
-    x: sigX,
-    y: sigY,
-    width: placement.sigWidth,
-    height: placement.sigHeight,
-    color: rgb(0.97, 0.99, 1),
-    borderColor: rgb(0.01, 0.52, 0.78),
-    borderWidth: 0.9,
-  });
-
-  let textStartX = sigX + 8;
-  if (embeddedLogo) {
-    targetPage.drawImage(embeddedLogo, {
-      x: sigX + 7,
-      y: sigY + placement.sigHeight - 36,
-      width: 28,
-      height: 28,
+  if (stampMode === 'qr_with_caption' || stampMode === 'qr_and_tte') {
+    targetPage.drawText(sanitizeWinAnsiText(`ID: ${opts.verificationId}`), {
+      x: qrX,
+      y: Math.max(20, qrY - 9),
+      size: 6.5,
+      font: fontBold,
+      color: rgb(0.24, 0.3, 0.38),
     });
-    textStartX = sigX + 41;
+  }
+  if (stampMode === 'qr_with_caption') {
+    targetPage.drawText('Verifikasi: satu.dutapelajarberbudaya.web.id/verify', {
+      x: qrX,
+      y: Math.max(12, qrY - 17),
+      size: 5.5,
+      font: fontRegular,
+      color: rgb(0.32, 0.38, 0.46),
+    });
   }
 
-  const trustBanner =
-    opts.trustLevel === 'psre_certified'
-      ? 'TTE TERSERTIFIKASI (PSrE)'
-      : opts.trustLevel === 'internal_approval'
-      ? 'PERSETUJUAN INTERNAL SATU DPBI'
-      : 'DITANDATANGANI SECARA ELEKTRONIK';
+  // 2. Draw Positioned Internal TTE Signature Box when stampMode === 'qr_and_tte'
+  if (stampMode === 'qr_and_tte') {
+    targetPage.drawRectangle({
+      x: sigX,
+      y: sigY,
+      width: placement.sigWidth,
+      height: placement.sigHeight,
+      color: rgb(0.97, 0.99, 1),
+      borderColor: rgb(0.01, 0.52, 0.78),
+      borderWidth: 0.9,
+    });
 
-  targetPage.drawText(trustBanner, {
-    x: textStartX,
-    y: sigY + placement.sigHeight - 15,
-    size: 6.4,
-    font: fontBold,
-    color: rgb(0.01, 0.41, 0.63),
-  });
-  targetPage.drawText('TTE Internal SATU DPBI', {
-    x: textStartX,
-    y: sigY + placement.sigHeight - 24,
-    size: 6.1,
-    font: fontRegular,
-    color: rgb(0.32, 0.38, 0.46),
-  });
+    let textStartX = sigX + 8;
+    if (embeddedLogo) {
+      targetPage.drawImage(embeddedLogo, {
+        x: sigX + 7,
+        y: sigY + placement.sigHeight - 36,
+        width: 28,
+        height: 28,
+      });
+      textStartX = sigX + 41;
+    }
 
-  targetPage.drawText(sanitizeWinAnsiText(opts.signerName), {
-    x: sigX + 8,
-    y: sigY + 34,
-    size: 8.8,
-    font: fontBold,
-    color: rgb(0.06, 0.09, 0.16),
-  });
-  targetPage.drawText(sanitizeWinAnsiText(opts.signerTitle), {
-    x: sigX + 8,
-    y: sigY + 24,
-    size: 7.2,
-    font: fontRegular,
-    color: rgb(0.24, 0.3, 0.38),
-  });
-  targetPage.drawText(sanitizeWinAnsiText(`No: ${opts.documentNumber}`), {
-    x: sigX + 8,
-    y: sigY + 14,
-    size: 6.4,
-    font: fontRegular,
-    color: rgb(0.32, 0.38, 0.46),
-  });
-  targetPage.drawText(sanitizeWinAnsiText(`Disahkan: ${formatJakartaStampTime(opts.signedAtIso)}`), {
-    x: sigX + 8,
-    y: sigY + 5,
-    size: 6.2,
-    font: fontRegular,
-    color: rgb(0.32, 0.38, 0.46),
-  });
+    const trustBanner =
+      opts.trustLevel === 'psre_certified'
+        ? 'TTE TERSERTIFIKASI (PSrE)'
+        : opts.trustLevel === 'internal_approval'
+        ? 'PERSETUJUAN INTERNAL SATU DPBI'
+        : 'DITANDATANGANI SECARA ELEKTRONIK';
 
-  if (opts.stampFooterIfMissing) {
+    targetPage.drawText(trustBanner, {
+      x: textStartX,
+      y: sigY + placement.sigHeight - 15,
+      size: 6.4,
+      font: fontBold,
+      color: rgb(0.01, 0.41, 0.63),
+    });
+    targetPage.drawText('TTE Internal SATU DPBI', {
+      x: textStartX,
+      y: sigY + placement.sigHeight - 24,
+      size: 6.1,
+      font: fontRegular,
+      color: rgb(0.32, 0.38, 0.46),
+    });
+
+    targetPage.drawText(sanitizeWinAnsiText(opts.signerName), {
+      x: sigX + 8,
+      y: sigY + 34,
+      size: 8.8,
+      font: fontBold,
+      color: rgb(0.06, 0.09, 0.16),
+    });
+    targetPage.drawText(sanitizeWinAnsiText(opts.signerTitle), {
+      x: sigX + 8,
+      y: sigY + 24,
+      size: 7.2,
+      font: fontRegular,
+      color: rgb(0.24, 0.3, 0.38),
+    });
+    targetPage.drawText(sanitizeWinAnsiText(`No: ${opts.documentNumber}`), {
+      x: sigX + 8,
+      y: sigY + 14,
+      size: 6.4,
+      font: fontRegular,
+      color: rgb(0.32, 0.38, 0.46),
+    });
+    targetPage.drawText(sanitizeWinAnsiText(`Disahkan: ${formatJakartaStampTime(opts.signedAtIso)}`), {
+      x: sigX + 8,
+      y: sigY + 5,
+      size: 6.2,
+      font: fontRegular,
+      color: rgb(0.32, 0.38, 0.46),
+    });
+  }
+
+  if (opts.stampFooterIfMissing && stampMode === 'qr_and_tte') {
     drawMandatoryVerificationFooter(targetPage, fontRegular, fontItalic, opts.footerText);
   }
 

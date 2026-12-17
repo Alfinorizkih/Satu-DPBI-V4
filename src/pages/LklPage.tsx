@@ -71,6 +71,18 @@ export function LklPage({
   const [syncQueue, setSyncQueue] = useState<QueuedLklSyncItem[]>(() => loadLklSyncQueue(user?.id));
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [recap, setRecap] = useState<{
+    national: { totalReports: number; approvedReports: number; totalParticipants: number; provincesReporting: number };
+  } | null>(null);
+  const [lklComments, setLklComments] = useState<
+    { id: string; section_key: string; author_name: string; author_role: string; comment: string; created_at: string }[]
+  >([]);
+  const [lklRevisions, setLklRevisions] = useState<
+    { id: string; version_number: number; revision_note?: string; editor_name?: string; created_at: string }[]
+  >([]);
+  const [commentSectionKey, setCommentSectionKey] = useState('ringkasan');
+  const [commentBody, setCommentBody] = useState('');
+  const [savingComment, setSavingComment] = useState(false);
 
   const defaultForm = {
     activityName: '',
@@ -104,17 +116,55 @@ export function LklPage({
   const load = async () => {
     setLoading(true);
     try {
-      const [lRes, pRes, progRes] = await Promise.all([
+      const [lRes, pRes, progRes, recapRes] = await Promise.all([
         apiGet<{ reports: LklRecord[] }>('/api/lkl'),
         can('proposal', 'view') ? apiGet<{ proposals: ProposalRecord[] }>('/api/proposals') : Promise.resolve({ proposals: [] }),
         apiGet<{ programs: FlagshipProgramRecord[] }>('/api/programs').catch(() => ({ programs: [] })),
+        apiGet<{ national: { totalReports: number; approvedReports: number; totalParticipants: number; provincesReporting: number } }>(
+          '/api/lkl/recap',
+          true
+        ).catch(() => null),
       ]);
       setReports(lRes.reports);
       setProposals(pRes.proposals);
       setPrograms(progRes.programs || []);
+      if (recapRes?.national) setRecap(recapRes);
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadLklDetailsExtra = async (lklId: string) => {
+    try {
+      const [cRes, rRes] = await Promise.all([
+        apiGet<{ comments: typeof lklComments }>(`/api/lkl/${lklId}/comments`, true),
+        apiGet<{ revisions: typeof lklRevisions }>(`/api/lkl/${lklId}/revisions`, true),
+      ]);
+      setLklComments(cRes.comments || []);
+      setLklRevisions(rRes.revisions || []);
+    } catch {
+      setLklComments([]);
+      setLklRevisions([]);
+    }
+  };
+
+  const openLklDetail = (r: LklRecord, updateUrl = true) => {
+    setSelected(r);
+    setPreviewPdfId(r.pdfFileId);
+    setReviewNote('');
+    setReviseForm(
+      r.status === 'perlu_revisi' || r.status === 'draft'
+        ? {
+            summary: r.summary,
+            outcomes: r.outcomes,
+            participantCount: r.participantCount,
+            pdfFileId: r.pdfFileId,
+            pdfFileName: r.pdfFileName,
+          }
+        : null
+    );
+    if (updateUrl) navigate(`/laporan-kegiatan/${r.id}`);
+    void loadLklDetailsExtra(r.id);
   };
 
   useEffect(() => {
@@ -175,20 +225,7 @@ export function LklPage({
     if (!loading && initialMode === 'detail' && initialId && reports.length > 0) {
       const target = reports.find((r) => r.id === initialId || r.referenceNumber === initialId);
       if (target && selected?.id !== target.id) {
-        setSelected(target);
-        setPreviewPdfId(target.pdfFileId);
-        setReviewNote('');
-        setReviseForm(
-          target.status === 'perlu_revisi'
-            ? {
-                summary: target.summary,
-                outcomes: target.outcomes,
-                participantCount: target.participantCount,
-                pdfFileId: target.pdfFileId,
-                pdfFileName: target.pdfFileName,
-              }
-            : null
-        );
+        openLklDetail(target, false);
       }
     }
   }, [loading, initialMode, initialId, reports]);
@@ -699,6 +736,13 @@ export function LklPage({
               >
                 <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak LKL A4
               </button>
+              <a
+                href={apiUrl(`/api/lkl/${selected.id}/pdf`)}
+                download={`LKL-${selected.referenceNumber}.pdf`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1F3A] text-white font-semibold hover:bg-[#132f57]"
+              >
+                <Download className="w-3.5 h-3.5" /> Unduh Rekap PDF
+              </a>
               {selected.pdfFileId && (
                 <>
                   <button
@@ -817,6 +861,127 @@ export function LklPage({
             </form>
           )}
 
+          {selected.status === 'draft' && can('lkl', 'edit') && (
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-slate-600 dark:text-slate-300">
+                LKL ini masih berstatus <strong>Draft</strong> dan belum dikirim ke peninjau wilayah.
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await fetch(apiUrl(`/api/lkl/${selected.id}`), {
+                      method: 'PATCH',
+                      credentials: 'include',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ submitNow: true }),
+                    });
+                    if (!res.ok) {
+                      const d = await res.json().catch(() => ({}));
+                      throw new Error(d.error || 'Gagal mengirim draft LKL.');
+                    }
+                    notify('Draft LKL berhasil dikirim ke Koordinator Wilayah.', 'success');
+                    await load();
+                    setSelected(null);
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Gagal mengirim draft LKL.', 'error');
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
+              >
+                Kirim Draft LKL Sekarang
+              </button>
+            </div>
+          )}
+
+          {/* Section-level Reviewer Comments & Revision History */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
+              <p className="font-bold text-slate-900 dark:text-white">Catatan Pemeriksaan per Bagian</p>
+              {lklComments.length === 0 ? (
+                <p className="text-slate-500">Belum ada komentar pemeriksaan per bagian.</p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto">
+                  {lklComments.map((c) => (
+                    <div key={c.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-[#0284C7] uppercase">{c.section_key}</span>
+                        <span className="text-slate-400">{formatTanggalIndonesia(c.created_at, true)}</span>
+                      </div>
+                      <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{c.author_name}</p>
+                      <p className="text-slate-600 dark:text-slate-300 mt-0.5">{c.comment}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!commentBody.trim()) return;
+                  setSavingComment(true);
+                  try {
+                    await apiPost(`/api/lkl/${selected.id}/comments`, {
+                      sectionKey: commentSectionKey,
+                      comment: commentBody.trim(),
+                    });
+                    setCommentBody('');
+                    notify('Catatan pemeriksaan bagian berhasil ditambahkan.', 'success');
+                    await loadLklDetailsExtra(selected.id);
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Gagal menambah catatan bagian.', 'error');
+                  } finally {
+                    setSavingComment(false);
+                  }
+                }}
+                className="flex flex-wrap gap-2 pt-1"
+              >
+                <select
+                  value={commentSectionKey}
+                  onChange={(e) => setCommentSectionKey(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="ringkasan">Ringkasan</option>
+                  <option value="capaian">Capaian &amp; Dampak</option>
+                  <option value="peserta">Data Peserta</option>
+                  <option value="dokumentasi">Foto &amp; PDF</option>
+                  <option value="umum">Umum</option>
+                </select>
+                <input
+                  value={commentBody}
+                  onChange={(e) => setCommentBody(e.target.value)}
+                  placeholder="Tulis catatan atau tanggapan bagian..."
+                  className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                />
+                <button
+                  type="submit"
+                  disabled={savingComment}
+                  className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold disabled:opacity-60"
+                >
+                  Kirim
+                </button>
+              </form>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
+              <p className="font-bold text-slate-900 dark:text-white">Riwayat Revisi LKL</p>
+              {lklRevisions.length === 0 ? (
+                <p className="text-slate-500">Belum ada riwayat revisi tercatat.</p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto">
+                  {lklRevisions.map((rev) => (
+                    <div key={rev.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-[#0284C7]">Revisi v{rev.version_number}</span>
+                        <span className="text-[11px] text-slate-400">{formatTanggalIndonesia(rev.created_at, true)}</span>
+                      </div>
+                      {rev.revision_note && <p className="text-slate-600 dark:text-slate-300 mt-1">{rev.revision_note}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           {can('lkl', 'review') && user?.role !== 'duta' && (
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -914,6 +1079,35 @@ export function LklPage({
         syncing={syncingQueue}
         onSyncNow={() => void handleFlushQueue()}
       />
+
+      {recap && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <GlassCard className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase">Total LKL Terdata</p>
+            <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+              {recap.national.totalReports}
+            </p>
+          </GlassCard>
+          <GlassCard className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase">LKL Diterima</p>
+            <p className="font-display text-2xl font-bold text-emerald-600 mt-1 tabular-nums">
+              {recap.national.approvedReports}
+            </p>
+          </GlassCard>
+          <GlassCard className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase">Total Penerima Manfaat</p>
+            <p className="font-display text-2xl font-bold text-[#0284C7] mt-1 tabular-nums">
+              {recap.national.totalParticipants.toLocaleString('id-ID')}
+            </p>
+          </GlassCard>
+          <GlassCard className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase">Provinsi Melapor</p>
+            <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+              {recap.national.provincesReporting} / 38
+            </p>
+          </GlassCard>
+        </div>
+      )}
 
       {syncQueue.length > 0 && (
         <GlassCard className="p-4 sm:p-5 space-y-3 text-xs border-amber-200 dark:border-amber-800/80">
@@ -1024,23 +1218,7 @@ export function LklPage({
                       <td className="py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelected(r);
-                            setPreviewPdfId(r.pdfFileId);
-                            setReviewNote('');
-                            setReviseForm(
-                              r.status === 'perlu_revisi'
-                                ? {
-                                    summary: r.summary,
-                                    outcomes: r.outcomes,
-                                    participantCount: r.participantCount,
-                                    pdfFileId: r.pdfFileId,
-                                    pdfFileName: r.pdfFileName,
-                                  }
-                                : null
-                            );
-                            navigate(`/laporan-kegiatan/${r.id}`);
-                          }}
+                          onClick={() => openLklDetail(r, true)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white font-semibold"
                         >
                           <Eye className="w-3.5 h-3.5" /> Periksa
@@ -1068,23 +1246,7 @@ export function LklPage({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelected(r);
-                      setPreviewPdfId(r.pdfFileId);
-                      setReviewNote('');
-                      setReviseForm(
-                        r.status === 'perlu_revisi'
-                          ? {
-                              summary: r.summary,
-                              outcomes: r.outcomes,
-                              participantCount: r.participantCount,
-                              pdfFileId: r.pdfFileId,
-                              pdfFileName: r.pdfFileName,
-                            }
-                          : null
-                      );
-                      navigate(`/laporan-kegiatan/${r.id}`);
-                    }}
+                    onClick={() => openLklDetail(r, true)}
                     className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold"
                   >
                     <Eye className="w-3.5 h-3.5" /> Buka Laporan & Pratinjau PDF

@@ -5,20 +5,23 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  Edit3,
   HelpCircle,
   LifeBuoy,
   PlayCircle,
+  Plus,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api';
 import { DPBI_GLOSSARY, FAQ_ITEMS, ROLE_TOURS } from '../lib/guidance';
 import { ROLE_LABELS } from '../lib/rbac';
 import type { HelpArticleRecord, RoleCode } from '../lib/types';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { GlassCard, SearchBar } from '../components/ui/Primitives';
+import { GlassCard, SearchBar, StatusIndicator } from '../components/ui/Primitives';
 
-type HelpTab = 'artikel' | 'alur' | 'faq' | 'glosarium';
+type HelpTab = 'artikel' | 'alur' | 'faq' | 'glosarium' | 'kelola';
 
 const ROLE_ORDER: RoleCode[] = [
   'duta',
@@ -32,8 +35,9 @@ const ROLE_ORDER: RoleCode[] = [
 ];
 
 export function HelpPage() {
-  const { user, setTourOpen, navigate } = useAuth();
+  const { user, setTourOpen, navigate, notify } = useAuth();
   const [articles, setArticles] = useState<HelpArticleRecord[]>([]);
+  const [cmsArticles, setCmsArticles] = useState<HelpArticleRecord[]>([]);
   const [dynamicFaqs, setDynamicFaqs] = useState<{ id: string; question: string; answer: string; category: string }[]>([]);
   const [activeTab, setActiveTab] = useState<HelpTab>('artikel');
   const [search, setSearch] = useState('');
@@ -42,22 +46,119 @@ export function HelpPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [openFaqId, setOpenFaqId] = useState<string | null>(FAQ_ITEMS[0]?.id ?? null);
   const [guideRole, setGuideRole] = useState<RoleCode>(user?.role ?? 'duta');
+  const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
+  const canEditKnowledge = Boolean(
+    user && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)
+  );
+  const [cmsEditingId, setCmsEditingId] = useState<string | null>(null);
+  const [cmsSaving, setCmsSaving] = useState(false);
+  const [cmsForm, setCmsForm] = useState({
+    title: '',
+    category: 'Umum & Publik',
+    roleTarget: 'umum',
+    summary: '',
+    content: '',
+    sortOrder: 10,
+    isPublished: true,
+    status: 'aktif' as 'aktif' | 'diarsipkan' | 'kedaluwarsa',
+    isOutdated: false,
+  });
 
   useEffect(() => {
     if (user?.role) setGuideRole(user.role);
   }, [user?.role]);
 
-  useEffect(() => {
+  const loadPublicHelp = () => {
     apiGet<{ articles: HelpArticleRecord[] }>('/api/public/help', true)
       .then((d) => {
         setArticles(d.articles || []);
-        if (d.articles?.length) setOpenId(d.articles[0].id);
+        if (d.articles?.length && !openId) setOpenId(d.articles[0].id);
       })
       .catch(() => {});
+  };
+
+  const loadCmsArticles = () => {
+    if (!canEditKnowledge) return;
+    apiGet<{ articles: HelpArticleRecord[] }>('/api/help-articles')
+      .then((d) => setCmsArticles(d.articles || []))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadPublicHelp();
+    loadCmsArticles();
     apiGet<{ faqs: { id: string; question: string; answer: string; category: string }[] }>('/api/public/faq', true)
       .then((d) => setDynamicFaqs(d.faqs || []))
       .catch(() => {});
-  }, []);
+    apiGet<{ cms?: Record<string, { title: string; body: string }> }>('/api/public/overview', true)
+      .then((d) => {
+        if (d.cms) setCms(d.cms);
+      })
+      .catch(() => {});
+  }, [canEditKnowledge]);
+
+  const resetCmsForm = () => {
+    setCmsEditingId(null);
+    setCmsForm({
+      title: '',
+      category: 'Umum & Publik',
+      roleTarget: 'umum',
+      summary: '',
+      content: '',
+      sortOrder: 10,
+      isPublished: true,
+      status: 'aktif',
+      isOutdated: false,
+    });
+  };
+
+  const startEditArticle = (art: HelpArticleRecord) => {
+    setCmsEditingId(art.id);
+    setCmsForm({
+      title: art.title,
+      category: art.category,
+      roleTarget: art.roleTarget,
+      summary: art.summary,
+      content: art.content,
+      sortOrder: art.sortOrder,
+      isPublished: art.isPublished,
+      status: art.status || 'aktif',
+      isOutdated: Boolean(art.isOutdated),
+    });
+  };
+
+  const handleSaveCmsArticle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCmsSaving(true);
+    try {
+      if (cmsEditingId) {
+        const res = await apiPatch<{ ok: boolean; version: number }>(`/api/help-articles/${cmsEditingId}`, cmsForm);
+        notify(`Artikel panduan diperbarui ke versi v${res.version}.`, 'success');
+      } else {
+        await apiPost('/api/help-articles', cmsForm);
+        notify('Artikel panduan baru berhasil diterbitkan.', 'success');
+      }
+      resetCmsForm();
+      loadPublicHelp();
+      loadCmsArticles();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan artikel panduan.', 'error');
+    } finally {
+      setCmsSaving(false);
+    }
+  };
+
+  const handleDeleteCmsArticle = async (artId: string) => {
+    try {
+      await apiDelete(`/api/help-articles/${artId}`);
+      notify('Artikel panduan dihapus.', 'success');
+      if (cmsEditingId === artId) resetCmsForm();
+      loadPublicHelp();
+      loadCmsArticles();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus artikel panduan.', 'error');
+    }
+  };
 
   const categories = useMemo(
     () => Array.from(new Set(articles.map((a) => a.category))).sort(),
@@ -179,9 +280,12 @@ export function HelpPage() {
         </GlassCard>
         <GlassCard className="p-5 space-y-2 motion-card">
           <HelpCircle className="w-5 h-5 text-[#0284C7]" />
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Sekretariat Nasional</h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Email resmi: sekretariat@dpbi.or.id · Jam layanan koordinasi: Senin–Jumat 09:00–17:00 WIB.
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            {cms.help_contact?.title || 'Sekretariat Nasional'}
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed whitespace-pre-line">
+            {cms.help_contact?.body ||
+              'Email resmi: sekretariat@dpbi.or.id · Jam layanan koordinasi: Senin–Jumat 09:00–17:00 WIB.'}
           </p>
         </GlassCard>
       </div>
@@ -233,12 +337,16 @@ export function HelpPage() {
               ['alur', 'Alur Kerja Peran'],
               ['faq', `Pertanyaan Umum (${filteredFaqs.length})`],
               ['glosarium', `Glosarium DPBI (${filteredGlossary.length})`],
+              ...(canEditKnowledge ? ([['kelola', `Kelola Panduan CMS (${cmsArticles.length})`]] as [HelpTab, string][]) : []),
             ] as [HelpTab, string][]
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
-              onClick={() => setActiveTab(id)}
+              onClick={() => {
+                setActiveTab(id);
+                if (id === 'kelola') loadCmsArticles();
+              }}
               className={`px-3.5 py-2.5 border-b-2 -mb-px text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === id
                   ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
@@ -273,8 +381,11 @@ export function HelpPage() {
                     className="w-full text-left flex items-start justify-between gap-4"
                   >
                     <div>
-                      <p className="text-[11px] font-semibold text-[#0284C7]">
-                        {item.category} · Sasaran: {item.roleTarget.replace(/_/g, ' ')}
+                      <p className="text-[11px] font-semibold text-[#0284C7] tabular-nums">
+                        {item.category} · Sasaran: {item.roleTarget.replace(/_/g, ' ')} · Versi v{item.version || 1}
+                        {item.isOutdated && (
+                          <span className="ml-2 text-amber-600 dark:text-amber-400 font-bold">· Perlu Pembaruan</span>
+                        )}
                       </p>
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{item.title}</p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{item.summary}</p>
@@ -441,6 +552,167 @@ export function HelpPage() {
           </div>
         </GlassCard>
       )}
+      {activeTab === 'kelola' && canEditKnowledge && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+          <GlassCard className="lg:col-span-5 p-5 space-y-4 h-fit">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Plus className="w-4 h-4 text-[#0284C7]" /> {cmsEditingId ? 'Perbarui Artikel Panduan' : 'Buat Artikel Panduan Baru'}
+              </h2>
+              {cmsEditingId && (
+                <button type="button" onClick={resetCmsForm} className="text-[#0284C7] font-semibold hover:underline">
+                  Reset Form
+                </button>
+              )}
+            </div>
+            <form onSubmit={handleSaveCmsArticle} className="space-y-3">
+              <div>
+                <label className="block font-semibold mb-1">Judul Panduan *</label>
+                <input
+                  required
+                  value={cmsForm.title}
+                  onChange={(e) => setCmsForm({ ...cmsForm, title: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Kategori</label>
+                  <input
+                    value={cmsForm.category}
+                    onChange={(e) => setCmsForm({ ...cmsForm, category: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Sasaran Peran</label>
+                  <select
+                    value={cmsForm.roleTarget}
+                    onChange={(e) => setCmsForm({ ...cmsForm, roleTarget: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="umum">Umum &amp; Publik</option>
+                    <option value="duta">Duta</option>
+                    <option value="koordinator_wilayah">Koordinator Wilayah</option>
+                    <option value="pengurus">Pengurus / Sekretariat</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Status Artikel</label>
+                  <select
+                    value={cmsForm.status}
+                    onChange={(e) => setCmsForm({ ...cmsForm, status: e.target.value as 'aktif' | 'diarsipkan' | 'kedaluwarsa' })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="aktif">Aktif</option>
+                    <option value="diarsipkan">Diarsipkan</option>
+                    <option value="kedaluwarsa">Kedaluwarsa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Urutan Tampil</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={cmsForm.sortOrder}
+                    onChange={(e) => setCmsForm({ ...cmsForm, sortOrder: Number(e.target.value || 10) })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Ringkasan</label>
+                <input
+                  value={cmsForm.summary}
+                  onChange={(e) => setCmsForm({ ...cmsForm, summary: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Isi Panduan Lengkap *</label>
+                <textarea
+                  required
+                  rows={6}
+                  value={cmsForm.content}
+                  onChange={(e) => setCmsForm({ ...cmsForm, content: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cmsForm.isPublished}
+                    onChange={(e) => setCmsForm({ ...cmsForm, isPublished: e.target.checked })}
+                  />
+                  <span>Terbitkan ke halaman Panduan publik/internal</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cmsForm.isOutdated}
+                    onChange={(e) => setCmsForm({ ...cmsForm, isOutdated: e.target.checked })}
+                  />
+                  <span>Tandai sebagai Perlu Pembaruan (Outdated)</span>
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={cmsSaving}
+                className="w-full py-2.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-60"
+              >
+                {cmsSaving ? 'Menyimpan...' : cmsEditingId ? 'Simpan Pembaruan (Naik Versi)' : 'Terbitkan Artikel Panduan'}
+              </button>
+            </form>
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-7 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Daftar Artikel Knowledge CMS ({cmsArticles.length})
+            </h2>
+            {cmsArticles.length === 0 ? (
+              <p className="text-slate-500 py-4">Belum ada artikel panduan tersimpan di CMS.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                {cmsArticles.map((art) => (
+                  <div key={art.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold text-[#0284C7]">v{art.version || 1}</span>
+                        <StatusIndicator status={art.status || 'aktif'} />
+                        {art.isOutdated && <span className="text-[11px] font-bold text-amber-600">Perlu Pembaruan</span>}
+                        {!art.isPublished && <span className="text-[11px] text-slate-500">Draft Tersembunyi</span>}
+                      </div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{art.title}</p>
+                      <p className="text-slate-500">
+                        {art.category} · {art.roleTarget} · Diperbarui oleh {art.updatedByName || 'Sekretariat Nasional'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditArticle(art)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteCmsArticle(art.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+        </div>
+      )}
     </div>
   );
 
@@ -449,7 +721,7 @@ export function HelpPage() {
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
         <main className="flex-1">{body}</main>
-        <PublicFooter />
+        <PublicFooter footerCopyright={cms.footer_copyright} />
       </div>
     );
   }

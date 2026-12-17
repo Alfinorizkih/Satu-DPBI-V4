@@ -35,8 +35,8 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
             {section === 'privasi'
-              ? 'Kebijakan Privasi & Perlindungan Data Pelajar'
-              : 'Ketentuan Penggunaan & Tata Kelola Resmi'}
+              ? cms.legal_privacy?.title || 'Kebijakan Privasi & Perlindungan Data Pelajar'
+              : cms.legal_terms?.title || 'Ketentuan Penggunaan & Tata Kelola Resmi'}
           </h1>
         </div>
         <div className="inline-flex items-center border-b border-slate-200 dark:border-slate-800 gap-1">
@@ -74,7 +74,8 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
                 <span>01. Prinsip Minimalisasi &amp; Tujuan Penggunaan Data</span>
               </div>
               <p>
-                SATU DPBI (<em>Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia</em>) mengumpulkan data pribadi pelajar hanya sejauh yang diperlukan untuk administrasi keanggotaan resmi, verifikasi status pelajar, pelaksanaan kegiatan, dan keselamatan peserta didik.
+                {cms.legal_privacy?.body ||
+                  'SATU DPBI (Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia) mengumpulkan data pribadi pelajar hanya sejauh yang diperlukan untuk administrasi keanggotaan resmi, verifikasi status pelajar, pelaksanaan kegiatan, dan keselamatan peserta didik.'}
               </p>
               <p>
                 Sistem tidak mengumpulkan Nomor Induk Kependudukan (NIK), rekam medis, atau data agama yang tidak relevan dengan kebutuhan operasional organisasi.
@@ -141,6 +142,9 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
               <p className="font-semibold text-slate-900 dark:text-white">
                 © {currentYear} Duta Pelajar Berbudaya Indonesia (DPBI) — Tata Kelola Identitas &amp; Materi Organisasi.
               </p>
+              {cms.legal_terms?.body && (
+                <p className="whitespace-pre-line">{cms.legal_terms.body}</p>
+              )}
               <p>
                 Nama <strong>Duta Pelajar Berbudaya Indonesia (DPBI)</strong>, identitas platform <strong>SATU DPBI</strong>, semboyan <em>&ldquo;Satu Sistem, Satu Data, Satu Koordinasi&rdquo;</em> dan <em>&ldquo;Berbudaya, Bergerak, dan Berdampak Untuk Negeri&rdquo;</em>, logo resmi DPBI, tata letak dokumen surat/SK/sertifikat, serta materi pembekalan merupakan milik organisasi DPBI di bawah naungan yayasan.
               </p>
@@ -203,7 +207,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
       <main className="flex-1">{content}</main>
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }

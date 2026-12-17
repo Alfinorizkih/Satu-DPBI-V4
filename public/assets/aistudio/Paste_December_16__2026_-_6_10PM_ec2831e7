@@ -1,0 +1,1136 @@
+# INSTRUKSI PENYEMPURNAAN MENYELURUH SATU DPBI V4.9.0
+## Audit, pengembangan, integrasi, dan penyempurnaan sistem secara menyeluruh
+
+**Proyek:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
+**Versi saat ini:** 4.9.0  
+**Prinsip utama:** Penyempurnaan, bukan redesain total.
+
+## 1. INSTRUKSI UTAMA UNTUK AI CODING AGENT
+
+Anda bertugas mengerjakan langsung seluruh penyempurnaan SATU DPBI berdasarkan spesifikasi utama sebelumnya dan tambahan spesifikasi dalam dokumen ini.
+
+**Jangan hanya memberikan analisis, rekomendasi, daftar ide, rancangan UI, atau contoh kode. Lakukan audit terhadap repository, pahami sistem yang sudah tersedia, kemudian implementasikan perbaikannya sampai benar-benar berfungsi.**
+
+Jangan meminta saya menjelaskan ulang fitur yang sudah dijabarkan. Jangan berhenti pada pertanyaan atau konfirmasi yang sebenarnya dapat dijawab dengan menganalisis source code, struktur database, pola aplikasi, dan mekanisme yang sudah berjalan.
+
+Jika menemukan bagian yang belum jelas:
+- Pelajari pola implementasi yang sudah ada.
+- Pilih keputusan teknis paling aman dan konsisten.
+- Pertahankan kompatibilitas dengan data dan fitur lama.
+- Gunakan prinsip hak akses paling minimum.
+- Catat keputusan penting dalam laporan pengerjaan.
+- Jangan mengarang fitur yang diklaim sudah selesai padahal belum berfungsi.
+
+**Baseline pemeriksaan adalah SATU DPBI versi 4.9.0.** Jangan mengasumsikan struktur versi sebelumnya masih sama. Audit kondisi repository terbaru sebelum melakukan perubahan.
+
+## 2. PRINSIP DESAIN DAN PENGEMBANGAN
+
+Pertahankan identitas visual SATU DPBI yang sudah ada:
+- Nuansa institusional, profesional, modern, dan tetap ramah digunakan.
+- Warna utama navy, putih, dan aksen emas.
+- Floating Card dan glassmorphism yang sudah menjadi karakter tampilan.
+- Navigasi sidebar untuk area internal.
+- Navigasi mobile yang ringkas.
+- Tampilan publik yang informatif dan tidak berlebihan.
+
+Lakukan penyempurnaan pada konsistensi, hierarki informasi, keterbacaan, navigasi, responsivitas, dan pengalaman pengguna. Jangan mengganti seluruh desain tanpa alasan teknis yang kuat.
+
+Prinsip produk:
+
+**Easy to Understand, Easy to Navigate, Difficult to Misuse, Easy to Recover.**
+
+Aplikasi tidak boleh hanya menjadi tempat administrasi dan pengumpulan berkas. SATU DPBI harus berkembang menjadi pusat administrasi, informasi, penugasan, koordinasi, publikasi, dokumentasi, dan kolaborasi organisasi.
+
+---
+
+# BAGIAN A — PORTAL MITRA DAN MANAJEMEN KEMITRAAN
+
+## 3. INTEGRASIKAN LOGIN MITRA KE HALAMAN MASUK PORTAL
+
+Jangan membuat halaman login mitra yang terpisah dari halaman masuk portal utama.
+
+Satukan akses mitra dengan halaman masuk portal SATU DPBI yang sudah tersedia.
+
+Pada halaman masuk:
+- Sediakan pilihan akses berdasarkan jenis akun atau portal.
+- Akun internal tetap menggunakan mekanisme login internal.
+- Akun mitra masuk melalui pilihan akses Mitra.
+- Setelah autentikasi berhasil, arahkan pengguna ke dashboard sesuai jenis akun dan hak aksesnya.
+- Pastikan mitra tidak dapat mengakses dashboard internal hanya dengan mengganti URL.
+- Jangan membuat duplikasi sistem autentikasi jika sistem yang ada dapat diperluas.
+
+Tampilan masuk mitra harus tetap konsisten dengan identitas visual SATU DPBI.
+
+## 4. PENDAFTARAN AKUN RESMI MITRA
+
+Buat halaman pendaftaran akun mitra yang profesional, terstruktur, dan mudah dipahami.
+
+Halaman ini bukan sekadar formulir nama dan email. Pendaftaran harus mampu mengumpulkan identitas resmi institusi serta dokumen pendukung untuk proses verifikasi.
+
+### Data pendaftaran mitra
+
+**A. Identitas institusi**
+- Nama resmi instansi atau organisasi.
+- Nama singkat atau singkatan instansi.
+- Jenis institusi.
+- Bidang atau sektor organisasi.
+- Alamat lengkap.
+- Provinsi dan kabupaten/kota.
+- Website resmi jika tersedia.
+- Email resmi institusi.
+- Nomor telepon institusi.
+- Deskripsi singkat profil institusi.
+- Logo resmi institusi.
+
+**B. Penanggung jawab**
+- Nama lengkap penanggung jawab.
+- Jabatan dalam institusi.
+- Nomor telepon atau WhatsApp.
+- Email penanggung jawab.
+- Identitas atau dokumen pendukung sesuai kebutuhan verifikasi.
+- Keterangan hubungan penanggung jawab dengan institusi.
+
+**C. Dokumen legalitas dan kewenangan**
+- Surat tugas atau surat penunjukan penanggung jawab.
+- Dokumen legalitas institusi.
+- Dokumen pendukung kerja sama.
+- Dokumen tambahan apabila diperlukan.
+- Masa berlaku dokumen jika memiliki tanggal kedaluwarsa.
+
+Setiap dokumen harus memiliki keterangan jenis dokumen, tanggal unggah, status pemeriksaan, dan riwayat pembaruannya.
+
+**D. Persetujuan**
+- Pernyataan bahwa informasi yang diberikan benar.
+- Persetujuan terhadap ketentuan penggunaan portal mitra.
+- Persetujuan pemrosesan data untuk keperluan administrasi kemitraan.
+- Konfirmasi bahwa pendaftar berwenang mewakili institusinya.
+
+Jangan menampilkan seluruh kolom sekaligus jika membuat formulir terlalu panjang. Gunakan tahapan pendaftaran yang jelas, indikator progres, penyimpanan draf, validasi, dan ringkasan sebelum dikirim.
+
+### 5. VERIFIKASI DAN PERSETUJUAN AKUN MITRA
+
+Akun mitra tidak boleh otomatis aktif sebagai mitra resmi setelah pendaftaran.
+
+Buat alur:
+
+**Pendaftaran Dikirim → Menunggu Verifikasi → Sedang Ditinjau → Perlu Perbaikan / Disetujui / Ditolak → Akun Diaktifkan.**
+
+Ketentuan:
+- Super Admin dapat memeriksa seluruh pendaftaran.
+- Pemeriksa dapat melihat profil institusi dan dokumen yang diunggah.
+- Pemeriksa dapat meminta perbaikan dengan alasan yang wajib diisi.
+- Mitra dapat memperbaiki data dan mengunggah ulang dokumen.
+- Semua perubahan dan keputusan tercatat dalam riwayat.
+- Akun baru memperoleh status mitra resmi setelah disetujui.
+- Akun yang belum disetujui tidak boleh muncul dalam daftar mitra resmi publik.
+- Penolakan harus disertai alasan yang dapat dipahami pendaftar.
+- Super Admin dapat mengaktifkan, menangguhkan, atau mencabut status mitra dengan alasan dan audit trail.
+
+Sediakan nomor registrasi mitra yang unik.
+
+### 6. NOTIFIKASI EMAIL PENDAFTARAN MITRA
+
+Setiap perubahan penting harus dikirim melalui email, bukan hanya ditampilkan sebagai notifikasi di dashboard.
+
+Kirim email untuk:
+- Pendaftaran berhasil diterima.
+- Pendaftaran sedang diverifikasi.
+- Dokumen perlu diperbaiki.
+- Akun mitra disetujui.
+- Akun mitra ditolak.
+- Akun mitra berhasil diaktifkan.
+- Pembaruan data institusi berhasil.
+- Pembaruan dokumen berhasil.
+- Masa berlaku dokumen akan berakhir.
+- Perjanjian atau kerja sama mendekati masa berakhir.
+- Akun ditangguhkan atau diaktifkan kembali.
+- Permohonan kerja sama berubah status.
+
+Email harus memiliki nomor registrasi atau referensi yang relevan dan tautan menuju halaman yang sesuai setelah pengguna masuk.
+
+Jangan mengirim tautan yang memberikan akses langsung ke data sensitif tanpa autentikasi. Gunakan token verifikasi yang aman, terbatas, dan memiliki masa berlaku apabila memang diperlukan.
+
+## 7. PORTOFOLIO MITRA PADA HALAMAN PUBLIK
+
+Tambahkan bagian khusus pada halaman awal publik SATU DPBI yang menampilkan institusi mitra yang sudah disetujui atau pernah bekerja sama secara resmi.
+
+Bagian ini berfungsi sebagai portofolio kemitraan organisasi.
+
+### Tampilan
+
+Gunakan desain kartu horizontal yang dapat digeser seperti carousel.
+
+Setiap kartu menampilkan:
+- Logo institusi.
+- Nama resmi institusi.
+- Kategori atau bidang institusi.
+- Lokasi atau wilayah.
+- Deskripsi singkat.
+- Status hubungan, misalnya Mitra Resmi atau Pernah Bekerja Sama.
+- Periode kerja sama jika informasinya boleh dipublikasikan.
+
+Kartu harus memiliki proporsi logo yang baik dan tidak memotong identitas institusi.
+
+Sediakan halaman detail mitra apabila informasi publiknya memang tersedia.
+
+### Pengaturan publikasi
+
+- Hanya mitra yang telah disetujui yang dapat ditampilkan.
+- Status pernah bekerja sama harus didukung riwayat kerja sama yang tercatat.
+- Mitra dapat menyetujui atau menolak penayangan informasi publik tertentu.
+- Super Admin dapat mengatur visibilitas profil mitra.
+- Mitra yang ditangguhkan atau dicabut statusnya tidak boleh tetap ditampilkan sebagai mitra aktif.
+- Jangan menampilkan dokumen legalitas, surat tugas, nomor pribadi, atau informasi internal pada halaman publik.
+- Logo dan informasi publik harus menggunakan data resmi yang telah diverifikasi.
+
+Tambahkan pengaturan urutan kartu, kategori, dan status publikasi pada dashboard pengelola.
+
+---
+
+# BAGIAN B — BERITA, ARTIKEL, OPINI, DAN KOMENTAR
+
+## 8. SATUKAN BERITA, ARTIKEL, DAN OPINI
+
+Jangan membuat modul berita, artikel, dan opini sebagai fitur yang terpisah-pisah jika sebenarnya dapat dikelola dalam satu pusat publikasi.
+
+Satukan dalam satu modul **Berita dan Artikel**.
+
+Di dalamnya, gunakan jenis konten:
+- Berita.
+- Artikel.
+- Opini.
+
+Perbedaannya terletak pada jenis konten, kategori, format penulisan, dan penyajian, bukan pada sistem pengelolaan yang berbeda.
+
+Berita berisi laporan peristiwa atau kegiatan yang faktual. Artikel berisi penjelasan, edukasi, dan pembahasan mendalam. Opini berisi pandangan atau argumentasi penulis yang diberi label secara jelas.
+
+Setiap konten harus memiliki:
+- Judul.
+- Subjudul jika diperlukan.
+- Isi konten dengan editor yang nyaman.
+- Jenis konten.
+- Kategori.
+- Penulis.
+- Foto utama.
+- Keterangan foto.
+- Tag.
+- Tanggal publikasi.
+- Waktu baca perkiraan.
+- Slug atau URL khusus.
+- Metadata SEO.
+- Status publikasi.
+- Riwayat revisi.
+- Jumlah pembaca.
+- Konten terkait.
+
+Tetap pertahankan alur persetujuan yang sudah ditentukan:
+- Duta membuat konten → Korwil meninjau → jika disetujui, masuk ke pemeriksaan Sekretariat dan Super Admin.
+- Korwil membuat konten → masuk ke pemeriksaan Sekretariat dan Super Admin.
+- Super Admin dapat mengelola dan menerbitkan secara mandiri.
+- Role lain dapat membuat draf sesuai hak akses, tetapi publikasi tetap melalui persetujuan yang berlaku.
+
+Publikasi hanya dilakukan setelah seluruh persetujuan wajib terpenuhi.
+
+## 9. KOLOM KOMENTAR PADA BERITA DAN ARTIKEL
+
+Setiap berita, artikel, dan opini harus memiliki bagian komentar pada halaman detail konten.
+
+Jangan hanya membuat kotak komentar tanpa sistem pengelolaan.
+
+Fitur komentar minimal mencakup:
+- Formulir komentar.
+- Nama atau identitas akun sesuai kebijakan komentar.
+- Isi komentar.
+- Tanggal dan waktu komentar.
+- Balasan komentar.
+- Riwayat percakapan.
+- Status moderasi.
+- Pelaporan komentar.
+- Penghapusan atau penyembunyian komentar oleh petugas berwenang.
+- Pemberitahuan apabila komentar mendapat balasan.
+- Pencarian dan penyaringan komentar pada dashboard pengelola.
+
+### Riwayat komentar
+
+Buat riwayat yang jelas:
+- Komentar pertama.
+- Balasan.
+- Perubahan atau penyuntingan jika diperbolehkan.
+- Moderasi.
+- Penyembunyian atau penghapusan.
+- Petugas yang melakukan tindakan moderasi.
+- Waktu tindakan.
+
+Komentar yang dihapus atau disembunyikan tidak boleh hilang dari audit internal apabila diperlukan untuk pertanggungjawaban moderasi.
+
+### Keamanan komentar
+
+- Validasi dan sanitasi input.
+- Cegah XSS dan spam.
+- Terapkan rate limit.
+- Sediakan pelaporan penyalahgunaan.
+- Terapkan moderasi otomatis berbasis aturan sederhana jika diperlukan, tetapi keputusan penting tetap dapat diperiksa petugas.
+- Jangan memperlihatkan alamat email atau informasi pribadi komentator kepada publik.
+- Batasi komentar jika akun belum terverifikasi atau jika ada pola penyalahgunaan.
+- Sediakan pengaturan untuk mengaktifkan atau menonaktifkan komentar per konten.
+
+Komentar harus menjadi sarana interaksi yang sehat, bukan celah spam atau penyebaran informasi yang tidak pantas.
+
+## 10. RATING DAN INTERAKSI KONTEN
+
+Jika fitur rating tetap digunakan:
+- Gunakan skala yang jelas.
+- Tampilkan nilai rata-rata dan jumlah penilaian.
+- Cegah penilaian berulang yang tidak wajar.
+- Terapkan pembatasan berdasarkan akun atau mekanisme identitas yang aman.
+- Jangan mengubah rating hanya karena manipulasi dari dashboard.
+- Sediakan moderasi dan audit.
+
+Jangan menambahkan elemen interaksi yang tidak memiliki fungsi nyata.
+
+---
+
+# BAGIAN C — EMAIL, NOTIFIKASI, DAN PROMOSI PUBLIKASI
+
+## 11. PENYEMPURNAAN SISTEM EMAIL
+
+Seluruh email SATU DPBI harus menggunakan desain yang konsisten, profesional, dan sesuai identitas organisasi.
+
+Logo resmi wajib digunakan. Gunakan warna, tipografi, struktur header, isi, tombol tindakan, dan footer yang konsisten.
+
+Setiap email harus:
+- Responsif pada perangkat seluler.
+- Memiliki versi teks biasa.
+- Memiliki judul dan isi yang jelas.
+- Memiliki tombol tindakan yang sesuai.
+- Tidak terlalu padat.
+- Tidak menggunakan desain yang terlihat seperti template generik tanpa identitas organisasi.
+- Tidak membocorkan informasi penerima lain dalam email massal.
+
+Footer wajib memuat pemberitahuan:
+
+"Email ini dikirim secara otomatis. Kotak masuk ini tidak dipantau, sehingga mohon tidak membalas email ini."
+
+Tambahkan identitas organisasi, situs resmi, dan kanal bantuan yang memang telah dikonfigurasi.
+
+Jangan mengarang alamat email pengirim. Gunakan konfigurasi SMTP dan alamat pengirim resmi yang sudah tersedia.
+
+## 12. EMAIL PROMOSI PUBLIKASI
+
+Tambahkan fitur **Email Promosi dan Distribusi Publikasi**.
+
+Fitur ini digunakan untuk mempromosikan:
+- Berita terbaru.
+- Artikel edukasi.
+- Opini.
+- Program organisasi.
+- Kegiatan.
+- Pengumuman publik.
+- Publikasi khusus SATU DPBI.
+
+Tujuannya agar publikasi yang telah diterbitkan dapat didistribusikan kepada audiens yang relevan melalui email.
+
+### Mekanisme promosi
+
+1. Pengelola memilih konten yang sudah diterbitkan.
+2. Sistem mengambil judul, gambar utama, ringkasan, kategori, dan URL konten.
+3. Pengelola dapat mengatur subjek dan isi email promosi.
+4. Sistem menampilkan pratinjau email.
+5. Pengelola memilih daftar penerima yang sah dan telah memberikan persetujuan menerima email promosi.
+6. Sistem menampilkan estimasi jumlah penerima.
+7. Pengelola mengirim atau menjadwalkan pengiriman.
+8. Sistem mencatat hasil pengiriman.
+9. Pengelola dapat melihat statistik distribusi.
+
+### Fitur yang harus tersedia
+
+- Template email promosi.
+- Pemilihan publikasi.
+- Segmentasi penerima.
+- Jadwal pengiriman.
+- Pratinjau desktop dan mobile.
+- Pengiriman bertahap atau antrean.
+- Catatan email berhasil, gagal, dan tertunda.
+- Pengiriman ulang secara terkendali.
+- Statistik klik tautan jika dapat diterapkan secara aman.
+- Riwayat kampanye.
+- Pembatasan frekuensi pengiriman.
+
+### Perlindungan penerima
+
+Email promosi harus dikirim hanya kepada penerima yang memiliki dasar persetujuan atau dasar komunikasi yang sah.
+
+Sediakan tautan berhenti berlangganan untuk email promosi. Permintaan berhenti berlangganan harus langsung dihormati dan dicatat.
+
+Pisahkan email promosi dari email transaksional seperti persetujuan akun, perubahan status pengajuan, keamanan akun, dan pemberitahuan administrasi.
+
+Jangan sampai pengguna yang berhenti menerima promosi kehilangan email penting terkait administrasi.
+
+---
+
+# BAGIAN D — FORMULIR DIGITAL DAN PENGELOLAAN URL
+
+## 13. URL FORMULIR HARUS UNIK DAN AMAN
+
+Setiap formulir digital harus memiliki URL publik atau privat yang unik.
+
+Contoh pola:
+- `/formulir/nama-formulir-slug`
+- `/formulir/akses/kode-unik`
+
+Pola akhir harus mengikuti arsitektur routing yang sudah ada.
+
+Ketentuan:
+- Slug tidak boleh bertabrakan.
+- Slug dapat diubah oleh pembuat dengan pemeriksaan ketersediaan.
+- Setiap formulir memiliki identitas internal yang unik.
+- Formulir privat hanya dapat diakses oleh penerima yang diizinkan.
+- Tautan privat menggunakan token acak yang aman, bukan ID database berurutan.
+- Token dapat dicabut atau kedaluwarsa.
+- Jangan menyimpan informasi sensitif langsung dalam URL.
+- Jangan menjadikan session ID sebagai parameter URL.
+- Gunakan session dan cookie yang aman untuk autentikasi.
+- Tautan undangan dapat memiliki masa berlaku dan pembatasan penggunaan.
+- Pengguna dapat melihat apakah formulir masih dibuka, sudah ditutup, atau belum memasuki periode pengisian.
+
+Sediakan halaman khusus untuk formulir yang sudah ditutup, tidak ditemukan, tidak memiliki izin, atau tautannya sudah kedaluwarsa.
+
+## 14. PENGELOLAAN FORMULIR
+
+Pertahankan dan sempurnakan seluruh fitur formulir digital:
+- Pembuatan formulir oleh seluruh role sesuai hak akses.
+- Draf dan pratinjau.
+- Persetujuan sebelum publikasi bagi non-Super Admin.
+- Super Admin dapat menerbitkan secara mandiri.
+- Formulir publik dan privat.
+- Tautan undangan individual.
+- Pengiriman undangan massal melalui email.
+- Unggah dokumen dan foto.
+- Batas waktu.
+- Batas jumlah respons.
+- Pembatasan satu respons jika diperlukan.
+- Pengaturan perubahan jawaban.
+- Pertanyaan wajib dan opsional.
+- Bagian atau section.
+- Percabangan pertanyaan.
+- Validasi jawaban.
+- Penyimpanan draf respons.
+- Statistik respons.
+- Pencarian dan penyaringan.
+- Ekspor Excel dan CSV.
+- Pengarsipan formulir.
+
+Tambahkan riwayat perubahan formulir dan riwayat pengiriman undangan.
+
+---
+
+# BAGIAN E — GALERI NUSANTARA DAN WATERMARK
+
+## 15. PENYEMPURNAAN WATERMARK GALERI
+
+Ubah watermark hasil unduhan Galeri Nusantara sesuai ketentuan berikut.
+
+**Watermark hanya menggunakan logo resmi DPBI. Jangan menambahkan tulisan atau kalimat pada watermark.**
+
+Karakter watermark:
+- Logo DPBI dalam tampilan hitam putih atau monokrom.
+- Transparansi dibuat lebih rendah sehingga tidak terlalu mencolok.
+- Ukuran kecil dan proporsional.
+- Posisi di sudut kanan bawah.
+- Tidak menutupi objek utama foto.
+- Tidak mengubah rasio atau kualitas asli secara berlebihan.
+- Memiliki jarak aman dari tepi gambar.
+- Tidak meregangkan atau merusak bentuk logo.
+
+Sediakan konfigurasi ukuran, transparansi, dan padding agar dapat disesuaikan.
+
+### Mekanisme teknis
+
+- File asli harus tetap disimpan secara terpisah.
+- Jangan menimpa file asli dengan versi watermark.
+- Watermark diterapkan pada salinan hasil unduhan.
+- Proses dilakukan di server atau pipeline pemrosesan yang tidak mudah dilewati pengguna.
+- Hasil unduhan harus konsisten.
+- Gunakan aset logo resmi yang benar-benar tersedia dalam repository.
+- Jika aset watermark belum tersedia, periksa aset brand yang ada dan gunakan logo resmi yang sesuai.
+- Jangan membuat logo baru yang tidak sesuai identitas resmi.
+
+Sediakan pratinjau hasil watermark sebelum pengaturan diterapkan.
+
+Pastikan fitur unduh galeri benar-benar berfungsi untuk pengguna yang memiliki izin.
+
+---
+
+# BAGIAN F — DASHBOARD DAN PUSAT INFORMASI ORGANISASI
+
+## 16. PENYEMPURNAAN DASHBOARD UTAMA
+
+Lakukan audit menyeluruh terhadap dashboard yang sekarang tersedia pada versi 4.9.0.
+
+Jangan hanya memperbaiki tampilan kartu. Perbaiki struktur informasi, prioritas pekerjaan, data yang ditampilkan, tautan tindakan, dan relevansi informasi berdasarkan role.
+
+Dashboard harus menjawab:
+- Apa yang sedang terjadi?
+- Apa yang harus saya kerjakan?
+- Apa yang menunggu persetujuan?
+- Apa yang terlambat?
+- Apa yang harus segera ditindaklanjuti?
+- Bagaimana perkembangan wilayah atau kegiatan?
+- Informasi apa yang baru diterbitkan?
+
+### Komponen dashboard
+
+Sesuaikan berdasarkan hak akses:
+- Ringkasan aktivitas.
+- Pengajuan yang menunggu.
+- Pengajuan yang perlu direvisi.
+- Tugas yang belum diselesaikan.
+- Tenggat waktu terdekat.
+- Laporan yang terlambat.
+- Tiket bantuan.
+- Notifikasi penting.
+- Pengumuman organisasi.
+- Berita dan artikel terbaru.
+- Program kerja aktif.
+- Agenda kegiatan.
+- Dokumen terbaru.
+- Riwayat aktivitas.
+- Statistik yang relevan.
+
+Setiap kartu statistik harus dapat diklik dan membuka daftar data yang menjadi sumber angka tersebut.
+
+Jangan menampilkan angka dekoratif atau data statis yang tidak terhubung dengan database.
+
+### Personalisasi berdasarkan role
+
+Duta melihat prioritas tugas dan pengajuannya sendiri.
+
+Korwil melihat pekerjaan wilayah, anggota, pengajuan, laporan, dan tugas koordinasi.
+
+Sekretariat melihat pemeriksaan administrasi, antrean persetujuan, dokumen, dan tindak lanjut.
+
+Super Admin melihat gambaran keseluruhan organisasi dan seluruh antrean yang membutuhkan keputusan.
+
+Mitra melihat pekerjaan dan hubungan kerja sama milik institusinya sendiri.
+
+---
+
+# BAGIAN G — DASHBOARD KORWIL DAN PENGELOLAAN WILAYAH
+
+## 17. KORWIL HARUS MENJADI PUSAT KOORDINASI WILAYAH
+
+Sempurnakan dashboard Korwil secara serius. Korwil bukan hanya pengguna yang meneruskan pengajuan Duta, melainkan pengelola koordinasi dan pemantauan aktivitas wilayah.
+
+Dashboard Korwil harus memiliki:
+
+**A. Ringkasan wilayah**
+- Jumlah Duta aktif.
+- Data kepengurusan.
+- Pengajuan masuk.
+- LKL yang menunggu pemeriksaan.
+- Proposal masuk.
+- Program kerja aktif.
+- Laporan terlambat.
+- Tugas yang belum selesai.
+- Agenda wilayah.
+- Publikasi dari wilayah.
+
+**B. Pusat pemeriksaan**
+- Daftar pengajuan Duta.
+- LKL.
+- Proposal.
+- Program kerja.
+- Berita dan artikel.
+- Permohonan akun Duta.
+- Dokumen administrasi.
+- Permintaan revisi.
+- Riwayat pemeriksaan.
+
+**C. Pusat koordinasi**
+- Tugas yang diberikan kepada Duta.
+- Penugasan berdasarkan anggota.
+- Penanggung jawab.
+- Tenggat waktu.
+- Prioritas.
+- Status pelaksanaan.
+- Bukti penyelesaian.
+- Catatan tindak lanjut.
+
+**D. Pemantauan wilayah**
+- Aktivitas setiap anggota.
+- Keaktifan laporan.
+- Perkembangan program.
+- Capaian kegiatan.
+- Keterlambatan.
+- Kebutuhan bantuan.
+- Rekapitulasi bulanan dan tahunan.
+
+**E. Agenda dan rapat**
+- Jadwal rapat.
+- Undangan.
+- Agenda pembahasan.
+- Notulen.
+- Keputusan.
+- PIC.
+- Tenggat tindak lanjut.
+- Status pelaksanaan keputusan.
+
+Korwil harus dapat melihat informasi sesuai wilayah kewenangannya. Korwil tidak boleh mengakses data wilayah lain kecuali diberikan kewenangan resmi.
+
+---
+
+# BAGIAN H — SATU DPBI SEBAGAI PUSAT INFORMASI DAN PENUGASAN
+
+## 18. TAMBAHKAN PUSAT INFORMASI DAN TUGAS
+
+SATU DPBI harus berkembang menjadi tempat anggota mengetahui informasi organisasi sekaligus menjalankan tugasnya.
+
+Buat modul **Pusat Informasi dan Penugasan** yang terhubung dengan dashboard, notifikasi, email, dan kalender.
+
+### Jenis informasi
+
+- Pengumuman nasional.
+- Pengumuman wilayah.
+- Informasi tugas.
+- Instruksi organisasi.
+- Agenda kegiatan.
+- Undangan rapat.
+- Jadwal pelatihan.
+- Tenggat laporan.
+- Informasi program.
+- Panduan administrasi.
+- Materi pembelajaran.
+- Informasi penting dari Sekretariat atau Super Admin.
+
+### Mekanisme penugasan
+
+Petugas berwenang dapat membuat tugas dengan:
+- Judul tugas.
+- Deskripsi.
+- Instruksi.
+- Penanggung jawab.
+- Target penerima.
+- Wilayah atau unit.
+- Prioritas.
+- Tenggat waktu.
+- Lampiran.
+- Indikator penyelesaian.
+- Bukti penyelesaian jika diperlukan.
+
+Status tugas:
+
+**Draf → Diterbitkan → Diterima → Dikerjakan → Menunggu Pemeriksaan → Perlu Revisi → Selesai → Diarsipkan.**
+
+Pengguna harus dapat:
+- Melihat daftar tugas.
+- Membaca instruksi.
+- Menandai tugas diterima.
+- Mengirim pembaruan progres.
+- Mengunggah bukti.
+- Mengajukan pertanyaan.
+- Melihat tenggat.
+- Melihat riwayat perubahan status.
+
+Petugas dapat memantau tugas berdasarkan individu, wilayah, jenis tugas, prioritas, dan tenggat.
+
+### Pengingat
+
+- Pengingat sebelum tenggat.
+- Peringatan ketika tugas terlambat.
+- Notifikasi ketika tugas diberikan.
+- Notifikasi ketika tugas direvisi.
+- Notifikasi ketika tugas diselesaikan.
+- Rekap tugas yang belum selesai.
+
+Gunakan notifikasi dalam aplikasi dan email sesuai preferensi pengguna. Jangan mengirim email berulang tanpa kontrol.
+
+## 19. PUSAT PANDUAN DAN PENGETAHUAN
+
+Tambahkan pusat panduan yang dapat dikelola pengelola.
+
+Kontennya dapat berupa:
+- Panduan penggunaan SATU DPBI.
+- SOP administrasi.
+- Panduan LKL.
+- Panduan proposal.
+- Panduan program kerja.
+- Panduan surat-menyurat.
+- Panduan publikasi.
+- Panduan kemitraan.
+- Panduan pelaporan.
+- Materi pembekalan.
+- FAQ.
+
+Sediakan kategori, pencarian, versi dokumen, tanggal pembaruan, dan pengelola konten.
+
+Panduan yang sudah tidak berlaku harus ditandai atau diarsipkan agar anggota tidak menggunakan instruksi lama.
+
+---
+
+# BAGIAN I — PORTAL MITRA DAN KERJA SAMA SECARA MENYELURUH
+
+## 20. DASHBOARD MITRA
+
+Setelah akun disetujui, mitra memperoleh dashboard tersendiri.
+
+Dashboard mitra harus menampilkan:
+- Profil institusi.
+- Status verifikasi.
+- Dokumen legalitas.
+- Status kerja sama.
+- Proposal kerja sama.
+- Perjanjian atau MoU.
+- Program kolaborasi.
+- Tugas atau komitmen mitra.
+- Jadwal kegiatan.
+- Tenggat waktu.
+- Permintaan revisi.
+- Pesan dan notifikasi.
+- Laporan pelaksanaan.
+- Riwayat aktivitas.
+- Dokumen yang dapat diunduh.
+- Informasi pembaruan akun.
+
+Mitra hanya boleh melihat data institusinya sendiri. Terapkan isolasi data antarmitra di tingkat backend, bukan hanya menyembunyikan menu.
+
+## 21. ALUR KERJA SAMA MITRA
+
+Buat alur menyeluruh:
+
+**Pendaftaran Mitra → Verifikasi Institusi → Persetujuan Akun → Akun Aktif → Pengajuan Kerja Sama → Pemeriksaan → Revisi / Persetujuan → Perjanjian → Pelaksanaan → Pelaporan → Evaluasi → Selesai / Perpanjangan → Arsip.**
+
+Fitur pengajuan kerja sama:
+- Nama program atau kerja sama.
+- Latar belakang.
+- Tujuan.
+- Bentuk kolaborasi.
+- Ruang lingkup.
+- Jadwal.
+- Lokasi.
+- Penanggung jawab.
+- Kontribusi masing-masing pihak.
+- Anggaran jika ada.
+- Dokumen pendukung.
+
+Tambahkan:
+- Riwayat komunikasi.
+- Catatan pemeriksaan.
+- Dokumen versi terbaru.
+- Riwayat revisi.
+- PIC internal.
+- Milestone.
+- Indikator keberhasilan.
+- Laporan perkembangan.
+- Evaluasi hasil.
+- Pengingat masa berlaku perjanjian.
+- Permohonan perpanjangan.
+- Pengakhiran kerja sama dengan alasan dan dokumentasi.
+
+Sediakan pembuatan dokumen kerja sama sesuai template resmi yang tersedia. Jangan menganggap dokumen otomatis sah hanya karena dibuat oleh aplikasi.
+
+---
+
+# BAGIAN J — MODAL, HALAMAN, NAVIGASI, DAN URL
+
+## 22. UTAMAKAN HALAMAN PENUH, BUKAN MODAL
+
+Saya tidak menginginkan semua aktivitas aplikasi dibuka dalam modal.
+
+Gunakan halaman penuh untuk:
+- Membuat dan mengedit berita.
+- Membuat dan mengedit artikel.
+- Mengelola formulir.
+- Mengisi formulir panjang.
+- Mendaftarkan mitra.
+- Mengelola dokumen.
+- Mengelola proposal.
+- Mengelola LKL.
+- Mengelola program kerja.
+- Melihat detail data yang kompleks.
+- Mengelola galeri.
+- Melihat riwayat dan arsip.
+- Mengelola dashboard dan pengaturan.
+
+Modal tetap diperbolehkan untuk tindakan sederhana seperti:
+- Konfirmasi persetujuan.
+- Konfirmasi penolakan.
+- Konfirmasi penghapusan.
+- Konfirmasi tindakan penting.
+- Persetujuan singkat.
+- Peringatan sebelum meninggalkan halaman.
+
+Jangan menghilangkan modal yang memang bermanfaat. Namun, jangan menjadikan modal sebagai pola utama seluruh aplikasi.
+
+Setiap modal harus:
+- Berada di dalam batas viewport.
+- Memiliki tinggi maksimum yang sesuai.
+- Dapat di-scroll.
+- Memiliki jarak aman dari tepi layar.
+- Responsif pada layar kecil.
+- Tidak tertutup sidebar atau navbar.
+- Mendukung keyboard dan tombol Escape.
+- Memiliki fokus yang terkelola dengan baik.
+- Tidak membuat modal bertumpuk tanpa alasan.
+
+## 23. PENYEMPURNAAN URL DAN SESSION
+
+Audit seluruh URL aplikasi.
+
+Pastikan:
+- Tidak ada route yang mengarah ke halaman tidak tersedia.
+- Tidak ada tautan kosong.
+- Tidak ada halaman yang hanya dapat dibuka melalui navigasi tertentu tetapi gagal ketika URL diakses langsung.
+- Route terlindungi melakukan pemeriksaan autentikasi dan izin di backend.
+- URL publik memiliki slug yang konsisten.
+- URL dokumen verifikasi menggunakan identitas atau token yang aman.
+- Tautan undangan memiliki masa berlaku dan dapat dicabut.
+- Session memiliki masa berlaku, mekanisme pembaruan, dan logout yang benar.
+- Session berakhir ketika akun dinonaktifkan atau akses dicabut sesuai kebijakan.
+- Cookie menggunakan konfigurasi keamanan yang tepat.
+- Jangan menaruh token autentikasi atau session ID di URL.
+- Tautan sensitif tidak bocor melalui log, referrer, atau metadata halaman.
+
+Buat halaman 403, 404, 410, dan 500 yang konsisten dengan identitas SATU DPBI serta memberikan petunjuk tindakan yang sesuai.
+
+---
+
+# BAGIAN K — PENYEMPURNAAN TAMBAHAN YANG WAJIB DIAUDIT
+
+## 24. PUSAT PEMBERITAHUAN TERPADU
+
+Satukan notifikasi dari seluruh modul:
+- Pengajuan.
+- LKL.
+- Proposal.
+- Program kerja.
+- Surat.
+- Akun.
+- Mitra.
+- Berita dan artikel.
+- Komentar.
+- Tugas.
+- Pengumuman.
+- Tiket bantuan.
+- Dokumen.
+- Agenda.
+
+Setiap notifikasi memiliki:
+- Jenis.
+- Waktu.
+- Sumber.
+- Tautan menuju halaman terkait.
+- Status sudah dibaca atau belum.
+- Prioritas.
+- Riwayat pengiriman email jika relevan.
+
+Pengguna dapat mengatur preferensi notifikasi nonkritis. Notifikasi penting terkait keamanan dan administrasi tetap mengikuti kebijakan organisasi.
+
+## 25. KALENDER ORGANISASI
+
+Buat kalender yang menggabungkan:
+- Agenda nasional.
+- Agenda wilayah.
+- Rapat.
+- Kegiatan.
+- Pelatihan.
+- Tenggat tugas.
+- Tenggat laporan.
+- Masa berlaku dokumen.
+- Masa berlaku kerja sama.
+
+Kalender harus memiliki filter berdasarkan jenis kegiatan, wilayah, dan status.
+
+Jangan menampilkan informasi internal kepada publik. Sediakan pengaturan visibilitas agenda.
+
+## 26. PUSAT ARSIP DAN RIWAYAT
+
+Seluruh pengajuan dan dokumen yang telah selesai harus dapat ditelusuri melalui pusat arsip.
+
+Sediakan:
+- Pencarian.
+- Filter kategori.
+- Filter wilayah.
+- Filter tahun.
+- Filter status.
+- Nomor registrasi.
+- Pemilik atau pengaju.
+- Tanggal.
+- Riwayat pemeriksaan.
+- Riwayat persetujuan.
+- Riwayat revisi.
+- Lampiran.
+- Dokumen final.
+
+Dokumen final tidak boleh diubah tanpa mekanisme versi atau perubahan resmi. Setiap perubahan harus memiliki jejak audit.
+
+## 27. PENERBITAN DOKUMEN RESMI DAN QR
+
+Pertahankan mekanisme penerbitan dokumen resmi:
+
+1. Petugas mengunggah dokumen yang telah disetujui.
+2. Sistem memeriksa jenis dan kelengkapan dokumen.
+3. Dokumen masuk ke proses pemeriksaan.
+4. Setelah disetujui, sistem membuat identitas dokumen, URL verifikasi unik, dan QR.
+5. QR ditempelkan langsung ke file PDF pada area atau kolom tanda tangan yang ditentukan.
+6. Pengelola dapat melihat pratinjau hasil penempatan QR.
+7. Sistem menghasilkan PDF final.
+8. Dokumen final diarsipkan dan dapat diunduh oleh pihak berwenang.
+9. Publik dapat memeriksa keabsahan dokumen melalui QR atau URL.
+
+Sediakan pengaturan posisi QR pada template dokumen, termasuk koordinat atau pemilihan area tanda tangan. Jangan menempatkan QR secara sembarangan hingga menutupi nama, jabatan, tanda tangan, atau isi surat.
+
+QR merupakan sarana verifikasi dokumen, bukan pengganti tanda tangan elektronik tersertifikasi. Integrasi PSrE harus menggunakan penyedia yang sah dan hanya boleh diklaim aktif apabila benar-benar terintegrasi.
+
+Halaman verifikasi harus menampilkan status yang jelas: valid, tidak ditemukan, tidak berlaku, dicabut, atau kedaluwarsa. Jangan menampilkan data pribadi yang tidak diperlukan.
+
+## 28. HAPUS FITUR PORTOFOLIO DUTA
+
+Fitur portofolio Duta yang telah diputuskan untuk dihilangkan harus benar-benar dihapus dari sistem.
+
+Periksa:
+- Menu.
+- Route.
+- Halaman.
+- API.
+- Permission.
+- Komponen.
+- Navigasi.
+- Tes.
+- Referensi kode.
+
+Jangan menghapus data historis yang masih menjadi referensi modul lain tanpa pemeriksaan dan migrasi yang aman.
+
+---
+
+# BAGIAN L — AUDIT TEKNIS DAN KEAMANAN
+
+## 29. AUDIT FULL-STACK
+
+Jangan menilai fitur hanya dari tampilan.
+
+Untuk setiap fitur, telusuri:
+
+**Frontend → Route → API → Middleware → Permission → Database → Penyimpanan File → Notifikasi → Audit Log → Pengujian.**
+
+Buat inventaris fitur dengan status:
+- Berfungsi.
+- Berfungsi sebagian.
+- Rusak.
+- Belum tersedia.
+- Duplikat.
+- Tidak lagi digunakan.
+
+Periksa secara khusus:
+- Berita dan artikel.
+- Komentar.
+- Formulir digital.
+- Portal mitra.
+- Dashboard mitra.
+- Pendaftaran dan verifikasi mitra.
+- Galeri dan unduhan.
+- Watermark.
+- Email transaksional.
+- Email promosi.
+- Pengumuman.
+- Dashboard Korwil.
+- Pusat informasi.
+- Penugasan.
+- Kalender.
+- Pusat arsip.
+- Dokumen resmi dan QR.
+- Navigasi dan URL.
+- Session dan autentikasi.
+
+Jika fitur hilang, implementasikan. Jika rusak, perbaiki. Jika hanya tampak tersedia tetapi belum berfungsi, selesaikan backend dan integrasinya.
+
+## 30. KEAMANAN DAN PERLINDUNGAN DATA
+
+Terapkan:
+- Role-based access control.
+- Pembatasan data berdasarkan wilayah dan organisasi.
+- Pemeriksaan izin di server.
+- Validasi seluruh input.
+- Perlindungan XSS, CSRF, SQL injection, dan IDOR.
+- Rate limiting.
+- Session dan cookie aman.
+- Penyimpanan dokumen privat.
+- Validasi MIME berdasarkan isi file.
+- Batas ukuran dan tipe file.
+- Sanitasi nama file.
+- Pencegahan akses langsung ke file privat.
+- Audit log untuk tindakan penting.
+- Pembatasan ekspor data.
+- Pengamanan tautan undangan.
+- Pengamanan tautan verifikasi.
+- Isolasi data antarmitra.
+
+Jangan menganggap menyembunyikan tombol sebagai sistem keamanan.
+
+## 31. DATABASE DAN MIGRASI
+
+Sebelum melakukan perubahan database:
+- Periksa skema aktual.
+- Periksa relasi dan data lama.
+- Buat backup yang dapat diverifikasi.
+- Gunakan migrasi yang aman dan idempoten.
+- Jangan menghapus tabel atau kolom yang masih digunakan.
+- Pertahankan SQLite WAL dan pemeriksaan integritas.
+- Pastikan foreign key tetap valid.
+- Siapkan rollback jika migrasi gagal.
+- Uji migrasi terhadap salinan database.
+
+Jangan menyentuh atau menghapus `.env`, data produksi, direktori storage, file pengguna, atau konfigurasi deployment tanpa kebutuhan dan otorisasi yang jelas.
+
+---
+
+# BAGIAN M — PENGUJIAN DAN KRITERIA SELESAI
+
+## 32. PENGUJIAN WAJIB
+
+Buat dan jalankan pengujian untuk:
+
+**Portal mitra**
+- Pendaftaran.
+- Unggah logo.
+- Unggah surat tugas.
+- Unggah legalitas.
+- Verifikasi.
+- Persetujuan dan penolakan.
+- Permintaan revisi.
+- Aktivasi akun.
+- Login melalui halaman masuk portal.
+- Isolasi data antarmitra.
+- Portofolio publik.
+- Pembaruan profil.
+- Masa berlaku dokumen.
+
+**Berita dan artikel**
+- Pembuatan berita.
+- Pembuatan artikel.
+- Pembuatan opini.
+- Alur persetujuan.
+- Penerbitan.
+- Komentar.
+- Balasan komentar.
+- Riwayat komentar.
+- Moderasi.
+- Pelaporan.
+- SEO dan URL.
+
+**Email**
+- Email pendaftaran mitra.
+- Email persetujuan.
+- Email penolakan.
+- Email revisi.
+- Email notifikasi tugas.
+- Email promosi.
+- Berhenti berlangganan promosi.
+- Antrean dan percobaan ulang.
+
+**Galeri**
+- Unggah foto.
+- Tampilan galeri.
+- Unduhan.
+- Watermark monokrom.
+- Transparansi.
+- Ukuran.
+- Posisi.
+- File asli tetap utuh.
+
+**Dashboard dan informasi**
+- Dashboard setiap role.
+- Dashboard Korwil.
+- Penugasan.
+- Pusat informasi.
+- Kalender.
+- Notifikasi.
+- Pusat arsip.
+
+**Keamanan**
+- Akses tanpa izin.
+- Akses lintas wilayah.
+- Akses lintas mitra.
+- Session kedaluwarsa.
+- Token undangan kedaluwarsa.
+- Token dicabut.
+- Upload file berbahaya.
+- Tautan dokumen privat.
+- Pengujian migrasi dan rollback.
+
+Lakukan pengujian responsif mulai dari layar ponsel kecil hingga desktop, termasuk orientasi landscape, zoom, navigasi keyboard, dan aksesibilitas.
+
+## 33. KRITERIA KEBERHASILAN
+
+Pekerjaan hanya boleh dinyatakan selesai apabila:
+- Semua fitur yang diminta memiliki implementasi nyata.
+- Semua route dan menu mengarah ke halaman yang benar.
+- Tidak ada tombol penting yang tidak berfungsi.
+- Seluruh proses persetujuan berjalan sesuai role.
+- Pendaftaran dan verifikasi mitra berfungsi dari awal hingga akun aktif.
+- Mitra dapat login melalui halaman masuk portal utama.
+- Mitra yang disetujui dapat muncul di portofolio publik sesuai pengaturan.
+- Komentar memiliki riwayat dan moderasi.
+- Berita, artikel, dan opini berada dalam satu pusat pengelolaan.
+- Email transaksional dan promosi memiliki alur yang benar.
+- URL formulir unik dan aman.
+- Watermark sesuai spesifikasi.
+- Dashboard dan penugasan benar-benar menggunakan data aktual.
+- Korwil dapat menjalankan fungsi koordinasi wilayah.
+- Pusat informasi dan kalender dapat digunakan.
+- Penerbitan dokumen dan QR berfungsi.
+- Tidak ada kebocoran data lintas role atau mitra.
+- Migrasi tidak merusak data lama.
+- Build dan seluruh pengujian relevan berhasil.
+
+## 34. HASIL AKHIR YANG WAJIB DILAPORKAN
+
+Setelah implementasi, berikan laporan teknis yang berisi:
+
+1. Hasil audit awal versi 4.9.0.
+2. Daftar fitur yang sebelumnya hilang, rusak, atau belum lengkap.
+3. Daftar fitur yang berhasil disempurnakan.
+4. Modul baru yang dibuat.
+5. Route dan halaman yang ditambahkan atau diperbaiki.
+6. API dan service yang ditambahkan atau diperbaiki.
+7. Perubahan database dan migrasi.
+8. Perubahan sistem email.
+9. Perubahan sistem autentikasi dan hak akses.
+10. Pengujian yang dijalankan beserta hasilnya.
+11. Kendala yang belum terselesaikan.
+12. Risiko yang masih perlu diperhatikan.
+13. Versi aplikasi setelah penyempurnaan.
+14. Panduan deployment yang sesuai dengan arsitektur repository.
+
+Jangan mengklaim fitur selesai jika baru dibuat tampilannya. Jangan menyembunyikan pengujian yang gagal. Jangan menghapus fitur lain yang tidak diminta.
+
+**Jangan melakukan deployment ke server produksi, mengubah database produksi, atau menjalankan tindakan yang berisiko terhadap data pengguna tanpa persetujuan eksplisit.** Kerjakan dan validasi perubahan pada repository terlebih dahulu.
+
+---
+
+# PENUTUP — ARAH PRODUK SATU DPBI
+
+SATU DPBI harus menjadi satu ekosistem digital organisasi yang saling terhubung, bukan sekumpulan menu yang berdiri sendiri.
+
+Ekosistem tersebut harus mencakup:
+
+- Administrasi organisasi.
+- Manajemen Duta dan kepengurusan.
+- Pengajuan dan pemeriksaan.
+- LKL dan laporan.
+- Proposal dan program kerja.
+- Surat dan dokumen resmi.
+- Formulir digital.
+- Berita, artikel, opini, dan komentar.
+- Galeri dan dokumentasi.
+- Portal mitra dan kerja sama.
+- Pusat informasi dan penugasan.
+- Kalender organisasi.
+- Notifikasi dan email.
+- Dashboard wilayah.
+- Analitik dan pelaporan.
+- Arsip dan verifikasi dokumen.
+- Website publik dan publikasi organisasi.
+
+Semua modul harus saling terhubung dengan data yang konsisten, alur kerja yang jelas, hak akses yang tepat, dan riwayat aktivitas yang dapat dipertanggungjawabkan.
+
+**Kerjakan penyempurnaan sampai ke akar permasalahan. Jangan hanya membuat aplikasi terlihat lebih bagus. Pastikan aplikasi benar-benar lebih lengkap, lebih mudah digunakan, lebih aman, dan lebih membantu seluruh unsur organisasi dalam menjalankan tugasnya.**

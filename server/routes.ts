@@ -269,16 +269,22 @@ export function registerCoreRoutes(app: Express): void {
       };
     }
 
-    // Approved Public Announcements Only (never leaks internal operational notices)
+    // Approved Public Announcements Only (auto-publish due scheduled announcements first)
+    db.prepare(
+      `UPDATE announcements
+       SET status = 'terbit', published_at = COALESCE(scheduled_at, ?), updated_at = ?
+       WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`
+    ).run(nowIso, nowIso, nowIso);
     const publicAnnouncements = db
       .prepare(
-        `SELECT id, slug, title, body, scope, priority, published_at, updated_at
+        `SELECT id, slug, title, body, scope, category, priority, is_pinned, expires_at, image_file_id, published_at, updated_at
          FROM announcements
          WHERE is_public = 1 AND status = 'terbit'
-         ORDER BY published_at DESC
+           AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)
+         ORDER BY COALESCE(is_pinned, 0) DESC, published_at DESC
          LIMIT 6`
       )
-      .all() as { id: string; slug: string | null; title: string; body: string; scope: string; priority: string; published_at: string; updated_at: string | null }[];
+      .all(nowIso) as { id: string; slug: string | null; title: string; body: string; scope: string; category?: string; priority: string; is_pinned?: number; expires_at?: string | null; image_file_id?: string | null; published_at: string; updated_at: string | null }[];
 
     // Public-safe province aggregate summary (ZERO PII: no email, phone, home address, or personal ID)
     const provRows = db
@@ -343,7 +349,11 @@ export function registerCoreRoutes(app: Express): void {
         title: a.title,
         body: a.body,
         scope: a.scope,
+        category: a.category || 'Umum',
         priority: a.priority,
+        isPinned: Number(a.is_pinned || 0) === 1,
+        expiresAt: a.expires_at || null,
+        imageUrl: a.image_file_id ? `/api/public/files/${a.image_file_id}` : null,
         publishedAt: a.published_at,
         updatedAt: a.updated_at || a.published_at,
       })),
@@ -356,15 +366,22 @@ export function registerCoreRoutes(app: Express): void {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     const db = getDb();
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      `UPDATE announcements
+       SET status = 'terbit', published_at = COALESCE(scheduled_at, ?), updated_at = ?
+       WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`
+    ).run(nowIso, nowIso, nowIso);
     const rows = db
       .prepare(
-        `SELECT id, slug, title, body, scope, province_code, priority, author_name, published_at, updated_at
+        `SELECT id, slug, title, body, scope, category, province_code, priority, is_pinned, expires_at, image_file_id, author_name, published_at, updated_at
          FROM announcements
          WHERE is_public = 1 AND status = 'terbit'
-         ORDER BY published_at DESC
+           AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)
+         ORDER BY COALESCE(is_pinned, 0) DESC, published_at DESC
          LIMIT 30`
       )
-      .all() as Record<string, unknown>[];
+      .all(nowIso) as Record<string, unknown>[];
     res.json({
       announcements: rows.map((r) => ({
         id: String(r.id),
@@ -372,9 +389,13 @@ export function registerCoreRoutes(app: Express): void {
         title: String(r.title),
         body: String(r.body),
         scope: String(r.scope || 'nasional'),
+        category: String(r.category || 'Umum'),
         provinceCode: r.province_code ? String(r.province_code) : null,
         provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? null : null,
         priority: String(r.priority || 'normal'),
+        isPinned: Number(r.is_pinned || 0) === 1,
+        expiresAt: r.expires_at ? String(r.expires_at) : null,
+        imageUrl: r.image_file_id ? `/api/public/files/${String(r.image_file_id)}` : null,
         authorName: String(r.author_name || 'Sekretariat Nasional DPBI'),
         publishedAt: String(r.published_at),
         updatedAt: String(r.updated_at || r.published_at),
@@ -391,18 +412,25 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const db = getDb();
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      `UPDATE announcements
+       SET status = 'terbit', published_at = COALESCE(scheduled_at, ?), updated_at = ?
+       WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`
+    ).run(nowIso, nowIso, nowIso);
     const row = db
       .prepare(
-        `SELECT id, slug, title, body, scope, province_code, priority, author_name, published_at, updated_at
+        `SELECT id, slug, title, body, scope, category, province_code, priority, is_pinned, expires_at, image_file_id, author_name, published_at, updated_at
          FROM announcements
          WHERE (slug = ? OR id = ?)
            AND is_public = 1
            AND status = 'terbit'
+           AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)
          LIMIT 1`
       )
-      .get(rawSlug, rawSlug) as Record<string, unknown> | undefined;
+      .get(rawSlug, rawSlug, nowIso) as Record<string, unknown> | undefined;
     if (!row) {
-      res.status(404).json({ error: 'Pengumuman publik tidak ditemukan atau belum diterbitkan.' });
+      res.status(404).json({ error: 'Pengumuman publik tidak ditemukan, sudah kedaluwarsa, atau belum diterbitkan.' });
       return;
     }
     const relatedRows = db
@@ -412,10 +440,11 @@ export function registerCoreRoutes(app: Express): void {
          WHERE id != ?
            AND is_public = 1
            AND status = 'terbit'
-         ORDER BY published_at DESC
+           AND (expires_at IS NULL OR expires_at = '' OR expires_at > ?)
+         ORDER BY COALESCE(is_pinned, 0) DESC, published_at DESC
          LIMIT 4`
       )
-      .all(String(row.id)) as Record<string, unknown>[];
+      .all(String(row.id), nowIso) as Record<string, unknown>[];
     res.json({
       announcement: {
         id: String(row.id),
@@ -423,9 +452,13 @@ export function registerCoreRoutes(app: Express): void {
         title: String(row.title),
         body: String(row.body),
         scope: String(row.scope || 'nasional'),
+        category: String(row.category || 'Umum'),
         provinceCode: row.province_code ? String(row.province_code) : null,
         provinceName: row.province_code ? PROVINCE_BY_CODE.get(String(row.province_code))?.name ?? null : null,
         priority: String(row.priority || 'normal'),
+        isPinned: Number(row.is_pinned || 0) === 1,
+        expiresAt: row.expires_at ? String(row.expires_at) : null,
+        imageUrl: row.image_file_id ? `/api/public/files/${String(row.image_file_id)}` : null,
         authorName: String(row.author_name || 'Sekretariat Nasional DPBI'),
         publishedAt: String(row.published_at),
         updatedAt: String(row.updated_at || row.published_at),
@@ -517,7 +550,15 @@ export function registerCoreRoutes(app: Express): void {
     res.setHeader('Pragma', 'no-cache');
     const db = getDb();
     const articles = db
-      .prepare('SELECT id, slug, category, role_target, title, summary, content, sort_order, is_published, updated_at FROM help_articles WHERE is_published = 1 ORDER BY sort_order ASC, title ASC')
+      .prepare(
+        `SELECT id, slug, category, role_target, title, summary, content, sort_order, is_published,
+                COALESCE(version, 1) AS version, COALESCE(status, 'aktif') AS status,
+                COALESCE(is_outdated, 0) AS is_outdated, COALESCE(updated_by_name, 'Sekretariat Nasional DPBI') AS updated_by_name,
+                updated_at
+         FROM help_articles
+         WHERE is_published = 1 AND COALESCE(status, 'aktif') != 'diarsipkan'
+         ORDER BY sort_order ASC, title ASC`
+      )
       .all() as Record<string, unknown>[];
     res.json({
       articles: articles.map((a) => ({
@@ -530,6 +571,10 @@ export function registerCoreRoutes(app: Express): void {
         content: String(a.content),
         sortOrder: Number(a.sort_order),
         isPublished: Boolean(a.is_published),
+        version: Number(a.version || 1),
+        status: String(a.status || 'aktif'),
+        isOutdated: Boolean(a.is_outdated),
+        updatedByName: String(a.updated_by_name || 'Sekretariat Nasional DPBI'),
         updatedAt: String(a.updated_at),
       })),
     });
@@ -592,9 +637,13 @@ export function registerCoreRoutes(app: Express): void {
     const db = getDb();
     const fileId = String(req.params.id).replace(/[^a-zA-Z0-9-]/g, '');
     const row = db
-      .prepare("SELECT stored_name, mime_type, original_name FROM stored_files WHERE id = ? AND module IN ('province_logo', 'public_media')")
-      .get(fileId) as { stored_name: string; mime_type: string; original_name: string } | undefined;
-    if (!row || !['image/jpeg', 'image/png', 'image/webp'].includes(row.mime_type)) {
+      .prepare("SELECT stored_name, mime_type, original_name, module FROM stored_files WHERE id = ? AND module IN ('province_logo', 'public_media')")
+      .get(fileId) as { stored_name: string; mime_type: string; original_name: string; module: string } | undefined;
+    const allowedMimes =
+      row?.module === 'public_media'
+        ? ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']
+        : ['image/jpeg', 'image/png', 'image/webp'];
+    if (!row || !allowedMimes.includes(row.mime_type)) {
       res.status(404).json({ error: 'Aset media publik tidak ditemukan.' });
       return;
     }
@@ -2338,7 +2387,85 @@ export function registerCoreRoutes(app: Express): void {
           path: '/kendala',
         });
       }
+      const pendingPartnerAccs = (
+        db
+          .prepare("SELECT COUNT(*) AS c FROM partner_accounts WHERE status IN ('menunggu_verifikasi', 'sedang_ditinjau')")
+          .get() as { c: number }
+      ).c;
+      if (pendingPartnerAccs > 0) {
+        attentionItems.push({
+          id: 'att-partner-acc',
+          level: 'perhatian',
+          title: `${pendingPartnerAccs} Pendaftaran Akun Mitra Menunggu Verifikasi`,
+          detail: 'Organisasi mitra baru memerlukan peninjauan legalitas dan identitas PIC.',
+          path: '/mitra-kelola',
+        });
+      }
     }
+
+    const openTicketsCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE status NOT IN ('selesai', 'ditutup', 'ditolak')").get() as { c: number }
+    ).c;
+    const recentPublicationsCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM blog_posts WHERE status IN ('diterbitkan', 'dikoreksi')").get() as { c: number }
+    ).c;
+    const recentDocsCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM documents WHERE soft_deleted_at IS NULL AND status = 'berlaku'").get() as { c: number }
+    ).c;
+    const activeProgramsCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM flagship_programs WHERE status IN ('aktif', 'dibuka')").get() as { c: number }
+    ).c;
+    const upcomingAgendaCount = (
+      db.prepare('SELECT COUNT(*) AS c FROM calendar_events WHERE start_at >= ?').get(nowIso.slice(0, 10)) as { c: number }
+    ).c;
+    const partnerProposalsPending = (
+      db.prepare("SELECT COUNT(*) AS c FROM partner_proposals WHERE status IN ('diajukan', 'verifikasi', 'ditinjau')").get() as { c: number }
+    ).c;
+    const myActiveTasksCount = (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM tasks WHERE soft_deleted_at IS NULL AND assignee_id = ? AND status NOT IN ('selesai', 'diarsipkan', 'dibatalkan')")
+        .get(user.id) as { c: number }
+    ).c;
+
+    const recentDocuments = (
+      db
+        .prepare(
+          `SELECT id, document_number, title, category, issued_date, status
+           FROM documents
+           WHERE soft_deleted_at IS NULL
+             ${user.role === 'duta' || user.role === 'alumni' ? "AND classification IN ('publik', 'internal')" : ''}
+           ORDER BY issued_date DESC, created_at DESC
+           LIMIT 4`
+        )
+        .all() as Record<string, unknown>[]
+    ).map((d) => ({
+      id: String(d.id),
+      documentNumber: String(d.document_number),
+      title: String(d.title),
+      category: String(d.category),
+      issuedDate: String(d.issued_date),
+      status: String(d.status),
+    }));
+
+    const recentPublications = (
+      db
+        .prepare(
+          `SELECT id, COALESCE(content_type, 'berita') AS content_type, title, slug, category, published_at, views_count
+           FROM blog_posts
+           WHERE status IN ('diterbitkan', 'dikoreksi')
+           ORDER BY COALESCE(published_at, updated_at) DESC
+           LIMIT 4`
+        )
+        .all() as Record<string, unknown>[]
+    ).map((p) => ({
+      id: String(p.id),
+      contentType: String(p.content_type || 'berita'),
+      title: String(p.title),
+      slug: String(p.slug),
+      category: String(p.category || ''),
+      publishedAt: p.published_at ? String(p.published_at) : null,
+      viewsCount: Number(p.views_count || 0),
+    }));
 
     res.json({
       summary: {
@@ -2351,6 +2478,13 @@ export function registerCoreRoutes(app: Express): void {
         overdueTasks,
         unreadNotifications,
         totalStorageBytes,
+        openTicketsCount,
+        recentPublicationsCount,
+        recentDocsCount,
+        activeProgramsCount,
+        upcomingAgendaCount,
+        partnerProposalsPending,
+        myActiveTasksCount,
       },
       analytics,
       earlySignals,
@@ -2363,6 +2497,8 @@ export function registerCoreRoutes(app: Express): void {
       },
       recentActivities,
       upcomingEvents,
+      recentDocuments,
+      recentPublications,
     });
   });
 
@@ -2510,6 +2646,70 @@ export function registerCoreRoutes(app: Express): void {
     const tks = db.prepare(sSql).all(...sParams) as Record<string, unknown>[];
     for (const tk of tks) {
       results.push({ type: 'Tiket Kendala', title: String(tk.title || tk.ticket_number), subtitle: `${tk.ticket_number} · ${String(tk.status).replace(/_/g, ' ')}`, path: '/kendala' });
+    }
+
+    // Pengumuman
+    if (hasPermission(user.permissions, 'pengumuman', 'view')) {
+      const canManageAnn = hasPermission(user.permissions, 'pengumuman', 'create') || hasPermission(user.permissions, 'pengumuman', 'edit');
+      const aSql = canManageAnn
+        ? 'SELECT id, title, category, status FROM announcements WHERE (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4'
+        : "SELECT id, title, category, status FROM announcements WHERE status = 'terbit' AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4";
+      const anns = db.prepare(aSql).all(like, like) as Record<string, unknown>[];
+      for (const a of anns) {
+        results.push({
+          type: 'Pengumuman',
+          title: String(a.title),
+          subtitle: `${String(a.category || 'Umum')} · ${String(a.status)}`,
+          path: `/pengumuman/detail/${String(a.id)}`,
+        });
+      }
+    }
+
+    // Berita & Artikel
+    const isEditorRole = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
+    const blogSql = isEditorRole
+      ? 'SELECT id, slug, title, category, status FROM blog_posts WHERE (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4'
+      : "SELECT id, slug, title, category, status FROM blog_posts WHERE (status = 'diterbitkan' OR author_id = ?) AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4";
+    const blogs = (
+      isEditorRole ? db.prepare(blogSql).all(like, like) : db.prepare(blogSql).all(user.id, like, like)
+    ) as Record<string, unknown>[];
+    for (const b of blogs) {
+      results.push({
+        type: 'Berita & Artikel',
+        title: String(b.title),
+        subtitle: `${String(b.category)} · ${String(b.status)}`,
+        path: b.status === 'diterbitkan' ? `/berita/${String(b.slug)}` : '/studio-konten',
+      });
+    }
+
+    // Formulir Dinamis
+    if (['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(user.role)) {
+      const fRows = db
+        .prepare('SELECT id, slug, title, category, status FROM dynamic_forms WHERE LOWER(title) LIKE ? OR LOWER(slug) LIKE ? LIMIT 4')
+        .all(like, like) as Record<string, unknown>[];
+      for (const fr of fRows) {
+        results.push({
+          type: 'Formulir',
+          title: String(fr.title),
+          subtitle: `${String(fr.category)} · /formulir/${String(fr.slug)}`,
+          path: fr.status === 'aktif' ? `/formulir/${String(fr.slug)}` : '/studio-konten',
+        });
+      }
+    }
+
+    // Portal Kemitraan (National/Admin only)
+    if (['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)) {
+      const mRows = db
+        .prepare('SELECT id, reference_code, org_name, title, status FROM partner_proposals WHERE LOWER(org_name) LIKE ? OR LOWER(title) LIKE ? OR LOWER(reference_code) LIKE ? LIMIT 4')
+        .all(like, like, like) as Record<string, unknown>[];
+      for (const mr of mRows) {
+        results.push({
+          type: 'Mitra',
+          title: `${String(mr.org_name)} — ${String(mr.title)}`,
+          subtitle: `${String(mr.reference_code)} · ${String(mr.status)}`,
+          path: '/pengaturan/cms',
+        });
+      }
     }
 
     res.json({ results });
@@ -5382,6 +5582,18 @@ export function registerCoreRoutes(app: Express): void {
       escalatedAt: r.escalated_at ? String(r.escalated_at) : null,
       cancelledReason: r.cancelled_reason ? String(r.cancelled_reason) : null,
       programId: r.program_id ? String(r.program_id) : null,
+      rabSummary: String(r.rab_summary || ''),
+      fundingSource: String(r.funding_source || ''),
+      successIndicators: String(r.success_indicators || ''),
+      partnerOrg: String(r.partner_org || ''),
+      riskMitigation: String(r.risk_mitigation || ''),
+      realizationSummary: String(r.realization_summary || ''),
+      realizationBudgetPlanned: Number(r.realization_budget_planned || 0),
+      realizationBudgetActual: Number(r.realization_budget_actual || 0),
+      realizationProofFileId: r.realization_proof_file_id ? String(r.realization_proof_file_id) : null,
+      realizationOutcomes: String(r.realization_outcomes || ''),
+      realizationSubmittedAt: r.realization_submitted_at ? String(r.realization_submitted_at) : null,
+      archivedAt: r.archived_at ? String(r.archived_at) : null,
       softDeletedAt: r.soft_deleted_at ? String(r.soft_deleted_at) : null,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
@@ -5487,14 +5699,15 @@ export function registerCoreRoutes(app: Express): void {
         id, reference_number, version, title, applicant_personnel_id, applicant_name, province_code, batch_id,
         bidang, category, risk_level, uses_dpbi_identity, external_permit_needed, assigned_approver_role,
         objective, target_audience, event_date, event_time, location, pic_name, estimated_participants,
-        activity_mode, pdf_file_id, pdf_file_name, program_id, status, sla_due_at, created_at, updated_at
-      ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        activity_mode, pdf_file_id, pdf_file_name, program_id, rab_summary, funding_source, success_indicators, partner_org, risk_mitigation, realization_budget_planned, status, sla_due_at, created_at, updated_at
+      ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id, refNo, String(b.title).trim(), user.personnelId || user.id, user.fullName, provCode, String(b.batchId || user.batchId || 'batch-3'),
       String(b.bidang || 'Kebudayaan'), String(b.category || 'Lokakarya / Literasi Pelajar'), riskLevel, usesDpbiIdentity ? 1 : 0, externalPermitNeeded ? 1 : 0, route.approverRole,
       String(b.objective || ''), String(b.targetAudience || 'Pelajar'), String(b.eventDate || '2026-12-10'), String(b.eventTime || '09:00 WIB'),
       String(b.location || ''), String(b.picName || user.fullName), Number(b.estimatedParticipants || 30), String(b.activityMode || 'luring'),
       b.pdfFileId ? String(b.pdfFileId) : null, b.pdfFileName ? String(b.pdfFileName) : null, b.programId ? String(b.programId) : null,
+      String(b.rabSummary || ''), String(b.fundingSource || ''), String(b.successIndicators || ''), String(b.partnerOrg || ''), String(b.riskMitigation || ''), Number(b.realizationBudgetPlanned || 0),
       initialStatus, slaDue, now, now
     );
 
@@ -5812,6 +6025,20 @@ export function registerCoreRoutes(app: Express): void {
         pdfFileName: r.pdf_file_name ? String(r.pdf_file_name) : null,
         photoFileIds: JSON.parse(String(r.photo_file_ids_json || '[]')),
         status: String(r.status),
+        approvalStage: String(r.approval_stage || 'pengajuan'),
+        korwilReviewedBy: r.korwil_reviewed_by ? String(r.korwil_reviewed_by) : null,
+        korwilReviewedAt: r.korwil_reviewed_at ? String(r.korwil_reviewed_at) : null,
+        sekretariatReviewedBy: r.sekretariat_reviewed_by ? String(r.sekretariat_reviewed_by) : null,
+        sekretariatReviewedAt: r.sekretariat_reviewed_at ? String(r.sekretariat_reviewed_at) : null,
+        finalizedBy: r.finalized_by ? String(r.finalized_by) : null,
+        finalizedAt: r.finalized_at ? String(r.finalized_at) : null,
+        archivedAt: r.archived_at ? String(r.archived_at) : null,
+        impactSummary: String(r.impact_summary || ''),
+        partnerOrg: String(r.partner_org || ''),
+        achievementIndicators: String(r.achievement_indicators || ''),
+        completenessChecklist: (() => {
+          try { return JSON.parse(String(r.completeness_checklist_json || '{}')); } catch { return {}; }
+        })(),
         reviewNote: r.review_note ? String(r.review_note) : null,
         reviewedBy: r.reviewed_by ? String(r.reviewed_by) : null,
         reviewedAt: r.reviewed_at ? String(r.reviewed_at) : null,
@@ -5823,7 +6050,12 @@ export function registerCoreRoutes(app: Express): void {
 
   app.post('/api/lkl', requireAuth, requirePermission('lkl', 'create'), idempotencyGuard, (req: AuthenticatedRequest, res: Response) => {
     const b = req.body ?? {};
-    if (!b.activityName || !b.eventDate || !b.summary) {
+    const saveAsDraft = Boolean(b.saveAsDraft);
+    if (!String(b.activityName || '').trim()) {
+      res.status(422).json({ error: 'Nama kegiatan wajib diisi.' });
+      return;
+    }
+    if (!saveAsDraft && (!b.eventDate || !b.summary)) {
       res.status(422).json({ error: 'Nama kegiatan, tanggal pelaksanaan, dan ringkasan kegiatan wajib diisi.' });
       return;
     }
@@ -5862,46 +6094,60 @@ export function registerCoreRoutes(app: Express): void {
     const refNo = nextReferenceNumber(db, 'LKL');
     const id = crypto.randomUUID();
     const mode = b.activityMode === 'daring' ? 'daring' : 'luring';
+    const initialStatus = saveAsDraft ? 'draft' : (b.useStagedFlow ? 'diajukan' : 'menunggu_pemeriksaan');
+    const initialStage = saveAsDraft ? 'draft' : 'pemeriksaan_korwil';
+    const now = new Date().toISOString();
 
     db.prepare(
       `INSERT INTO lkl_reports (
         id, reference_number, version, activity_name, proposal_id, proposal_ref, submitter_personnel_id, submitter_name,
         province_code, regency, district, village, venue_name, venue_address, event_date, start_time, end_time,
         category, activity_mode, platform_name, platform_link, pic_name, participant_count, summary, outcomes,
-        obstacles, follow_up, pdf_file_id, pdf_file_name, photo_file_ids_json, program_id, status, created_at
-      ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_pemeriksaan', ?)`
+        obstacles, follow_up, impact_summary, partner_org, achievement_indicators, completeness_checklist_json,
+        pdf_file_id, pdf_file_name, photo_file_ids_json, program_id, status, approval_stage, submission_deadline, updated_at, created_at
+      ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
-      id, refNo, String(b.activityName), b.proposalId ? String(b.proposalId) : null, proposalRef,
+      id, refNo, String(b.activityName).trim(), b.proposalId ? String(b.proposalId) : null, proposalRef,
       user.personnelId || user.id, user.fullName, provCode,
       mode === 'luring' ? String(b.regency || '') : '',
       mode === 'luring' ? String(b.district || '') : '',
       mode === 'luring' ? String(b.village || '') : '',
       mode === 'luring' ? String(b.venueName || '') : '',
       mode === 'luring' ? String(b.venueAddress || '') : '',
-      String(b.eventDate), String(b.startTime || '09:00'), String(b.endTime || '12:00'),
+      String(b.eventDate || now.slice(0, 10)), String(b.startTime || '09:00'), String(b.endTime || '12:00'),
       String(b.category || 'Kegiatan Budaya'), mode,
       mode === 'daring' ? String(b.platformName || 'Platform Konferensi Video') : null,
       mode === 'daring' ? String(b.platformLink || '') : null,
-      String(b.picName || user.fullName), Number(b.participantCount || 0), String(b.summary), String(b.outcomes || ''),
+      String(b.picName || user.fullName), Number(b.participantCount || 0), String(b.summary || ''), String(b.outcomes || ''),
       String(b.obstacles || ''), String(b.followUp || ''),
+      String(b.impactSummary || ''), String(b.partnerOrg || ''), String(b.achievementIndicators || ''),
+      JSON.stringify(b.completenessChecklist || {}),
       b.pdfFileId ? String(b.pdfFileId) : null, b.pdfFileName ? String(b.pdfFileName) : null,
-      JSON.stringify(Array.isArray(b.photoFileIds) ? b.photoFileIds : []), b.programId ? String(b.programId) : proposalProgramId, new Date().toISOString()
+      JSON.stringify(Array.isArray(b.photoFileIds) ? b.photoFileIds : []), b.programId ? String(b.programId) : proposalProgramId,
+      initialStatus, initialStage, b.submissionDeadline ? String(b.submissionDeadline) : null, now, now
     );
 
-    recordApprovalHistory(db, {
-      entityType: 'lkl',
-      entityId: id,
-      action: 'submit',
-      fromStatus: null,
-      toStatus: 'menunggu_pemeriksaan',
-      stageLabel: 'Pengiriman Awal LKL',
-      actor: user,
-      note: String(b.activityName),
-    });
+    db.prepare(
+      `INSERT INTO lkl_revisions (id, lkl_id, version_number, snapshot_json, change_note, actor_user_id, actor_name, created_at)
+       VALUES (?, ?, 1, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), id, JSON.stringify({ activityName: String(b.activityName), summary: String(b.summary || ''), status: initialStatus }), saveAsDraft ? 'Draft awal LKL' : 'Pengiriman LKL v1', user.id, user.fullName, now);
 
-    writeAuditLog(db, user, 'SUBMIT_LKL', 'lkl', refNo);
-    writeActivityTimeline(db, 'LKL', `LKL ${refNo} Dikirim`, `${b.activityName} (${mode}) dikirim oleh ${user.fullName}.`, user.fullName, provCode, user.batchId, '/laporan-kegiatan');
-    res.status(201).json({ ok: true, id, referenceNumber: refNo });
+    if (!saveAsDraft) {
+      recordApprovalHistory(db, {
+        entityType: 'lkl',
+        entityId: id,
+        action: 'submit',
+        fromStatus: null,
+        toStatus: initialStatus,
+        stageLabel: 'Pengiriman Awal LKL',
+        actor: user,
+        note: String(b.activityName),
+      });
+      writeActivityTimeline(db, 'LKL', `LKL ${refNo} Dikirim`, `${b.activityName} (${mode}) dikirim oleh ${user.fullName}.`, user.fullName, provCode, user.batchId, '/laporan-kegiatan');
+    }
+
+    writeAuditLog(db, user, saveAsDraft ? 'SAVE_LKL_DRAFT' : 'SUBMIT_LKL', 'lkl', refNo);
+    res.status(201).json({ ok: true, id, referenceNumber: refNo, status: initialStatus, approvalStage: initialStage });
   });
 
   app.post('/api/lkl/:id/revise', requireAuth, requirePermission('lkl', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -5928,6 +6174,8 @@ export function registerCoreRoutes(app: Express): void {
     }
     const b = req.body ?? {};
     const nextVersion = Number(lkl.version || 1) + 1;
+    const now = new Date().toISOString();
+    const targetStatus = String(lkl.status) === 'perlu_revisi' && b.useStagedFlow ? 'diajukan_kembali' : 'menunggu_pemeriksaan';
     db.prepare(
       `UPDATE lkl_reports SET
         version = ?,
@@ -5936,11 +6184,16 @@ export function registerCoreRoutes(app: Express): void {
         outcomes = COALESCE(?, outcomes),
         obstacles = COALESCE(?, obstacles),
         follow_up = COALESCE(?, follow_up),
+        impact_summary = COALESCE(?, impact_summary),
+        partner_org = COALESCE(?, partner_org),
+        achievement_indicators = COALESCE(?, achievement_indicators),
         participant_count = COALESCE(?, participant_count),
         pdf_file_id = COALESCE(?, pdf_file_id),
         pdf_file_name = COALESCE(?, pdf_file_name),
         photo_file_ids_json = COALESCE(?, photo_file_ids_json),
-        status = 'menunggu_pemeriksaan'
+        status = ?,
+        approval_stage = 'pemeriksaan_korwil',
+        updated_at = ?
        WHERE id = ?`
     ).run(
       nextVersion,
@@ -5949,23 +6202,46 @@ export function registerCoreRoutes(app: Express): void {
       b.outcomes ?? null,
       b.obstacles ?? null,
       b.followUp ?? null,
+      b.impactSummary ?? null,
+      b.partnerOrg ?? null,
+      b.achievementIndicators ?? null,
       b.participantCount !== undefined ? Number(b.participantCount) : null,
       b.pdfFileId ?? null,
       b.pdfFileName ?? null,
       Array.isArray(b.photoFileIds) ? JSON.stringify(b.photoFileIds) : null,
+      targetStatus,
+      now,
       String(lkl.id)
     );
+    db.prepare(
+      `INSERT INTO lkl_revisions (id, lkl_id, version_number, snapshot_json, change_note, actor_user_id, actor_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      String(lkl.id),
+      nextVersion,
+      JSON.stringify({ activityName: b.activityName ?? lkl.activity_name, summary: b.summary ?? lkl.summary, participantCount: b.participantCount ?? lkl.participant_count }),
+      String(b.changeNote || `Revisi LKL v${nextVersion}`),
+      user.id,
+      user.fullName,
+      now
+    );
     writeAuditLog(db, user, 'REVISE_LKL', 'lkl', String(lkl.reference_number), 'berhasil', `Versi ${nextVersion}`);
-    res.json({ ok: true, version: nextVersion });
+    res.json({ ok: true, version: nextVersion, status: targetStatus });
   });
 
   app.post('/api/lkl/:id/review', requireAuth, requirePermission('lkl', 'review'), (req: AuthenticatedRequest, res: Response) => {
-    const { decision, note } = req.body ?? {};
-    if (!['diterima', 'perlu_revisi', 'ditolak'].includes(String(decision))) {
-      res.status(422).json({ error: 'Keputusan harus diterima, perlu_revisi, atau ditolak.' });
+    const { decision, stageDecision, note } = req.body ?? {};
+    const effectiveDecision = String(stageDecision || decision || '');
+    const allowedDecisions = [
+      'diterima', 'disetujui', 'perlu_revisi', 'ditolak',
+      'lanjut_sekretariat', 'lanjut_finalisasi', 'diarsipkan',
+    ];
+    if (!allowedDecisions.includes(effectiveDecision)) {
+      res.status(422).json({ error: 'Keputusan pemeriksaan LKL tidak valid.' });
       return;
     }
-    if ((decision === 'perlu_revisi' || decision === 'ditolak') && !String(note || '').trim()) {
+    if ((effectiveDecision === 'perlu_revisi' || effectiveDecision === 'ditolak') && !String(note || '').trim()) {
       res.status(422).json({ error: 'Alasan atau catatan perbaikan wajib diisi saat meminta revisi atau menolak LKL.' });
       return;
     }
@@ -5987,40 +6263,92 @@ export function registerCoreRoutes(app: Express): void {
     }
     const now = new Date().toISOString();
     const prevStatus = String(lkl.status);
-    db.prepare('UPDATE lkl_reports SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?').run(
-      String(decision), String(note || ''), user.fullName, now, String(lkl.id)
+    let nextStatus = effectiveDecision;
+    let nextStage = String(lkl.approval_stage || 'pemeriksaan_korwil');
+    let setKorwil = false;
+    let setSekretariat = false;
+    let setFinal = false;
+    let setArchived = false;
+
+    if (effectiveDecision === 'lanjut_sekretariat') {
+      nextStatus = 'ditinjau_sekretariat';
+      nextStage = 'pemeriksaan_sekretariat';
+      setKorwil = true;
+    } else if (effectiveDecision === 'lanjut_finalisasi') {
+      if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+        res.status(403).json({ error: 'Tahap validasi Sekretariat hanya dapat diteruskan oleh pengelola nasional.' });
+        return;
+      }
+      nextStatus = 'menunggu_finalisasi';
+      nextStage = 'finalisasi_super_admin';
+      setSekretariat = true;
+    } else if (effectiveDecision === 'disetujui' || effectiveDecision === 'diterima') {
+      nextStatus = effectiveDecision === 'disetujui' ? 'disetujui' : 'diterima';
+      nextStage = 'selesai';
+      setFinal = true;
+    } else if (effectiveDecision === 'diarsipkan') {
+      nextStatus = 'diarsipkan';
+      nextStage = 'arsip';
+      setArchived = true;
+    }
+
+    db.prepare(
+      `UPDATE lkl_reports SET
+         status = ?,
+         approval_stage = ?,
+         review_note = ?,
+         reviewed_by = ?,
+         reviewed_at = ?,
+         korwil_reviewed_by = CASE WHEN ? THEN ? ELSE korwil_reviewed_by END,
+         korwil_reviewed_at = CASE WHEN ? THEN ? ELSE korwil_reviewed_at END,
+         sekretariat_reviewed_by = CASE WHEN ? THEN ? ELSE sekretariat_reviewed_by END,
+         sekretariat_reviewed_at = CASE WHEN ? THEN ? ELSE sekretariat_reviewed_at END,
+         finalized_by = CASE WHEN ? THEN ? ELSE finalized_by END,
+         finalized_at = CASE WHEN ? THEN ? ELSE finalized_at END,
+         archived_by = CASE WHEN ? THEN ? ELSE archived_by END,
+         archived_at = CASE WHEN ? THEN ? ELSE archived_at END,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      nextStatus, nextStage, String(note || ''), user.fullName, now,
+      setKorwil ? 1 : 0, user.fullName, setKorwil ? 1 : 0, now,
+      setSekretariat ? 1 : 0, user.fullName, setSekretariat ? 1 : 0, now,
+      setFinal ? 1 : 0, user.fullName, setFinal ? 1 : 0, now,
+      setArchived ? 1 : 0, user.fullName, setArchived ? 1 : 0, now,
+      now, String(lkl.id)
     );
+
     recordApprovalHistory(db, {
       entityType: 'lkl',
       entityId: String(lkl.id),
-      action: String(decision),
+      action: effectiveDecision,
       fromStatus: prevStatus,
-      toStatus: String(decision),
-      stageLabel: decision === 'diterima' ? 'Pemeriksaan LKL Diterima' : 'Pemeriksaan LKL Dikembalikan/Ditolak',
+      toStatus: nextStatus,
+      stageLabel: nextStage.replace(/_/g, ' '),
       actor: user,
       note: String(note || ''),
-      diff: computeObjectDiff(lkl, { ...lkl, status: decision, review_note: note }, ['status', 'review_note']),
+      diff: computeObjectDiff(lkl, { ...lkl, status: nextStatus, review_note: note }, ['status', 'review_note']),
     });
 
     const submitterUser = db.prepare('SELECT id FROM users WHERE personnel_id = ?').get(String(lkl.submitter_personnel_id)) as { id: string } | undefined;
     if (submitterUser) {
       createNotificationIdempotent(db, {
         userId: submitterUser.id,
-        title: `Pemeriksaan LKL ${lkl.reference_number}: ${String(decision).replace(/_/g, ' ')}`,
+        title: `Pemeriksaan LKL ${lkl.reference_number}: ${nextStatus.replace(/_/g, ' ')}`,
         message: String(note || lkl.activity_name),
         category: 'lkl',
         targetPath: '/laporan-kegiatan',
-        eventKey: `lkl:${lkl.id}:${decision}:${now.slice(0, 16)}`,
+        eventKey: `lkl:${lkl.id}:${nextStatus}:${now.slice(0, 16)}`,
       });
     }
 
-    if (decision === 'diterima') {
+    if (nextStatus === 'diterima' || nextStatus === 'disetujui') {
       onLklApproved(db, lkl, user);
     }
 
-    writeAuditLog(db, user, `REVIEW_LKL_${String(decision).toUpperCase()}`, 'lkl', String(lkl.reference_number), 'berhasil', String(note || ''));
-    writeActivityTimeline(db, 'LKL', `LKL ${lkl.reference_number} ${String(decision).replace(/_/g, ' ')}`, `${lkl.activity_name} diperiksa oleh ${user.fullName}.`, user.fullName, String(lkl.province_code), null, '/laporan-kegiatan');
-    res.json({ ok: true });
+    writeAuditLog(db, user, `REVIEW_LKL_${nextStatus.toUpperCase()}`, 'lkl', String(lkl.reference_number), 'berhasil', String(note || ''));
+    writeActivityTimeline(db, 'LKL', `LKL ${lkl.reference_number} ${nextStatus.replace(/_/g, ' ')}`, `${lkl.activity_name} diperiksa oleh ${user.fullName}.`, user.fullName, String(lkl.province_code), null, '/laporan-kegiatan');
+    res.json({ ok: true, status: nextStatus, approvalStage: nextStage });
   });
 
   app.get('/api/coordinator-reports', requireAuth, requirePermission('laporan_koordinator', 'view'), (req: AuthenticatedRequest, res: Response) => {

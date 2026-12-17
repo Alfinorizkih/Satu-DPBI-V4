@@ -26,6 +26,7 @@ import {
   rescheduleEmailCampaign,
   resolveEmailAttachmentsForOwner,
   resolveEmailAudience,
+  resolvePromoAudienceWithOptOut,
   retryCampaignFailedLogs,
   runEmailSchedulerTick,
   runInactiveLoginReminderSweep,
@@ -930,6 +931,10 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
           paused: Boolean(c.paused),
           scheduledAt: c.scheduled_at ? String(c.scheduled_at) : null,
           sentAt: c.sent_at ? String(c.sent_at) : null,
+          campaignType: c.campaign_type ? String(c.campaign_type) : 'operasional',
+          sourceContentType: c.source_content_type ? String(c.source_content_type) : null,
+          sourceContentId: c.source_content_id ? String(c.source_content_id) : null,
+          clickCount: Number(c.click_count || 0),
           createdByName: String(c.created_by_name),
           attachments: resolveEmailAttachmentsForOwner(db, 'campaign', id).records,
           createdAt: String(c.created_at),
@@ -1871,6 +1876,328 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     db.prepare('DELETE FROM inactive_reminder_exclusions WHERE user_id = ?').run(userId);
     writeAuditLog(db, user, 'UNEXCLUDE_INACTIVE_REMINDER_USER', 'user', userId, 'berhasil', 'Pengecualian pengingat dicabut');
     res.json({ ok: true, overview: getInactiveReminderOverview(db) });
+  });
+
+  // ---------------------------------------------------------------------------
+  // EMAIL PROMOSI PUBLIKASI & UNSUBSCRIBE TERPISAH (v4.10.0)
+  // ---------------------------------------------------------------------------
+  app.get('/api/email/promo/publications', requireAuth, requirePermission('email', 'view'), (_req, res) => {
+    const db = getDb();
+    const posts = db
+      .prepare(
+        `SELECT id, COALESCE(content_type, 'berita') AS content_type, title, slug, category, summary, cover_image_url, published_at
+         FROM blog_posts
+         WHERE status IN ('diterbitkan', 'dikoreksi')
+         ORDER BY COALESCE(published_at, updated_at) DESC
+         LIMIT 40`
+      )
+      .all() as Record<string, unknown>[];
+
+    const programs = db
+      .prepare(
+        `SELECT id, name, category, summary, status, updated_at
+         FROM flagship_programs
+         WHERE status IN ('aktif', 'dibuka')
+         ORDER BY updated_at DESC
+         LIMIT 20`
+      )
+      .all() as Record<string, unknown>[];
+
+    const announcements = db
+      .prepare(
+        `SELECT id, title, slug, category, summary, published_at
+         FROM announcements
+         WHERE status = 'terbit'
+         ORDER BY COALESCE(published_at, created_at) DESC
+         LIMIT 20`
+      )
+      .all() as Record<string, unknown>[];
+
+    const items = [
+      ...posts.map((p) => {
+        const ctype = String(p.content_type || 'berita');
+        const pathPrefix = ctype === 'artikel' ? '/artikel' : ctype === 'opini' ? '/opini' : '/berita';
+        return {
+          id: String(p.id),
+          contentType: ctype,
+          title: String(p.title),
+          category: String(p.category || ctype.toUpperCase()),
+          summary: String(p.summary || ''),
+          thumbnailUrl: p.cover_image_url ? String(p.cover_image_url) : null,
+          url: `${pathPrefix}/${encodeURIComponent(String(p.slug))}`,
+          publishedAt: p.published_at ? String(p.published_at) : null,
+        };
+      }),
+      ...programs.map((pr) => ({
+        id: String(pr.id),
+        contentType: 'program',
+        title: String(pr.name),
+        category: String(pr.category || 'Program Resmi'),
+        summary: String(pr.summary || ''),
+        thumbnailUrl: null,
+        url: '/program',
+        publishedAt: pr.updated_at ? String(pr.updated_at) : null,
+      })),
+      ...announcements.map((a) => ({
+        id: String(a.id),
+        contentType: 'pengumuman',
+        title: String(a.title),
+        category: String(a.category || 'Pengumuman Resmi'),
+        summary: String(a.summary || ''),
+        thumbnailUrl: null,
+        url: `/pengumuman/${encodeURIComponent(String(a.slug || a.id))}`,
+        publishedAt: a.published_at ? String(a.published_at) : null,
+      })),
+    ];
+
+    res.json({ publications: items });
+  });
+
+  app.post('/api/email/promo/estimate', requireAuth, requirePermission('email', 'view'), (req, res) => {
+    const db = getDb();
+    const filter = (req.body?.filter || {}) as Record<string, unknown>;
+    const frequencyCapHours =
+      req.body?.disableFrequencyCap === true ? 0 : Math.max(0, Math.min(168, Number(req.body?.frequencyCapHours ?? 24) || 24));
+    const resolved = resolvePromoAudienceWithOptOut(
+      db,
+      {
+        mode: filter.mode === 'bulk' ? 'bulk' : 'single',
+        allActive: Boolean(filter.allActive),
+        roles: Array.isArray(filter.roles) ? filter.roles.map(String) : undefined,
+        bidang: filter.bidang ? String(filter.bidang) : undefined,
+        provinceCode: filter.provinceCode ? String(filter.provinceCode) : undefined,
+        batchId: filter.batchId ? String(filter.batchId) : undefined,
+        manualEmails: Array.isArray(filter.manualEmails) ? filter.manualEmails.map(String) : undefined,
+        includeVerifiedPartners: Boolean(filter.includeVerifiedPartners),
+      },
+      frequencyCapHours
+    );
+    res.json({
+      totalMatched: resolved.totalMatched,
+      eligibleCount: resolved.recipients.length,
+      optedOutExcludedCount: resolved.optedOutExcludedCount,
+      cappedRecentCount: resolved.cappedRecentCount,
+      truncatedByLimit: resolved.truncatedByLimit,
+      sample: resolved.recipients.slice(0, 12).map((r) => ({
+        email: r.email,
+        fullName: r.fullName,
+        jabatan: r.jabatan,
+        provinsi: r.provinsi,
+      })),
+    });
+  });
+
+  app.post('/api/email/promo/send', requireAuth, requirePermission('email', 'create'), async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const throttle = checkGenericThrottle(`email-promo-send:${user.id}`, 10, 60_000);
+    if (!throttle.allowed) {
+      res.status(429).json({ error: `Batas laju pengiriman tercapai. Tunggu ${throttle.retryAfterSec} detik.`, code: 429 });
+      return;
+    }
+
+    const title = String(req.body?.title || '').trim();
+    const subject = String(req.body?.subject || '').trim();
+    const bodyText = String(req.body?.bodyText || '').trim();
+    const bodyHtml = req.body?.bodyHtml ? sanitizeEmailHtmlFragment(String(req.body.bodyHtml)) : null;
+    const actionMode = (['send_now', 'schedule', 'test_self', 'save_draft'].includes(String(req.body?.actionMode))
+      ? String(req.body.actionMode)
+      : 'send_now') as 'send_now' | 'schedule' | 'test_self' | 'save_draft';
+    const scheduledAt = req.body?.scheduledAt ? String(req.body.scheduledAt) : null;
+    const sourceContentType = req.body?.sourceContentType ? String(req.body.sourceContentType) : null;
+    const sourceContentId = req.body?.sourceContentId ? String(req.body.sourceContentId) : null;
+    const targetUrl = req.body?.tautan ? String(req.body.tautan).trim() : '';
+    const filter = (req.body?.audienceFilter || {}) as Record<string, unknown>;
+    const frequencyCapHours =
+      req.body?.disableFrequencyCap === true ? 0 : Math.max(0, Math.min(168, Number(req.body?.frequencyCapHours ?? 24) || 24));
+
+    if (!subject || !bodyText) {
+      res.status(422).json({ error: 'Subjek dan isi email promosi wajib diisi.', code: 422 });
+      return;
+    }
+
+    const resolved =
+      actionMode === 'test_self'
+        ? {
+            recipients: [
+              {
+                userId: user.id,
+                email: user.email,
+                fullName: user.fullName,
+                jabatan: user.roleLabel,
+                provinsi: user.provinceName || 'Nasional',
+                angkatan: 'Nasional',
+              },
+            ],
+            totalMatched: 1,
+            optedOutExcludedCount: 0,
+            cappedRecentCount: 0,
+          }
+        : resolvePromoAudienceWithOptOut(
+            db,
+            {
+              mode: filter.mode === 'bulk' ? 'bulk' : 'single',
+              allActive: Boolean(filter.allActive),
+              roles: Array.isArray(filter.roles) ? filter.roles.map(String) : undefined,
+              bidang: filter.bidang ? String(filter.bidang) : undefined,
+              provinceCode: filter.provinceCode ? String(filter.provinceCode) : undefined,
+              batchId: filter.batchId ? String(filter.batchId) : undefined,
+              manualEmails: Array.isArray(filter.manualEmails) ? filter.manualEmails.map(String) : undefined,
+              includeVerifiedPartners: Boolean(filter.includeVerifiedPartners),
+            },
+            frequencyCapHours
+          );
+
+    if (resolved.recipients.length === 0) {
+      res.status(400).json({
+        error: 'Tidak ada penerima opt-in yang memenuhi kriteria (kemungkinan sudah berhenti berlangganan atau terkena frequency cap 24 jam).',
+        code: 400,
+      });
+      return;
+    }
+
+    if (actionMode === 'send_now' && resolved.recipients.length > 1 && !hasScopedUserPermission(user, 'email', 'publish')) {
+      res.status(403).json({ error: 'Pengiriman promosi massal memerlukan izin publish email.', code: 403 });
+      return;
+    }
+
+    try {
+      const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+      const fullLink = targetUrl ? (targetUrl.startsWith('/') ? `${appUrl}${targetUrl}` : targetUrl) : appUrl;
+      const result = await executeEmailCampaign(db, {
+        title: title || `[Promosi Publikasi] ${subject}`,
+        subject,
+        bodyText,
+        bodyHtml,
+        campaignType: 'promosi_publikasi',
+        sourceContentType,
+        sourceContentId,
+        tautan: fullLink,
+        namaProgram: title || subject,
+        audienceFilter: {
+          mode: resolved.recipients.length > 1 ? 'bulk' : 'single',
+          allActive: Boolean(filter.allActive),
+          roles: Array.isArray(filter.roles) ? filter.roles.map(String) : undefined,
+          bidang: filter.bidang ? String(filter.bidang) : undefined,
+          provinceCode: filter.provinceCode ? String(filter.provinceCode) : undefined,
+          batchId: filter.batchId ? String(filter.batchId) : undefined,
+          manualEmails: Array.isArray(filter.manualEmails) ? filter.manualEmails.map(String) : undefined,
+        },
+        recipients: resolved.recipients,
+        actionMode,
+        scheduledAt,
+        createdBy: user.id,
+        createdByName: user.fullName,
+      });
+
+      writeAuditLog(
+        db,
+        user,
+        'EMAIL_PROMO_SEND',
+        'email_campaign',
+        result.campaignId,
+        'berhasil',
+        `Promo=${sourceContentType || 'custom'} | Terkirim=${result.sentCount} | OptOutDilewati=${resolved.optedOutExcludedCount}`
+      );
+      res.status(201).json({
+        ok: true,
+        ...result,
+        optedOutExcludedCount: resolved.optedOutExcludedCount,
+        cappedRecentCount: resolved.cappedRecentCount,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mengirim email promosi.', code: 400 });
+    }
+  });
+
+  app.get('/api/public/email/unsubscribe', (req, res) => {
+    const token = String(req.query.token || '').trim();
+    if (!token || token.length < 16) {
+      res.status(400).json({ error: 'Token preferensi email promosi tidak valid.', code: 400 });
+      return;
+    }
+    const db = getDb();
+    const row = db
+      .prepare('SELECT email, opt_in_promo, unsubscribed_at, unsubscribe_reason FROM promotional_email_preferences WHERE unsubscribe_token = ? LIMIT 1')
+      .get(token) as { email: string; opt_in_promo: number; unsubscribed_at: string | null; unsubscribe_reason: string } | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Tautan preferensi email promosi tidak ditemukan.', code: 404 });
+      return;
+    }
+    const [localPart, domain] = String(row.email).split('@');
+    const maskedEmail =
+      localPart && domain
+        ? `${localPart.slice(0, 2)}${'*'.repeat(Math.max(2, localPart.length - 2))}@${domain}`
+        : '***';
+    res.json({
+      maskedEmail,
+      optInPromo: Number(row.opt_in_promo ?? 1) === 1,
+      unsubscribedAt: row.unsubscribed_at,
+      reason: row.unsubscribe_reason || '',
+    });
+  });
+
+  app.post('/api/public/email/unsubscribe', (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    if (!token || token.length < 16) {
+      res.status(400).json({ error: 'Token preferensi email promosi tidak valid.', code: 400 });
+      return;
+    }
+    const db = getDb();
+    const row = db
+      .prepare('SELECT email FROM promotional_email_preferences WHERE unsubscribe_token = ? LIMIT 1')
+      .get(token) as { email: string } | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Tautan preferensi tidak ditemukan.', code: 404 });
+      return;
+    }
+    const optInPromo = req.body?.optIn === true ? 1 : 0;
+    const reason = String(req.body?.reason || '').trim().slice(0, 280);
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE promotional_email_preferences
+       SET opt_in_promo = ?,
+           unsubscribed_at = CASE WHEN ? = 0 THEN ? ELSE unsubscribed_at END,
+           unsubscribe_reason = CASE WHEN ? != '' THEN ? ELSE unsubscribe_reason END,
+           updated_at = ?
+       WHERE unsubscribe_token = ?`
+    ).run(optInPromo, optInPromo, now, reason, reason, now, token);
+
+    res.json({
+      ok: true,
+      optInPromo: optInPromo === 1,
+      message:
+        optInPromo === 1
+          ? 'Langganan email promosi & publikasi SATU DPBI diaktifkan kembali.'
+          : 'Anda telah berhenti berlangganan email promosi & publikasi. Email keamanan akun, verifikasi, dan administrasi resmi tetap dikirimkan sebagaimana mestinya.',
+    });
+  });
+
+  app.get('/api/public/email/click/:campaignId/:logId', (req, res) => {
+    const db = getDb();
+    const campaignId = String(req.params.campaignId || '').trim();
+    const logId = String(req.params.logId || '').trim();
+    const rawUrl = String(req.query.url || '/').trim();
+    const appOrigin = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+    let safeRedirect = '/';
+    if (rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+      safeRedirect = rawUrl;
+    } else if (rawUrl.startsWith(appOrigin) || rawUrl.startsWith('http://localhost:3000')) {
+      safeRedirect = rawUrl;
+    }
+
+    try {
+      const exists = db.prepare('SELECT id FROM email_campaigns WHERE id = ? LIMIT 1').get(campaignId);
+      if (exists) {
+        db.prepare(
+          'INSERT INTO email_promo_clicks (id, campaign_id, email_log_id, target_url, clicked_at) VALUES (?, ?, ?, ?, ?)'
+        ).run(`epc-${crypto.randomUUID().slice(0, 10)}`, campaignId, logId, safeRedirect, new Date().toISOString());
+        db.prepare('UPDATE email_campaigns SET click_count = COALESCE(click_count, 0) + 1 WHERE id = ?').run(campaignId);
+      }
+    } catch {
+      // ignore click log error and still redirect safely
+    }
+    res.redirect(302, safeRedirect);
   });
 }
 

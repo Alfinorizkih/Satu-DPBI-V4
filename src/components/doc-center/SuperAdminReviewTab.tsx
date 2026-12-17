@@ -15,6 +15,7 @@ import {
 import { apiGet, apiPatch, apiPost, apiUrl } from '../../lib/api';
 import { formatTanggalIndonesia } from '../../lib/rbac';
 import type {
+  DocumentStampMode,
   OfficialDocumentRecord,
   SignaturePlacementDto,
   SignatureTrustLevelDto,
@@ -52,6 +53,7 @@ export function SuperAdminReviewTab({
     qrY: 96,
     qrSize: 82,
   });
+  const [stampMode, setStampMode] = useState<DocumentStampMode>('qr_and_tte');
   const [trustLevel, setTrustLevel] = useState<SignatureTrustLevelDto>('satu_dpbi_internal_tte');
   const [signerName, setSignerName] = useState('');
   const [signerTitle, setSignerTitle] = useState('');
@@ -61,7 +63,13 @@ export function SuperAdminReviewTab({
   const [publicRevokeReason, setPublicRevokeReason] = useState('');
   const [internalRevokeReason, setInternalRevokeReason] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [previewMode, setPreviewMode] = useState<'canvas' | 'pdf'>('canvas');
+  const [previewMode, setPreviewMode] = useState<'real_page' | 'canvas' | 'pdf'>('real_page');
+  const [pageMeta, setPageMeta] = useState<{
+    pageCount: number;
+    pages: { page: number; widthPt: number; heightPt: number }[];
+  }>({ pageCount: 1, pages: [{ page: 1, widthPt: 595, heightPt: 842 }] });
+  const [placeTarget, setPlaceTarget] = useState<'qr' | 'sig' | null>('qr');
+  const [pagePreviewNonce, setPagePreviewNonce] = useState(0);
   const [auditItems, setAuditItems] = useState<
     { id: string; action: string; actorName: string; note: string; createdAt: string }[]
   >([]);
@@ -83,6 +91,7 @@ export function SuperAdminReviewTab({
   useEffect(() => {
     if (!selectedDoc) return;
     setPlacement(selectedDoc.placement);
+    setStampMode(selectedDoc.stampMode || selectedDoc.placement?.stampMode || 'qr_and_tte');
     setTrustLevel(selectedDoc.signatureTrustLevel || 'satu_dpbi_internal_tte');
     setSignerName(selectedDoc.signerName || '');
     setSignerTitle(selectedDoc.signerTitle || '');
@@ -91,6 +100,29 @@ export function SuperAdminReviewTab({
     setInspectedPreview(false);
     setPublicRevokeReason('');
     setInternalRevokeReason('');
+    setPagePreviewNonce((n) => n + 1);
+    apiGet<{
+      pageCount: number;
+      pages: { page: number; widthPt: number; heightPt: number }[];
+      stampMode?: DocumentStampMode;
+    }>(`/api/doc-center/documents/${selectedDoc.id}/page-meta`, true)
+      .then((meta) => {
+        if (meta?.pageCount) {
+          setPageMeta({ pageCount: meta.pageCount, pages: meta.pages || [] });
+        }
+        if (meta?.stampMode) {
+          setStampMode(meta.stampMode);
+        }
+      })
+      .catch(() => {
+        const isLand =
+          selectedDoc.inspectionReport?.orientationDetected === 'landscape' ||
+          selectedDoc.documentKind === 'sertifikat';
+        setPageMeta({
+          pageCount: selectedDoc.inspectionReport?.pageCount || 1,
+          pages: [{ page: 1, widthPt: isLand ? 842 : 595, heightPt: isLand ? 595 : 842 }],
+        });
+      });
     apiGet<{ logs: Record<string, unknown>[] }>(`/api/doc-center/documents/${selectedDoc.id}/audit`)
       .then((res) => {
         setAuditItems(
@@ -110,8 +142,11 @@ export function SuperAdminReviewTab({
     if (!selectedDoc) return;
     setBusyAction('placement');
     try {
-      await apiPatch(`/api/doc-center/documents/${selectedDoc.id}/placement`, placement);
-      notify('Koordinat TTE Internal & QR Code berhasil disimpan.', 'success');
+      await apiPatch(`/api/doc-center/documents/${selectedDoc.id}/placement`, {
+        ...placement,
+        stampMode,
+      });
+      notify('Koordinat & mode cap TTE/QR berhasil disimpan.', 'success');
       await onRefresh();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan koordinat tanda tangan.', 'error');
@@ -154,9 +189,10 @@ export function SuperAdminReviewTab({
         {
           inspectedPreview: true,
           trustLevel,
+          stampMode,
           signerName,
           signerTitle,
-          placement,
+          placement: { ...placement, stampMode },
           note: decisionNote || undefined,
           requireReauth: Boolean(reauthPassword.trim()),
           reauthPassword: reauthPassword.trim() || undefined,
@@ -397,13 +433,16 @@ export function SuperAdminReviewTab({
                   )}
                 </div>
 
-                {/* Live PDF / Visual TTE Placement Preview */}
+                {/* Live PDF / Ghostscript Real Page PNG / Visual TTE Placement Preview */}
                 {(() => {
-                  const isLandscape =
-                    selectedDoc.inspectionReport?.orientationDetected === 'landscape' ||
-                    selectedDoc.documentKind === 'sertifikat';
-                  const pageW = isLandscape ? 842 : 595;
-                  const pageH = isLandscape ? 595 : 842;
+                  const targetPageInfo =
+                    pageMeta.pages.find((pg) => pg.page === placement.page) || pageMeta.pages[0];
+                  const isLandscape = targetPageInfo
+                    ? targetPageInfo.widthPt > targetPageInfo.heightPt
+                    : selectedDoc.inspectionReport?.orientationDetected === 'landscape' ||
+                      selectedDoc.documentKind === 'sertifikat';
+                  const pageW = targetPageInfo?.widthPt || (isLandscape ? 842 : 595);
+                  const pageH = targetPageInfo?.heightPt || (isLandscape ? 595 : 842);
                   const qrLeftPct = Math.max(0, Math.min(92, (placement.qrX / pageW) * 100));
                   const qrBottomPct = Math.max(0, Math.min(90, (placement.qrY / pageH) * 100));
                   const qrWPct = Math.max(6, Math.min(28, (placement.qrSize / pageW) * 100));
@@ -414,10 +453,40 @@ export function SuperAdminReviewTab({
                   const sigWPct = Math.max(15, Math.min(55, (placement.sigWidth / pageW) * 100));
                   const sigHPct = Math.max(6, Math.min(25, (placement.sigHeight / pageH) * 100));
 
+                  const handleClickToPlace = (e: React.MouseEvent<HTMLDivElement>) => {
+                    if (isIssuedOrFinal || !placeTarget) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (!rect.width || !rect.height) return;
+                    const xRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const yRatio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                    const pdfX = Math.round(xRatio * pageW);
+                    const pdfYFromBottom = Math.round((1 - yRatio) * pageH);
+                    if (placeTarget === 'qr') {
+                      const nextX = Math.max(20, Math.min(Math.round(pageW - placement.qrSize - 16), Math.round(pdfX - placement.qrSize / 2)));
+                      const nextY = Math.max(20, Math.min(Math.round(pageH - placement.qrSize - 16), Math.round(pdfYFromBottom - placement.qrSize / 2)));
+                      setPlacement((prev) => ({ ...prev, qrX: nextX, qrY: nextY }));
+                    } else {
+                      const nextX = Math.max(20, Math.min(Math.round(pageW - placement.sigWidth - 16), Math.round(pdfX - placement.sigWidth / 2)));
+                      const nextY = Math.max(20, Math.min(Math.round(pageH - placement.sigHeight - 16), Math.round(pdfYFromBottom - placement.sigHeight / 2)));
+                      setPlacement((prev) => ({ ...prev, sigX: nextX, sigY: nextY }));
+                    }
+                  };
+
                   return (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="inline-flex p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 gap-0.5">
+                        <div className="inline-flex flex-wrap p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMode('real_page')}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                              previewMode === 'real_page'
+                                ? 'bg-[#0284C7] text-white'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Halaman PDF Asli (Klik-Posisi)
+                          </button>
                           <button
                             type="button"
                             onClick={() => setPreviewMode('canvas')}
@@ -427,7 +496,7 @@ export function SuperAdminReviewTab({
                                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            Pratinjau Naskah &amp; Posisi TTE
+                            Kanvas Simulasi
                           </button>
                           <button
                             type="button"
@@ -464,7 +533,137 @@ export function SuperAdminReviewTab({
                         </div>
                       </div>
 
-                      {previewMode === 'canvas' ? (
+                      {previewMode === 'real_page' ? (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950 p-3 sm:p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={placement.page <= 1}
+                                onClick={() => setPlacement((p) => ({ ...p, page: Math.max(1, p.page - 1) }))}
+                              >
+                                Sebelumnya
+                              </Button>
+                              <span className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] tabular-nums">
+                                Hal {placement.page} / {Math.max(1, pageMeta.pageCount)}
+                              </span>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={placement.page >= Math.max(1, pageMeta.pageCount)}
+                                onClick={() =>
+                                  setPlacement((p) => ({
+                                    ...p,
+                                    page: Math.min(Math.max(1, pageMeta.pageCount), p.page + 1),
+                                  }))
+                                }
+                              >
+                                Berikutnya
+                              </Button>
+                            </div>
+                            {!isIssuedOrFinal && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] text-slate-500">Klik pada halaman untuk letakkan:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setPlaceTarget(placeTarget === 'qr' ? null : 'qr')}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                                    placeTarget === 'qr'
+                                      ? 'border-[#0284C7] bg-[#0284C7] text-white'
+                                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  QR Verifikasi
+                                </button>
+                                {stampMode !== 'qr_only' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPlaceTarget(placeTarget === 'sig' ? null : 'sig')}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                                      placeTarget === 'sig'
+                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    Blok TTE
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex justify-center">
+                            <div
+                              onClick={handleClickToPlace}
+                              className={`relative w-full bg-white rounded-lg border border-slate-300 shadow-sm overflow-hidden select-none ${
+                                !isIssuedOrFinal && placeTarget ? 'cursor-crosshair' : ''
+                              } ${isLandscape ? 'aspect-[842/595] max-w-[680px]' : 'aspect-[595/842] max-w-[460px]'}`}
+                            >
+                              <img
+                                key={`${selectedDoc.id}-${placement.page}-${pagePreviewNonce}`}
+                                src={apiUrl(
+                                  `/api/doc-center/documents/${selectedDoc.id}/page-preview?page=${placement.page}&version=${
+                                    isIssuedOrFinal ? 'final' : 'current'
+                                  }&r=${pagePreviewNonce}`
+                                )}
+                                alt={`Pratinjau Halaman ${placement.page} Dokumen PDF`}
+                                className="w-full h-full object-contain pointer-events-none"
+                              />
+                              {!isIssuedOrFinal && (
+                                <>
+                                  <div
+                                    style={{
+                                      left: `${qrLeftPct}%`,
+                                      bottom: `${qrBottomPct}%`,
+                                      width: `${qrWPct}%`,
+                                      height: `${qrHPct}%`,
+                                    }}
+                                    className="absolute border-2 border-dashed border-sky-500 bg-white/90 rounded p-0.5 flex items-center justify-center shadow-xs pointer-events-none"
+                                    title={`QR Verifikasi (${placement.qrX}, ${placement.qrY})`}
+                                  >
+                                    <img
+                                      src={apiUrl(`/api/public/verify/${encodeURIComponent(selectedDoc.verificationId)}/qr.svg`)}
+                                      alt="QR Preview"
+                                      className="w-full h-full object-contain"
+                                    />
+                                  </div>
+                                  {stampMode !== 'qr_only' && (
+                                    <div
+                                      style={{
+                                        left: `${sigLeftPct}%`,
+                                        bottom: `${sigBottomPct}%`,
+                                        width: `${sigWPct}%`,
+                                        height: `${sigHPct}%`,
+                                      }}
+                                      className="absolute border-2 border-dashed border-emerald-600 bg-sky-50/90 rounded px-2 py-1 flex flex-col justify-center overflow-hidden shadow-xs pointer-events-none"
+                                      title={`Blok TTE (${placement.sigX}, ${placement.sigY})`}
+                                    >
+                                      <p className="text-[8px] font-bold uppercase tracking-wider text-sky-700 truncate">
+                                        {stampMode === 'qr_with_caption'
+                                          ? 'Keterangan Verifikasi QR'
+                                          : trustLevel === 'internal_approval'
+                                          ? 'Persetujuan Internal'
+                                          : 'TTE Internal SATU DPBI'}
+                                      </p>
+                                      <p className="text-[10px] font-bold text-slate-900 truncate">
+                                        {signerName || selectedDoc.signerName || 'Super Admin SATU DPBI'}
+                                      </p>
+                                      <p className="text-[8px] text-slate-600 truncate">
+                                        {signerTitle || selectedDoc.signerTitle || 'Ketua Umum DPBI'}
+                                      </p>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-500 text-center">
+                            Pratinjau halaman PDF aktual ({pageW}×{pageH} pt) — klik pada pratinjau halaman untuk memindahkan posisi{' '}
+                            <strong>{placeTarget === 'sig' ? 'Blok TTE' : 'QR Verifikasi'}</strong> sebelum disimpan atau disahkan.
+                          </p>
+                        </div>
+                      ) : previewMode === 'canvas' ? (
                         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950 p-3 sm:p-4 flex flex-col items-center">
                           <div
                             className={`relative w-full bg-white text-slate-900 rounded-lg border border-slate-300 shadow-sm overflow-hidden ${
@@ -536,30 +735,36 @@ export function SuperAdminReviewTab({
                             </div>
 
                             {/* Live TTE Signature Placement Preview Box */}
-                            <div
-                              style={{
-                                left: `${sigLeftPct}%`,
-                                bottom: `${sigBottomPct}%`,
-                                width: `${sigWPct}%`,
-                                height: `${sigHPct}%`,
-                              }}
-                              className="absolute border-2 border-dashed border-emerald-600 bg-sky-50/90 rounded px-2 py-1 flex flex-col justify-center overflow-hidden shadow-xs pointer-events-none"
-                              title={`Blok TTE Hal ${placement.page}`}
-                            >
-                              <p className="text-[8px] font-bold uppercase tracking-wider text-sky-700 truncate">
-                                {trustLevel === 'internal_approval' ? 'Persetujuan Internal' : 'TTE Internal SATU DPBI'}
-                              </p>
-                              <p className="text-[10px] font-bold text-slate-900 truncate">
-                                {signerName || selectedDoc.signerName || 'Super Admin SATU DPBI'}
-                              </p>
-                              <p className="text-[8px] text-slate-600 truncate">
-                                {signerTitle || selectedDoc.signerTitle || 'Ketua Umum DPBI'}
-                              </p>
-                            </div>
+                            {stampMode !== 'qr_only' && (
+                              <div
+                                style={{
+                                  left: `${sigLeftPct}%`,
+                                  bottom: `${sigBottomPct}%`,
+                                  width: `${sigWPct}%`,
+                                  height: `${sigHPct}%`,
+                                }}
+                                className="absolute border-2 border-dashed border-emerald-600 bg-sky-50/90 rounded px-2 py-1 flex flex-col justify-center overflow-hidden shadow-xs pointer-events-none"
+                                title={`Blok TTE Hal ${placement.page}`}
+                              >
+                                <p className="text-[8px] font-bold uppercase tracking-wider text-sky-700 truncate">
+                                  {stampMode === 'qr_with_caption'
+                                    ? 'Keterangan Verifikasi QR'
+                                    : trustLevel === 'internal_approval'
+                                    ? 'Persetujuan Internal'
+                                    : 'TTE Internal SATU DPBI'}
+                                </p>
+                                <p className="text-[10px] font-bold text-slate-900 truncate">
+                                  {signerName || selectedDoc.signerName || 'Super Admin SATU DPBI'}
+                                </p>
+                                <p className="text-[8px] text-slate-600 truncate">
+                                  {signerTitle || selectedDoc.signerTitle || 'Ketua Umum DPBI'}
+                                </p>
+                              </div>
+                            )}
                           </div>
                           <p className="text-[10px] text-slate-500 mt-2 text-center">
-                            Simulasi tata letak halaman {placement.page} ({isLandscape ? 'A4 Landscape' : 'A4 Portrait'} ·{' '}
-                            {selectedDoc.inspectionReport?.pageCount || 1} halaman PDF terdeteksi)
+                            Simulasi tata letak halaman {placement.page} ({pageW}×{pageH}pt ·{' '}
+                            {pageMeta.pageCount || selectedDoc.inspectionReport?.pageCount || 1} halaman PDF terdeteksi)
                           </p>
                         </div>
                       ) : (
@@ -684,6 +889,51 @@ export function SuperAdminReviewTab({
                       <p className="text-slate-600 dark:text-slate-300">
                         Pengesahan menerbitkan nomor resmi DPBI, segel QR verifikasi berlogo DPBI, serta sidik jari integritas SHA-256 pada PDF final.
                       </p>
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-2.5 py-1.5">
+                        Catatan hukum: TTE Internal SATU DPBI merupakan pengesahan administratif dan verifikasi integritas internal organisasi DPBI (bukan TTE tersertifikasi PSrE Komdigi/UU ITE).
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">Mode Cap &amp; QR pada Dokumen PDF</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {[
+                          {
+                            id: 'qr_and_tte' as const,
+                            label: 'QR + Blok TTE Lengkap',
+                            desc: 'Menampilkan QR Verifikasi beserta blok tanda tangan pengesah.',
+                          },
+                          {
+                            id: 'qr_with_caption' as const,
+                            label: 'QR + Keterangan Verifikasi',
+                            desc: 'QR Verifikasi disertai ringkasan nomor & pejabat pengesah.',
+                          },
+                          {
+                            id: 'qr_only' as const,
+                            label: 'QR Verifikasi Saja',
+                            desc: 'Hanya menempelkan QR Verifikasi bila tanda tangan sudah tercetak di PDF.',
+                          },
+                        ].map((mode) => (
+                          <label
+                            key={mode.id}
+                            className={`p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                              stampMode === mode.id
+                                ? 'border-[#0284C7] bg-white dark:bg-slate-900'
+                                : 'border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="stampMode"
+                              checked={stampMode === mode.id}
+                              onChange={() => setStampMode(mode.id)}
+                              className="mr-1.5"
+                            />
+                            <span className="font-bold text-slate-900 dark:text-white">{mode.label}</span>
+                            <span className="block text-[10px] text-slate-500 mt-0.5">{mode.desc}</span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

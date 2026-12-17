@@ -148,6 +148,7 @@ export function ProgramsPage({
     isPublic: true,
   });
   const [saving, setSaving] = useState(false);
+  const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
 
   useEffect(() => {
     setDetailSlug(initialSlug || null);
@@ -157,8 +158,14 @@ export function ProgramsPage({
     setLoading(true);
     try {
       if (isPublicMode || !user) {
-        const res = await apiGet<{ programs: ProgramItem[] }>('/api/public/programs', true);
+        const [res, ov] = await Promise.all([
+          apiGet<{ programs: ProgramItem[] }>('/api/public/programs', true),
+          apiGet<{ cms?: Record<string, { title: string; body: string }> }>('/api/public/overview', true).catch(
+            () => ({ cms: {} })
+          ),
+        ]);
         setPrograms(res.programs || []);
+        if (ov.cms) setCms(ov.cms);
       } else {
         const qs = new URLSearchParams();
         if (provinceCode) qs.set('provinceCode', provinceCode);
@@ -251,8 +258,11 @@ export function ProgramsPage({
   const content = (
     <div className="space-y-6">
       <PageHeader
-        title="Program Unggulan Nasional DPBI"
-        description="Tiga pilar gerakan literasi dan pelestarian budaya Nusantara: Behind The Culture, Sedapnya Warisanku, dan Budaya Masuk Sekolah."
+        title={(isPublicMode || !user ? cms.programs_intro?.title : '') || 'Program Unggulan Nasional DPBI'}
+        description={
+          (isPublicMode || !user ? cms.programs_intro?.body : '') ||
+          'Tiga pilar gerakan literasi dan pelestarian budaya Nusantara: Behind The Culture, Sedapnya Warisanku, dan Budaya Masuk Sekolah.'
+        }
         actions={
           detailSlug ? (
             <button
@@ -276,6 +286,14 @@ export function ProgramsPage({
           ) : null
         }
       />
+      {(isPublicMode || !user) && !detailSlug && cms.activities_intro && (
+        <GlassCard className="p-4 sm:p-5 border-l-4 border-l-[#0284C7]">
+          <p className="text-xs font-semibold text-[#0284C7]">{cms.activities_intro.title}</p>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+            {cms.activities_intro.body}
+          </p>
+        </GlassCard>
+      )}
 
       {!detailSlug && user && (
         <GlassCard className="p-4">
@@ -887,7 +905,7 @@ export function ProgramsPage({
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 motion-page-enter">{content}</main>
-        <PublicFooter />
+        <PublicFooter footerCopyright={cms.footer_copyright} />
       </div>
     );
   }

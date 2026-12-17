@@ -52,10 +52,19 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ defa
 const SupportCenterPage = lazy(() => import('./pages/SupportCenterPage').then((m) => ({ default: m.SupportCenterPage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const PublicNewsPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicNewsPage })));
+const PublicAuthorPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicAuthorPage })));
 const PublicGalleryPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicGalleryPage })));
 const PublicFormsPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicFormsPage })));
 const PublicPartnerPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicPartnerPage })));
-const PublicPortfoliosPage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicPortfoliosPage })));
+const PublicPartnerProfilePage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicPartnerProfilePage })));
+const PublicUnsubscribePage = lazy(() => import('./pages/PublicCommunityPages').then((m) => ({ default: m.PublicUnsubscribePage })));
+const ContentStudioPage = lazy(() => import('./components/cms/CmsCommunityPanels').then((m) => ({ default: m.ContentStudioPage })));
+const EditorialCalendarPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.EditorialCalendarPage })));
+const MediaLibraryPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.MediaLibraryPage })));
+const ContentAnalyticsPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.ContentAnalyticsPage })));
+const FormBuilderAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.FormBuilderAdminPage })));
+const GalleryAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.GalleryAdminPage })));
+const PartnerAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.PartnerAdminPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -122,7 +131,7 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'documents':
       return <DocumentsPage mode={route.mode} id={route.id} />;
     case 'announcements':
-      return <AnnouncementsPage mode={route.mode} />;
+      return <AnnouncementsPage mode={route.mode} id={route.id} />;
     case 'calendar':
       return <CalendarPage mode={route.mode} />;
     case 'notifications':
@@ -155,7 +164,86 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <PublicLegalPage section={route.section} />;
     case 'analytics':
       return <AnalyticsPage />;
+    case 'content_studio':
+      return <ContentStudioPage initialTab={route.initialTab} />;
+    case 'editorial_calendar':
+      return <EditorialCalendarPage />;
+    case 'media_library':
+      return <MediaLibraryPage />;
+    case 'content_analytics':
+      return <ContentAnalyticsPage />;
+    case 'form_builder':
+      return <FormBuilderAdminPage initialFormId={route.formId} />;
+    case 'gallery_admin':
+      return <GalleryAdminPage />;
+    case 'partner_admin':
+      return <PartnerAdminPage />;
   }
+}
+
+function renderPublicCommunityRoute(normalizedPath: string): React.ReactNode | null {
+  if (normalizedPath === '/berita') {
+    return <PublicNewsPage contentType="berita" />;
+  }
+  if (normalizedPath.startsWith('/berita/kategori/')) {
+    const categorySlug = decodeURIComponent(normalizedPath.slice('/berita/kategori/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="berita" categorySlug={categorySlug || undefined} />;
+  }
+  if (normalizedPath.startsWith('/berita/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/berita/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="berita" slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/artikel') {
+    return <PublicNewsPage contentType="artikel" />;
+  }
+  if (normalizedPath.startsWith('/artikel/kategori/')) {
+    const categorySlug = decodeURIComponent(normalizedPath.slice('/artikel/kategori/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="artikel" categorySlug={categorySlug || undefined} />;
+  }
+  if (normalizedPath.startsWith('/artikel/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/artikel/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="artikel" slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/opini') {
+    return <PublicNewsPage contentType="opini" />;
+  }
+  if (normalizedPath.startsWith('/opini/kategori/')) {
+    const categorySlug = decodeURIComponent(normalizedPath.slice('/opini/kategori/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="opini" categorySlug={categorySlug || undefined} />;
+  }
+  if (normalizedPath.startsWith('/opini/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/opini/'.length)).split('/')[0];
+    return <PublicNewsPage contentType="opini" slug={slug || undefined} />;
+  }
+  if (normalizedPath.startsWith('/penulis/')) {
+    const authorKey = decodeURIComponent(normalizedPath.slice('/penulis/'.length)).split('/')[0];
+    return authorKey ? <PublicAuthorPage authorKey={authorKey} /> : <PublicNewsPage contentType="artikel" />;
+  }
+  if (normalizedPath === '/berhenti-berlangganan') {
+    return <PublicUnsubscribePage />;
+  }
+  if (normalizedPath === '/galeri') {
+    return <PublicGalleryPage />;
+  }
+  if (normalizedPath === '/formulir') {
+    return <PublicFormsPage />;
+  }
+  if (normalizedPath.startsWith('/formulir/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).replace(/^\/+|\/+$/g, '');
+    return <PublicFormsPage slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/mitra') {
+    return <PublicPartnerPage subPath="" />;
+  }
+  if (normalizedPath.startsWith('/mitra/profil/')) {
+    const partnerId = decodeURIComponent(normalizedPath.slice('/mitra/profil/'.length)).split('/')[0];
+    return partnerId ? <PublicPartnerProfilePage partnerId={partnerId} /> : <PublicPartnerPage subPath="" />;
+  }
+  if (normalizedPath.startsWith('/mitra/')) {
+    const subPath = normalizedPath.slice('/mitra'.length);
+    return <PublicPartnerPage subPath={subPath} />;
+  }
+  return null;
 }
 
 function renderVerifyRoute(normalizedPath: string): React.ReactNode | null {
@@ -432,7 +520,7 @@ function AppRouter() {
     return user ? <AppShell>{view}</AppShell> : view;
   }
 
-  const directErrorCodeMatch = /^\/(400|401|403|404|419|422|429|500|502|503)$/.exec(normalizedPath);
+  const directErrorCodeMatch = /^\/(400|401|403|404|410|419|422|429|500|502|503)$/.exec(normalizedPath);
   if (normalizedPath.startsWith('/error/') || directErrorCodeMatch) {
     const rawCode = directErrorCodeMatch
       ? Number(directErrorCodeMatch[1])
@@ -478,32 +566,13 @@ function AppRouter() {
       const slug = decodeURIComponent(normalizedPath.slice('/program/'.length));
       return <ProgramsPage initialSlug={slug} isPublicMode />;
     }
-    if (normalizedPath.startsWith('/pengumuman/')) {
+    if (normalizedPath.startsWith('/pengumuman/') && !matchPrivateRoute(normalizedPath)) {
       const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
       return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
     }
-    if (normalizedPath === '/berita') {
-      return <PublicNewsPage />;
-    }
-    if (normalizedPath.startsWith('/berita/')) {
-      const slug = decodeURIComponent(normalizedPath.slice('/berita/'.length)).split('/')[0];
-      return <PublicNewsPage slug={slug || undefined} />;
-    }
-    if (normalizedPath === '/galeri') {
-      return <PublicGalleryPage />;
-    }
-    if (normalizedPath === '/formulir') {
-      return <PublicFormsPage />;
-    }
-    if (normalizedPath.startsWith('/formulir/')) {
-      const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).split('/')[0];
-      return <PublicFormsPage slug={slug || undefined} />;
-    }
-    if (normalizedPath === '/mitra') {
-      return <PublicPartnerPage />;
-    }
-    if (normalizedPath === '/portofolio') {
-      return <PublicPortfoliosPage />;
+    const communityUnauthView = renderPublicCommunityRoute(normalizedPath);
+    if (communityUnauthView) {
+      return communityUnauthView;
     }
     const verifyUnauthView = renderVerifyRoute(normalizedPath);
     if (verifyUnauthView) {
@@ -554,32 +623,13 @@ function AppRouter() {
   if (verifyAuthView) {
     return verifyAuthView;
   }
-  if (normalizedPath.startsWith('/pengumuman/')) {
+  if (normalizedPath.startsWith('/pengumuman/') && !matchPrivateRoute(normalizedPath)) {
     const slug = decodeURIComponent(normalizedPath.slice('/pengumuman/'.length)).split('/')[0];
     return <PublicPortalPage mode="announcement_detail" announcementSlug={slug || undefined} />;
   }
-  if (normalizedPath === '/berita') {
-    return <PublicNewsPage />;
-  }
-  if (normalizedPath.startsWith('/berita/')) {
-    const slug = decodeURIComponent(normalizedPath.slice('/berita/'.length)).split('/')[0];
-    return <PublicNewsPage slug={slug || undefined} />;
-  }
-  if (normalizedPath === '/galeri') {
-    return <PublicGalleryPage />;
-  }
-  if (normalizedPath === '/formulir') {
-    return <PublicFormsPage />;
-  }
-  if (normalizedPath.startsWith('/formulir/')) {
-    const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).split('/')[0];
-    return <PublicFormsPage slug={slug || undefined} />;
-  }
-  if (normalizedPath === '/mitra') {
-    return <PublicPartnerPage />;
-  }
-  if (normalizedPath === '/portofolio') {
-    return <PublicPortfoliosPage />;
+  const communityAuthView = renderPublicCommunityRoute(normalizedPath);
+  if (communityAuthView) {
+    return communityAuthView;
   }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {
@@ -643,6 +693,32 @@ function AppRouter() {
     (user.role === 'pengurus_nasional' && (user.bidang || '').toLowerCase().includes('media'));
 
   if ((effectivePath === '/pengaturan/cms' || effectivePath === '/cms') && !canCmsAccess) {
+    return (
+      <AppShell>
+        <ErrorView
+          code={403}
+          onBack={() => navigate('/beranda')}
+          onReportIssue={() => navigate(`/kendala?from=${encodeURIComponent(effectivePath)}`)}
+        />
+      </AppShell>
+    );
+  }
+
+  const canStudioAccess = ['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(
+    user.role
+  );
+  const canEditorialManagerAccess = ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(
+    user.role
+  );
+  const canPartnerManagerAccess = ['pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin', 'penanggung_jawab'].includes(
+    user.role
+  );
+
+  if (
+    ((route.kind === 'content_studio' || route.kind === 'editorial_calendar' || route.kind === 'media_library') && !canStudioAccess) ||
+    ((route.kind === 'content_analytics' || route.kind === 'form_builder' || route.kind === 'gallery_admin') && !canEditorialManagerAccess) ||
+    (route.kind === 'partner_admin' && !canPartnerManagerAccess)
+  ) {
     return (
       <AppShell>
         <ErrorView

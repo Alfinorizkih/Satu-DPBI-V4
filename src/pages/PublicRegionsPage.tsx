@@ -19,11 +19,13 @@ interface PublicRegencyRow {
 
 interface PublicOverviewProvincesPayload {
   provinces: (ProvinceRecord & { approvedLklCount?: number })[];
+  cms?: Record<string, { title: string; body: string }>;
 }
 
 export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
   const { navigate } = useAuth();
   const [provinces, setProvinces] = useState<(ProvinceRecord & { approvedLklCount?: number })[]>([]);
+  const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
   const [selectedCode, setSelectedCode] = useState<string>(initialCode || '31');
   const [drillCode, setDrillCode] = useState<string | null>(initialCode || null);
   const [regencies, setRegencies] = useState<PublicRegencyRow[]>([]);
@@ -49,6 +51,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
     apiGet<PublicOverviewProvincesPayload>('/api/public/overview', true)
       .then((d) => {
         setProvinces(d.provinces || []);
+        if (d.cms) setCms(d.cms);
         if (initialCode) {
           setSelectedCode(initialCode);
         } else if (d.provinces?.length && !d.provinces.some((p) => p.code === selectedCode)) {
@@ -122,10 +125,11 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
               Keterbukaan Informasi Wilayah
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Persebaran 38 Provinsi &amp; Kabupaten/Kota DPBI
+              {cms.regions_intro?.title || 'Persebaran 38 Provinsi & Kabupaten/Kota DPBI'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Data wilayah bersifat agregat administratif dan tidak menampilkan informasi pribadi peserta didik.
+              {cms.regions_intro?.body ||
+                'Data wilayah bersifat agregat administratif dan tidak menampilkan informasi pribadi peserta didik.'}
             </p>
           </div>
           {initialCode && (
@@ -381,7 +385,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
         </div>
       </main>
 
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }

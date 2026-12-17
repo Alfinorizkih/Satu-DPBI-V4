@@ -2254,6 +2254,14 @@ export function registerAddendumRoutes(app: Express): void {
     const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
     const now = new Date().toISOString();
 
+    if (b.email !== undefined && String(b.email).trim().toLowerCase() !== user.email.toLowerCase()) {
+      res.status(403).json({
+        error: 'Email akun tidak dapat diubah langsung. Gunakan verifikasi OTP perubahan email.',
+        code: 403,
+      });
+      return;
+    }
+
     if (b.fullName !== undefined && String(b.fullName).trim() !== user.fullName) {
       if (!isNationalAdmin) {
         res.status(403).json({

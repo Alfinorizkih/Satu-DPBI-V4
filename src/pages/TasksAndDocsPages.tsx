@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   CheckSquare,
   Download,
   Edit3,
@@ -43,14 +44,67 @@ import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4Pr
 import type { DocumentRecord, FlagshipProgramRecord, PersonnelRecord, TaskRecord, TaskStatus } from '../lib/types';
 import { formatTanggalIndonesia } from '../lib/rbac';
 
+const EIGHT_STAGE_LIST: { status: TaskStatus; label: string }[] = [
+  { status: 'draf', label: 'Draf' },
+  { status: 'diterbitkan', label: 'Diterbitkan' },
+  { status: 'diterima', label: 'Diterima' },
+  { status: 'dikerjakan', label: 'Dikerjakan' },
+  { status: 'menunggu_pemeriksaan', label: 'Menunggu Pemeriksaan' },
+  { status: 'perlu_revisi', label: 'Perlu Revisi' },
+  { status: 'selesai', label: 'Selesai' },
+  { status: 'diarsipkan', label: 'Diarsipkan' },
+];
+
+const TASK_ALLOWED_FROM: Record<string, { to: TaskStatus; label: string; tone: 'sky' | 'emerald' | 'amber' | 'slate'; reviewerOnly?: boolean }[]> = {
+  draf: [{ to: 'diterbitkan', label: 'Terbitkan Tugas', tone: 'sky', reviewerOnly: true }],
+  belum_dimulai: [
+    { to: 'diterima', label: 'Terima Tugas', tone: 'sky' },
+    { to: 'dikerjakan', label: 'Mulai Kerjakan', tone: 'sky' },
+    { to: 'menunggu_pemeriksaan', label: 'Ajukan Pemeriksaan', tone: 'emerald' },
+  ],
+  diterbitkan: [
+    { to: 'diterima', label: 'Terima Tugas', tone: 'sky' },
+    { to: 'dikerjakan', label: 'Mulai Kerjakan', tone: 'sky' },
+  ],
+  diterima: [
+    { to: 'dikerjakan', label: 'Mulai Kerjakan', tone: 'sky' },
+    { to: 'menunggu_pemeriksaan', label: 'Ajukan Pemeriksaan', tone: 'emerald' },
+  ],
+  dikerjakan: [{ to: 'menunggu_pemeriksaan', label: 'Ajukan Pemeriksaan', tone: 'emerald' }],
+  menunggu: [
+    { to: 'selesai', label: 'Setujui & Selesaikan', tone: 'emerald', reviewerOnly: true },
+    { to: 'perlu_revisi', label: 'Kembalikan untuk Revisi', tone: 'amber', reviewerOnly: true },
+  ],
+  perlu_revisi: [
+    { to: 'dikerjakan', label: 'Kerjakan Revisi', tone: 'sky' },
+    { to: 'menunggu_pemeriksaan', label: 'Ajukan Pemeriksaan Ulang', tone: 'emerald' },
+  ],
+  perlu_perhatian: [
+    { to: 'dikerjakan', label: 'Kerjakan Ulang', tone: 'sky' },
+    { to: 'menunggu_pemeriksaan', label: 'Ajukan Pemeriksaan', tone: 'emerald' },
+  ],
+  menunggu_pemeriksaan: [
+    { to: 'selesai', label: 'Setujui & Selesaikan', tone: 'emerald', reviewerOnly: true },
+    { to: 'perlu_revisi', label: 'Minta Revisi', tone: 'amber', reviewerOnly: true },
+  ],
+  selesai: [
+    { to: 'diarsipkan', label: 'Arsipkan Tugas', tone: 'slate', reviewerOnly: true },
+    { to: 'perlu_revisi', label: 'Buka Kembali (Revisi)', tone: 'amber', reviewerOnly: true },
+  ],
+  diarsipkan: [],
+};
+
 function getTaskProgress(t: TaskRecord): number {
   if (t.checklist && t.checklist.length > 0) {
     const doneCount = t.checklist.filter((c) => c.done).length;
     return Math.round((doneCount / t.checklist.length) * 100);
   }
-  if (t.status === 'selesai') return 100;
-  if (t.status === 'dikerjakan' || t.status === 'menunggu') return 50;
-  if (t.status === 'perlu_perhatian') return 35;
+  if (t.status === 'selesai' || t.status === 'diarsipkan') return 100;
+  if (t.status === 'menunggu_pemeriksaan' || t.status === 'menunggu') return 80;
+  if (t.status === 'dikerjakan') return 55;
+  if (t.status === 'perlu_revisi' || t.status === 'perlu_perhatian') return 45;
+  if (t.status === 'diterima') return 25;
+  if (t.status === 'diterbitkan') return 10;
   return 0;
 }
 
@@ -82,6 +136,15 @@ export function TasksPage({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [activeTask, setActiveTask] = useState<TaskRecord | null>(null);
   const [comments, setComments] = useState<Record<string, unknown>[]>([]);
+  const [taskHistory, setTaskHistory] = useState<
+    { id: string; fromStatus: string | null; toStatus: string; actorName: string; note: string; evidenceFileId: string | null; createdAt: string }[]
+  >([]);
+  const [transitionNote, setTransitionNote] = useState('');
+  const [evidenceFileId, setEvidenceFileId] = useState<string | null>(null);
+  const [evidenceFileName, setEvidenceFileName] = useState<string | null>(null);
+  const [evidenceNote, setEvidenceNote] = useState('');
+  const [transitioning, setTransitioning] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [taskConflictError, setTaskConflictError] = useState<string | null>(null);
   const [createDirty, setCreateDirty] = useState(false);
@@ -95,12 +158,15 @@ export function TasksPage({
   const [form, setForm] = useState({
     title: '',
     description: '',
+    instructions: '',
+    completionIndicator: '',
     priority: 'sedang',
     deadline: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
     provinceCode: '32',
     recurrence: 'tidak',
     programId: '',
     dependsOnTaskId: '',
+    asDraft: false,
     attachmentFileId: null as string | null,
     attachmentFileName: null as string | null,
   });
@@ -129,17 +195,29 @@ export function TasksPage({
           const found = res.tasks.find((t) => t.id === resolvedId || t.referenceNumber === resolvedId);
           if (found) {
             setActiveTask(found);
-            try {
-              const cmRes = await apiGet<{ comments: Record<string, unknown>[] }>(`/api/tasks/${found.id}/comments`);
-              setComments(cmRes.comments || []);
-            } catch {
-              setComments([]);
-            }
+            const [cmRes, histRes] = await Promise.all([
+              apiGet<{ comments: Record<string, unknown>[] }>(`/api/tasks/${found.id}/comments`).catch(() => ({ comments: [] })),
+              apiGet<{
+                history: {
+                  id: string;
+                  fromStatus: string | null;
+                  toStatus: string;
+                  actorName: string;
+                  note: string;
+                  evidenceFileId: string | null;
+                  createdAt: string;
+                }[];
+              }>(`/api/tasks/${found.id}/history`).catch(() => ({ history: [] })),
+            ]);
+            setComments(cmRes.comments || []);
+            setTaskHistory(histRes.history || []);
           } else {
             setActiveTask(null);
+            setTaskHistory([]);
           }
         } else {
           setActiveTask(null);
+          setTaskHistory([]);
         }
       })
       .catch((err) => notify(err instanceof Error ? err.message : 'Gagal memuat tugas.', 'error'))
@@ -199,14 +277,75 @@ export function TasksPage({
     }
   };
 
+  const handleTransition = async (taskId: string, toStatus: TaskStatus) => {
+    if (toStatus === 'perlu_revisi' && transitionNote.trim().length < 5) {
+      notify('Catatan revisi minimal 5 karakter wajib diisi saat mengembalikan tugas.', 'warning');
+      return;
+    }
+    setTransitioning(true);
+    try {
+      const res = await apiPost<{ ok: boolean; status: TaskStatus; version?: number; updatedAt?: string }>(
+        `/api/tasks/${taskId}/transition`,
+        {
+          toStatus,
+          note: transitionNote.trim() || undefined,
+          evidenceFileId: evidenceFileId || undefined,
+          evidenceNote: evidenceNote.trim() || undefined,
+        }
+      );
+      notify(`Tahap tugas diperbarui ke ${toStatus.replace(/_/g, ' ')}.`, 'success');
+      setTransitionNote('');
+      setEvidenceFileId(null);
+      setEvidenceFileName(null);
+      setEvidenceNote('');
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId ? { ...t, status: res.status, version: res.version, updatedAt: res.updatedAt, evidenceFileId: evidenceFileId || t.evidenceFileId } : t
+        )
+      );
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui tahapan tugas.', 'error');
+    } finally {
+      setTransitioning(false);
+    }
+  };
+
+  const handleSendReminders = async () => {
+    setSendingReminders(true);
+    try {
+      const res = await apiPost<{ ok: boolean; remindedCount: number }>('/api/tasks/send-deadline-reminders', {});
+      notify(`Berhasil mengirim ${res.remindedCount} pengingat tenggat tugas.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim pengingat tenggat.', 'error');
+    } finally {
+      setSendingReminders(false);
+    }
+  };
+
   const openTaskDetail = async (task: TaskRecord) => {
     setActiveTask(task);
     navigate(`/tugas/${encodeURIComponent(task.id)}`);
     try {
-      const res = await apiGet<{ comments: Record<string, unknown>[] }>(`/api/tasks/${task.id}/comments`);
-      setComments(res.comments);
+      const [cmRes, histRes] = await Promise.all([
+        apiGet<{ comments: Record<string, unknown>[] }>(`/api/tasks/${task.id}/comments`).catch(() => ({ comments: [] })),
+        apiGet<{
+          history: {
+            id: string;
+            fromStatus: string | null;
+            toStatus: string;
+            actorName: string;
+            note: string;
+            evidenceFileId: string | null;
+            createdAt: string;
+          }[];
+        }>(`/api/tasks/${task.id}/history`).catch(() => ({ history: [] })),
+      ]);
+      setComments(cmRes.comments);
+      setTaskHistory(histRes.history);
     } catch {
       setComments([]);
+      setTaskHistory([]);
     }
   };
 
@@ -232,17 +371,20 @@ export function TasksPage({
         programId: form.programId || null,
         dependsOnTaskId: form.dependsOnTaskId || null,
       });
-      notify('Tugas baru ditambahkan.', 'success');
+      notify(form.asDraft ? 'Draf tugas berhasil disimpan.' : 'Tugas baru diterbitkan.', 'success');
       setCreateDirty(false);
       setForm({
         title: '',
         description: '',
+        instructions: '',
+        completionIndicator: '',
         priority: 'sedang',
         deadline: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
         provinceCode: '32',
         recurrence: 'tidak',
         programId: '',
         dependsOnTaskId: '',
+        asDraft: false,
         attachmentFileId: null,
         attachmentFileName: null,
       });
@@ -267,13 +409,12 @@ export function TasksPage({
 
   if (loading) return <LoadingSkeleton rows={5} />;
 
-  const kanbanColumns: { status: TaskStatus; label: string }[] = [
-    { status: 'belum_dimulai', label: 'Belum Dimulai' },
-    { status: 'dikerjakan', label: 'Dikerjakan' },
-    { status: 'menunggu', label: 'Menunggu' },
-    { status: 'perlu_perhatian', label: 'Perlu Perhatian' },
-    { status: 'selesai', label: 'Selesai' },
-  ];
+  const kanbanColumns = EIGHT_STAGE_LIST;
+  const canRemindDeadlines = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(
+    user?.role || ''
+  );
+  const canReviewTask =
+    canRemindDeadlines || user?.role === 'penanggung_jawab' || (activeTask && activeTask.creatorName === user?.fullName);
 
   const programNameById = new Map(programs.map((pr) => [pr.id, pr.name]));
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -285,8 +426,10 @@ export function TasksPage({
         )
       : tasks;
   const visibleTasks = statusFilter ? scopedTasks.filter((t) => t.status === statusFilter) : scopedTasks;
-  const doneCount = scopedTasks.filter((t) => t.status === 'selesai').length;
-  const urgentCount = scopedTasks.filter((t) => t.priority === 'mendesak' || t.status === 'perlu_perhatian').length;
+  const doneCount = scopedTasks.filter((t) => t.status === 'selesai' || t.status === 'diarsipkan').length;
+  const urgentCount = scopedTasks.filter(
+    (t) => t.priority === 'mendesak' || t.status === 'perlu_revisi' || t.status === 'perlu_perhatian'
+  ).length;
 
   const listPath = scope === 'mine' ? '/tugas-saya' : '/tugas';
 
@@ -330,6 +473,28 @@ export function TasksPage({
                 onChange={(e) => updateForm({ description: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
               />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Instruksi Pelaksanaan</label>
+                <textarea
+                  rows={2}
+                  value={form.instructions}
+                  onChange={(e) => updateForm({ instructions: e.target.value })}
+                  placeholder="Langkah kerja spesifik yang wajib diikuti pelaksana..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Indikator Penyelesaian</label>
+                <textarea
+                  rows={2}
+                  value={form.completionIndicator}
+                  onChange={(e) => updateForm({ completionIndicator: e.target.value })}
+                  placeholder="Bukti atau keluaran terukur agar tugas disetujui selesai..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -405,10 +570,18 @@ export function TasksPage({
               uploadedFileName={form.attachmentFileName}
               onUploaded={(res) => updateForm({ attachmentFileId: res.fileId, attachmentFileName: res.fileName })}
             />
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.asDraft}
+                onChange={(e) => updateForm({ asDraft: e.target.checked })}
+              />
+              <span>Simpan sebagai Draf terlebih dahulu (tidak langsung diterbitkan)</span>
+            </label>
             <FormActionFooter
               hasUnsavedChanges={createDirty}
               onCancel={() => guardCreateLeave(() => navigate(listPath))}
-              submitLabel="Simpan & Terbitkan Tugas"
+              submitLabel={form.asDraft ? 'Simpan Draf Tugas' : 'Simpan & Terbitkan Tugas'}
             />
           </form>
         </GlassCard>
@@ -512,6 +685,128 @@ export function TasksPage({
             </p>
           </div>
 
+          {(activeTask.instructions || activeTask.completionIndicator) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/40 p-3.5 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">Instruksi Pelaksanaan</p>
+                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                  {activeTask.instructions || 'Belum ada instruksi khusus.'}
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/40 p-3.5 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">Indikator Penyelesaian</p>
+                <p className="text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                  {activeTask.completionIndicator || 'Belum ditentukan indikator penyelesaian khusus.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 8-Stage Workflow & Evidence Submission */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-sm text-slate-900 dark:text-white">Alur Kerja 8-Tahap &amp; Bukti Penyelesaian</p>
+              <StatusIndicator status={activeTask.status} />
+            </div>
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 text-[11px]">
+              {EIGHT_STAGE_LIST.map((st, idx) => {
+                const currentIdx = EIGHT_STAGE_LIST.findIndex((s) => s.status === activeTask.status);
+                const isActive = st.status === activeTask.status;
+                const isPast = currentIdx >= 0 && idx < currentIdx && st.status !== 'perlu_revisi';
+                return (
+                  <div
+                    key={st.status}
+                    className={`rounded-lg px-2 py-1.5 border text-center font-semibold truncate ${
+                      isActive
+                        ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/50 text-[#0284C7]'
+                        : isPast
+                        ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-500'
+                    }`}
+                    title={st.label}
+                  >
+                    {st.label}
+                  </div>
+                );
+              })}
+            </div>
+
+            {activeTask.evidenceFileId && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-emerald-800 dark:text-emerald-300">Bukti Penyelesaian Terlampir</p>
+                  {activeTask.evidenceNote && <p className="text-slate-600 dark:text-slate-300">{activeTask.evidenceNote}</p>}
+                </div>
+                <a
+                  href={apiUrl(`/api/files/${activeTask.evidenceFileId}/preview`)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-2.5 py-1 rounded-lg border border-emerald-300 dark:border-emerald-700 font-semibold text-emerald-800 dark:text-emerald-300"
+                >
+                  Lihat Bukti
+                </a>
+              </div>
+            )}
+
+            {(TASK_ALLOWED_FROM[activeTask.status] || []).some((opt) => !opt.reviewerOnly || canReviewTask) && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Catatan Transisi / Revisi (min. 5 karakter untuk Revisi)</label>
+                    <input
+                      value={transitionNote}
+                      onChange={(e) => setTransitionNote(e.target.value)}
+                      placeholder="Catatan progres, hasil pemeriksaan, atau arahan revisi..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Catatan Bukti Penyelesaian (Opsional)</label>
+                    <input
+                      value={evidenceNote}
+                      onChange={(e) => setEvidenceNote(e.target.value)}
+                      placeholder="Ringkasan capaian atau tautan keluaran tugas..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                </div>
+                <FileDropzone
+                  label="Unggah Bukti Penyelesaian (Opsional, PDF / Gambar)"
+                  accept=".pdf,image/jpeg,image/png,image/webp"
+                  moduleName="tugas"
+                  uploadedFileName={evidenceFileName}
+                  onUploaded={(res) => {
+                    setEvidenceFileId(res.fileId);
+                    setEvidenceFileName(res.fileName);
+                  }}
+                />
+                <div className="flex flex-wrap gap-2">
+                  {(TASK_ALLOWED_FROM[activeTask.status] || [])
+                    .filter((opt) => !opt.reviewerOnly || canReviewTask)
+                    .map((opt) => (
+                      <button
+                        key={opt.to}
+                        type="button"
+                        disabled={transitioning}
+                        onClick={() => void handleTransition(activeTask.id, opt.to)}
+                        className={`px-3.5 py-2 rounded-xl font-semibold text-white disabled:opacity-60 ${
+                          opt.tone === 'emerald'
+                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : opt.tone === 'amber'
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : opt.tone === 'slate'
+                            ? 'bg-slate-700 hover:bg-slate-800'
+                            : 'bg-[#0284C7] hover:bg-[#0369A1]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {activeTask.attachmentFileId && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
@@ -554,6 +849,33 @@ export function TasksPage({
               </div>
             </div>
           )}
+
+          {/* Riwayat Perubahan Status */}
+          <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <p className="font-bold text-sm flex items-center gap-1.5">
+              <History className="w-4 h-4 text-[#0284C7]" /> Riwayat Tahapan Tugas ({taskHistory.length})
+            </p>
+            {taskHistory.length === 0 ? (
+              <p className="text-slate-500">Belum ada riwayat transisi tercatat.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                {taskHistory.map((h) => (
+                  <div key={h.id} className="py-2 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {h.fromStatus ? `${h.fromStatus.replace(/_/g, ' ')} → ` : ''}
+                        <span className="text-[#0284C7]">{h.toStatus.replace(/_/g, ' ')}</span> · Oleh {h.actorName}
+                      </p>
+                      {h.note && <p className="text-slate-600 dark:text-slate-300 mt-0.5">{h.note}</p>}
+                    </div>
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                      {formatTanggalIndonesia(h.createdAt, true)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
             <p className="font-bold text-sm">Komentar Koordinasi ({comments.length})</p>
@@ -598,11 +920,22 @@ export function TasksPage({
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {scope === 'mine'
-              ? 'Daftar tugas pribadi, subtugas, komentar koordinasi, dan tenggat waktu yang menjadi tanggung jawab Anda.'
-              : 'Pantau tugas operasional, prioritas, dependensi prasyarat, progres subtugas, dan tenggat waktu.'}
+              ? 'Daftar tugas pribadi, subtugas, bukti penyelesaian, dan tenggat waktu yang menjadi tanggung jawab Anda.'
+              : 'Pantau tugas operasional 8-tahap, prioritas, dependensi prasyarat, bukti penyelesaian, dan tenggat waktu.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canRemindDeadlines && (
+            <button
+              type="button"
+              disabled={sendingReminders}
+              onClick={() => void handleSendReminders()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] disabled:opacity-60"
+            >
+              <BellRing className="w-4 h-4 text-amber-500" />
+              {sendingReminders ? 'Mengirim...' : 'Kirim Pengingat Tenggat'}
+            </button>
+          )}
           {can('tugas', 'assign') && (
             <button
               type="button"
@@ -907,7 +1240,7 @@ export function TasksPage({
       )}
 
       {view === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {kanbanColumns.map((col) => {
             const items = visibleTasks.filter((t) => t.status === col.status);
             return (

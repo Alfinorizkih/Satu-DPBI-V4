@@ -4,6 +4,27 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.8.0] — Pemulihan & Penuntasan Menyeluruh Portal Komunitas, Alur Persetujuan Bertingkat, Formulir Dinamis & Kesiapan Produksi
+
+**Tanggal Rilis:** 14 Desember 2026
+**Upgrade:** `4.7.0` → `4.8.0` (Minor release, kompatibel penuh ke belakang)
+
+### Pemulihan & Penguatan Fitur Inti
+- **Pengumuman, Berita/Artikel & Studio Konten (`/studio-konten`, `CommsPages.tsx`, `CmsCommunityPanels.tsx`, `ApprovalCenterPage.tsx`)**:
+  - Memulihkan kontrol semat (`is_pinned`), kedaluwarsa (`expires_at`), dan paginasi pada `/api/announcements` & `/pengumuman`.
+  - Menambahkan alur persetujuan artikel bertingkat: Duta → Koordinator Wilayah provinsi terkait (`menunggu_korwil`) → tanda tangan ganda Super Admin & Sekretariat Nasional (`menunggu_nasional`) dengan penegakan anti-self-approval, pratinjau Markdown aman (`SafeMarkdownView`), dan riwayat revisi.
+  - SEO & Crawler lengkap: `/robots.txt`, `/sitemap.xml`, `/sitemap-news.xml`, `/rss.xml`, metadata dinamis & JSON-LD `NewsArticle`, serta pengalihan slug lama (`redirectToSlug`).
+- **Galeri Nusantara & Portal Kemitraan (`PublicCommunityPages.tsx`, `routes.ts`, `routes_v47.ts`)**:
+  - Mendukung unggah & pratinjau foto (PNG/JPG/WebP) serta video (MP4/WebM) pada `/api/public/files/:id`, filter album/tipe media, Grid/Masonry, Lightbox interaktif, dan moderasi massal.
+  - Portal Kemitraan (`/mitra`) dilengkapi unggah berkas proposal/MoU, pemantauan masa berlaku (`validFrom` / `validUntil` / `partnerStatus`), pengingat email kedaluwarsa, serta ruang obrolan 2 arah mitra ↔ sekretariat.
+- **Dynamic Form Builder & Portofolio Duta (`ProfilePage.tsx`, `PublicCommunityPages.tsx`)**:
+  - Mendukung 11 tipe field (termasuk `section`, `checkbox_group`, `file`), 5 templat siap pakai, duplikasi formulir, persetujuan formulir regional oleh pimpinan nasional, URL kustom bertingkat (`/formulir/provinsi/...`) melalui `/api/public/forms/by-slug`, QR code unduhan, dan ekspor XLSX/CSV.
+  - Portofolio Duta pada `/profil` mendukung tambah, edit, unggah bukti, toggle privasi publik/privat, riwayat, hapus, etalase publik `/portofolio/:id` dengan QR & cetak PDF, serta moderasi di `/persetujuan`.
+- **Sinkronisasi 7 Kunci CMS Publik & Pencarian Global (`PublicAboutPage.tsx`, `PublicRegionsPage.tsx`, `PublicLegalPage.tsx`, `HelpPage.tsx`, `ProgramsAndCorrespondencePages.tsx`)**:
+  - Mengikat seluruh kunci CMS (`org_profile`, `programs_intro`, `activities_intro`, `regions_intro`, `legal_privacy`, `legal_terms`, `help_contact`, `footer_copyright`) ke halaman publik terkait dan menyelaraskan versi sistem ke `v4.8.0`.
+
+---
+
 ## [4.7.0] — Arsitektur Modal-ke-Halaman, Analitik Dampak Nasional, Tata Kelola Super Admin, War Room Wilayah & Kanal Publik Terpadu
 
 **Tanggal Rilis:** 13 Desember 2026

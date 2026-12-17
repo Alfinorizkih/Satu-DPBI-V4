@@ -4,10 +4,12 @@ import { useAuth } from '../../context/AuthContext';
 
 const PUBLIC_LINKS = [
   { label: 'Beranda', path: '/' },
+  { label: 'Berita', path: '/berita' },
+  { label: 'Artikel', path: '/artikel' },
+  { label: 'Galeri', path: '/galeri' },
   { label: 'Program', path: '/program' },
-  { label: 'Wilayah', path: '/wilayah' },
   { label: 'Verifikasi', path: '/verify' },
-  { label: 'Bantuan', path: '/bantuan' },
+  { label: 'Mitra', path: '/mitra' },
 ];
 
 const MOBILE_TABS = [
@@ -35,15 +37,17 @@ export function PublicNavbar() {
             onClick={() => navigate('/')}
             className="flex items-center gap-3 whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#0284C7] rounded-lg cursor-pointer"
           >
-            <img
-              src="/assets/optimized/icon-utama_7bb14cc7.webp"
-              alt="Logo SATU DPBI"
-              width={96}
-              height={36}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-9 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 shrink-0"
-            />
+            <span className="h-9 w-9 aspect-square rounded-lg bg-white p-1 border border-slate-200 inline-flex items-center justify-center shrink-0">
+              <img
+                src="/assets/optimized/icon-utama_7bb14cc7.webp"
+                alt="Logo SATU DPBI"
+                width={28}
+                height={28}
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            </span>
             <span className="hidden sm:flex flex-col leading-tight">
               <span className="font-display text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
                 SATU DPBI
@@ -54,8 +58,8 @@ export function PublicNavbar() {
             </span>
           </button>
 
-          {/* Zone 2: Clean Institutional Underline Navigation (<= 5 links) */}
-          <nav aria-label="Navigasi Publik" className="hidden md:flex items-center h-full gap-1">
+          {/* Zone 2: Clean Institutional Underline Navigation */}
+          <nav aria-label="Navigasi Publik" className="hidden md:flex items-center h-full gap-0.5 lg:gap-1 overflow-x-auto no-scrollbar">
             {PUBLIC_LINKS.map((link) => {
               const active = isActive(link.path);
               return (
@@ -64,7 +68,7 @@ export function PublicNavbar() {
                   type="button"
                   onClick={() => navigate(link.path)}
                   aria-current={active ? 'page' : undefined}
-                  className={`h-full px-3.5 inline-flex items-center border-b-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-full px-2.5 lg:px-3 inline-flex items-center border-b-2 text-xs lg:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-700'
@@ -144,16 +148,18 @@ export function PublicFooter({
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5">
-              <img
-                src="/assets/optimized/icon-utama_7bb14cc7.webp"
-                alt="SATU DPBI"
-                width={85}
-                height={32}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="h-8 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 shrink-0"
-              />
+              <span className="h-8 w-8 aspect-square rounded-lg bg-white p-1 border border-slate-200 inline-flex items-center justify-center shrink-0">
+                <img
+                  src="/assets/optimized/icon-utama_7bb14cc7.webp"
+                  alt="SATU DPBI"
+                  width={24}
+                  height={24}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                />
+              </span>
               <div>
                 <p className="font-display text-sm font-bold text-slate-900 dark:text-white">SATU DPBI</p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -182,7 +188,10 @@ export function PublicFooter({
                 Direktori 38 Provinsi
               </button>
               <button type="button" onClick={() => navigate('/berita')} className="text-left hover:text-[#0284C7] cursor-pointer">
-                Berita &amp; Warta DPBI
+                Berita DPBI
+              </button>
+              <button type="button" onClick={() => navigate('/artikel')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Artikel &amp; Opini
               </button>
               <button type="button" onClick={() => navigate('/galeri')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Galeri Budaya Nusantara
@@ -192,9 +201,6 @@ export function PublicFooter({
               </button>
               <button type="button" onClick={() => navigate('/mitra')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Portal Kemitraan
-              </button>
-              <button type="button" onClick={() => navigate('/portofolio')} className="text-left hover:text-[#0284C7] cursor-pointer">
-                Portofolio Duta
               </button>
               <button type="button" onClick={() => navigate('/tentang')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Profil Organisasi
@@ -230,7 +236,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.7.0</p>
+          <p className="font-mono">SATU DPBI v4.10.0</p>
         </div>
       </div>
     </footer>

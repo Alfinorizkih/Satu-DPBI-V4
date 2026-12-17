@@ -20,9 +20,111 @@ interface RegionHistoryEntry {
   created_at: string;
 }
 
+interface KorwilHubData {
+  provinceCode: string;
+  provinceName: string;
+  ringkasanWilayah: {
+    code: string;
+    name: string;
+    island: string;
+    status: string;
+    totalPersonnel: number;
+    activeDuta: number;
+    regenciesTotal: number;
+    regenciesActive: number;
+    pendingProposals: number;
+    pendingLkl: number;
+    overdueTasks: number;
+    openTicketsCount: number;
+  };
+  pusatPemeriksaan: {
+    proposals: {
+      id: string;
+      referenceNumber: string;
+      title: string;
+      applicantName: string;
+      status: string;
+      proposedDate: string;
+    }[];
+    lklReports: {
+      id: string;
+      referenceNumber: string;
+      activityName: string;
+      submitterName: string;
+      eventDate: string;
+      participantCount: number;
+      status: string;
+    }[];
+  };
+  pusatKoordinasi: {
+    tasks: {
+      id: string;
+      referenceNumber: string;
+      title: string;
+      priority: string;
+      status: string;
+      deadline: string;
+      assigneeName: string;
+      category: string;
+    }[];
+    openTickets: {
+      id: string;
+      ticketNumber: string;
+      title: string;
+      category: string;
+      priority: string;
+      status: string;
+      reporterName: string;
+    }[];
+  };
+  pemantauanWilayah: {
+    regencies: {
+      code: string;
+      name: string;
+      kind: string;
+      status: string;
+      coordinatorName: string | null;
+    }[];
+    personnel: {
+      id: string;
+      memberNumber: string;
+      fullName: string;
+      roleCode: string;
+      positionTitle: string;
+      regency: string;
+      personnelStatus: string;
+    }[];
+  };
+  agendaRapat: {
+    events: {
+      id: string;
+      title: string;
+      category: string;
+      startAt: string;
+      location: string;
+      visibility: string;
+      status: string;
+    }[];
+    lkwReports: {
+      id: string;
+      referenceNumber: string;
+      periodLabel: string;
+      title: string;
+      status: string;
+      updatedAt: string;
+    }[];
+  };
+}
+
 export function RegionsPage({ initialId }: { initialId?: string }) {
   const { user, can, notify, navigate } = useAuth();
-  const [tab, setTab] = useState<'peta' | 'war_room' | 'handover' | 'lokasi' | 'riwayat'>('peta');
+  const [tab, setTab] = useState<'peta' | 'korwil_hub' | 'war_room' | 'handover' | 'lokasi' | 'riwayat'>('peta');
+  const canViewKorwilHub = ['koordinator_wilayah', 'super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional'].includes(
+    user?.role || ''
+  );
+  const [korwilProvCode, setKorwilProvCode] = useState<string>(user?.provinceCode || '32');
+  const [korwilHub, setKorwilHub] = useState<KorwilHubData | null>(null);
+  const [korwilLoading, setKorwilLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'gabungan' | 'daftar'>('gabungan');
   const [provinces, setProvinces] = useState<ProvinceRecord[]>([]);
   const [selected, setSelected] = useState<ProvinceRecord | null>(null);
@@ -109,6 +211,20 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
       });
     } catch {
       // ignore if user lacks war room view
+    }
+  };
+
+  const loadKorwilHub = async (provCode?: string) => {
+    if (!canViewKorwilHub) return;
+    const target = provCode || korwilProvCode || user?.provinceCode || '32';
+    setKorwilLoading(true);
+    try {
+      const res = await apiGet<KorwilHubData>(`/api/v47/korwil-hub?provinceCode=${encodeURIComponent(target)}`);
+      setKorwilHub(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat Pusat Koordinasi Korwil.', 'error');
+    } finally {
+      setKorwilLoading(false);
     }
   };
 
@@ -576,6 +692,22 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
           >
             <ShieldAlert className="w-3.5 h-3.5" /> War Room Koordinasi ({warRoomData.briefs.length})
           </button>
+          {canViewKorwilHub && (
+            <button
+              type="button"
+              onClick={() => {
+                const targetProv = user?.role === 'koordinator_wilayah' ? user.provinceCode || '32' : selected?.code || korwilProvCode || '32';
+                setKorwilProvCode(targetProv);
+                setTab('korwil_hub');
+                void loadKorwilHub(targetProv);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
+                tab === 'korwil_hub' ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" /> Pusat Koordinasi Korwil
+            </button>
+          )}
         </div>
 
         {tab === 'peta' && (
@@ -1277,6 +1409,337 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               )}
             </GlassCard>
           </div>
+        </div>
+      )}
+
+      {tab === 'korwil_hub' && canViewKorwilHub && (
+        <div className="space-y-6 text-xs">
+          <GlassCard className="p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#0284C7] font-semibold">
+                Pusat Koordinasi Koordinator Wilayah
+              </p>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                {korwilHub ? `${korwilHub.provinceName} (Kode ${korwilHub.provinceCode})` : 'Memuat Ringkasan Wilayah...'}
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {user?.role !== 'koordinator_wilayah' && (
+                <select
+                  aria-label="Pilih provinsi Pusat Koordinasi Korwil"
+                  value={korwilProvCode}
+                  onChange={(e) => {
+                    const nextCode = e.target.value;
+                    setKorwilProvCode(nextCode);
+                    void loadKorwilHub(nextCode);
+                  }}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-semibold"
+                >
+                  {provinces.map((p) => (
+                    <option key={p.code} value={p.code}>{p.name}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadKorwilHub(korwilProvCode)}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+              >
+                Segarkan Hub
+              </button>
+            </div>
+          </GlassCard>
+
+          {korwilLoading || !korwilHub ? (
+            <LoadingSkeleton rows={4} />
+          ) : (
+            <>
+              {/* 1. Ringkasan Wilayah */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 tabular-nums">
+                <GlassCard className="p-4">
+                  <p className="text-slate-500">Personel / Duta Aktif</p>
+                  <p className="font-mono text-xl font-bold text-slate-900 dark:text-white mt-1">
+                    {korwilHub.ringkasanWilayah.totalPersonnel} / {korwilHub.ringkasanWilayah.activeDuta}
+                  </p>
+                </GlassCard>
+                <GlassCard className="p-4">
+                  <p className="text-slate-500">Kab/Kota Aktif</p>
+                  <p className="font-mono text-xl font-bold text-slate-900 dark:text-white mt-1">
+                    {korwilHub.ringkasanWilayah.regenciesActive}/{korwilHub.ringkasanWilayah.regenciesTotal}
+                  </p>
+                </GlassCard>
+                <GlassCard className="p-4">
+                  <p className="text-slate-500">Antrean Proposal / LKL</p>
+                  <p className="font-mono text-xl font-bold text-[#0284C7] mt-1">
+                    {korwilHub.ringkasanWilayah.pendingProposals} / {korwilHub.ringkasanWilayah.pendingLkl}
+                  </p>
+                </GlassCard>
+                <GlassCard className="p-4">
+                  <p className="text-slate-500">Tugas Terlambat</p>
+                  <p className="font-mono text-xl font-bold text-amber-600 mt-1">
+                    {korwilHub.ringkasanWilayah.overdueTasks}
+                  </p>
+                </GlassCard>
+                <GlassCard className="p-4">
+                  <p className="text-slate-500">Tiket Kendala Terbuka</p>
+                  <p className="font-mono text-xl font-bold text-rose-600 mt-1">
+                    {korwilHub.ringkasanWilayah.openTicketsCount}
+                  </p>
+                </GlassCard>
+              </div>
+
+              {/* 2. Pusat Pemeriksaan (Proposal & LKL) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Pusat Pemeriksaan Proposal ({korwilHub.pusatPemeriksaan.proposals.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/proposal')} className="text-[#0284C7] font-semibold hover:underline">
+                      Semua Proposal
+                    </button>
+                  </div>
+                  {korwilHub.pusatPemeriksaan.proposals.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada proposal di wilayah ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pusatPemeriksaan.proposals.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => navigate(`/proposal/${p.id}`)}
+                          className="w-full text-left py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{p.title}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {p.referenceNumber} · {p.applicantName}
+                            </p>
+                          </div>
+                          <StatusIndicator status={p.status} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Pusat Pemeriksaan LKL ({korwilHub.pusatPemeriksaan.lklReports.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/laporan-kegiatan')} className="text-[#0284C7] font-semibold hover:underline">
+                      Semua LKL
+                    </button>
+                  </div>
+                  {korwilHub.pusatPemeriksaan.lklReports.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada LKL di wilayah ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pusatPemeriksaan.lklReports.map((l) => (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => navigate(`/laporan-kegiatan/${l.id}`)}
+                          className="w-full text-left py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{l.activityName}</p>
+                            <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                              {l.referenceNumber} · {l.submitterName} · {l.participantCount} peserta
+                            </p>
+                          </div>
+                          <StatusIndicator status={l.status} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              </div>
+
+              {/* 3. Pusat Koordinasi (Tugas & Tiket Kendala) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Pusat Koordinasi Tugas Wilayah ({korwilHub.pusatKoordinasi.tasks.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/tugas')} className="text-[#0284C7] font-semibold hover:underline">
+                      Kelola Tugas
+                    </button>
+                  </div>
+                  {korwilHub.pusatKoordinasi.tasks.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada tugas operasional di wilayah ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pusatKoordinasi.tasks.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => navigate(`/tugas/${t.id}`)}
+                          className="w-full text-left py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{t.title}</p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {t.referenceNumber} · {t.assigneeName} · Tenggat {formatTanggalIndonesia(t.deadline)}
+                            </p>
+                          </div>
+                          <StatusIndicator status={t.status} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Tiket Kendala Terbuka ({korwilHub.pusatKoordinasi.openTickets.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/kendala')} className="text-[#0284C7] font-semibold hover:underline">
+                      Pusat Kendala
+                    </button>
+                  </div>
+                  {korwilHub.pusatKoordinasi.openTickets.length === 0 ? (
+                    <p className="text-slate-500 py-2">Tidak ada tiket kendala terbuka untuk wilayah ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pusatKoordinasi.openTickets.map((tk) => (
+                        <button
+                          key={tk.id}
+                          type="button"
+                          onClick={() => navigate(`/kendala/${tk.id}`)}
+                          className="w-full text-left py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{tk.title}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {tk.ticketNumber} · {tk.priority} · {tk.reporterName || 'Pelapor'}
+                            </p>
+                          </div>
+                          <StatusIndicator status={tk.status} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              </div>
+
+              {/* 4. Pemantauan Wilayah (Kab/Kota & Personel) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <GlassCard className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Pemantauan Kab/Kota ({korwilHub.pemantauanWilayah.regencies.length})
+                  </h3>
+                  {korwilHub.pemantauanWilayah.regencies.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada data Kab/Kota.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pemantauanWilayah.regencies.map((r) => (
+                        <div key={r.code} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{r.name}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {r.code} · {r.kind} {r.coordinatorName ? `· Koord: ${r.coordinatorName}` : ''}
+                            </p>
+                          </div>
+                          <StatusIndicator status={r.status} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Personel Wilayah Terdaftar ({korwilHub.pemantauanWilayah.personnel.length})
+                  </h3>
+                  {korwilHub.pemantauanWilayah.personnel.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada personel tercatat di provinsi ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-64 overflow-y-auto">
+                      {korwilHub.pemantauanWilayah.personnel.map((per) => (
+                        <button
+                          key={per.id}
+                          type="button"
+                          onClick={() => navigate(`/personalia/${per.id}`)}
+                          className="w-full text-left py-2 flex items-center justify-between gap-2 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{per.fullName}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {per.memberNumber} · {per.positionTitle} {per.regency ? `· ${per.regency}` : ''}
+                            </p>
+                          </div>
+                          <StatusIndicator status={per.personnelStatus} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              </div>
+
+              {/* 5. Agenda & Laporan Koordinator Wilayah (LKW) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Agenda &amp; Rapat Wilayah ({korwilHub.agendaRapat.events.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/kalender')} className="text-[#0284C7] font-semibold hover:underline">
+                      Kalender Kerja
+                    </button>
+                  </div>
+                  {korwilHub.agendaRapat.events.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada agenda wilayah terjadwal.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {korwilHub.agendaRapat.events.map((ev) => (
+                        <div key={ev.id} className="py-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{ev.title}</p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {ev.category} · {ev.location} · {formatTanggalIndonesia(ev.startAt, true)}
+                            </p>
+                          </div>
+                          <StatusIndicator status={ev.visibility === 'publik' ? 'terbit' : ev.status} customLabel={ev.visibility === 'publik' ? 'Publik' : 'Internal'} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Laporan Koordinator Wilayah (LKW) ({korwilHub.agendaRapat.lkwReports.length})
+                    </h3>
+                    <button type="button" onClick={() => navigate('/laporan-koordinator')} className="text-[#0284C7] font-semibold hover:underline">
+                      Kelola LKW
+                    </button>
+                  </div>
+                  {korwilHub.agendaRapat.lkwReports.length === 0 ? (
+                    <p className="text-slate-500 py-2">Belum ada LKW tersimpan untuk provinsi ini.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {korwilHub.agendaRapat.lkwReports.map((w) => (
+                        <div key={w.id} className="py-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{w.title}</p>
+                            <p className="text-[11px] text-slate-500 font-mono">
+                              {w.referenceNumber} · Periode {w.periodLabel}
+                            </p>
+                          </div>
+                          <StatusIndicator status={w.status} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              </div>
+            </>
+          )}
         </div>
       )}
 

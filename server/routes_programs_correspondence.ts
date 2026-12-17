@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Response } from 'express';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getDb, nextReferenceNumber } from './db';
 import {
   type AuthenticatedRequest,
@@ -9,6 +10,7 @@ import {
   writeActivityTimeline,
   writeAuditLog,
 } from './security';
+import { sanitizeWinAnsiText } from './docPdfService';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 
 export function registerProgramAndCorrespondenceRoutes(app: Express): void {
@@ -171,6 +173,14 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
         targetParticipants: Number(p.target_participants || 0),
         periodLabel: String(p.period_label || '2026–2027'),
         isPublic: Boolean(p.is_public),
+        progressPercent: Number(p.progress_percent || 0),
+        realizationNotes: String(p.realization_notes || ''),
+        evaluationReport: String(p.evaluation_report || ''),
+        budgetAmount: Number(p.budget_amount || 0),
+        resourceNeeds: String(p.resource_needs || ''),
+        riskNotes: String(p.risk_notes || ''),
+        partnerOrg: String(p.partner_org || ''),
+        provinceCode: p.province_code ? String(p.province_code) : null,
         updatedAt: String(p.updated_at),
         metrics: {
           proposalsTotal: Number(propStats?.total_c || 0),
@@ -292,6 +302,95 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     );
     writeAuditLog(db, req.authUser!, 'UPDATE_FLAGSHIP_PROGRAM', 'flagship_program', String(existing.id), 'berhasil', String(b.name || existing.name));
     res.json({ ok: true });
+  });
+
+  app.post('/api/programs', requireAuth, requirePermission('program', 'create'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const b = req.body ?? {};
+    const name = String(b.name || '').trim();
+    const description = String(b.description || '').trim();
+    if (!name || !description) {
+      res.status(422).json({ error: 'Nama program kerja dan latar belakang/deskripsi wajib diisi.' });
+      return;
+    }
+    const id = `prg-${crypto.randomUUID().slice(0, 8)}`;
+    const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || id;
+    const slug = db.prepare('SELECT id FROM flagship_programs WHERE slug = ?').get(baseSlug) ? `${baseSlug}-${id.slice(-4)}` : baseSlug;
+    const now = new Date().toISOString();
+    const initialStatus = ['super_admin', 'wakil_super_admin'].includes(user.role) && b.publishDirect
+      ? 'disetujui'
+      : (b.saveAsDraft ? 'draft' : 'diajukan');
+
+    db.prepare(
+      `INSERT INTO flagship_programs (
+         id, slug, name, tagline, description, objectives, bidang, lead_name, status,
+         target_provinces, target_participants, period_label, is_public,
+         progress_percent, realization_notes, evaluation_report, evidence_file_ids_json,
+         budget_amount, resource_needs, risk_notes, partner_org, province_code, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '', '[]', ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      slug,
+      name,
+      String(b.tagline || name).trim(),
+      description,
+      String(b.objectives || '').trim(),
+      String(b.bidang || 'Bidang Program & Operasional'),
+      String(b.leadName || user.fullName),
+      initialStatus,
+      Number(b.targetProvinces || (user.role === 'koordinator_wilayah' ? 1 : 38)),
+      Number(b.targetParticipants || 100),
+      String(b.periodLabel || '2026–2027'),
+      Boolean(b.isPublic) && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role) ? 1 : 0,
+      Number(b.budgetAmount || 0),
+      String(b.resourceNeeds || ''),
+      String(b.riskNotes || ''),
+      String(b.partnerOrg || ''),
+      user.role === 'koordinator_wilayah' ? (user.provinceCode || null) : (b.provinceCode ? String(b.provinceCode) : null),
+      now
+    );
+
+    writeAuditLog(db, user, 'CREATE_PROGRAM', 'flagship_program', id, 'berhasil', `${name} (${initialStatus})`);
+    res.status(201).json({ ok: true, id, slug, status: initialStatus });
+  });
+
+  app.patch('/api/programs/:id/evaluation', requireAuth, requirePermission('program', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM flagship_programs WHERE id = ? OR slug = ?').get(id, id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Program kerja tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const nextProgress = b.progressPercent !== undefined ? Math.max(0, Math.min(100, Number(b.progressPercent))) : null;
+    const allowedStatuses = ['draft', 'diajukan', 'ditinjau', 'revisi', 'disetujui', 'berjalan', 'aktif', 'selesai'];
+    const nextStatus = b.status && allowedStatuses.includes(String(b.status)) ? String(b.status) : null;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE flagship_programs SET
+         progress_percent = COALESCE(?, progress_percent),
+         realization_notes = COALESCE(?, realization_notes),
+         evaluation_report = COALESCE(?, evaluation_report),
+         evidence_file_ids_json = COALESCE(?, evidence_file_ids_json),
+         status = COALESCE(?, status),
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      nextProgress,
+      b.realizationNotes !== undefined ? String(b.realizationNotes) : null,
+      b.evaluationReport !== undefined ? String(b.evaluationReport) : null,
+      Array.isArray(b.evidenceFileIds) ? JSON.stringify(b.evidenceFileIds) : null,
+      nextStatus,
+      now,
+      String(existing.id)
+    );
+
+    writeAuditLog(db, user, 'UPDATE_PROGRAM_EVALUATION', 'flagship_program', String(existing.id), 'berhasil', `Progress: ${nextProgress ?? existing.progress_percent}% · Status: ${nextStatus || existing.status}`);
+    res.json({ ok: true, id: String(existing.id), status: nextStatus || String(existing.status), progressPercent: nextProgress ?? Number(existing.progress_percent || 0) });
   });
 
   // ==================== PERSURATAN & DISPOSISI DIGITAL ====================
@@ -552,5 +651,85 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
 
     writeAuditLog(db, user, 'UPDATE_DISPOSITION', 'correspondence_disposition', dispId, 'berhasil', String(status));
     res.json({ ok: true });
+  });
+
+  app.get('/api/correspondence/:id/pdf', requireAuth, requirePermission('persuratan', 'download'), async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const letter = db.prepare('SELECT * FROM correspondence WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!letter) {
+      res.status(404).json({ error: 'Surat tidak ditemukan.' });
+      return;
+    }
+    const pdfDoc = await PDFDocument.create();
+    const page = pdfDoc.addPage([595.28, 841.89]);
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const navy = rgb(0.04, 0.12, 0.23);
+
+    page.drawRectangle({ x: 0, y: 785, width: 595.28, height: 57, color: navy });
+    page.drawText('DUTA PELAJAR BERBUDAYA INDONESIA (SATU DPBI)', { x: 40, y: 814, size: 13, font: fontBold, color: rgb(1, 1, 1) });
+    page.drawText(sanitizeWinAnsiText(`Naskah Persuratan Resmi · Nomor: ${String(letter.reference_number)}`), {
+      x: 40, y: 797, size: 9, font: fontReg, color: rgb(0.92, 0.8, 0.45),
+    });
+
+    const lines: Array<[string, string]> = [
+      ['Nomor Surat', String(letter.reference_number)],
+      ['Jenis Surat', String(letter.letter_type)],
+      ['Arah', String(letter.direction).toUpperCase()],
+      ['Tanggal Surat', String(letter.letter_date)],
+      ['Pengirim', String(letter.sender_name)],
+      ['Penerima', String(letter.recipient_name)],
+      ['Perihal', String(letter.subject)],
+      ['Status', String(letter.status).toUpperCase()],
+    ];
+    let y = 748;
+    for (const [k, v] of lines) {
+      page.drawText(sanitizeWinAnsiText(`${k}:`), { x: 42, y, size: 10, font: fontBold, color: navy });
+      page.drawText(sanitizeWinAnsiText(v).slice(0, 82), { x: 155, y, size: 10, font: fontReg, color: rgb(0.15, 0.2, 0.28) });
+      y -= 20;
+    }
+
+    page.drawLine({ start: { x: 42, y: y - 4 }, end: { x: 553, y: y - 4 }, thickness: 0.7, color: rgb(0.8, 0.84, 0.9) });
+    y -= 24;
+    const summaryText = sanitizeWinAnsiText(String(letter.summary || 'Naskah surat tercatat secara sah di dalam arsip persuratan SATU DPBI.'));
+    for (const chunk of summaryText.match(/.{1,82}(\s|$)/g) ?? [summaryText]) {
+      if (y < 90) break;
+      page.drawText(chunk.trim(), { x: 42, y, size: 10, font: fontReg, color: rgb(0.15, 0.18, 0.25) });
+      y -= 15;
+    }
+
+    const pdfBytes = await pdfDoc.save();
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Surat-${String(letter.reference_number).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  });
+
+  app.post('/api/correspondence/:id/archive', requireAuth, requirePermission('persuratan', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const id = String(req.params.id);
+    const letter = db.prepare('SELECT * FROM correspondence WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!letter) {
+      res.status(404).json({ error: 'Surat tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare("UPDATE correspondence SET status = 'diarsipkan', archived_at = ?, archived_by = ? WHERE id = ?").run(now, user.fullName, id);
+    db.prepare(
+      `INSERT OR IGNORE INTO archive_records (id, title, doc_type, category, province_code, batch_id, status, issued_date, reference_code, archived_by, archived_at)
+       VALUES (?, ?, 'Persuratan Resmi', ?, ?, NULL, 'diarsipkan', ?, ?, ?, ?)`
+    ).run(
+      `arc-corr-${id}`,
+      String(letter.subject),
+      String(letter.letter_type),
+      letter.province_code ? String(letter.province_code) : null,
+      String(letter.letter_date),
+      String(letter.reference_number),
+      user.fullName,
+      now
+    );
+    writeAuditLog(db, user, 'ARCHIVE_CORRESPONDENCE', 'correspondence', String(letter.reference_number), 'berhasil', String(letter.subject));
+    res.json({ ok: true, status: 'diarsipkan', archivedAt: now });
   });
 }

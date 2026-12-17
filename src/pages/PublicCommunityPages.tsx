@@ -1,78 +1,289 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Award,
+  BookOpen,
+  Calendar,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
+  Clock,
   Copy,
+  Download,
+  Edit3,
   ExternalLink,
+  FileText,
+  Film,
+  Grid,
   Handshake,
+  LayoutGrid,
+  LogIn,
+  LogOut,
+  MailCheck,
+  MapPin,
+  MessageSquare,
+  Newspaper,
+  Save,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
+  Star,
+  Tag,
+  Upload,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
-import { apiGet, apiPost } from '../lib/api';
+import { ApiError, apiGet, apiPatch, apiPost, apiPostFormData, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import {
+  ARTICLE_KIND_LABELS,
+  isFieldVisibleByBranching,
+  validateDynamicFormAnswers,
+  type ArticleKind,
+  type EditorialContentType,
+  type ExtendedFormField,
+} from '../lib/editorial';
+import { SafeMarkdownView } from '../components/cms/MarkdownRenderer';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { EmptyState, GlassCard, LoadingSkeleton, SearchBar, StatusIndicator } from '../components/ui';
+import { Badge, EmptyState, ErrorView, GlassCard, LoadingSkeleton, Modal, SearchBar, StatusIndicator } from '../components/ui';
 import { Button } from '../components/ui/Button';
 
-// ==================== 1. BERITA & ARTIKEL PUBLIK (/berita, /berita/:slug) ====================
-interface PublicBlogPost {
-  id: string;
-  slug: string;
-  title: string;
-  category: string;
-  excerpt: string;
-  body_markdown?: string;
-  thumbnail_url?: string;
-  author_name: string;
-  published_at: string;
-  province_code?: string | null;
+interface PublicCmsMap {
+  footer_copyright?: { title: string; body: string };
+  [key: string]: { title: string; body: string } | undefined;
 }
 
-export function PublicNewsPage({ slug }: { slug?: string }) {
-  const { navigate, notify } = useAuth();
-  const [posts, setPosts] = useState<PublicBlogPost[]>([]);
-  const [detail, setDetail] = useState<PublicBlogPost | null>(null);
+function usePublicCms(): PublicCmsMap {
+  const [cms, setCms] = useState<PublicCmsMap>({});
+  useEffect(() => {
+    apiGet<{ cms?: PublicCmsMap }>('/api/public/overview', true)
+      .then((res) => {
+        if (res.cms) setCms(res.cms);
+      })
+      .catch(() => {});
+  }, []);
+  return cms;
+}
+
+// ==================== 1. BERITA vs ARTIKEL TERPISAH (/berita*, /artikel*) ====================
+export function PublicNewsPage({
+  contentType = 'berita',
+  slug,
+  categorySlug,
+}: {
+  contentType?: EditorialContentType;
+  slug?: string;
+  categorySlug?: string;
+}) {
+  const { user, navigate, notify } = useAuth();
+  const cms = usePublicCms();
+  const isOpini = contentType === 'opini';
+  const isArticle = contentType === 'artikel';
+  const isArticleOrOpini = isArticle || isOpini;
+  const baseRoute = isOpini ? '/opini' : isArticle ? '/artikel' : '/berita';
+  const apiListUrl = isOpini ? '/api/public/opinions' : isArticle ? '/api/public/articles' : '/api/public/news';
+  const apiDetailPrefix = apiListUrl;
+  const typeLabel = isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita';
+
+  const [items, setItems] = useState<any[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [popular, setPopular] = useState<any[]>([]);
+  const [featured, setFeatured] = useState<any[]>([]);
+  const [detail, setDetail] = useState<any | null>(null);
+  const [related, setRelated] = useState<any[]>([]);
+  const [comments, setComments] = useState<any[]>([]);
+  const [corrections, setCorrections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('');
+  const [sort, setSort] = useState<'terbaru' | 'populer' | 'rating'>('terbaru');
 
-  useEffect(() => {
+  // Comments & Ratings
+  const [cmtName, setCmtName] = useState('');
+  const [cmtEmail, setCmtEmail] = useState('');
+  const [cmtBody, setCmtBody] = useState('');
+  const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentBody, setEditingCommentBody] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
+  const [ratingBusy, setRatingBusy] = useState(false);
+
+  const loadContent = async () => {
     setLoading(true);
     setError(null);
     if (slug) {
-      apiGet<{ post: PublicBlogPost }>(`/api/public/blog/${encodeURIComponent(slug)}`, true)
-        .then((res) => setDetail(res.post))
-        .catch((err) => setError(err instanceof Error ? err.message : 'Artikel berita tidak ditemukan.'))
-        .finally(() => setLoading(false));
+      try {
+        const res = await apiGet<{
+          redirectToSlug?: string | null;
+          canonicalContentType?: EditorialContentType;
+          wrongRoutePrefix?: boolean;
+          post: any;
+          related?: any[];
+          comments?: any[];
+          corrections?: any[];
+        }>(`${apiDetailPrefix}/${encodeURIComponent(slug)}`, true);
+
+        if (res.wrongRoutePrefix && res.canonicalContentType) {
+          const correctPrefix =
+            res.canonicalContentType === 'opini'
+              ? '/opini'
+              : res.canonicalContentType === 'artikel'
+              ? '/artikel'
+              : '/berita';
+          navigate(`${correctPrefix}/${encodeURIComponent(res.redirectToSlug || slug)}`);
+          return;
+        }
+        if (res.redirectToSlug && res.redirectToSlug !== slug) {
+          navigate(`${baseRoute}/${encodeURIComponent(res.redirectToSlug)}`);
+          return;
+        }
+        setDetail(res.post);
+        setRelated(res.related || []);
+        setComments(res.comments || []);
+        setCorrections(res.corrections || []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : `${typeLabel} tidak ditemukan.`);
+      } finally {
+        setLoading(false);
+      }
     } else {
-      apiGet<{ posts: PublicBlogPost[] }>('/api/public/blog', true)
-        .then((res) => setPosts(res.posts || []))
-        .catch(() => setPosts([]))
-        .finally(() => setLoading(false));
+      setDetail(null);
+      setRelated([]);
+      try {
+        const qs = new URLSearchParams();
+        if (categorySlug) qs.set('category', categorySlug);
+        else if (cat) qs.set('category', cat);
+        if (sort) qs.set('sort', sort);
+        if (search.trim()) qs.set('q', search.trim());
+        const res = await apiGet<any>(`${apiListUrl}?${qs.toString()}`, true);
+        setItems(res.items || res.posts || []);
+        setCategories(res.categories || []);
+        setPopular(res.popular || []);
+        setFeatured(res.featured || []);
+      } catch {
+        setItems([]);
+      } finally {
+        setLoading(false);
+      }
     }
-  }, [slug]);
+  };
 
-  const categories = useMemo(
-    () => Array.from(new Set(posts.map((p) => p.category))).sort(),
-    [posts]
-  );
+  useEffect(() => {
+    void loadContent();
+  }, [contentType, slug, categorySlug, sort]);
 
-  const filteredPosts = useMemo(() => {
+  // Dynamic Schema.org NewsArticle vs Article JSON-LD
+  useEffect(() => {
+    const existingScript = document.getElementById('dpbi-news-jsonld');
+    if (!detail) {
+      if (existingScript) existingScript.remove();
+      return;
+    }
+    const prevTitle = document.title;
+    document.title = `${detail.seoTitle || detail.title} | SATU DPBI`;
+    const ldJson = {
+      '@context': 'https://schema.org',
+      '@type': isArticleOrOpini ? 'Article' : 'NewsArticle',
+      headline: detail.title,
+      alternativeHeadline: detail.subtitle || undefined,
+      description: detail.seoDescription || detail.excerpt,
+      image: detail.ogImageUrl || detail.thumbnailUrl ? [detail.ogImageUrl || detail.thumbnailUrl] : undefined,
+      datePublished: detail.publishedAt,
+      dateModified: detail.correctedAt || detail.updatedAt || detail.publishedAt,
+      author: [{ '@type': 'Person', name: detail.authorName }],
+      publisher: { '@type': 'Organization', name: 'Duta Pelajar Berbudaya Indonesia (DPBI)' },
+      articleSection: detail.category,
+      keywords: [...(detail.tags || []), detail.focusKeyword].filter(Boolean).join(', '),
+    };
+    const script = document.createElement('script');
+    script.id = 'dpbi-news-jsonld';
+    script.type = 'application/ld+json';
+    script.textContent = JSON.stringify(ldJson);
+    if (existingScript) existingScript.remove();
+    document.head.appendChild(script);
+    return () => {
+      document.title = prevTitle;
+      const el = document.getElementById('dpbi-news-jsonld');
+      if (el) el.remove();
+    };
+  }, [detail, isArticleOrOpini]);
+
+  const handleSubmitComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setPostingComment(true);
+    try {
+      const res = await apiPost<{ message: string }>(`/api/public/editorial/${encodeURIComponent(detail.id)}/comments`, {
+        authorName: user ? user.fullName : cmtName,
+        authorEmail: user ? user.email : cmtEmail,
+        body: cmtBody,
+        parentCommentId: replyToId,
+      });
+      setCmtBody('');
+      setReplyToId(null);
+      notify(res.message || 'Komentar terkirim.', 'success');
+      await loadContent();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim komentar.', 'error');
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleSaveCommentEdit = async (commentId: string) => {
+    if (!editingCommentBody.trim()) return;
+    setPostingComment(true);
+    try {
+      await apiPatch(`/api/public/editorial/comments/${encodeURIComponent(commentId)}`, {
+        body: editingCommentBody.trim(),
+      });
+      setEditingCommentId(null);
+      setEditingCommentBody('');
+      notify('Komentar berhasil diperbarui.', 'success');
+      await loadContent();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui komentar.', 'error');
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleRate = async (stars: number) => {
+    if (!detail) return;
+    if (!user) {
+      notify('Masuk ke akun SATU DPBI terlebih dahulu untuk memberikan penilaian pembaca.', 'warning');
+      return;
+    }
+    setRatingBusy(true);
+    try {
+      const res = await apiPost<{ ratingSummary: any }>(`/api/public/editorial/${encodeURIComponent(detail.id)}/rating`, {
+        rating: stars,
+      });
+      setDetail((prev: any) => (prev ? { ...prev, ratingSummary: res.ratingSummary } : prev));
+      notify(`Penilaian ${stars} bintang tercatat.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencatat penilaian.', 'error');
+    } finally {
+      setRatingBusy(false);
+    }
+  };
+
+  const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return posts.filter((p) => {
+    return items.filter((p) => {
       if (cat && p.category !== cat) return false;
-      if (q && !p.title.toLowerCase().includes(q) && !p.excerpt.toLowerCase().includes(q)) return false;
+      if (q && !String(p.title || '').toLowerCase().includes(q) && !String(p.excerpt || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [posts, search, cat]);
+  }, [items, search, cat]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
@@ -83,22 +294,18 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => navigate('/berita')}
+                onClick={() => navigate(baseRoute)}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Daftar Berita DPBI
+                <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal {isOpini ? 'Opini Publik' : isArticle ? 'Artikel' : 'Berita DPBI'}
               </button>
               {detail && (
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={async () => {
-                    try {
-                      await navigator.clipboard?.writeText(window.location.href);
-                      notify('Tautan artikel berhasil disalin.', 'success');
-                    } catch {
-                      notify('Salin tautan dari bilah alamat browser.', 'info');
-                    }
+                    await navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                    notify('Tautan publikasi berhasil disalin.', 'success');
                   }}
                 >
                   <Copy className="w-3.5 h-3.5" /> Salin Tautan
@@ -107,42 +314,326 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
             </div>
 
             {loading ? (
-              <LoadingSkeleton rows={4} />
+              <LoadingSkeleton rows={5} />
             ) : error || !detail ? (
               <GlassCard className="p-8 text-center space-y-3">
-                <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">Artikel Tidak Ditemukan</h1>
-                <p className="text-sm text-slate-600 dark:text-slate-300">{error || 'Artikel mungkin belum diterbitkan.'}</p>
-                <Button size="sm" onClick={() => navigate('/berita')}>
-                  Lihat Artikel Lainnya
+                <h1 className="font-display text-xl font-bold">{typeLabel} Tidak Ditemukan</h1>
+                <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
+                <Button size="sm" onClick={() => navigate(baseRoute)}>
+                  Lihat {typeLabel} Lainnya
                 </Button>
               </GlassCard>
             ) : (
-              <article>
-                <GlassCard className="p-6 sm:p-8 space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-4">
-                    <span className="font-semibold uppercase tracking-wider text-[#0284C7]">{detail.category}</span>
-                    <span className="tabular-nums">
-                      Diterbitkan {formatTanggalIndonesia(detail.published_at, true)}
-                    </span>
-                  </div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
-                    {detail.title}
-                  </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Penulis / Redaksi: <strong className="text-slate-800 dark:text-slate-200">{detail.author_name}</strong>
-                  </p>
-                  {detail.thumbnail_url && (
-                    <img
-                      src={detail.thumbnail_url}
-                      alt={detail.title}
-                      className="w-full max-h-80 object-cover rounded-xl border border-slate-200 dark:border-slate-800"
-                    />
-                  )}
-                  <div className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                    {detail.body_markdown || detail.excerpt}
-                  </div>
-                </GlassCard>
-              </article>
+              <div className="space-y-6">
+                <article>
+                  <GlassCard className="p-6 sm:p-8 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-b border-slate-200 dark:border-slate-800 pb-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={isArticleOrOpini ? 'sky' : 'amber'}>
+                          {isOpini ? 'Opini & Sudut Pandang' : isArticle ? 'Artikel Kajian' : 'Berita Faktual'}
+                        </Badge>
+                        <span className="font-semibold uppercase tracking-wider text-[#0284C7]">
+                          {detail.category}
+                          {detail.provinceName ? ` · ${detail.provinceName}` : ''}
+                        </span>
+                        {isArticleOrOpini && (
+                          <Badge tone="neutral">
+                            {ARTICLE_KIND_LABELS[detail.articleKind as ArticleKind] || detail.articleKind} · {detail.readingMinutes} menit baca
+                          </Badge>
+                        )}
+                        {detail.status === 'dikoreksi' && <Badge tone="sky">Diperbarui / Ralat Resmi</Badge>}
+                      </div>
+                      <span className="tabular-nums">Diterbitkan {formatTanggalIndonesia(detail.publishedAt, true)}</span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
+                        {detail.title}
+                      </h1>
+                      {detail.subtitle && (
+                        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">{detail.subtitle}</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/penulis/${encodeURIComponent(detail.authorKey || detail.authorId)}`)}
+                        className="inline-flex items-center gap-1 hover:text-[#0284C7] font-semibold"
+                      >
+                        {isArticleOrOpini ? 'Penulis:' : 'Reporter / Peliput:'}{' '}
+                        <span className="text-slate-900 dark:text-white underline decoration-dotted">{detail.authorName}</span>
+                      </button>
+                      {detail.eventLocation && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#0284C7]" /> {detail.eventLocation}
+                        </span>
+                      )}
+                      {detail.eventDate && (
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Calendar className="w-3.5 h-3.5 text-[#0284C7]" /> {formatTanggalIndonesia(detail.eventDate)}
+                        </span>
+                      )}
+                      <span>{detail.viewsCount} kali dibaca</span>
+                    </div>
+
+                    {detail.correctionNote && (
+                      <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/30 p-3.5 text-xs">
+                        <p className="font-bold text-sky-900 dark:text-sky-200">Catatan Ralat / Pembaruan Redaksi:</p>
+                        <p className="text-slate-700 dark:text-slate-300 mt-0.5">{detail.correctionNote}</p>
+                      </div>
+                    )}
+
+                    {detail.thumbnailUrl && (
+                      <figure className="space-y-1.5">
+                        <img
+                          src={apiUrl(detail.thumbnailUrl)}
+                          alt={detail.photoCaption || detail.title}
+                          className="w-full max-h-[420px] object-cover rounded-xl border border-slate-200 dark:border-slate-800"
+                        />
+                        {(detail.photoCaption || detail.photoSource) && (
+                          <figcaption className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {detail.photoCaption}
+                            {detail.photoCaption && detail.photoSource ? ' · ' : ''}
+                            {detail.photoSource ? `Fotografer/Sumber: ${detail.photoSource}` : ''}
+                          </figcaption>
+                        )}
+                      </figure>
+                    )}
+
+                    <SafeMarkdownView content={detail.bodyMarkdown || detail.excerpt} />
+
+                    {/* Berita Factual Context Box vs Artikel/Opini Bibliography */}
+                    {!isArticleOrOpini && (detail.sourceReferences || (detail.interviewQuotes && detail.interviewQuotes.length > 0)) && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2.5 text-xs">
+                        <p className="font-bold text-slate-900 dark:text-white">Verifikasi Sumber &amp; Kutipan Narasumber</p>
+                        {(detail.interviewQuotes || []).map((iq: any, idx: number) => (
+                          <blockquote key={idx} className="border-l-2 border-[#C9972C] pl-3 italic text-slate-700 dark:text-slate-300">
+                            "{iq.quote}" — <strong className="not-italic">{iq.speaker}</strong>
+                            {iq.role ? ` (${iq.role})` : ''}
+                          </blockquote>
+                        ))}
+                        {detail.sourceReferences && (
+                          <p className="text-slate-600 dark:text-slate-400">
+                            <strong>Sumber Informasi:</strong> {detail.sourceReferences}
+                          </p>
+                        )}
+                        {detail.editorReviewerName && (
+                          <p className="text-[11px] text-slate-500">Diperiksa redaksi: {detail.editorReviewerName}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {isArticleOrOpini && (detail.bibliography || detail.authorBio) && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2 text-xs">
+                        {detail.authorBio && (
+                          <p className="text-slate-700 dark:text-slate-300">
+                            <strong>Tentang Penulis ({detail.authorName}):</strong> {detail.authorBio}
+                          </p>
+                        )}
+                        {detail.bibliography && (
+                          <div>
+                            <p className="font-bold text-slate-900 dark:text-white">Daftar Pustaka &amp; Rujukan:</p>
+                            <p className="whitespace-pre-line text-slate-600 dark:text-slate-400 mt-0.5">{detail.bibliography}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {detail.tags && detail.tags.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px]">
+                        <Tag className="w-3.5 h-3.5 text-[#0284C7]" />
+                        {detail.tags.map((t: string) => (
+                          <span key={t} className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Star Rating & Reader Feedback */}
+                    {detail.ratingsEnabled !== false && (
+                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            Penilaian Pembaca: ★ {detail.ratingSummary?.average || 0} / 5 ({detail.ratingSummary?.count || 0} ulasan)
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {user ? 'Klik bintang untuk memberi penilaian Anda.' : 'Masuk ke SATU DPBI untuk memberikan rating bintang.'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              disabled={ratingBusy}
+                              aria-label={`Beri ${star} bintang`}
+                              onClick={() => handleRate(star)}
+                              className={`p-1.5 rounded-lg transition-colors ${
+                                (detail.ratingSummary?.userRating || 0) >= star
+                                  ? 'text-amber-500'
+                                  : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'
+                              }`}
+                            >
+                              <Star className="w-5 h-5 fill-current" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </GlassCard>
+                </article>
+
+                {/* Moderated Comments Section */}
+                {detail.commentsEnabled !== false && (
+                  <GlassCard className="p-6 space-y-4">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-[#0284C7]" /> Komentar Pembaca ({comments.length})
+                    </h2>
+                    <div className="space-y-2.5">
+                      {comments.length === 0 ? (
+                        <p className="text-xs text-slate-500">Belum ada komentar terbit. Jadilah yang pertama memberi tanggapan santun.</p>
+                      ) : (
+                        comments.map((c) => {
+                          const canEditThis =
+                            Boolean(user) &&
+                            (user?.id === c.authorUserId ||
+                              (c.authorEmail && user?.email?.toLowerCase() === String(c.authorEmail).toLowerCase()));
+                          return (
+                            <div
+                              key={c.id}
+                              className={`rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1.5 ${
+                                c.parentCommentId ? 'ml-5 sm:ml-8 bg-slate-50/60 dark:bg-slate-900/40' : ''
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900 dark:text-white">
+                                  {c.authorName}{' '}
+                                  <span className="text-[10px] font-normal text-slate-500">· {c.authorRole}</span>
+                                </span>
+                                <span className="text-[11px] text-slate-400 tabular-nums">
+                                  {formatTanggalIndonesia(c.createdAt, true)}
+                                  {c.editedAt && ` · Disunting ${formatTanggalIndonesia(c.editedAt, true)}`}
+                                </span>
+                              </div>
+                              {editingCommentId === c.id ? (
+                                <div className="space-y-2 pt-1">
+                                  <textarea
+                                    rows={2}
+                                    value={editingCommentBody}
+                                    onChange={(e) => setEditingCommentBody(e.target.value)}
+                                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                                  />
+                                  <div className="flex gap-2">
+                                    <Button size="sm" loading={postingComment} onClick={() => handleSaveCommentEdit(c.id)}>
+                                      Simpan Perubahan
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setEditingCommentId(null);
+                                        setEditingCommentBody('');
+                                      }}
+                                    >
+                                      Batal
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="text-slate-700 dark:text-slate-200">{c.body}</p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
+                                <button type="button" onClick={() => setReplyToId(c.id)} className="text-[#0284C7] font-semibold hover:underline">
+                                  Balas
+                                </button>
+                                {canEditThis && editingCommentId !== c.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(c.id);
+                                      setEditingCommentBody(c.body || '');
+                                    }}
+                                    className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#0284C7] font-semibold"
+                                  >
+                                    <Edit3 className="w-3 h-3" /> Edit
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await apiPost(`/api/public/editorial/comments/${encodeURIComponent(c.id)}/report`, { reason: 'Perlu tinjauan redaksi' });
+                                    notify('Komentar dilaporkan ke moderator redaksi.', 'info');
+                                  }}
+                                  className="text-slate-400 hover:text-rose-500"
+                                >
+                                  Laporkan
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <form onSubmit={handleSubmitComment} className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+                      {replyToId && (
+                        <div className="flex items-center justify-between bg-sky-50 dark:bg-sky-950/30 px-3 py-1.5 rounded-lg">
+                          <span>Membalas komentar</span>
+                          <button type="button" onClick={() => setReplyToId(null)} className="font-semibold text-rose-600">Batal</button>
+                        </div>
+                      )}
+                      {!user && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input required minLength={3} placeholder="Nama Anda *" value={cmtName} onChange={(e) => setCmtName(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                          <input required type="email" placeholder="Email Aktif (tidak dipublikasikan) *" value={cmtEmail} onChange={(e) => setCmtEmail(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                        </div>
+                      )}
+                      <textarea
+                        required
+                        minLength={3}
+                        rows={3}
+                        placeholder="Tulis tanggapan yang konstruktif (tautan eksternal diblokir otomatis)..."
+                        value={cmtBody}
+                        onChange={(e) => setCmtBody(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      />
+                      <Button type="submit" size="sm" loading={postingComment}>
+                        <Send className="w-3.5 h-3.5" /> Kirim Komentar
+                      </Button>
+                    </form>
+                  </GlassCard>
+                )}
+
+                {related.length > 0 && (
+                  <section className="space-y-3">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      {typeLabel} Terkait
+                    </h2>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {related.map((r) => (
+                        <GlassCard key={r.id} className="p-4 flex flex-col justify-between gap-3 motion-card">
+                          <div className="space-y-2">
+                            {r.thumbnailUrl && (
+                              <img src={apiUrl(r.thumbnailUrl)} alt={r.title} loading="lazy" className="w-full h-32 object-cover rounded-lg border border-slate-200 dark:border-slate-800" />
+                            )}
+                            <p className="text-[10px] font-semibold uppercase text-[#0284C7]">{r.category}</p>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">{r.title}</h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`${baseRoute}/${encodeURIComponent(r.slug)}`)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start"
+                          >
+                            Baca <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </GlassCard>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
             )}
           </>
         ) : (
@@ -150,14 +641,29 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-                  Kabar &amp; Publikasi Nasional
+                  {isOpini ? 'Kolom Opini, Gagasan & Sudut Pandang' : isArticle ? 'Ruang Gagasan & Kajian Mendalam' : 'Liputan Faktual & Informasi Resmi'}
                 </p>
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                  Berita &amp; Warta Literasi Budaya
+                  {isOpini ? 'Portal Opini Publik DPBI' : isArticle ? 'Portal Artikel & Kajian DPBI' : 'Portal Berita & Warta DPBI'}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  Liputan kegiatan resmi, siaran pers, dan cerita gerakan pelajar berbudaya dari 38 provinsi.
+                  {isOpini
+                    ? 'Kolom opini pelajar, refleksi kepemimpinan budaya, dan gagasan kontributif lintas provinsi.'
+                    : isArticle
+                    ? 'Analisis mendalam, edukasi literasi budaya Nusantara, dan esai terkurasi.'
+                    : 'Pelaporan kegiatan faktual terverifikasi 5W+1H dari Sekretariat Nasional dan 38 provinsi.'}
                 </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant={!isArticleOrOpini ? 'primary' : 'outline'} onClick={() => navigate('/berita')}>
+                  <Newspaper className="w-3.5 h-3.5" /> Berita Faktual
+                </Button>
+                <Button size="sm" variant={isArticle ? 'primary' : 'outline'} onClick={() => navigate('/artikel')}>
+                  <BookOpen className="w-3.5 h-3.5" /> Artikel
+                </Button>
+                <Button size="sm" variant={isOpini ? 'primary' : 'outline'} onClick={() => navigate('/opini')}>
+                  <MessageSquare className="w-3.5 h-3.5" /> Opini
+                </Button>
               </div>
             </div>
 
@@ -165,13 +671,16 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
               <SearchBar
                 value={search}
                 onChange={setSearch}
-                placeholder="Cari judul atau topik berita..."
-                className="flex-1 min-w-[220px]"
+                placeholder={`Cari ${typeLabel.toLowerCase()}...`}
+                className="flex-1 min-w-[200px]"
               />
               <select
-                aria-label="Filter kategori berita"
-                value={cat}
-                onChange={(e) => setCat(e.target.value)}
+                aria-label="Filter kategori"
+                value={categorySlug || cat}
+                onChange={(e) => {
+                  setCat(e.target.value);
+                  if (categorySlug) navigate(baseRoute);
+                }}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
               >
                 <option value="">Semua Kategori</option>
@@ -181,23 +690,54 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
                   </option>
                 ))}
               </select>
+              <select
+                aria-label="Urutkan"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as any)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+              >
+                <option value="terbaru">Terbaru</option>
+                <option value="populer">Terpopuler</option>
+                <option value="rating">Rating Tertinggi</option>
+              </select>
             </GlassCard>
+
+            {featured.length > 0 && !categorySlug && !search && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {featured.slice(0, 2).map((fp) => (
+                  <GlassCard key={fp.id} className="p-5 border-amber-200/80 dark:border-amber-900/60 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <Badge tone="amber">Sorotan Unggulan · {fp.category}</Badge>
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{fp.title}</h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{fp.excerpt}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`${baseRoute}/${encodeURIComponent(fp.slug)}`)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start"
+                    >
+                      Baca Selengkapnya <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </GlassCard>
+                ))}
+              </div>
+            )}
 
             {loading ? (
               <LoadingSkeleton rows={4} />
-            ) : filteredPosts.length === 0 ? (
+            ) : filteredItems.length === 0 ? (
               <EmptyState
-                title="Belum Ada Berita Publik"
-                description="Artikel berita yang telah diterbitkan oleh Sekretariat Nasional akan tampil di halaman ini."
+                title={`Belum Ada ${typeLabel} Publik`}
+                description={`${typeLabel} yang diterbitkan akan tampil di halaman ini.`}
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {filteredPosts.map((post) => (
+                {filteredItems.map((post) => (
                   <GlassCard key={post.id} className="p-5 flex flex-col justify-between gap-4 motion-card">
                     <div className="space-y-2.5">
-                      {post.thumbnail_url && (
+                      {post.thumbnailUrl && (
                         <img
-                          src={post.thumbnail_url}
+                          src={apiUrl(post.thumbnailUrl)}
                           alt={post.title}
                           loading="lazy"
                           className="w-full h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-800"
@@ -205,21 +745,22 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
                       )}
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                         <span className="font-semibold text-[#0284C7] uppercase">{post.category}</span>
-                        <span className="tabular-nums">{formatTanggalIndonesia(post.published_at)}</span>
+                        <span className="tabular-nums">{formatTanggalIndonesia(post.publishedAt)}</span>
                       </div>
                       <h2 className="font-display text-base font-bold text-slate-900 dark:text-white leading-snug">
                         {post.title}
                       </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">
-                        {post.excerpt}
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">{post.excerpt}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {post.authorName} {isArticleOrOpini ? `· ${post.readingMinutes} mnt baca` : post.eventLocation ? `· ${post.eventLocation}` : ''}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate(`/berita/${encodeURIComponent(post.slug)}`)}
+                      onClick={() => navigate(`${baseRoute}/${encodeURIComponent(post.slug)}`)}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline self-start"
                     >
-                      <span>Baca Artikel Lengkap</span>
+                      <span>Baca {typeLabel} Lengkap</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </GlassCard>
@@ -229,179 +770,297 @@ export function PublicNewsPage({ slug }: { slug?: string }) {
           </>
         )}
       </main>
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }
 
-// ==================== 2. GALERI TERKURASI BEBAS PII (/galeri) ====================
-interface GalleryItem {
-  id: string;
-  title: string;
-  caption: string;
-  program_slug: string | null;
-  province_code: string | null;
-  provinceName: string;
-  image_url: string;
-  photo_credit: string;
-  usage_rights: string | null;
-  created_at: string;
-}
-
-export function PublicGalleryPage() {
-  const [items, setItems] = useState<GalleryItem[]>([]);
+// ==================== 1B. HALAMAN PROFIL PENULIS PUBLIK (/penulis/:key) ====================
+export function PublicAuthorPage({ authorKey }: { authorKey: string }) {
+  const { navigate } = useAuth();
+  const cms = usePublicCms();
+  const [author, setAuthor] = useState<any | null>(null);
+  const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<GalleryItem | null>(null);
 
   useEffect(() => {
-    apiGet<{ items: GalleryItem[] }>('/api/public/gallery', true)
-      .then((res) => setItems(res.items || []))
+    setLoading(true);
+    apiGet<{ author: any; items: any[] }>(`/api/public/authors/${encodeURIComponent(authorKey)}`, true)
+      .then((res) => {
+        setAuthor(res.author);
+        setItems(res.items || []);
+      })
+      .catch(() => setAuthor(null))
+      .finally(() => setLoading(false));
+  }, [authorKey]);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <PublicNavbar />
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+        <button
+          type="button"
+          onClick={() => navigate('/berita')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal Media DPBI
+        </button>
+
+        {loading ? (
+          <LoadingSkeleton rows={4} />
+        ) : !author ? (
+          <EmptyState title="Profil penulis tidak ditemukan" description="Penulis mungkin belum memiliki karya terpublikasi." />
+        ) : (
+          <>
+            <GlassCard className="p-6 space-y-2">
+              <Badge tone="sky">{author.roleLabel} · {author.provinceName}</Badge>
+              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{author.name}</h1>
+              {author.positionTitle && <p className="text-xs font-semibold text-[#0284C7]">{author.positionTitle}</p>}
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{author.bio}</p>
+              <p className="text-xs text-slate-500 pt-1">
+                {author.publishedCount} publikasi terbit ({author.newsCount} berita · {author.articlesCount} artikel · {author.opinionsCount ?? 0} opini)
+              </p>
+            </GlassCard>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {items.map((p) => {
+                const targetPrefix = p.contentType === 'opini' ? '/opini' : p.contentType === 'artikel' ? '/artikel' : '/berita';
+                return (
+                  <GlassCard key={p.id} className="p-5 space-y-2.5 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <Badge tone={p.contentType === 'berita' ? 'amber' : 'sky'}>{p.contentType}</Badge>
+                        <span className="text-slate-500">{formatTanggalIndonesia(p.publishedAt)}</span>
+                      </div>
+                      <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">{p.title}</h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{p.excerpt}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`${targetPrefix}/${encodeURIComponent(p.slug)}`)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start"
+                    >
+                      Baca Karya <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </GlassCard>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </main>
+      <PublicFooter footerCopyright={cms.footer_copyright} />
+    </div>
+  );
+}
+
+// ==================== 2. GALERI TERKURASI BEBAS PII & WATERMARK DOWNLOAD (/galeri) ====================
+export function PublicGalleryPage() {
+  const cms = usePublicCms();
+  const [items, setItems] = useState<any[]>([]);
+  const [albums, setAlbums] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [provinceFilter, setProvinceFilter] = useState('');
+  const [albumFilter, setAlbumFilter] = useState('');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [layoutMode, setLayoutMode] = useState<'grid' | 'masonry'>('grid');
+  const [search, setSearch] = useState('');
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    apiGet<{ items: any[]; albums?: string[] }>('/api/public/gallery', true)
+      .then((res) => {
+        setItems(res.items || []);
+        setAlbums(res.albums || []);
+      })
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
   }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        !q ||
-        i.title.toLowerCase().includes(q) ||
-        i.caption.toLowerCase().includes(q) ||
-        i.provinceName.toLowerCase().includes(q)
-    );
-  }, [items, search]);
+    return items.filter((item) => {
+      if (provinceFilter && item.province_code !== provinceFilter) return false;
+      if (albumFilter && (item.albumName || item.album_name) !== albumFilter) return false;
+      const isVid = item.mediaType === 'video' || /\.(mp4|webm)(\?|$)/i.test(item.imageUrl || item.image_url);
+      if (mediaTypeFilter === 'video' && !isVid) return false;
+      if (mediaTypeFilter === 'image' && isVid) return false;
+      if (
+        q &&
+        !String(item.title || '').toLowerCase().includes(q) &&
+        !String(item.caption || '').toLowerCase().includes(q) &&
+        !String(item.location || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, provinceFilter, albumFilter, mediaTypeFilter, search]);
+
+  const selected = selectedIdx !== null && filtered[selectedIdx] ? filtered[selectedIdx] : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-              Dokumentasi Terkurasi &amp; Izin Publik
-            </p>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Dokumentasi Resmi Terkurasi</p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Galeri Budaya Nusantara DPBI
+              Galeri Budaya &amp; Dokumentasi Nusantara
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Seluruh foto telah melalui pemeriksaan perlindungan privasi pelajar (bebas PII) dan verifikasi hak cipta dokumentasi.
+              Dokumentasi kegiatan pelajar Indonesia dari 38 provinsi dengan penyaringan privasi dan unduhan ber-watermark resmi DPBI.
             </p>
           </div>
-          <SearchBar
-            value={search}
-            onChange={setSearch}
-            placeholder="Cari dokumentasi atau provinsi..."
-            className="w-full sm:w-72"
-          />
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setLayoutMode('grid')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
+                layoutMode === 'grid' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" /> Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('masonry')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
+                layoutMode === 'masonry' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Masonry
+            </button>
+          </div>
         </div>
 
-        {/* Inline Expanded Photo Spotlight (No modal popup) */}
-        {selected && (
-          <GlassCard className="p-5 sm:p-6 border-sky-300 dark:border-sky-800 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-semibold uppercase text-[#0284C7]">
-                  Pratinjau Dokumentasi · {selected.provinceName}
-                </p>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">{selected.title}</h2>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => setSelected(null)}>
-                Tutup Pratinjau
-              </Button>
-            </div>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-              <div className="lg:col-span-7">
-                <img
-                  src={selected.image_url}
-                  alt={selected.title}
-                  className="w-full max-h-[420px] object-cover rounded-xl border border-slate-200 dark:border-slate-800"
-                />
-              </div>
-              <div className="lg:col-span-5 space-y-3 text-xs">
-                <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{selected.caption}</p>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-1.5">
-                  <p>Kredit Foto: <strong className="text-slate-900 dark:text-white">{selected.photo_credit}</strong></p>
-                  <p>Hak Penggunaan: <strong>{selected.usage_rights || 'Publikasi Resmi DPBI'}</strong></p>
-                  <p>Tanggal Unggah: <span className="tabular-nums">{formatTanggalIndonesia(selected.created_at)}</span></p>
-                </div>
-              </div>
-            </div>
-          </GlassCard>
-        )}
+        <GlassCard className="p-4 flex flex-wrap items-center gap-3">
+          <SearchBar value={search} onChange={setSearch} placeholder="Cari dokumentasi, kegiatan, lokasi..." className="flex-1 min-w-[180px]" />
+          {albums.length > 0 && (
+            <select value={albumFilter} onChange={(e) => setAlbumFilter(e.target.value)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs">
+              <option value="">Semua Album</option>
+              {albums.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          )}
+          <select value={provinceFilter} onChange={(e) => setProvinceFilter(e.target.value)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs">
+            <option value="">Semua Wilayah</option>
+            {INDONESIA_PROVINCES.map((p) => (
+              <option key={p.code} value={p.code}>{p.name}</option>
+            ))}
+          </select>
+          <select value={mediaTypeFilter} onChange={(e) => setMediaTypeFilter(e.target.value as any)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs">
+            <option value="all">Foto &amp; Video</option>
+            <option value="image">Foto Saja</option>
+            <option value="video">Video Saja</option>
+          </select>
+        </GlassCard>
 
         {loading ? (
           <LoadingSkeleton rows={4} />
         ) : filtered.length === 0 ? (
-          <EmptyState
-            title="Belum Ada Foto Terkurasi"
-            description="Dokumentasi kegiatan yang lulus moderasi perlindungan anak akan tampil di galeri ini."
-          />
+          <EmptyState title="Galeri Belum Tersedia" description="Foto/video dokumentasi yang telah disetujui akan tampil di sini." />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filtered.map((item) => (
-              <GlassCard key={item.id} className="overflow-hidden flex flex-col justify-between motion-card">
-                <button
-                  type="button"
-                  onClick={() => setSelected(item)}
-                  className="text-left group focus-visible:outline-2 focus-visible:outline-[#0284C7]"
-                >
-                  <div className="aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <img
-                      src={item.image_url}
-                      alt={item.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                    />
-                  </div>
-                  <div className="p-4 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span className="font-semibold text-[#0284C7]">{item.provinceName}</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Camera className="w-3 h-3" /> {item.photo_credit}
-                      </span>
+          <div className={layoutMode === 'masonry' ? 'columns-1 sm:columns-2 lg:columns-3 gap-5 space-y-5' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'}>
+            {filtered.map((item, idx) => {
+              const isVideo = item.mediaType === 'video' || /\.(mp4|webm)(\?|$)/i.test(item.imageUrl || item.image_url);
+              const imgSrc = apiUrl(item.imageUrl || item.image_url);
+              return (
+                <GlassCard key={item.id} className={`overflow-hidden flex flex-col justify-between motion-card ${layoutMode === 'masonry' ? 'break-inside-avoid mb-5' : ''}`}>
+                  <button type="button" onClick={() => setSelectedIdx(idx)} className="text-left group w-full">
+                    <div className={`${layoutMode === 'masonry' ? '' : 'aspect-[16/10]'} bg-slate-900/5 dark:bg-slate-800 overflow-hidden relative`}>
+                      {isVideo ? (
+                        <div className="relative w-full h-48 bg-slate-950 flex items-center justify-center">
+                          <video src={imgSrc} muted playsInline preload="metadata" className="w-full h-full object-cover opacity-90" />
+                          <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/80 text-white text-[10px] font-semibold">
+                            <Film className="w-3 h-3" /> Video
+                          </span>
+                        </div>
+                      ) : (
+                        <img src={imgSrc} alt={item.alt_text || item.title} loading="lazy" className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform" />
+                      )}
                     </div>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7] transition-colors">
-                      {item.title}
-                    </h2>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{item.caption}</p>
-                  </div>
-                </button>
-              </GlassCard>
-            ))}
+                    <div className="p-4 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="font-semibold text-[#0284C7]">{item.provinceName}</span>
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Camera className="w-3 h-3 shrink-0" /> {item.photographerName || item.photo_credit}
+                        </span>
+                      </div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7]">{item.title}</h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{item.caption}</p>
+                    </div>
+                  </button>
+                </GlassCard>
+              );
+            })}
           </div>
         )}
       </main>
-      <PublicFooter />
+
+      <Modal
+        open={Boolean(selected)}
+        onClose={() => setSelectedIdx(null)}
+        title={selected?.title || 'Pratinjau Media'}
+        subtitle={selected ? `${selected.albumName || selected.album_name || 'Galeri Nusantara'} · ${selected.provinceName}` : undefined}
+        maxWidth="max-w-4xl"
+      >
+        {selected && (
+          <div className="space-y-4">
+            <div className="relative rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center max-h-[58vh]">
+              {selected.mediaType === 'video' || /\.(mp4|webm)(\?|$)/i.test(selected.imageUrl || selected.image_url) ? (
+                <video src={apiUrl(selected.imageUrl || selected.image_url)} controls autoPlay={false} className="w-full max-h-[56vh]" />
+              ) : (
+                <img src={apiUrl(selected.imageUrl || selected.image_url)} alt={selected.alt_text || selected.title} className="w-full max-h-[56vh] object-contain" />
+              )}
+            </div>
+            <div className="space-y-3 text-xs">
+              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{selected.caption}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3">
+                <div className="space-y-0.5">
+                  <p><strong>Kredit:</strong> {selected.photographerName || selected.photo_credit}</p>
+                  <p className="text-slate-500">{selected.usage_rights || 'Hak Publikasi Resmi DPBI'} · {selected.downloadCount || 0} unduhan</p>
+                </div>
+                {selected.allowDownload ? (
+                  <a
+                    href={apiUrl(selected.downloadUrl || `/api/public/gallery/${selected.id}/download`)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Unduh Ber-Watermark
+                  </a>
+                ) : (
+                  <Badge tone="neutral">Unduhan Dinonaktifkan Pengelola</Badge>
+                )}
+              </div>
+              {filtered.length > 1 && selectedIdx !== null && (
+                <div className="flex items-center justify-between pt-1">
+                  <Button size="sm" variant="outline" onClick={() => setSelectedIdx((selectedIdx - 1 + filtered.length) % filtered.length)}>
+                    <ChevronLeft className="w-4 h-4" /> Sebelumnya
+                  </Button>
+                  <span className="font-mono text-slate-500 tabular-nums">{selectedIdx + 1} / {filtered.length}</span>
+                  <Button size="sm" variant="outline" onClick={() => setSelectedIdx((selectedIdx + 1) % filtered.length)}>
+                    Berikutnya <ChevronRight className="w-4 h-4" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }
 
-// ==================== 3. FORMULIR PUBLIK DINAMIS (/formulir, /formulir/:slug) ====================
-interface DynamicField {
-  key: string;
-  label: string;
-  type?: 'text' | 'textarea' | 'select' | 'number' | 'date';
-  required?: boolean;
-  options?: string[];
-  placeholder?: string;
-}
-
-interface DynamicFormItem {
-  id: string;
-  slug: string;
-  title: string;
-  category: string;
-  description: string;
-  fields: DynamicField[];
-  quota: number | null;
-  provinceCode: string | null;
-}
-
+// ==================== 3. FORMULIR PUBLIK DINAMIS (18 FIELD + BRANCHING + TOKEN/INVITE) ====================
 export function PublicFormsPage({ slug }: { slug?: string }) {
   const { navigate, notify } = useAuth();
-  const [forms, setForms] = useState<DynamicFormItem[]>([]);
-  const [activeForm, setActiveForm] = useState<DynamicFormItem | null>(null);
+  const cms = usePublicCms();
+  const [forms, setForms] = useState<any[]>([]);
+  const [activeForm, setActiveForm] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -409,38 +1068,164 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
   const [applicantEmail, setApplicantEmail] = useState('');
   const [applicantPhone, setApplicantPhone] = useState('');
   const [provinceCode, setProvinceCode] = useState('31');
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [privacyConsent, setPrivacyConsent] = useState(false);
+  const [uploadingFieldKey, setUploadingFieldKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [receiptCode, setReceiptCode] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ code: string; message: string } | null>(null);
+  const [errorCode, setErrorCode] = useState<number | null>(null);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [startedAt] = useState(() => Date.now());
+
+  const urlParams = useMemo(() => new URLSearchParams(typeof window !== 'undefined' ? window.location.search : ''), [slug]);
+  const accessTokenParam = urlParams.get('token') || urlParams.get('accessToken') || '';
+  const inviteParam = urlParams.get('invite') || urlParams.get('inviteToken') || '';
+  const draftKey = useMemo(() => {
+    if (!slug || typeof window === 'undefined') return '';
+    const storageKey = `dpbi-form-draft-key-${slug}`;
+    let existing = window.localStorage.getItem(storageKey);
+    if (!existing) {
+      existing = `fd-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+      window.localStorage.setItem(storageKey, existing);
+    }
+    return existing;
+  }, [slug]);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
-    setReceiptCode(null);
+    setErrorCode(null);
+    setReceipt(null);
+    setDraftSavedAt(null);
     if (slug) {
-      apiGet<{ form: DynamicFormItem }>(`/api/public/forms/${encodeURIComponent(slug)}`, true)
-        .then((res) => setActiveForm(res.form))
-        .catch((err) => setError(err instanceof Error ? err.message : 'Formulir tidak tersedia.'))
+      const qs = new URLSearchParams({ slug });
+      if (accessTokenParam) qs.set('token', accessTokenParam);
+      if (inviteParam) qs.set('invite', inviteParam);
+      apiGet<{ form: any; redirectSlug?: string | null }>(`/api/public/forms/by-slug?${qs.toString()}`, true)
+        .then(async (res) => {
+          if (res.redirectSlug && res.redirectSlug !== slug) {
+            navigate(`/formulir/${res.redirectSlug}${window.location.search}`);
+          }
+          setActiveForm(res.form);
+          if (res.form?.invitedEmail) setApplicantEmail(res.form.invitedEmail);
+          if (res.form?.invitedName) setApplicantName(res.form.invitedName);
+          if (res.form?.allowDraft !== false && draftKey) {
+            try {
+              const dr = await apiGet<{ draft: { applicantName?: string; applicantEmail?: string; answers?: Record<string, any>; updatedAt?: string } | null }>(
+                `/api/public/forms/by-slug/draft?slug=${encodeURIComponent(res.form?.slug || slug)}&draftKey=${encodeURIComponent(draftKey)}`,
+                true
+              );
+              if (dr?.draft) {
+                if (dr.draft.applicantName && !res.form?.invitedName) setApplicantName(dr.draft.applicantName);
+                if (dr.draft.applicantEmail && !res.form?.invitedEmail) setApplicantEmail(dr.draft.applicantEmail);
+                if (dr.draft.answers) setAnswers(dr.draft.answers);
+                if (dr.draft.updatedAt) setDraftSavedAt(dr.draft.updatedAt);
+              }
+            } catch {
+              // ignore missing draft
+            }
+          }
+        })
+        .catch((err) => {
+          if (err instanceof ApiError && (err.status === 410 || err.payload?.formClosed)) {
+            setErrorCode(410);
+          } else if (err instanceof ApiError) {
+            setErrorCode(err.status);
+          }
+          setError(err instanceof Error ? err.message : 'Formulir tidak tersedia.');
+        })
         .finally(() => setLoading(false));
     } else {
-      apiGet<{ forms: DynamicFormItem[] }>('/api/public/forms', true)
+      setActiveForm(null);
+      apiGet<{ forms: any[] }>('/api/public/forms', true)
         .then((res) => setForms(res.forms || []))
         .catch(() => setForms([]))
         .finally(() => setLoading(false));
     }
-  }, [slug]);
+  }, [slug, navigate, accessTokenParam, inviteParam, draftKey]);
+
+  const handleSaveDraft = async () => {
+    if (!activeForm || !draftKey) return;
+    setDraftSaving(true);
+    try {
+      const res = await apiPost<{ ok: boolean; updatedAt: string }>('/api/public/forms/by-slug/draft', {
+        slug: activeForm.slug,
+        draftKey,
+        applicantName,
+        applicantEmail,
+        answers,
+      });
+      setDraftSavedAt(res.updatedAt);
+      notify('Draf pengisian formulir tersimpan aman.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan draf.', 'error');
+    } finally {
+      setDraftSaving(false);
+    }
+  };
+
+  const handleUploadFormFieldFile = async (fieldKey: string, file: File) => {
+    if (!activeForm) return;
+    setUploadingFieldKey(fieldKey);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const qs = new URLSearchParams({ slug: activeForm.slug });
+      if (accessTokenParam) qs.set('token', accessTokenParam);
+      if (inviteParam) qs.set('invite', inviteParam);
+      const res = await apiPostFormData<{ ok: boolean; fileId: string; originalName: string; mimeType: string }>(
+        `/api/public/forms/by-slug/upload?${qs.toString()}`,
+        fd
+      );
+      setAnswers((prev) => ({
+        ...prev,
+        [fieldKey]: { fileId: res.fileId, fileName: res.originalName, mimeType: res.mimeType },
+      }));
+      notify(`Berkas "${res.originalName}" terunggah.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah berkas.', 'error');
+    } finally {
+      setUploadingFieldKey(null);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeForm) return;
+    if (!privacyConsent) {
+      notify('Setujui kebijakan privasi terlebih dahulu.', 'warning');
+      return;
+    }
+    const validation = validateDynamicFormAnswers(activeForm.fields || [], answers);
+    if (!validation.valid) {
+      notify(validation.error || 'Periksa kembali isian formulir.', 'warning');
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await apiPost<{ ok: boolean; submissionCode: string }>(
-        `/api/public/forms/${encodeURIComponent(activeForm.slug)}/submit`,
-        { applicantName, applicantEmail, applicantPhone, provinceCode, answers }
+      const qs = new URLSearchParams({ slug: activeForm.slug });
+      if (accessTokenParam) qs.set('token', accessTokenParam);
+      if (inviteParam) qs.set('invite', inviteParam);
+      const res = await apiPost<{ ok: boolean; submissionCode: string; confirmationMessage?: string }>(
+        `/api/public/forms/by-slug/submit?${qs.toString()}`,
+        {
+          applicantName,
+          applicantEmail,
+          applicantPhone,
+          provinceCode,
+          answers,
+          privacyConsent,
+          accessToken: accessTokenParam || undefined,
+          inviteToken: inviteParam || undefined,
+          completionSeconds: Math.round((Date.now() - startedAt) / 1000),
+        }
       );
-      setReceiptCode(res.submissionCode);
-      notify(`Formulir tercatat dengan nomor referensi ${res.submissionCode}.`, 'success');
+      setReceipt({
+        code: res.submissionCode,
+        message: res.confirmationMessage || activeForm.confirmationMessage || 'Kiriman formulir Anda tercatat resmi.',
+      });
+      notify(`Formulir tercatat (${res.submissionCode}).`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mengirim formulir.', 'error');
     } finally {
@@ -464,205 +1249,306 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
 
             {loading ? (
               <LoadingSkeleton rows={5} />
+            ) : errorCode === 410 ? (
+              <ErrorView
+                code={410}
+                message={error || 'Formulir atau tautan ini telah berakhir, mencapai kuota maksimal, atau ditutup permanen.'}
+                onBack={() => navigate('/formulir')}
+              />
             ) : error || !activeForm ? (
               <GlassCard className="p-8 text-center space-y-3">
-                <h1 className="font-display text-xl font-bold">Formulir Tidak Ditemukan</h1>
+                <h1 className="font-display text-xl font-bold">Formulir Tidak Dapat Dibuka</h1>
                 <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
-                <Button size="sm" onClick={() => navigate('/formulir')}>
-                  Lihat Formulir Aktif
-                </Button>
+                <div className="flex justify-center gap-2">
+                  <Button size="sm" onClick={() => navigate('/formulir')}>Lihat Formulir Publik</Button>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/login')}>Masuk Akun SATU DPBI</Button>
+                </div>
               </GlassCard>
-            ) : receiptCode ? (
+            ) : receipt ? (
               <GlassCard className="p-6 sm:p-8 space-y-4 border-emerald-300 dark:border-emerald-800">
                 <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-6 h-6 shrink-0" />
                   <h1 className="font-display text-xl font-bold">Pendaftaran / Pengisian Berhasil Dicatat</h1>
                 </div>
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  Terima kasih, <strong>{applicantName}</strong>. Pengisian untuk <strong>{activeForm.title}</strong> telah masuk ke antrean resmi Sekretariat DPBI.
-                </p>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-slate-600 dark:text-slate-300">{receipt.message}</p>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-4 flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[11px] text-slate-500">Kode Referensi Bukti Pengisian</p>
-                    <p className="font-mono text-lg font-bold text-[#0284C7]">{receiptCode}</p>
+                    <p className="text-[11px] text-slate-500">Kode Referensi Bukti</p>
+                    <p className="font-mono text-lg font-bold text-[#0284C7]">{receipt.code}</p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={async () => {
-                      await navigator.clipboard?.writeText(receiptCode).catch(() => {});
-                      notify('Kode referensi disalin.', 'success');
-                    }}
-                  >
-                    <Copy className="w-3.5 h-3.5" /> Salin Kode
+                  <Button size="sm" variant="outline" onClick={() => navigator.clipboard?.writeText(receipt.code)}>
+                    <Copy className="w-3.5 h-3.5" /> Salin
                   </Button>
                 </div>
               </GlassCard>
             ) : (
               <GlassCard className="p-6 sm:p-8 space-y-5">
-                <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
+                <div className="border-b border-slate-200 dark:border-slate-800 pb-4 space-y-1.5">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#0284C7]">
-                    Formulir Resmi · {activeForm.category}
+                    Formulir Resmi · {activeForm.category} {activeForm.provinceName ? `· ${activeForm.provinceName}` : ''}
                   </p>
-                  <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                    {activeForm.title}
-                  </h1>
-                  {activeForm.description && (
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
-                      {activeForm.description}
-                    </p>
-                  )}
+                  <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{activeForm.title}</h1>
+                  {activeForm.description && <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{activeForm.description}</p>}
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {activeForm.isOpen === false ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
                     <div>
-                      <label htmlFor="frm-name" className="block text-xs font-semibold mb-1">Nama Lengkap *</label>
-                      <input
-                        id="frm-name"
-                        type="text"
-                        required
-                        minLength={3}
-                        value={applicantName}
-                        onChange={(e) => setApplicantName(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="frm-email" className="block text-xs font-semibold mb-1">Email Aktif *</label>
-                      <input
-                        id="frm-email"
-                        type="email"
-                        required
-                        value={applicantEmail}
-                        onChange={(e) => setApplicantEmail(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="frm-phone" className="block text-xs font-semibold mb-1">Nomor WhatsApp / Telepon</label>
-                      <input
-                        id="frm-phone"
-                        type="tel"
-                        value={applicantPhone}
-                        onChange={(e) => setApplicantPhone(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="frm-prov" className="block text-xs font-semibold mb-1">Asal Provinsi *</label>
-                      <select
-                        id="frm-prov"
-                        value={provinceCode}
-                        onChange={(e) => setProvinceCode(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                      >
-                        {INDONESIA_PROVINCES.map((p) => (
-                          <option key={p.code} value={p.code}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                      <p className="font-bold">Formulir Tidak Sedang Menerima Kiriman</p>
+                      <p>{activeForm.reason || activeForm.closedMessage}</p>
                     </div>
                   </div>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="frm-name" className="block text-xs font-semibold mb-1">Nama Lengkap *</label>
+                        <input id="frm-name" required minLength={3} value={applicantName} onChange={(e) => setApplicantName(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
+                      </div>
+                      <div>
+                        <label htmlFor="frm-email" className="block text-xs font-semibold mb-1">Email Aktif *</label>
+                        <input id="frm-email" type="email" required value={applicantEmail} onChange={(e) => setApplicantEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
+                      </div>
+                      <div>
+                        <label htmlFor="frm-phone" className="block text-xs font-semibold mb-1">WhatsApp / Telepon</label>
+                        <input id="frm-phone" type="tel" value={applicantPhone} onChange={(e) => setApplicantPhone(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
+                      </div>
+                      <div>
+                        <label htmlFor="frm-prov" className="block text-xs font-semibold mb-1">Asal Provinsi *</label>
+                        <select id="frm-prov" value={provinceCode} onChange={(e) => setProvinceCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm">
+                          {INDONESIA_PROVINCES.map((p) => (
+                            <option key={p.code} value={p.code}>{p.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
 
-                  {activeForm.fields.length > 0 && (
-                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-4">
-                      {activeForm.fields.map((f) => (
-                        <div key={f.key}>
-                          <label htmlFor={`fld-${f.key}`} className="block text-xs font-semibold mb-1">
-                            {f.label} {f.required ? '*' : ''}
-                          </label>
-                          {f.type === 'textarea' ? (
-                            <textarea
-                              id={`fld-${f.key}`}
-                              required={f.required}
-                              rows={3}
-                              placeholder={f.placeholder}
-                              value={answers[f.key] || ''}
-                              onChange={(e) => setAnswers((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                            />
-                          ) : f.type === 'select' && Array.isArray(f.options) ? (
-                            <select
-                              id={`fld-${f.key}`}
-                              required={f.required}
-                              value={answers[f.key] || ''}
-                              onChange={(e) => setAnswers((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                            >
-                              <option value="">Pilih jawaban...</option>
-                              {f.options.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              id={`fld-${f.key}`}
-                              type={f.type || 'text'}
-                              required={f.required}
-                              placeholder={f.placeholder}
-                              value={answers[f.key] || ''}
-                              onChange={(e) => setAnswers((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                            />
+                    {(activeForm.fields || []).length > 0 && (
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                        {(activeForm.fields as ExtendedFormField[]).map((f) => {
+                          if (!isFieldVisibleByBranching(f, answers)) return null;
+                          if (f.type === 'section') {
+                            return (
+                              <div key={f.key} className="pt-3 border-t border-slate-200/80 dark:border-slate-800">
+                                <h2 className="text-sm font-bold text-[#0284C7]">{f.label}</h2>
+                                {f.description && <p className="text-xs text-slate-500 mt-0.5">{f.description}</p>}
+                              </div>
+                            );
+                          }
+                          if (f.type === 'description') {
+                            return (
+                              <div key={f.key} className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300">
+                                <p className="font-bold text-slate-900 dark:text-white">{f.label}</p>
+                                {f.description && <p className="mt-0.5">{f.description}</p>}
+                              </div>
+                            );
+                          }
+                          const curVal = answers[f.key];
+                          if (f.type === 'textarea') {
+                            return (
+                              <div key={f.key}>
+                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                                <textarea required={f.required} rows={3} placeholder={f.placeholder} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
+                              </div>
+                            );
+                          }
+                          if (f.type === 'select' && Array.isArray(f.options)) {
+                            return (
+                              <div key={f.key}>
+                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                                <select required={f.required} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm">
+                                  <option value="">Pilih jawaban...</option>
+                                  {f.options.map((opt) => (<option key={opt} value={opt}>{opt}</option>))}
+                                </select>
+                              </div>
+                            );
+                          }
+                          if (f.type === 'radio' && Array.isArray(f.options)) {
+                            return (
+                              <fieldset key={f.key} className="space-y-1.5">
+                                <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
+                                {f.options.map((opt) => (
+                                  <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+                                    <input type="radio" name={`fld-${f.key}`} required={f.required} checked={curVal === opt} onChange={() => setAnswers((p) => ({ ...p, [f.key]: opt }))} />
+                                    <span>{opt}</span>
+                                  </label>
+                                ))}
+                              </fieldset>
+                            );
+                          }
+                          if (f.type === 'checkbox') {
+                            if (Array.isArray(f.options) && f.options.length > 0) {
+                              const arr = Array.isArray(curVal) ? curVal : [];
+                              return (
+                                <fieldset key={f.key} className="space-y-1.5">
+                                  <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    {f.options.map((opt) => (
+                                      <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={arr.includes(opt)}
+                                          onChange={(e) => {
+                                            const next = e.target.checked ? [...arr, opt] : arr.filter((x: string) => x !== opt);
+                                            setAnswers((p) => ({ ...p, [f.key]: next }));
+                                          }}
+                                        />
+                                        <span>{opt}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </fieldset>
+                              );
+                            }
+                            return (
+                              <label key={f.key} className="flex items-start gap-2 text-xs sm:text-sm cursor-pointer">
+                                <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.checked }))} className="mt-0.5" />
+                                <span>{f.label} {f.required ? '*' : ''}</span>
+                              </label>
+                            );
+                          }
+                          if (f.type === 'consent') {
+                            return (
+                              <label key={f.key} className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs cursor-pointer">
+                                <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.checked }))} className="mt-0.5" />
+                                <span>{f.label} {f.required ? '*' : ''}</span>
+                              </label>
+                            );
+                          }
+                          if (f.type === 'linear_scale') {
+                            const min = f.scaleMin ?? 1;
+                            const max = f.scaleMax ?? 5;
+                            const vals = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+                            return (
+                              <div key={f.key} className="space-y-1.5">
+                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {vals.map((v) => (
+                                    <button
+                                      key={v}
+                                      type="button"
+                                      onClick={() => setAnswers((p) => ({ ...p, [f.key]: String(v) }))}
+                                      className={`w-9 h-9 rounded-xl border text-xs font-bold ${
+                                        String(curVal) === String(v) ? 'bg-[#0284C7] text-white border-[#0284C7]' : 'border-slate-300 dark:border-slate-700'
+                                      }`}
+                                    >
+                                      {v}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+                          if (f.type === 'rating') {
+                            return (
+                              <div key={f.key} className="space-y-1.5">
+                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                <div className="flex gap-1">
+                                  {[1, 2, 3, 4, 5].map((st) => (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      onClick={() => setAnswers((p) => ({ ...p, [f.key]: String(st) }))}
+                                      className={`p-1 ${Number(curVal || 0) >= st ? 'text-amber-500' : 'text-slate-300'}`}
+                                    >
+                                      <Star className="w-5 h-5 fill-current" />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+                          if (f.type === 'file') {
+                            const uploadedObj = curVal && typeof curVal === 'object' ? curVal : null;
+                            return (
+                              <div key={f.key} className="space-y-1.5">
+                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span>{uploadedObj ? `Terunggah: ${uploadedObj.fileName}` : 'PDF, DOCX, PNG, JPG, WebP'}</span>
+                                  <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                                    <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                                    <span>{uploadingFieldKey === f.key ? 'Mengunggah...' : 'Pilih Berkas'}</span>
+                                    <input
+                                      type="file"
+                                      accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
+                                      className="sr-only"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) handleUploadFormFieldFile(f.key, file);
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            );
+                          }
+                          if (f.type === 'signature') {
+                            return (
+                              <div key={f.key}>
+                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''} (Ketik Nama Lengkap sebagai Pernyataan Sah)</label>
+                                <input required={f.required} placeholder={f.placeholder || 'Nama Lengkap Penandatangan'} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-serif italic" />
+                              </div>
+                            );
+                          }
+                          const inputType = f.type === 'tel' ? 'tel' : f.type === 'url' ? 'url' : f.type === 'time' ? 'time' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : 'text';
+                          return (
+                            <div key={f.key}>
+                              <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                              <input type={inputType} required={f.required} placeholder={f.placeholder} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                      <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input type="checkbox" required checked={privacyConsent} onChange={(e) => setPrivacyConsent(e.target.checked)} className="mt-0.5" />
+                        <span>Saya menyatakan data yang diisi benar dan menyetujui pemrosesan oleh Sekretariat DPBI.</span>
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button type="submit" loading={submitting}>Kirim Formulir Sekarang</Button>
+                          {activeForm.allowDraft !== false && (
+                            <Button type="button" variant="outline" loading={draftSaving} onClick={handleSaveDraft}>
+                              <Save className="w-3.5 h-3.5" /> Simpan Draf
+                            </Button>
                           )}
                         </div>
-                      ))}
+                        {draftSavedAt && (
+                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            Draf tersimpan {formatTanggalIndonesia(draftSavedAt, true)}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  )}
-
-                  <div className="pt-2">
-                    <Button type="submit" loading={submitting}>
-                      Kirim Formulir Sekarang
-                    </Button>
-                  </div>
-                </form>
+                  </form>
+                )}
               </GlassCard>
             )}
           </>
         ) : (
           <>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-                Pendaftaran &amp; Partisipasi Publik
-              </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                Formulir Kegiatan &amp; Seleksi DPBI
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                Daftar formulir aktif yang dibuka oleh Sekretariat Nasional dan Koordinator Wilayah DPBI.
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Pendaftaran &amp; Partisipasi Publik</p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">Formulir Kegiatan &amp; Seleksi DPBI</h1>
             </div>
-
             {loading ? (
               <LoadingSkeleton rows={4} />
             ) : forms.length === 0 ? (
-              <EmptyState
-                title="Belum Ada Formulir Publik Aktif"
-                description="Formulir pendaftaran kegiatan atau seleksi pelajar berbudaya yang dibuka akan muncul di sini."
-              />
+              <EmptyState title="Belum Ada Formulir Publik Aktif" description="Formulir publik aktif akan tampil di sini." />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {forms.map((f) => (
                   <GlassCard key={f.id} className="p-5 flex flex-col justify-between gap-4 motion-card">
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs text-[#0284C7] font-semibold">
-                        <span className="inline-flex items-center gap-1.5">
-                          <ClipboardList className="w-4 h-4" /> {f.category}
-                        </span>
-                        {f.quota && <span className="font-mono text-[11px] text-slate-500">Kuota: {f.quota}</span>}
-                      </div>
+                      <span className="text-xs font-semibold text-[#0284C7]">{f.category} {f.provinceName ? `· ${f.provinceName}` : ''}</span>
                       <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{f.title}</h2>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {f.description}
-                      </p>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{f.description}</p>
                     </div>
-                    <Button size="sm" onClick={() => navigate(`/formulir/${encodeURIComponent(f.slug)}`)}>
-                      Isi Formulir <ArrowRight className="w-3.5 h-3.5" />
-                    </Button>
+                    <Button size="sm" onClick={() => navigate(`/formulir/${f.slug}`)}>Isi Formulir <ArrowRight className="w-3.5 h-3.5" /></Button>
                   </GlassCard>
                 ))}
               </div>
@@ -670,455 +1556,1100 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
           </>
         )}
       </main>
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }
 
-// ==================== 4. PORTAL KEMITRAAN & SPONSOR (/mitra) ====================
-export function PublicPartnerPage() {
-  const { notify } = useAuth();
-  const [tab, setTab] = useState<'ajukan' | 'lacak'>('ajukan');
+// ==================== 4. PORTAL MITRA TERPISAH (4-STEP WIZARD + GOVERNANCE + DASHBOARD) ====================
+export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
+  const { navigate, notify } = useAuth();
+  const cms = usePublicCms();
 
-  const [organizationName, setOrganizationName] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [contactEmail, setContactEmail] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
-  const [partnershipType, setPartnershipType] = useState('Pendidikan & Kebudayaan');
-  const [provinceCode, setProvinceCode] = useState('31');
-  const [title, setTitle] = useState('');
-  const [summary, setSummary] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [receipt, setReceipt] = useState<{ trackingCode: string; accessToken: string } | null>(null);
+  const [partner, setPartner] = useState<any | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [dashboard, setDashboard] = useState<any | null>(null);
+  const [partnerDocs, setPartnerDocs] = useState<any[]>([]);
 
-  const [trackCode, setTrackCode] = useState('');
-  const [trackToken, setTrackToken] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [trackError, setTrackError] = useState<string | null>(null);
-  const [tracked, setTracked] = useState<{
-    trackingCode: string;
-    organizationName: string;
-    title: string;
-    sector: string;
-    status: string;
-    progressNote: string;
-    publicMilestoneNote: string;
-    picName: string;
-    updatedAt: string;
+  // Login & 403 status state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginStatusInfo, setLoginStatusInfo] = useState<{
+    message: string;
+    registrationCode?: string;
+    revisionNote?: string;
+    suspensionReason?: string;
   } | null>(null);
 
-  const handlePartnerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
+  // 4-step Partner Registration Wizard state
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  const [draftToken, setDraftToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return window.localStorage.getItem('dpbi-partner-draft-token') || '';
+  });
+  const [regForm, setRegForm] = useState({
+    email: '',
+    password: '',
+    confirmPassword: '',
+    organizationName: '',
+    shortName: '',
+    organizationType: 'Instansi Pendidikan / Kampus',
+    sector: 'Pendidikan & Kebudayaan',
+    provinceCode: '31',
+    regency: 'Jakarta Pusat',
+    institutionPhone: '',
+    picName: '',
+    picTitle: 'Kepala Divisi Kemitraan',
+    picPhone: '',
+    picRelationship: 'Pengurus Resmi',
+    website: '',
+    address: '',
+    cooperationFocus: 'Pendidikan & Kebudayaan',
+    organizationProfile: '',
+    logoFileId: '',
+    logoFileName: '',
+    legalDocFileId: '',
+    legalDocFileName: '',
+    legalDocExpiresAt: '',
+    picIdFileId: '',
+    picIdFileName: '',
+    suratTugasFileId: '',
+    suratTugasFileName: '',
+    consents: {
+      truthful: false,
+      terms: false,
+      dataProcessing: false,
+      authorized: false,
+      publicPortfolio: true,
+    },
+  });
+  const [regReceipt, setRegReceipt] = useState<{ registrationCode: string; organizationName: string } | null>(null);
+  const [regBusy, setRegBusy] = useState(false);
+  const [uploadingRegDoc, setUploadingRegDoc] = useState<string | null>(null);
+
+  // Registration status check & revision resubmit
+  const [statusCode, setStatusCode] = useState('');
+  const [statusEmail, setStatusEmail] = useState('');
+  const [statusResult, setStatusResult] = useState<any | null>(null);
+  const [revPassword, setRevPassword] = useState('');
+  const [revNote, setRevNote] = useState('');
+  const [revOrgName, setRevOrgName] = useState('');
+  const [revWebsite, setRevWebsite] = useState('');
+  const [revLegalFileId, setRevLegalFileId] = useState('');
+
+  // Forgot/Reset
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+
+  // Partner Dashboard Proposals & Docs
+  const [propForm, setPropForm] = useState({ title: '', summary: '', partnershipType: 'Pendidikan & Kebudayaan', provinceCode: '31' });
+  const [selectedPropDetail, setSelectedPropDetail] = useState<any | null>(null);
+  const [msgText, setMsgText] = useState('');
+  const [reportText, setReportText] = useState('');
+  const [docForm, setDocForm] = useState({ docType: 'legalitas_institusi', title: 'Dokumen Legalitas Resmi', expiresAt: '' });
+  const [docBusy, setDocBusy] = useState(false);
+
+  // Public tracking fallback on /mitra landing
+  const [trackCode, setTrackCode] = useState('');
+  const [trackToken, setTrackToken] = useState('');
+  const [tracked, setTracked] = useState<any | null>(null);
+
+  const loadPartnerSession = async () => {
     try {
-      const res = await apiPost<{ ok: boolean; trackingCode: string; accessToken: string }>(
-        '/api/public/partner/submit',
-        { organizationName, contactName, contactEmail, contactPhone, partnershipType, provinceCode, title, summary }
-      );
-      setReceipt({ trackingCode: res.trackingCode, accessToken: res.accessToken });
-      setTrackCode(res.trackingCode);
-      setTrackToken(res.accessToken);
-      notify(`Usulan kemitraan dicatat (${res.trackingCode}). Simpan token akses Anda.`, 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengirim usulan kemitraan.', 'error');
+      const sess = await apiGet<{ authenticated: boolean; partner: any | null }>('/api/partner-auth/session', true);
+      if (sess.authenticated && sess.partner) {
+        setPartner(sess.partner);
+        const [dash, docsRes] = await Promise.all([
+          apiGet('/api/partner/dashboard', true),
+          apiGet<{ documents: any[] }>('/api/partner/documents', true).catch(() => ({ documents: [] })),
+        ]);
+        setDashboard(dash);
+        setPartnerDocs(docsRes.documents || []);
+      } else {
+        setPartner(null);
+        setDashboard(null);
+        setPartnerDocs([]);
+      }
+    } catch {
+      setPartner(null);
+      setDashboard(null);
+      setPartnerDocs([]);
     } finally {
-      setSubmitting(false);
+      setAuthChecked(true);
     }
   };
 
-  const handleTrackStatus = async (e: React.FormEvent) => {
+  useEffect(() => {
+    void loadPartnerSession();
+    const qs = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+    if (qs.get('token')) setResetToken(qs.get('token') || '');
+    const qCode = qs.get('code') || qs.get('cek') || '';
+    if (qCode) setStatusCode(qCode);
+    const savedDraftTok = typeof window !== 'undefined' ? window.localStorage.getItem('dpbi-partner-draft-token') || '' : '';
+    if (subPath.includes('daftar') && savedDraftTok) {
+      apiGet<{ draftToken: string; step: number; payload: any }>(`/api/partner-auth/register-draft?token=${encodeURIComponent(savedDraftTok)}`, true)
+        .then((d) => {
+          if (d?.payload && typeof d.payload === 'object') {
+            setRegForm((prev) => ({ ...prev, ...d.payload, password: '', confirmPassword: '' }));
+            if (d.step >= 1 && d.step <= 4) setWizardStep(d.step as 1 | 2 | 3 | 4);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [subPath]);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSearching(true);
-    setTrackError(null);
-    setTracked(null);
+    setLoginStatusInfo(null);
     try {
-      const res = await apiGet<{ proposal: NonNullable<typeof tracked> }>(
-        `/api/public/partner/status?code=${encodeURIComponent(trackCode.trim())}&token=${encodeURIComponent(trackToken.trim())}`,
-        true
-      );
-      setTracked(res.proposal);
+      await apiPost('/api/partner-auth/login', { email: loginEmail, password: loginPass }, true);
+      notify('Berhasil masuk ke Portal Mitra.', 'success');
+      await loadPartnerSession();
+      navigate('/mitra/dashboard');
     } catch (err) {
-      setTrackError(err instanceof Error ? err.message : 'Kode pelacakan atau token akses tidak cocok.');
-    } finally {
-      setSearching(false);
+      if (err instanceof ApiError && err.status === 403 && err.payload) {
+        setLoginStatusInfo({
+          message: err.message,
+          registrationCode: err.payload.registrationCode ? String(err.payload.registrationCode) : undefined,
+          revisionNote: err.payload.revisionNote ? String(err.payload.revisionNote) : undefined,
+          suspensionReason: err.payload.suspensionReason ? String(err.payload.suspensionReason) : undefined,
+        });
+        return;
+      }
+      notify(err instanceof Error ? err.message : 'Gagal masuk ke Portal Mitra.', 'error');
     }
   };
+
+  const handleUploadRegDoc = async (docType: 'logo' | 'legalitas_institusi' | 'identitas_pic' | 'surat_tugas', file: File) => {
+    setUploadingRegDoc(docType);
+    const fd = new FormData();
+    fd.append('docType', docType);
+    fd.append('file', file);
+    try {
+      const res = await apiPostFormData<{ fileId: string; originalName: string }>('/api/partner-auth/upload-registration-doc', fd);
+      if (docType === 'logo') setRegForm((p) => ({ ...p, logoFileId: res.fileId, logoFileName: res.originalName }));
+      else if (docType === 'legalitas_institusi') setRegForm((p) => ({ ...p, legalDocFileId: res.fileId, legalDocFileName: res.originalName }));
+      else if (docType === 'identitas_pic') setRegForm((p) => ({ ...p, picIdFileId: res.fileId, picIdFileName: res.originalName }));
+      else if (docType === 'surat_tugas') setRegForm((p) => ({ ...p, suratTugasFileId: res.fileId, suratTugasFileName: res.originalName }));
+      notify(`Berkas "${res.originalName}" terunggah.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah dokumen pendaftaran.', 'error');
+    } finally {
+      setUploadingRegDoc(null);
+    }
+  };
+
+  const handleSaveRegDraft = async () => {
+    try {
+      const { password: _pw, confirmPassword: _cpw, ...safePayload } = regForm;
+      const res = await apiPost<{ ok: boolean; draftToken: string }>('/api/partner-auth/register-draft', {
+        draftToken: draftToken || undefined,
+        step: wizardStep,
+        payload: safePayload,
+      });
+      setDraftToken(res.draftToken);
+      if (typeof window !== 'undefined') window.localStorage.setItem('dpbi-partner-draft-token', res.draftToken);
+      notify('Draf pendaftaran mitra tersimpan aman.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan draf.', 'error');
+    }
+  };
+
+  const handleSubmitWizardRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (regForm.password.length < 8 || regForm.password !== regForm.confirmPassword) {
+      notify('Kata sandi minimal 8 karakter dan konfirmasi kata sandi harus cocok.', 'warning');
+      return;
+    }
+    if (!regForm.consents.truthful || !regForm.consents.terms || !regForm.consents.dataProcessing || !regForm.consents.authorized) {
+      notify('Harap setujui seluruh pernyataan kebenaran data dan kewenangan institusi.', 'warning');
+      return;
+    }
+    setRegBusy(true);
+    try {
+      const documents = [
+        ...(regForm.legalDocFileId
+          ? [{ docType: 'legalitas_institusi', title: 'Legalitas Institusi', fileId: regForm.legalDocFileId, expiresAt: regForm.legalDocExpiresAt || null }]
+          : []),
+        ...(regForm.picIdFileId ? [{ docType: 'identitas_pic', title: 'Identitas Resmi PIC', fileId: regForm.picIdFileId }] : []),
+        ...(regForm.suratTugasFileId ? [{ docType: 'surat_tugas', title: 'Surat Tugas / Penunjukan PIC', fileId: regForm.suratTugasFileId }] : []),
+      ];
+      const res = await apiPost<{ ok: boolean; registrationCode: string }>('/api/partner-auth/register', {
+        wizardMode: true,
+        draftToken: draftToken || undefined,
+        ...regForm,
+        documents,
+      });
+      if (typeof window !== 'undefined') window.localStorage.removeItem('dpbi-partner-draft-token');
+      setDraftToken('');
+      setRegReceipt({ registrationCode: res.registrationCode, organizationName: regForm.organizationName });
+      setStatusCode(res.registrationCode);
+      setStatusEmail(regForm.email);
+      notify(`Pendaftaran mitra terkirim (${res.registrationCode}). Menunggu verifikasi Sekretariat Nasional.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Pendaftaran mitra gagal.', 'error');
+    } finally {
+      setRegBusy(false);
+    }
+  };
+
+  const handleCheckRegistrationStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiGet<any>(
+        `/api/partner-auth/registration-status?code=${encodeURIComponent(statusCode)}&email=${encodeURIComponent(statusEmail)}`,
+        true
+      );
+      setStatusResult(res);
+      setRevOrgName(res.organizationName || '');
+    } catch (err) {
+      setStatusResult(null);
+      notify(err instanceof Error ? err.message : 'Data pendaftaran tidak ditemukan.', 'error');
+    }
+  };
+
+  const handleResubmitRevision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiPost('/api/partner-auth/revision-resubmit', {
+        email: statusEmail,
+        password: revPassword,
+        registrationCode: statusCode,
+        organizationName: revOrgName || undefined,
+        website: revWebsite || undefined,
+        legalDocFileId: revLegalFileId || undefined,
+        revisionNote: revNote || 'Perbaikan dokumen dan data institusi telah dikirim.',
+      });
+      notify('Perbaikan pendaftaran mitra dikirim ulang untuk peninjauan.', 'success');
+      setRevPassword('');
+      const refreshed = await apiGet<any>(
+        `/api/partner-auth/registration-status?code=${encodeURIComponent(statusCode)}&email=${encodeURIComponent(statusEmail)}`,
+        true
+      );
+      setStatusResult(refreshed);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengirim ulang perbaikan.', 'error');
+    }
+  };
+
+  const handleLogoutPartner = async () => {
+    await apiPost('/api/partner-auth/logout', {});
+    setPartner(null);
+    setDashboard(null);
+    navigate('/mitra');
+  };
+
+  const handleCreateProposal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiPost('/api/partner/proposals', propForm);
+      setPropForm({ ...propForm, title: '', summary: '' });
+      notify('Proposal kerja sama berhasil dikirimkan ke Sekretariat DPBI.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan proposal.', 'error');
+    }
+  };
+
+  const handleUploadAsset = async (assetKind: 'logo' | 'legal_doc', file: File) => {
+    const fd = new FormData();
+    fd.append('assetKind', assetKind);
+    fd.append('file', file);
+    try {
+      await apiPostFormData('/api/partner/upload-asset', fd);
+      notify('Dokumen institusi berhasil diunggah.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah berkas.', 'error');
+    }
+  };
+
+  const handleUploadPartnerDocumentVersion = async (file: File) => {
+    setDocBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('assetKind', docForm.docType === 'legalitas_institusi' ? 'legal_doc' : 'pendukung_kerjasama');
+      fd.append('file', file);
+      const up = await apiPostFormData<{ fileId: string }>('/api/partner/upload-asset', fd);
+      await apiPost('/api/partner/documents', {
+        docType: docForm.docType,
+        title: docForm.title || docForm.docType,
+        fileId: up.fileId,
+        expiresAt: docForm.expiresAt || null,
+      });
+      notify('Dokumen baru berhasil diunggah dengan pencatatan versi & masa berlaku.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui dokumen.', 'error');
+    } finally {
+      setDocBusy(false);
+    }
+  };
+
+  const cleanSub = subPath.replace(/^\/+|\/+$/g, '').toLowerCase();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-            Kolaborasi Instansi, Sekolah &amp; Mitra
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-            Portal Kemitraan &amp; Sponsor DPBI
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Ajukan proposal kerja sama program literasi budaya pelajar dan pantau perkembangan penelaahan secara transparan.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Portal Eksternal Terisolasi Mitra DPBI</p>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
+              Portal Kemitraan &amp; Kolaborasi Eksternal
+            </h1>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Button size="sm" variant={!cleanSub ? 'primary' : 'outline'} onClick={() => navigate('/mitra')}>Beranda Mitra</Button>
+            {partner ? (
+              <>
+                <Button size="sm" variant={cleanSub === 'dashboard' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/dashboard')}>
+                  Dashboard ({partner.organizationName})
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleLogoutPartner}>
+                  <LogOut className="w-3.5 h-3.5" /> Keluar Mitra
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="sm" variant={cleanSub === 'masuk' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/masuk')}>
+                  <LogIn className="w-3.5 h-3.5" /> Masuk Mitra
+                </Button>
+                <Button size="sm" variant={cleanSub === 'daftar' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/daftar')}>
+                  <UserPlus className="w-3.5 h-3.5" /> Daftar Akun Mitra
+                </Button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setTab('ajukan')}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors ${
-              tab === 'ajukan'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Ajukan Proposal Kemitraan
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('lacak')}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 -mb-px transition-colors ${
-              tab === 'lacak'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Lacak Progres Kemitraan
-          </button>
-        </div>
-
-        {tab === 'ajukan' ? (
-          receipt ? (
-            <GlassCard className="p-6 sm:p-8 space-y-4 border-emerald-300 dark:border-emerald-800">
-              <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400">
-                <Handshake className="w-6 h-6 shrink-0" />
-                <h2 className="font-display text-xl font-bold">Usulan Kemitraan Terdaftar</h2>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                Simpan kode pelacakan dan token akses berikut untuk memeriksa perkembangan peninjauan di tab <strong>Lacak Progres Kemitraan</strong>.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70">
-                  <p className="text-slate-500">Kode Pelacakan</p>
-                  <p className="font-mono text-lg font-bold text-[#0284C7] mt-0.5">{receipt.trackingCode}</p>
+        {cleanSub === 'masuk' && !partner && (
+          <GlassCard className="p-6 max-w-md mx-auto space-y-4">
+            <h2 className="font-display text-lg font-bold">Masuk ke Dashboard Organisasi Mitra</h2>
+            <form onSubmit={handleLogin} className="space-y-3 text-xs">
+              <input type="email" required placeholder="Email Resmi Organisasi *" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+              <input type="password" required placeholder="Kata Sandi *" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+              {loginStatusInfo && (
+                <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-1.5 text-xs">
+                  <p className="font-bold text-amber-900 dark:text-amber-200">{loginStatusInfo.message}</p>
+                  {loginStatusInfo.registrationCode && <p className="font-mono">Kode Registrasi: {loginStatusInfo.registrationCode}</p>}
+                  {loginStatusInfo.revisionNote && <p>Catatan Revisi: {loginStatusInfo.revisionNote}</p>}
+                  {loginStatusInfo.suspensionReason && <p className="text-rose-700">Alasan: {loginStatusInfo.suspensionReason}</p>}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate(loginStatusInfo.registrationCode ? `/mitra/daftar?code=${encodeURIComponent(loginStatusInfo.registrationCode)}` : '/mitra/daftar')}
+                  >
+                    Cek Status / Ajukan Revisi
+                  </Button>
                 </div>
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70">
-                  <p className="text-slate-500">Token Akses Status (Rahasia Mitra)</p>
-                  <p className="font-mono text-lg font-bold text-slate-900 dark:text-white mt-0.5">{receipt.accessToken}</p>
-                </div>
+              )}
+              <Button type="submit" size="sm">Masuk Portal Mitra</Button>
+              <div className="flex justify-between text-[11px] pt-1">
+                <button type="button" onClick={() => navigate('/mitra/lupa-sandi')} className="text-[#0284C7] hover:underline">Lupa Kata Sandi?</button>
+                <button type="button" onClick={() => navigate('/mitra/daftar')} className="text-[#0284C7] hover:underline">Daftar Baru (4 Tahap)</button>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => setTab('lacak')}>
-                  Lacak Status Sekarang <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setReceipt(null)}>
-                  Ajukan Usulan Lain
-                </Button>
-              </div>
-            </GlassCard>
-          ) : (
-            <GlassCard className="p-6 sm:p-8">
-              <form onSubmit={handlePartnerSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="mtr-org" className="block text-xs font-semibold mb-1">Nama Instansi / Lembaga / Perusahaan *</label>
-                    <input
-                      id="mtr-org"
-                      type="text"
-                      required
-                      value={organizationName}
-                      onChange={(e) => setOrganizationName(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mtr-contact" className="block text-xs font-semibold mb-1">Nama Narahubung *</label>
-                    <input
-                      id="mtr-contact"
-                      type="text"
-                      required
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mtr-email" className="block text-xs font-semibold mb-1">Email Resmi Narahubung *</label>
-                    <input
-                      id="mtr-email"
-                      type="email"
-                      required
-                      value={contactEmail}
-                      onChange={(e) => setContactEmail(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mtr-phone" className="block text-xs font-semibold mb-1">Telepon / WhatsApp</label>
-                    <input
-                      id="mtr-phone"
-                      type="tel"
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mtr-type" className="block text-xs font-semibold mb-1">Bidang / Sektor Kemitraan</label>
-                    <select
-                      id="mtr-type"
-                      value={partnershipType}
-                      onChange={(e) => setPartnershipType(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    >
-                      <option value="Pendidikan & Kebudayaan">Pendidikan &amp; Kebudayaan</option>
-                      <option value="Sponsorship Program Nasional">Sponsorship Program Nasional</option>
-                      <option value="Kolaborasi Media & Publikasi">Kolaborasi Media &amp; Publikasi</option>
-                      <option value="Dukungan Wilayah / Daerah">Dukungan Wilayah / Daerah</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="mtr-prov" className="block text-xs font-semibold mb-1">Cakupan Provinsi Utama</label>
-                    <select
-                      id="mtr-prov"
-                      value={provinceCode}
-                      onChange={(e) => setProvinceCode(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                    >
-                      {INDONESIA_PROVINCES.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="mtr-title" className="block text-xs font-semibold mb-1">Judul Rencana Kerja Sama *</label>
-                  <input
-                    id="mtr-title"
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Contoh: Program Beasiswa Literasi Budaya Pelajar Nusantara"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="mtr-summary" className="block text-xs font-semibold mb-1">Ringkasan Bentuk Kerja Sama (Min. 15 karakter) *</label>
-                  <textarea
-                    id="mtr-summary"
-                    required
-                    minLength={15}
-                    rows={4}
-                    value={summary}
-                    onChange={(e) => setSummary(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <Button type="submit" loading={submitting}>
-                  <Handshake className="w-4 h-4" /> Kirim Usulan Kemitraan
-                </Button>
-              </form>
-            </GlassCard>
-          )
-        ) : (
-          <GlassCard className="p-6 sm:p-8 space-y-5">
-            <form onSubmit={handleTrackStatus} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-              <div>
-                <label htmlFor="trk-code" className="block text-xs font-semibold mb-1">Kode Pelacakan (MTR-...)</label>
-                <input
-                  id="trk-code"
-                  type="text"
-                  required
-                  value={trackCode}
-                  onChange={(e) => setTrackCode(e.target.value)}
-                  placeholder="MTR-2026-XXXXXX"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-mono uppercase"
-                />
-              </div>
-              <div>
-                <label htmlFor="trk-token" className="block text-xs font-semibold mb-1">Token Akses Status</label>
-                <input
-                  id="trk-token"
-                  type="text"
-                  required
-                  value={trackToken}
-                  onChange={(e) => setTrackToken(e.target.value)}
-                  placeholder="16 karakter hex"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-mono uppercase"
-                />
-              </div>
-              <Button type="submit" loading={searching}>
-                <Search className="w-4 h-4" /> Periksa Status
-              </Button>
             </form>
+          </GlassCard>
+        )}
 
-            {trackError && (
-              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
-                {trackError}
-              </p>
+        {cleanSub === 'daftar' && !partner && (
+          <div className="space-y-5">
+            {regReceipt ? (
+              <GlassCard className="p-6 space-y-4 border-emerald-300 dark:border-emerald-800">
+                <div className="flex items-center gap-2.5 text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2 className="w-6 h-6 shrink-0" />
+                  <h2 className="font-display text-xl font-bold">Pendaftaran Mitra Resmi Terkirim</h2>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  Permohonan akun untuk <strong>{regReceipt.organizationName}</strong> kini berstatus <strong>Menunggu Verifikasi Sekretariat Nasional</strong>. Akun dapat digunakan untuk masuk setelah verifikasi disetujui.
+                </p>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] text-slate-500">Nomor Registrasi Mitra</p>
+                    <p className="font-mono text-lg font-bold text-[#0284C7]">{regReceipt.registrationCode}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => navigator.clipboard?.writeText(regReceipt.registrationCode)}>
+                    <Copy className="w-3.5 h-3.5" /> Salin Kode
+                  </Button>
+                </div>
+              </GlassCard>
+            ) : (
+              <GlassCard className="p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h2 className="font-display text-lg font-bold">Pendaftaran Kemitraan Resmi (4 Tahap Terpandu)</h2>
+                    <p className="text-xs text-slate-500">Tahap {wizardStep} dari 4 · Akun diaktifkan setelah diverifikasi Sekretariat Nasional DPBI.</p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={handleSaveRegDraft}>
+                    <Save className="w-3.5 h-3.5" /> Simpan Draf
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  {[
+                    [1, '1. Identitas Institusi'],
+                    [2, '2. PIC & Akun'],
+                    [3, '3. Dokumen Legal'],
+                    [4, '4. Tinjau & Kirim'],
+                  ].map(([stepNum, label]) => (
+                    <button
+                      key={stepNum}
+                      type="button"
+                      onClick={() => setWizardStep(stepNum as 1 | 2 | 3 | 4)}
+                      className={`px-3 py-2 rounded-xl border text-left font-semibold transition-colors ${
+                        wizardStep === stepNum
+                          ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleSubmitWizardRegister} className="space-y-4 text-xs">
+                  {wizardStep === 1 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input required placeholder="Nama Institusi / Lembaga *" value={regForm.organizationName} onChange={(e) => setRegForm({ ...regForm, organizationName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input placeholder="Singkatan / Nama Pendek Institusi" value={regForm.shortName} onChange={(e) => setRegForm({ ...regForm, shortName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <select value={regForm.organizationType} onChange={(e) => setRegForm({ ...regForm, organizationType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5">
+                        <option value="Instansi Pendidikan / Kampus">Instansi Pendidikan / Kampus</option>
+                        <option value="Lembaga Kebudayaan & Komunitas">Lembaga Kebudayaan &amp; Komunitas</option>
+                        <option value="Media & Publikasi">Media &amp; Publikasi</option>
+                        <option value="Dunia Usaha / CSR">Dunia Usaha / CSR</option>
+                        <option value="Instansi Pemerintah">Instansi Pemerintah</option>
+                      </select>
+                      <select value={regForm.cooperationFocus} onChange={(e) => setRegForm({ ...regForm, cooperationFocus: e.target.value, sector: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5">
+                        <option value="Pendidikan & Kebudayaan">Pendidikan &amp; Kebudayaan</option>
+                        <option value="Literasi & Publikasi Pelajar">Literasi &amp; Publikasi Pelajar</option>
+                        <option value="Program Sosial & CSR">Program Sosial &amp; CSR</option>
+                        <option value="Teknologi & Inovasi Daerah">Teknologi &amp; Inovasi Daerah</option>
+                      </select>
+                      <select value={regForm.provinceCode} onChange={(e) => setRegForm({ ...regForm, provinceCode: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5">
+                        {INDONESIA_PROVINCES.map((p) => (
+                          <option key={p.code} value={p.code}>{p.name}</option>
+                        ))}
+                      </select>
+                      <input required placeholder="Kota / Kabupaten *" value={regForm.regency} onChange={(e) => setRegForm({ ...regForm, regency: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input placeholder="Situs Web Resmi (https://...)" value={regForm.website} onChange={(e) => setRegForm({ ...regForm, website: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input placeholder="Telepon Kantor Institusi" value={regForm.institutionPhone} onChange={(e) => setRegForm({ ...regForm, institutionPhone: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <textarea rows={2} placeholder="Alamat Sekretariat Institusi" value={regForm.address} onChange={(e) => setRegForm({ ...regForm, address: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <textarea rows={2} placeholder="Profil singkat organisasi & ruang lingkup kolaborasi yang diharapkan" value={regForm.organizationProfile} onChange={(e) => setRegForm({ ...regForm, organizationProfile: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                    </div>
+                  )}
+
+                  {wizardStep === 2 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input required placeholder="Nama Lengkap Penanggung Jawab (PIC) *" value={regForm.picName} onChange={(e) => setRegForm({ ...regForm, picName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required placeholder="Jabatan PIC di Institusi *" value={regForm.picTitle} onChange={(e) => setRegForm({ ...regForm, picTitle: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required placeholder="Nomor WhatsApp / Telepon PIC *" value={regForm.picPhone} onChange={(e) => setRegForm({ ...regForm, picPhone: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required placeholder="Status Hubungan PIC *" value={regForm.picRelationship} onChange={(e) => setRegForm({ ...regForm, picRelationship: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required type="email" placeholder="Email Resmi Institusi / Login *" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required minLength={8} type="password" placeholder="Kata Sandi Akun (min. 8 karakter) *" value={regForm.password} onChange={(e) => setRegForm({ ...regForm, password: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                      <input required minLength={8} type="password" placeholder="Ulangi Kata Sandi *" value={regForm.confirmPassword} onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5" />
+                    </div>
+                  )}
+
+                  {wizardStep === 3 && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-2">
+                          <p className="font-bold">Logo Resmi Institusi (PNG/JPG/WebP)</p>
+                          <p className="text-[11px] text-slate-500">{regForm.logoFileName ? `Terunggah: ${regForm.logoFileName}` : 'Belum diunggah'}</p>
+                          <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                            <Upload className="w-3.5 h-3.5 text-[#0284C7]" /> {uploadingRegDoc === 'logo' ? 'Mengunggah...' : 'Pilih Logo'}
+                            <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadRegDoc('logo', e.target.files[0])} />
+                          </label>
+                        </div>
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-2">
+                          <p className="font-bold">Dokumen Legalitas / SK / MoU (PDF/DOCX)</p>
+                          <p className="text-[11px] text-slate-500">{regForm.legalDocFileName ? `Terunggah: ${regForm.legalDocFileName}` : 'Belum diunggah'}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                              <Upload className="w-3.5 h-3.5 text-[#0284C7]" /> {uploadingRegDoc === 'legalitas_institusi' ? 'Mengunggah...' : 'Unggah Legalitas'}
+                              <input type="file" accept=".pdf,.docx" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadRegDoc('legalitas_institusi', e.target.files[0])} />
+                            </label>
+                            <input type="date" aria-label="Masa berlaku dokumen legalitas" value={regForm.legalDocExpiresAt} onChange={(e) => setRegForm({ ...regForm, legalDocExpiresAt: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]" />
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-2">
+                          <p className="font-bold">Identitas Resmi PIC</p>
+                          <p className="text-[11px] text-slate-500">{regForm.picIdFileName ? `Terunggah: ${regForm.picIdFileName}` : 'Opsional saat pra-registrasi'}</p>
+                          <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                            <Upload className="w-3.5 h-3.5 text-[#0284C7]" /> {uploadingRegDoc === 'identitas_pic' ? 'Mengunggah...' : 'Unggah Identitas PIC'}
+                            <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadRegDoc('identitas_pic', e.target.files[0])} />
+                          </label>
+                        </div>
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 space-y-2">
+                          <p className="font-bold">Surat Tugas / Penunjukan</p>
+                          <p className="text-[11px] text-slate-500">{regForm.suratTugasFileName ? `Terunggah: ${regForm.suratTugasFileName}` : 'Opsional'}</p>
+                          <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                            <Upload className="w-3.5 h-3.5 text-[#0284C7]" /> {uploadingRegDoc === 'surat_tugas' ? 'Mengunggah...' : 'Unggah Surat Tugas'}
+                            <input type="file" accept=".pdf,.docx" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadRegDoc('surat_tugas', e.target.files[0])} />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {wizardStep === 4 && (
+                    <div className="space-y-4">
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-4 space-y-1.5">
+                        <p className="font-bold text-slate-900 dark:text-white">{regForm.organizationName || 'Nama Institusi Belum Diisi'} ({regForm.organizationType})</p>
+                        <p className="text-slate-600 dark:text-slate-300">Wilayah: {INDONESIA_PROVINCES.find((p) => p.code === regForm.provinceCode)?.name} · {regForm.regency}</p>
+                        <p className="text-slate-600 dark:text-slate-300">PIC: {regForm.picName} ({regForm.picTitle}) · {regForm.email} · {regForm.picPhone}</p>
+                        <p className="text-slate-500">Dokumen: {[regForm.logoFileName && 'Logo', regForm.legalDocFileName && 'Legalitas', regForm.picIdFileName && 'Identitas PIC', regForm.suratTugasFileName && 'Surat Tugas'].filter(Boolean).join(', ') || 'Belum ada berkas terunggah'}</p>
+                      </div>
+                      <div className="space-y-2">
+                        {[
+                          ['truthful', 'Saya menyatakan seluruh data institusi dan PIC yang disampaikan adalah benar dan dapat dipertanggungjawabkan.'],
+                          ['terms', 'Saya menyetujui ketentuan tata kelola kemitraan dan perlindungan peserta pelajar DPBI.'],
+                          ['dataProcessing', 'Saya menyetujui pemrosesan data registrasi untuk keperluan verifikasi resmi Sekretariat Nasional.'],
+                          ['authorized', 'Saya bertindak atas nama atau memiliki kewenangan resmi dari institusi yang didaftarkan.'],
+                          ['publicPortfolio', 'Izinkan nama & logo organisasi tampil pada Portofolio Mitra Resmi publik setelah disetujui (tanpa PII).'],
+                        ].map(([k, lbl]) => (
+                          <label key={k} className="flex items-start gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean((regForm.consents as any)[k])}
+                              onChange={(e) => setRegForm({ ...regForm, consents: { ...regForm.consents, [k]: e.target.checked } })}
+                              className="mt-0.5"
+                            />
+                            <span>{lbl}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                    <Button type="button" size="sm" variant="outline" disabled={wizardStep === 1} onClick={() => setWizardStep((s) => Math.max(1, s - 1) as any)}>
+                      <ChevronLeft className="w-3.5 h-3.5" /> Tahap Sebelumnya
+                    </Button>
+                    {wizardStep < 4 ? (
+                      <Button type="button" size="sm" onClick={() => setWizardStep((s) => Math.min(4, s + 1) as any)}>
+                        Lanjut Tahap {wizardStep + 1} <ChevronRight className="w-3.5 h-3.5" />
+                      </Button>
+                    ) : (
+                      <Button type="submit" size="sm" loading={regBusy}>Kirim Pendaftaran Mitra</Button>
+                    )}
+                  </div>
+                </form>
+              </GlassCard>
             )}
 
-            {tracked && (
-              <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30 p-5 space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-mono text-[11px] text-slate-500">{tracked.trackingCode} · {tracked.sector}</p>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">{tracked.title}</h2>
-                    <p className="text-slate-600 dark:text-slate-300">{tracked.organizationName}</p>
+            {/* Status Checker & Revision Resubmission */}
+            <GlassCard className="p-6 space-y-4 text-xs">
+              <h2 className="font-display text-base font-bold">Cek Status Pendaftaran &amp; Ajukan Perbaikan (Revisi)</h2>
+              <form onSubmit={handleCheckRegistrationStatus} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input required placeholder="Nomor Registrasi (MTR-REG-...)" value={statusCode} onChange={(e) => setStatusCode(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                <input required type="email" placeholder="Email Resmi Institusi *" value={statusEmail} onChange={(e) => setStatusEmail(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <Button type="submit" size="sm">Periksa Status Verifikasi</Button>
+              </form>
+              {statusResult && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-sm text-slate-900 dark:text-white">{statusResult.organizationName}</p>
+                      <p className="font-mono text-[#0284C7]">{statusResult.registrationCode}</p>
+                    </div>
+                    <Badge tone={statusResult.status === 'aktif' ? 'emerald' : statusResult.status === 'perlu_perbaikan' ? 'amber' : 'neutral'}>
+                      {statusResult.status} ({statusResult.verificationStatus})
+                    </Badge>
                   </div>
-                  <StatusIndicator status={tracked.status} />
+                  {statusResult.verificationNote && <p className="text-slate-700 dark:text-slate-300"><strong>Catatan Pemeriksa:</strong> {statusResult.verificationNote}</p>}
+                  {statusResult.status === 'perlu_perbaikan' && (
+                    <form onSubmit={handleResubmitRevision} className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+                      <p className="font-bold text-amber-700 dark:text-amber-300">Kirim Perbaikan Data &amp; Dokumen Revisi</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input placeholder="Pembaruan Nama Institusi (opsional)" value={revOrgName} onChange={(e) => setRevOrgName(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                        <input placeholder="Situs Web Institusi (opsional)" value={revWebsite} onChange={(e) => setRevWebsite(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                        <input required type="password" placeholder="Kata Sandi Akun Mitra untuk Konfirmasi *" value={revPassword} onChange={(e) => setRevPassword(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                        <label className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-2 font-semibold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5 text-[#0284C7]" /> {revLegalFileId ? 'Dokumen Revisi Siap' : 'Unggah Legalitas Baru (Opsional)'}
+                          <input
+                            type="file"
+                            accept=".pdf,.docx"
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const fd = new FormData();
+                              fd.append('docType', 'legalitas_institusi');
+                              fd.append('file', file);
+                              const up = await apiPostFormData<{ fileId: string }>('/api/partner-auth/upload-registration-doc', fd);
+                              setRevLegalFileId(up.fileId);
+                              notify('Berkas revisi terunggah.', 'success');
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <textarea rows={2} placeholder="Catatan perbaikan untuk pemeriksa..." value={revNote} onChange={(e) => setRevNote(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <Button type="submit" size="sm">Kirim Ulang Pengajuan Revisi</Button>
+                    </form>
+                  )}
                 </div>
-                <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{tracked.progressNote}</p>
-                {tracked.publicMilestoneNote && (
-                  <p className="text-slate-600 dark:text-slate-300">
-                    Catatan Milestone: <strong>{tracked.publicMilestoneNote}</strong>
-                  </p>
-                )}
-                <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-sky-200/70 dark:border-sky-900 text-[11px] text-slate-500">
-                  <span>PIC Penanganan: {tracked.picName}</span>
-                  <span className="tabular-nums">Diperbarui: {formatTanggalIndonesia(tracked.updatedAt, true)}</span>
+              )}
+            </GlassCard>
+          </div>
+        )}
+
+        {cleanSub === 'lupa-sandi' && (
+          <GlassCard className="p-6 max-w-md mx-auto space-y-4 text-xs">
+            <h2 className="font-display text-lg font-bold">Pemulihan Sandi Akun Mitra</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiPost('/api/partner-auth/forgot-password', { email: forgotEmail });
+                notify('Tautan pemulihan sandi telah dikirim jika email terdaftar.', 'success');
+              }}
+              className="space-y-2.5"
+            >
+              <input type="email" required placeholder="Email Akun Mitra" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+              <Button type="submit" size="sm">Kirim Tautan Pemulihan</Button>
+            </form>
+            {resetToken && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await apiPost('/api/partner-auth/reset-password', { token: resetToken, newPassword: resetPassword });
+                  notify('Sandi berhasil diperbarui. Silakan masuk.', 'success');
+                  navigate('/mitra/masuk');
+                }}
+                className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800"
+              >
+                <p className="font-bold">Atur Kata Sandi Baru</p>
+                <input type="password" required minLength={8} placeholder="Kata sandi baru (min. 8 karakter)" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <Button type="submit" size="sm">Simpan Sandi Baru</Button>
+              </form>
+            )}
+          </GlassCard>
+        )}
+
+        {(cleanSub === 'dashboard' || (partner && !cleanSub)) && dashboard && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <GlassCard className="p-4">
+                <p className="text-slate-500">Status Verifikasi Akun</p>
+                <p className="text-lg font-bold mt-0.5 capitalize">{partner.verificationStatus}</p>
+              </GlassCard>
+              <GlassCard className="p-4">
+                <p className="text-slate-500">Kerja Sama Aktif</p>
+                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.activeCooperations ?? 0}</p>
+              </GlassCard>
+              <GlassCard className="p-4">
+                <p className="text-slate-500">Dalam Penelaahan</p>
+                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.inProcess ?? 0}</p>
+              </GlassCard>
+              <GlassCard className="p-4">
+                <p className="text-slate-500">Segera Berakhir</p>
+                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.expiringSoon ?? 0}</p>
+              </GlassCard>
+            </div>
+
+            {dashboard.missingChecklist && dashboard.missingChecklist.length > 0 && (
+              <GlassCard className="p-4 border-amber-200 dark:border-amber-900 text-xs space-y-2">
+                <p className="font-bold text-amber-800 dark:text-amber-300">Kelengkapan Dokumen Organisasi:</p>
+                <ul className="list-disc pl-5 text-slate-600 dark:text-slate-300 space-y-0.5">
+                  {dashboard.missingChecklist.map((c: string) => (<li key={c}>{c}</li>))}
+                </ul>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                    Unggah Dokumen Legalitas (PDF)
+                    <input type="file" accept=".pdf,.docx" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('legal_doc', e.target.files[0])} />
+                  </label>
+                  <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                    Unggah Logo Organisasi
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('logo', e.target.files[0])} />
+                  </label>
+                </div>
+              </GlassCard>
+            )}
+
+            {/* Versioned Partner Document & Expiry Management */}
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dokumen Legalitas &amp; Masa Berlaku ({partnerDocs.length})</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                <select value={docForm.docType} onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                  <option value="legalitas_institusi">Legalitas Institusi</option>
+                  <option value="identitas_pic">Identitas PIC</option>
+                  <option value="surat_tugas">Surat Tugas</option>
+                  <option value="pendukung_kerjasama">Pendukung Kerja Sama / MoU</option>
+                </select>
+                <input placeholder="Judul Dokumen" value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <input type="date" aria-label="Tanggal kedaluwarsa dokumen" value={docForm.expiresAt} onChange={(e) => setDocForm({ ...docForm, expiresAt: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0284C7] text-white font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" /> {docBusy ? 'Mengunggah...' : 'Unggah Versi Baru'}
+                  <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadPartnerDocumentVersion(e.target.files[0])} />
+                </label>
+              </div>
+              {partnerDocs.length > 0 && (
+                <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {partnerDocs.map((d) => (
+                    <div key={d.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-white">{d.title} (v{d.versionNumber})</p>
+                        <p className="text-[11px] text-slate-500">
+                          {d.fileName} {d.expiresAt ? `· Berlaku s.d. ${d.expiresAt}` : ''}
+                        </p>
+                        {d.reviewNote && <p className="text-[11px] text-amber-700 dark:text-amber-300">Catatan Pemeriksa: {d.reviewNote}</p>}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {(d.isExpired || d.isExpiringSoon) && (
+                          <Badge tone={d.isExpired ? 'rose' : 'amber'}>{d.isExpired ? 'Kedaluwarsa' : 'Segera Berakhir'}</Badge>
+                        )}
+                        <Badge tone={d.reviewStatus === 'terverifikasi' ? 'emerald' : d.reviewStatus === 'perlu_revisi' ? 'amber' : 'neutral'}>
+                          {d.reviewStatus}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Ajukan Proposal Kerja Sama Baru</h2>
+              <form onSubmit={handleCreateProposal} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input required minLength={5} placeholder="Judul Program Kerja Sama *" value={propForm.title} onChange={(e) => setPropForm({ ...propForm, title: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <select value={propForm.partnershipType} onChange={(e) => setPropForm({ ...propForm, partnershipType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    <option value="Pendidikan & Kebudayaan">Pendidikan &amp; Kebudayaan</option>
+                    <option value="Sponsorship Program Nasional">Sponsorship Program Nasional</option>
+                    <option value="Kolaborasi Media & Publikasi">Kolaborasi Media &amp; Publikasi</option>
+                  </select>
+                </div>
+                <textarea required minLength={15} rows={3} placeholder="Ringkasan ruang lingkup kolaborasi (min. 15 karakter) *" value={propForm.summary} onChange={(e) => setPropForm({ ...propForm, summary: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                <Button type="submit" size="sm">Kirim Proposal Kemitraan</Button>
+              </form>
+            </GlassCard>
+
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Daftar Pengajuan &amp; Kerja Sama ({(dashboard.proposals || []).length})</h2>
+              {(dashboard.proposals || []).map((p: any) => (
+                <div key={p.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#0284C7]">{p.trackingCode}</span>
+                      <Badge tone={p.status === 'aktif' || p.status === 'disetujui' ? 'emerald' : 'amber'}>{p.status}</Badge>
+                    </div>
+                    <p className="font-bold text-slate-900 dark:text-white mt-0.5">{p.title}</p>
+                    <p className="text-slate-500">{p.decisionNote}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const d = await apiGet<{ proposal?: any; messages?: any[] }>(`/api/partner/proposals/${encodeURIComponent(p.id)}`, true);
+                      setSelectedPropDetail(d);
+                      setReportText(d.proposal?.outcomeReport || '');
+                    }}
+                  >
+                    Diskusi &amp; Laporan
+                  </Button>
+                </div>
+              ))}
+            </GlassCard>
+
+            <Modal open={Boolean(selectedPropDetail)} onClose={() => setSelectedPropDetail(null)} title={selectedPropDetail?.proposal?.title || 'Detail Kerja Sama'} maxWidth="max-w-2xl">
+              {selectedPropDetail && (
+                <div className="space-y-4 text-xs">
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {(selectedPropDetail.messages || []).map((m: any) => (
+                      <div key={m.id} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                        <p className="font-bold">{m.senderName}</p>
+                        <p className="text-slate-600 dark:text-slate-300">{m.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await apiPost(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}/messages`, { message: msgText });
+                      setMsgText('');
+                      const refreshed = await apiGet(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}`, true);
+                      setSelectedPropDetail(refreshed);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input required minLength={3} placeholder="Tulis pesan ke Sekretariat DPBI..." value={msgText} onChange={(e) => setMsgText(e.target.value)} className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <Button type="submit" size="sm">Kirim</Button>
+                  </form>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await apiPost(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}/report`, { outcomeReport: reportText });
+                      notify('Laporan realisasi mitra tersimpan.', 'success');
+                    }}
+                    className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800"
+                  >
+                    <p className="font-bold">Laporan Realisasi / Capaian Kerja Sama</p>
+                    <textarea required minLength={15} rows={3} value={reportText} onChange={(e) => setReportText(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <Button type="submit" size="sm" variant="outline">Simpan Laporan Realisasi</Button>
+                  </form>
+                </div>
+              )}
+            </Modal>
+          </div>
+        )}
+
+        {!cleanSub && !partner && authChecked && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <GlassCard className="p-6 space-y-3">
+              <Handshake className="w-8 h-8 text-[#0284C7]" />
+              <h2 className="font-display text-xl font-bold">Bergabung sebagai Mitra Resmi DPBI</h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Lembaga pendidikan, komunitas budaya, media, dan mitra strategis dapat mendaftarkan akun terverifikasi melalui formulir 4-tahap untuk mengajukan proposal kerja sama, mengunggah legalitas/MoU, serta memantau evaluasi bersama Sekretariat Nasional.
+              </p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Button size="sm" onClick={() => navigate('/mitra/daftar')}>Daftar Akun Mitra (4 Tahap)</Button>
+                <Button size="sm" variant="outline" onClick={() => navigate('/mitra/masuk')}>Masuk Akun Mitra</Button>
+              </div>
+            </GlassCard>
+
+            <GlassCard className="p-6 space-y-3 text-xs">
+              <h2 className="font-display text-lg font-bold">Lacak Cepat Kode Proposal Lama</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    const res = await apiGet<{ proposal: any }>(`/api/public/partner/status?code=${encodeURIComponent(trackCode)}&token=${encodeURIComponent(trackToken)}`, true);
+                    setTracked(res.proposal);
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Kode tidak cocok.', 'error');
+                  }
+                }}
+                className="space-y-2.5"
+              >
+                <input required placeholder="Kode Pelacakan (DPBI-MTR-...)" value={trackCode} onChange={(e) => setTrackCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                <input required placeholder="Token Akses" value={trackToken} onChange={(e) => setTrackToken(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                <Button type="submit" size="sm">Lacak Progres</Button>
+              </form>
+              {tracked && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1">
+                  <p className="font-bold">{tracked.title} ({tracked.status})</p>
+                  <p className="text-slate-500">{tracked.progressNote}</p>
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        )}
+      </main>
+      <PublicFooter footerCopyright={cms.footer_copyright} />
+    </div>
+  );
+}
+
+// ==================== 5. PROFIL PUBLIK MITRA RESMI (/mitra/profil/:id, ZERO PII) ====================
+export function PublicPartnerProfilePage({ partnerId }: { partnerId: string }) {
+  const { navigate } = useAuth();
+  const cms = usePublicCms();
+  const [partner, setPartner] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    apiGet<{ partner: any }>(`/api/public/partners/${encodeURIComponent(partnerId)}`, true)
+      .then((res) => setPartner(res.partner))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Profil mitra tidak ditemukan.'))
+      .finally(() => setLoading(false));
+  }, [partnerId]);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <PublicNavbar />
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+        <button type="button" onClick={() => navigate('/')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline">
+          <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Beranda Portal
+        </button>
+
+        {loading ? (
+          <LoadingSkeleton rows={4} />
+        ) : error || !partner ? (
+          <EmptyState title="Profil Mitra Tidak Tersedia" description={error || 'Mitra belum dipublikasikan.'} />
+        ) : (
+          <GlassCard className="p-6 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-start gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+              {partner.logoUrl && (
+                <img
+                  src={apiUrl(partner.logoUrl)}
+                  alt={`Logo ${partner.organizationName}`}
+                  className="w-16 h-16 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 object-contain shrink-0"
+                />
+              )}
+              <div className="space-y-1 flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="emerald">{partner.relationshipStatus || 'Mitra Resmi'}</Badge>
+                  <Badge tone="neutral">{partner.organizationType}</Badge>
+                </div>
+                <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{partner.organizationName}</h1>
+                <p className="text-xs text-slate-500">
+                  {partner.provinceName} {partner.regency ? `· ${partner.regency}` : ''} · Periode Kerja Sama {partner.cooperationPeriod}
+                </p>
+              </div>
+            </div>
+
+            {partner.organizationProfile && (
+              <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{partner.organizationProfile}</p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900">
+                <p className="text-slate-500">Fokus Kolaborasi</p>
+                <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{partner.cooperationFocus}</p>
+              </div>
+              {partner.website && (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900">
+                  <p className="text-slate-500">Situs Resmi Institusi</p>
+                  <a href={partner.website} target="_blank" rel="noreferrer" className="font-semibold text-[#0284C7] hover:underline inline-flex items-center gap-1 mt-0.5">
+                    {partner.website} <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {(partner.programs || []).length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Program &amp; Inisiatif Kerja Sama</h2>
+                <div className="space-y-2">
+                  {partner.programs.map((pr: any) => (
+                    <div key={pr.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white">{pr.title}</span>
+                        <Badge tone="sky">{pr.status}</Badge>
+                      </div>
+                      {pr.publicMilestoneNote && <p className="text-slate-600 dark:text-slate-300 mt-1">{pr.publicMilestoneNote}</p>}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
           </GlassCard>
         )}
       </main>
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }
 
-// ==================== 5. ETALASE PORTOFOLIO & KARYA DUTA PUBLIK (/portofolio) ====================
-interface PublicPortfolioItem {
-  id: string;
-  displayName: string;
-  provinceCode: string | null;
-  provinceName: string | null;
-  title: string;
-  category: string;
-  description: string;
-  evidenceUrl: string;
-  achievedAt: string;
-  isFeatured: boolean;
-}
-
-export function PublicPortfoliosPage() {
-  const [items, setItems] = useState<PublicPortfolioItem[]>([]);
+// ==================== 6. PREFERENSI BERHENTI LANGGANAN EMAIL PROMOSI (/berhenti-berlangganan) ====================
+export function PublicUnsubscribePage() {
+  const { navigate, notify } = useAuth();
+  const cms = usePublicCms();
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [cat, setCat] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [pref, setPref] = useState<{ maskedEmail: string; optInPromo: boolean; unsubscribedAt: string | null; reason: string } | null>(null);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    apiGet<{ portfolios: PublicPortfolioItem[] }>('/api/public/portfolios', true)
-      .then((res) => setItems(res.portfolios || []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+  const token = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('token') || '';
   }, []);
 
-  const categories = useMemo(
-    () => Array.from(new Set(items.map((p) => p.category))).sort(),
-    [items]
-  );
+  useEffect(() => {
+    if (!token) {
+      setLoading(false);
+      setError('Tautan preferensi email promosi tidak menyertakan token yang valid.');
+      return;
+    }
+    setLoading(true);
+    apiGet<{ maskedEmail: string; optInPromo: boolean; unsubscribedAt: string | null; reason: string }>(
+      `/api/public/email/unsubscribe?token=${encodeURIComponent(token)}`,
+      true
+    )
+      .then((res) => {
+        setPref(res);
+        setReason(res.reason || '');
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Tautan tidak valid atau kedaluwarsa.'))
+      .finally(() => setLoading(false));
+  }, [token]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((p) => {
-      if (cat && p.category !== cat) return false;
-      if (
-        q &&
-        !p.title.toLowerCase().includes(q) &&
-        !p.displayName.toLowerCase().includes(q) &&
-        !(p.provinceName || '').toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [items, search, cat]);
+  const handleToggle = async (nextOptIn: boolean) => {
+    if (!token) return;
+    setSaving(true);
+    try {
+      const res = await apiPost<{ ok: boolean; optInPromo: boolean; message: string }>('/api/public/email/unsubscribe', {
+        token,
+        optIn: nextOptIn,
+        reason,
+      });
+      setPref((prev) => (prev ? { ...prev, optInPromo: res.optInPromo, reason } : prev));
+      notify(res.message, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui preferensi email.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-              Apresiasi Prestasi &amp; Karya Berbudaya
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Portofolio &amp; Karya Duta DPBI
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-10 space-y-5 motion-page-enter">
+        <GlassCard className="p-6 sm:p-8 space-y-4">
+          <div className="flex items-center gap-2.5 text-[#0284C7]">
+            <MailCheck className="w-6 h-6" />
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+              Preferensi Email Promosi &amp; Publikasi SATU DPBI
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Menampilkan karya dan prestasi pelajar dengan persetujuan publik eksplisit (opt-in) dan moderasi sekretariat, tanpa informasi pribadi sensitif.
-            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SearchBar value={search} onChange={setSearch} placeholder="Cari karya, duta, provinsi..." className="w-56" />
-            <select
-              aria-label="Filter kategori portofolio"
-              value={cat}
-              onChange={(e) => setCat(e.target.value)}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-            >
-              <option value="">Semua Kategori</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
 
-        {loading ? (
-          <LoadingSkeleton rows={4} />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            title="Belum Ada Portofolio Publik Disetujui"
-            description="Karya dan prestasi Duta DPBI yang memiliki persetujuan publik eksplisit dan telah dimoderasi akan ditampilkan di sini."
-          />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filtered.map((p) => (
-              <GlassCard key={p.id} className="p-5 flex flex-col justify-between gap-4 motion-card">
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#0284C7]">
-                      {p.isFeatured ? <Sparkles className="w-3.5 h-3.5" /> : <Award className="w-3.5 h-3.5" />}
-                      {p.category}
-                    </span>
-                    <span className="text-slate-500 tabular-nums">{formatTanggalIndonesia(p.achievedAt)}</span>
-                  </div>
-                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white leading-snug">
-                    {p.title}
-                  </h2>
-                  <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                    {p.displayName} · <span className="text-slate-500">{p.provinceName || 'Nasional'}</span>
-                  </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{p.description}</p>
-                </div>
-                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Izin Publik Sah
-                  </span>
-                  {p.evidenceUrl && /^https?:\/\//i.test(p.evidenceUrl) && (
-                    <a
-                      href={p.evidenceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:underline"
-                    >
-                      Lihat Karya <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                </div>
-              </GlassCard>
-            ))}
-          </div>
-        )}
+          {loading ? (
+            <LoadingSkeleton rows={3} />
+          ) : error || !pref ? (
+            <div className="space-y-3 text-xs sm:text-sm">
+              <p className="text-rose-600 dark:text-rose-400">{error}</p>
+              <Button size="sm" onClick={() => navigate('/')}>Kembali ke Beranda</Button>
+            </div>
+          ) : (
+            <div className="space-y-4 text-xs sm:text-sm">
+              <p className="text-slate-600 dark:text-slate-300">
+                Alamat email terdaftar: <strong className="font-mono text-slate-900 dark:text-white">{pref.maskedEmail}</strong>
+              </p>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-4 space-y-1.5">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  Status Langganan Promosi Publikasi: {pref.optInPromo ? 'Aktif (Menerima Informasi)' : 'Berhenti Berlangganan'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Catatan Penting: Berhenti berlangganan hanya berlaku untuk email promosi berita, artikel, opini, program, atau kampanye publikasi. Email keamanan akun (OTP, pemulihan kata sandi), verifikasi mitra, dan administrasi resmi tetap dikirimkan demi keamanan.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Alasan (Opsional)</label>
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Mis. Terlalu sering atau ingin mengurangi email publikasi..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pref.optInPromo ? (
+                  <Button size="sm" loading={saving} onClick={() => handleToggle(false)}>
+                    Berhenti Berlangganan Email Promosi
+                  </Button>
+                ) : (
+                  <Button size="sm" loading={saving} onClick={() => handleToggle(true)}>
+                    Aktifkan Kembali Langganan Promosi
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" onClick={() => navigate('/')}>
+                  Kembali ke Beranda
+                </Button>
+              </div>
+            </div>
+          )}
+        </GlassCard>
       </main>
-      <PublicFooter />
+      <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
 }
+

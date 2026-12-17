@@ -361,44 +361,15 @@ test('Dynamic forms, partner token-hashed tracking, portfolio consent guard, FAQ
   assert.ok(!propText.includes('hendra@aksara.id'));
   assert.ok(!propText.includes('081999888777'));
 
-  // 3. Portfolio consent guard
-  const prtNoConsent = await requestApi('/api/v47/portfolios', {
+  // 3. Portfolio Duta endpoints cleanly decommissioned (404 per Addendum)
+  const prtPost = await requestApi('/api/v47/portfolios', {
     method: 'POST',
     cookie: dutaCookie,
-    body: {
-      title: 'Karya Tari Tradisional Privat',
-      description: 'Dokumentasi karya tari tanpa izin tampil publik untuk arsip internal.',
-      consentPublic: false,
-    },
+    body: { title: 'Test Portofolio', description: 'Harus ditolak 404.', consentPublic: true },
   });
-  assert.equal(prtNoConsent.status, 201);
-  const modReject = await requestApi(`/api/v47/portfolios/${prtNoConsent.json?.id}/moderate`, {
-    method: 'PATCH',
-    cookie: superCookie,
-    body: { status: 'disetujui' },
-  });
-  assert.equal(modReject.status, 422);
-
-  const prtWithConsent = await requestApi('/api/v47/portfolios', {
-    method: 'POST',
-    cookie: dutaCookie,
-    body: {
-      title: 'Antologi Cerita Rakyat Sunda',
-      description: 'Kumpulan esai dan dokumentasi cerita rakyat daerah oleh pelajar.',
-      consentPublic: true,
-    },
-  });
-  assert.equal(prtWithConsent.status, 201);
-  const modApprove = await requestApi(`/api/v47/portfolios/${prtWithConsent.json?.id}/moderate`, {
-    method: 'PATCH',
-    cookie: superCookie,
-    body: { status: 'disetujui', isFeatured: true },
-  });
-  assert.equal(modApprove.status, 200);
-
+  assert.equal(prtPost.status, 404);
   const pubPortfolios = await requestApi('/api/public/portfolios');
-  assert.equal(pubPortfolios.status, 200);
-  assert.ok((pubPortfolios.json?.portfolios as { title: string }[]).some((p) => p.title === 'Antologi Cerita Rakyat Sunda'));
+  assert.equal(pubPortfolios.status, 404);
 
   // 4. Ticket-to-FAQ PII Scrub
   const db = getDb();

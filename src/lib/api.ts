@@ -4,6 +4,7 @@ export class ApiError extends Error {
   accountStatus?: string;
   conflict?: boolean;
   latestRecord?: Record<string, unknown>;
+  payload?: Record<string, unknown>;
 
   constructor(
     message: string,
@@ -11,7 +12,8 @@ export class ApiError extends Error {
     referenceId?: string,
     accountStatus?: string,
     conflict?: boolean,
-    latestRecord?: Record<string, unknown>
+    latestRecord?: Record<string, unknown>,
+    payload?: Record<string, unknown>
   ) {
     super(message);
     this.status = status;
@@ -19,6 +21,7 @@ export class ApiError extends Error {
     this.accountStatus = accountStatus;
     this.conflict = conflict;
     this.latestRecord = latestRecord;
+    this.payload = payload;
   }
 }
 
@@ -99,7 +102,8 @@ async function handleResponse<T>(res: Response, skipSessionCallback = false): Pr
         data?.referenceId,
         data?.accountStatus,
         Boolean(data?.conflict),
-        data?.latestRecord
+        data?.latestRecord,
+        data && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
       );
     }
     return data as T;

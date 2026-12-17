@@ -83,7 +83,11 @@ function createSchedulerTestDb(): { db: DatabaseSync; cleanup: () => void } {
       next_retry_at TEXT,
       last_error TEXT,
       timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
-      cancelled_at TEXT
+      cancelled_at TEXT,
+      campaign_type TEXT DEFAULT 'kegiatan',
+      source_content_type TEXT,
+      source_content_id TEXT,
+      click_count INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE email_queue (
       id TEXT PRIMARY KEY,
@@ -171,7 +175,7 @@ function createSchedulerTestDb(): { db: DatabaseSync; cleanup: () => void } {
 }
 
 test('v4.2.0: branded HTML email shell renders Dark Hero, Dual Logos, Floating White Card, Dark Footer, and safe escaping', () => {
-  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 25);
+  assert.equal(ALLOWED_EMAIL_VARIABLES.length, 30);
 
   const html = wrapBrandedEmailShell(
     'Pemberitahuan Rapat <Nasional>',
@@ -189,12 +193,12 @@ test('v4.2.0: branded HTML email shell renders Dark Hero, Dual Logos, Floating W
     }
   );
 
-  assert.ok(html.includes('background-color:#0F172A'), 'Expected Slate-900 dark hero/footer');
+  assert.ok(html.includes('background-color:#0B1F3A'), 'Expected DPBI institutional navy #0B1F3A header/CTA');
+  assert.ok(html.includes('#C9972C'), 'Expected DPBI gold #C9972C accent border');
   assert.ok(html.includes('background-color:#FFFFFF'), 'Expected floating white card');
   assert.ok(html.includes('max-width:600px'), 'Expected 600px responsive table container');
   assert.ok(html.includes('logotp_bf31c116.png'), 'Expected DPBI official logo asset');
-  assert.ok(html.includes('icon-utama_7bb14cc7.png'), 'Expected SATU DPBI main logo asset');
-  assert.ok(html.includes('Didukung oleh'), 'Expected Didukung oleh attribution');
+  assert.ok(html.includes('Pusat Bantuan SATU DPBI'), 'Expected Pusat Bantuan attribution in footer');
   assert.ok(html.includes(String(new Date().getFullYear())), 'Expected dynamic year in footer');
   assert.ok(html.includes('DPBI/001/&lt;script&gt;'), 'Expected HTML escaping on data box values');
   assert.equal(html.includes('<script>'), false);
@@ -213,7 +217,7 @@ test('v4.2.0: branded HTML email shell renders Dark Hero, Dual Logos, Floating W
 
   const wrappedFromText = wrapBrandedEmailHtml('Info Uji', 'Baris satu\n\nBaris dua');
   assert.ok(wrappedFromText.includes('Baris satu'));
-  assert.ok(wrappedFromText.includes('Didukung oleh'));
+  assert.ok(wrappedFromText.includes('Pusat Bantuan SATU DPBI'));
 
   const sanitized = sanitizeEmailHtmlFragment(
     '<p>Yth. <strong>Duta</strong>,</p><script>alert(1)</script><iframe src="https://evil.test"></iframe><img src="x" onerror="alert(2)"><a href="javascript:alert(3)" onclick="hack()">Klik</a><a href="https://satu.dutapelajarberbudaya.web.id">Portal</a><div style="background:url(https://evil.test/px)">Info</div>'

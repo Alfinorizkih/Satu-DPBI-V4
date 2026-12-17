@@ -68,6 +68,13 @@ interface DashboardData {
     overdueTasks: number;
     unreadNotifications: number;
     totalStorageBytes: number;
+    openTicketsCount?: number;
+    recentPublicationsCount?: number;
+    recentDocsCount?: number;
+    activeProgramsCount?: number;
+    upcomingAgendaCount?: number;
+    partnerProposalsPending?: number;
+    myActiveTasksCount?: number;
   };
   bidangScope?: {
     code: string;
@@ -99,6 +106,23 @@ interface DashboardData {
     category: string;
     startAt: string;
     location: string;
+  }[];
+  recentDocuments?: {
+    id: string;
+    documentNumber: string;
+    title: string;
+    category: string;
+    issuedDate: string;
+    status: string;
+  }[];
+  recentPublications?: {
+    id: string;
+    contentType: string;
+    title: string;
+    slug: string;
+    category: string;
+    publishedAt: string | null;
+    viewsCount: number;
   }[];
   analytics?: {
     daysWindow: 7 | 30 | 90;
@@ -151,7 +175,7 @@ export function DashboardPage() {
         if (taskRes) {
           const allTasks = (taskRes as { tasks: TaskRecord[] }).tasks || [];
           const active = allTasks
-            .filter((t) => t.status !== 'selesai' && t.status !== 'dibatalkan')
+            .filter((t) => t.status !== 'selesai' && t.status !== 'dibatalkan' && t.status !== 'diarsipkan')
             .sort((a, b) => a.deadline.localeCompare(b.deadline));
           setTasksDue(active.slice(0, 5));
           setMyTasks(
@@ -887,6 +911,133 @@ export function DashboardPage() {
           </div>
         </GlassCard>
       </div>
+      {/* Ringkasan Lintas Modul + Dokumen & Publikasi Terbaru */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <button
+          type="button"
+          onClick={() => navigate('/program')}
+          className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+        >
+          <p className="text-slate-500">Program Aktif</p>
+          <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+            {data.summary.activeProgramsCount ?? 0}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/kendala')}
+          className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+        >
+          <p className="text-slate-500">Tiket Kendala Terbuka</p>
+          <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+            {data.summary.openTicketsCount ?? 0}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/mitra-kelola')}
+          className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+        >
+          <p className="text-slate-500">Usulan Mitra Menunggu</p>
+          <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+            {data.summary.partnerProposalsPending ?? 0}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/kalender')}
+          className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+        >
+          <p className="text-slate-500">Agenda Mendatang</p>
+          <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+            {data.summary.upcomingAgendaCount ?? data.upcomingEvents.length}
+          </p>
+        </button>
+      </div>
+
+      {((data.recentDocuments && data.recentDocuments.length > 0) ||
+        (data.recentPublications && data.recentPublications.length > 0)) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <GlassCard className="p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dokumen Resmi Terbaru</h2>
+              <button
+                type="button"
+                onClick={() => navigate('/dokumen')}
+                className="text-xs font-semibold text-[#0284C7] hover:underline"
+              >
+                Semua Dokumen ({data.summary.recentDocsCount ?? 0})
+              </button>
+            </div>
+            {!data.recentDocuments || data.recentDocuments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">Belum ada dokumen terbaru.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {data.recentDocuments.map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => navigate(`/dokumen/${doc.id}`)}
+                    className="w-full text-left py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{doc.title}</p>
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                        {doc.documentNumber} · {doc.category} · {formatTanggalIndonesia(doc.issuedDate)}
+                      </p>
+                    </div>
+                    <StatusIndicator status={doc.status} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
+          <GlassCard className="p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Publikasi Editorial Terbaru</h2>
+              <button
+                type="button"
+                onClick={() => navigate('/studio-konten')}
+                className="text-xs font-semibold text-[#0284C7] hover:underline"
+              >
+                Studio Konten ({data.summary.recentPublicationsCount ?? 0})
+              </button>
+            </div>
+            {!data.recentPublications || data.recentPublications.length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">Belum ada publikasi terbit.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {data.recentPublications.map((pub) => {
+                  const targetPath =
+                    pub.contentType === 'opini'
+                      ? `/opini/${pub.slug}`
+                      : pub.contentType === 'artikel'
+                      ? `/artikel/${pub.slug}`
+                      : `/berita/${pub.slug}`;
+                  return (
+                    <button
+                      key={pub.id}
+                      type="button"
+                      onClick={() => navigate(targetPath)}
+                      className="w-full text-left py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-lg px-1"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{pub.title}</p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {pub.contentType === 'opini' ? 'Opini Publik' : pub.contentType === 'artikel' ? 'Artikel' : 'Berita'} ·{' '}
+                          {pub.category} · {pub.viewsCount} pembaca
+                        </p>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </GlassCard>
+        </div>
+      )}
     </div>
   );
 }

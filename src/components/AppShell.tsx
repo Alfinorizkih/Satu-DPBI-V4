@@ -133,6 +133,76 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Persuratan & Disposisi', path: '/persuratan', module: 'persuratan', icon: FileSpreadsheet },
       { label: 'Pusat Email', path: '/email', module: 'email', icon: Mail },
       { label: 'Pengumuman', path: '/pengumuman', module: 'pengumuman', icon: Megaphone },
+      {
+        label: 'Konten & Publikasi',
+        path: '/studio-konten',
+        icon: Sparkles,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Kalender Editorial',
+        path: '/kalendar-editorial',
+        icon: Calendar,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Pustaka Media',
+        path: '/pustaka-media',
+        icon: FolderOpen,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Analitik Konten',
+        path: '/analitik-konten',
+        icon: BarChart3,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Formulir Builder',
+        path: '/formulir-builder',
+        icon: ClipboardCheck,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Galeri Nusantara',
+        path: '/galeri-admin',
+        icon: Globe,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
+      {
+        label: 'Portal Kemitraan',
+        path: '/mitra-kelola',
+        icon: Building2,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
       { label: 'Notifikasi', path: '/notifikasi', icon: Bell },
       { label: 'Pusat Dokumen Resmi & TTE', path: '/pusat-dokumen', module: 'dokumen', icon: FileCheck2 },
       { label: 'Pustaka Dokumen & SOP', path: '/dokumen', module: 'dokumen', icon: FolderOpen },
@@ -321,35 +391,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const SidebarBody = (
     <div className="flex flex-col h-full">
       {/* Brand header */}
-      <div className="flex items-center justify-between gap-2 px-3.5 h-14 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
+      <div
+        className={`border-b border-slate-200/80 dark:border-slate-800 shrink-0 ${
+          collapsed
+            ? 'flex flex-col items-center justify-center gap-2 px-2 py-2.5'
+            : 'flex items-center justify-between gap-2 px-3.5 h-14'
+        }`}
+      >
         <button
           type="button"
           onClick={() => {
             navigate('/beranda');
             setMobileOpen(false);
           }}
-          className="flex items-center gap-2.5 min-w-0 text-left"
+          title="SATU DPBI"
+          aria-label="Ke Beranda SATU DPBI"
+          className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-[#0284C7] rounded-xl"
         >
           {collapsed ? (
-            <img
-              src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
-              alt="Ikon SATU DPBI"
-              width={32}
-              height={32}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-            />
+            <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shadow-2xs">
+              <img
+                src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
+                alt="Ikon SATU DPBI"
+                width={36}
+                height={36}
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full aspect-square object-contain rounded-lg"
+              />
+            </div>
           ) : (
-            <img
-              src="/assets/optimized/icon-utama_7bb14cc7.webp"
-              alt="Logo Utama SATU DPBI"
-              width={96}
-              height={36}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-9 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
-            />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shadow-2xs">
+                <img
+                  src="/assets/optimized/icon-utama_7bb14cc7.webp"
+                  alt="Logo Utama SATU DPBI"
+                  width={28}
+                  height={28}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full aspect-square object-contain rounded-lg"
+                />
+              </div>
+              <span className="font-display text-sm font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                SATU DPBI
+              </span>
+            </div>
           )}
           <span className="sr-only">SATU DPBI</span>
         </button>
@@ -357,7 +444,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          className="hidden lg:inline-flex w-8 h-8 aspect-square items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
@@ -719,7 +807,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-3 z-40">
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-3 z-40">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
                     <span className="text-xs font-semibold text-slate-900 dark:text-white">Notifikasi Terbaru</span>
                     <button
@@ -799,7 +887,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {profileOpen && (
-                  <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-2 z-40">
+                  <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-2 z-40">
                     <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
                       <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.fullName}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">

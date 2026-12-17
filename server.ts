@@ -14,6 +14,10 @@ import { registerWorkflowAndEmailRoutes } from './server/routes_workflow_email';
 import { registerProgramAndCorrespondenceRoutes } from './server/routes_programs_correspondence';
 import { registerAddendumRoutes } from './server/routes_addendum';
 import { registerDocVerifyRoutes } from './server/routes_doc_verify';
+import { registerWorkflowAdminRoutes } from './server/routes_workflow_admin';
+import { registerAddendum2EditorialRoutes } from './server/routes_addendum2_editorial';
+import { registerAddendum2FormsGalleryRoutes } from './server/routes_addendum2_forms_gallery';
+import { registerPartnerPortalRoutes } from './server/routes_partner_portal';
 import { registerV47Routes } from './server/routes_v47';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
@@ -180,8 +184,26 @@ async function startServer() {
     });
   });
 
+  const xmlEsc = (val: unknown): string =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const htmlEsc = (val: unknown): string =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const resolveBaseUrl = (req: express.Request): string =>
+    (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
+
   app.get('/robots.txt', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
+    const baseUrl = resolveBaseUrl(req);
     res.type('text/plain').send(
       [
         'User-agent: *',
@@ -191,10 +213,11 @@ async function startServer() {
         'Allow: /program',
         'Allow: /pengumuman',
         'Allow: /berita',
+        'Allow: /artikel',
+        'Allow: /penulis',
         'Allow: /galeri',
         'Allow: /formulir',
         'Allow: /mitra',
-        'Allow: /portofolio',
         'Allow: /verify',
         'Allow: /bantuan',
         'Allow: /privasi',
@@ -205,33 +228,183 @@ async function startServer() {
         'Disallow: /beranda',
         'Disallow: /sistem',
         'Disallow: /pengaturan',
+        'Disallow: /persetujuan',
+        'Disallow: /studio-konten',
+        'Disallow: /kalendar-editorial',
+        'Disallow: /pustaka-media',
+        'Disallow: /analitik-konten',
+        'Disallow: /formulir-builder',
+        'Disallow: /galeri-admin',
+        'Disallow: /mitra-kelola',
+        'Disallow: /mitra/dashboard',
+        'Disallow: /personalia',
+        'Disallow: /profil',
         `Sitemap: ${baseUrl}/sitemap.xml`,
+        `Sitemap: ${baseUrl}/sitemap-news.xml`,
       ].join('\n')
     );
   });
 
   app.get('/sitemap.xml', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
-    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/bantuan', '/privasi', '/ketentuan'];
-    let programPaths: string[] = [];
-    let announcementPaths: string[] = [];
+    const baseUrl = resolveBaseUrl(req);
+    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/verify', '/bantuan', '/privasi', '/ketentuan'];
+    const entries: { loc: string; lastmod?: string; changefreq: string; priority: string }[] = staticPaths.map((p) => ({
+      loc: `${baseUrl}${p}`,
+      changefreq: p === '/' || p === '/berita' || p === '/artikel' ? 'daily' : 'weekly',
+      priority: p === '/' ? '1.0' : '0.8',
+    }));
+    const nowIso = new Date().toISOString();
     try {
       const progs = db.prepare("SELECT slug FROM flagship_programs WHERE status != 'arsip'").all() as { slug: string }[];
-      programPaths = progs.map((p) => `/program/${encodeURIComponent(p.slug)}`);
+      for (const p of progs) {
+        entries.push({ loc: `${baseUrl}/program/${encodeURIComponent(p.slug)}`, changefreq: 'weekly', priority: '0.7' });
+      }
       const anns = db
-        .prepare("SELECT slug FROM announcements WHERE is_public = 1 AND status = 'terbit' AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 100")
-        .all() as { slug: string }[];
-      announcementPaths = anns.map((a) => `/pengumuman/${encodeURIComponent(a.slug)}`);
+        .prepare("SELECT slug, updated_at, published_at FROM announcements WHERE is_public = 1 AND status = 'terbit' AND (expires_at IS NULL OR expires_at > ?) AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 120")
+        .all(nowIso) as { slug: string; updated_at?: string; published_at?: string }[];
+      for (const a of anns) {
+        entries.push({ loc: `${baseUrl}/pengumuman/${encodeURIComponent(a.slug)}`, lastmod: a.updated_at || a.published_at, changefreq: 'weekly', priority: '0.7' });
+      }
+      const posts = db
+        .prepare("SELECT slug, COALESCE(content_type, 'berita') AS content_type, updated_at, published_at FROM blog_posts WHERE status = 'diterbitkan' AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 500")
+        .all() as { slug: string; content_type: string; updated_at?: string; published_at?: string }[];
+      for (const b of posts) {
+        const prefix = b.content_type === 'artikel' ? '/artikel' : '/berita';
+        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(b.slug)}`, lastmod: b.updated_at || b.published_at, changefreq: 'daily', priority: b.content_type === 'artikel' ? '0.85' : '0.9' });
+      }
+      const cats = db
+        .prepare("SELECT content_type, slug, updated_at FROM editorial_categories WHERE status = 'aktif' ORDER BY sort_order ASC, name ASC LIMIT 100")
+        .all() as { content_type: string; slug: string; updated_at?: string }[];
+      for (const c of cats) {
+        const prefix = c.content_type === 'artikel' ? '/artikel/kategori' : '/berita/kategori';
+        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(c.slug)}`, lastmod: c.updated_at, changefreq: 'weekly', priority: '0.65' });
+      }
+      const forms = db
+        .prepare("SELECT slug, updated_at FROM dynamic_forms WHERE is_public = 1 AND COALESCE(visibility_mode, 'publik') = 'publik' AND COALESCE(allow_search_index, 1) = 1 AND COALESCE(is_archived, 0) = 0 AND status = 'aktif' AND COALESCE(approval_status, 'disetujui') = 'disetujui' AND slug IS NOT NULL AND slug != '' ORDER BY updated_at DESC LIMIT 120")
+        .all() as { slug: string; updated_at?: string }[];
+      for (const f of forms) {
+        const cleanSlug = f.slug.split('/').map((s) => encodeURIComponent(s)).join('/');
+        entries.push({ loc: `${baseUrl}/formulir/${cleanSlug}`, lastmod: f.updated_at, changefreq: 'weekly', priority: '0.7' });
+      }
+      const provs = db.prepare('SELECT code FROM provinces ORDER BY code ASC').all() as { code: string }[];
+      for (const prv of provs) {
+        entries.push({ loc: `${baseUrl}/wilayah/${encodeURIComponent(prv.code)}`, changefreq: 'monthly', priority: '0.6' });
+      }
     } catch {
-      programPaths = [];
-      announcementPaths = [];
+      // ignore fallback DB errors
     }
-    const allPaths = [...staticPaths, ...programPaths, ...announcementPaths];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allPaths
-      .map((p) => `  <url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`)
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries
+      .map(
+        (e) =>
+          `  <url><loc>${xmlEsc(e.loc)}</loc>${e.lastmod ? `<lastmod>${xmlEsc(e.lastmod.slice(0, 10))}</lastmod>` : ''}<changefreq>${e.changefreq}</changefreq><priority>${e.priority}</priority></url>`
+      )
       .join('\n')}\n</urlset>`;
     res.type('application/xml').send(xml);
   });
+
+  app.get('/sitemap-news.xml', (req, res) => {
+    const baseUrl = resolveBaseUrl(req);
+    let posts: Record<string, unknown>[] = [];
+    try {
+      posts = db
+        .prepare(
+          `SELECT slug, title, category, focus_keyword, tags_json, published_at, created_at
+           FROM blog_posts
+           WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'berita'
+           ORDER BY published_at DESC, created_at DESC LIMIT 200`
+        )
+        .all() as Record<string, unknown>[];
+    } catch {
+      posts = [];
+    }
+    const itemsXml = posts
+      .map((p) => {
+        let tags: string[] = [];
+        try {
+          tags = JSON.parse(String(p.tags_json || '[]')) as string[];
+        } catch {
+          tags = [];
+        }
+        const kw = [String(p.focus_keyword || '').trim(), ...tags].filter(Boolean).join(', ');
+        const pubDate = String(p.published_at || p.created_at || new Date().toISOString());
+        return [
+          '  <url>',
+          `    <loc>${xmlEsc(`${baseUrl}/berita/${encodeURIComponent(String(p.slug))}`)}</loc>`,
+          '    <news:news>',
+          '      <news:publication>',
+          '        <news:name>SATU DPBI News</news:name>',
+          '        <news:language>id</news:language>',
+          '      </news:publication>',
+          `      <news:publication_date>${xmlEsc(pubDate)}</news:publication_date>`,
+          `      <news:title>${xmlEsc(String(p.title || ''))}</news:title>`,
+          kw ? `      <news:keywords>${xmlEsc(kw)}</news:keywords>` : '',
+          '    </news:news>',
+          '  </url>',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      })
+      .join('\n');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n${itemsXml}\n</urlset>`;
+    res.type('application/xml').send(xml);
+  });
+
+  const serveRssFeed = (req: express.Request, res: express.Response, mode: 'all' | 'berita' | 'artikel') => {
+    const baseUrl = resolveBaseUrl(req);
+    let posts: Record<string, unknown>[] = [];
+    try {
+      const whereClause =
+        mode === 'berita'
+          ? "WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'berita'"
+          : mode === 'artikel'
+          ? "WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'artikel'"
+          : "WHERE status = 'diterbitkan'";
+      posts = db
+        .prepare(
+          `SELECT slug, COALESCE(content_type, 'berita') AS content_type, title, excerpt, category, author_name, published_at, created_at
+           FROM blog_posts ${whereClause} ORDER BY published_at DESC, created_at DESC LIMIT 40`
+        )
+        .all() as Record<string, unknown>[];
+    } catch {
+      posts = [];
+    }
+    const items = posts
+      .map((p) => {
+        const prefix = String(p.content_type || 'berita') === 'artikel' ? '/artikel' : '/berita';
+        const link = `${baseUrl}${prefix}/${encodeURIComponent(String(p.slug))}`;
+        const pubDate = new Date(String(p.published_at || p.created_at || new Date().toISOString())).toUTCString();
+        return [
+          '    <item>',
+          `      <title>${xmlEsc(String(p.title || ''))}</title>`,
+          `      <link>${xmlEsc(link)}</link>`,
+          `      <guid isPermaLink="true">${xmlEsc(link)}</guid>`,
+          `      <description>${xmlEsc(String(p.excerpt || ''))}</description>`,
+          `      <category>${xmlEsc(String(p.category || (prefix === '/artikel' ? 'Artikel' : 'Berita')))}</category>`,
+          `      <pubDate>${xmlEsc(pubDate)}</pubDate>`,
+          '    </item>',
+        ].join('\n');
+      })
+      .join('\n');
+    const channelTitle =
+      mode === 'berita'
+        ? 'Berita Resmi SATU DPBI'
+        : mode === 'artikel'
+        ? 'Artikel &amp; Opini Resmi SATU DPBI'
+        : 'Berita &amp; Artikel Resmi SATU DPBI';
+    const channelPath = mode === 'artikel' ? '/artikel' : '/berita';
+    const channelDesc =
+      mode === 'berita'
+        ? 'Laporan faktual dan berita resmi kegiatan Duta Pelajar Berbudaya Indonesia di 38 provinsi.'
+        : mode === 'artikel'
+        ? 'Artikel mendalam, esai kebudayaan, analisis, dan opini Duta Pelajar Berbudaya Indonesia.'
+        : 'Kabar resmi, artikel budaya, dan dokumentasi kegiatan Duta Pelajar Berbudaya Indonesia di 38 provinsi.';
+    const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n  <channel>\n    <title>${channelTitle}</title>\n    <link>${xmlEsc(baseUrl)}${channelPath}</link>\n    <description>${channelDesc}</description>\n    <language>id-id</language>\n${items}\n  </channel>\n</rss>`;
+    res.type('application/rss+xml').send(rss);
+  };
+
+  app.get('/rss.xml', (req, res) => serveRssFeed(req, res, 'all'));
+  app.get('/rss-berita.xml', (req, res) => serveRssFeed(req, res, 'berita'));
+  app.get('/rss-artikel.xml', (req, res) => serveRssFeed(req, res, 'artikel'));
 
   app.get('/llms.txt', (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');
@@ -292,7 +465,7 @@ async function startServer() {
         verifyDocument: `${baseUrl}/api/public/verify`,
         health: `${baseUrl}/api/health`,
       },
-      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/bantuan', '/privasi', '/ketentuan'],
+      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/verify', '/bantuan', '/privasi', '/ketentuan'],
       authenticationRequired: ['/beranda', '/dashboard', '/personalia', '/kendala', '/pusat-dokumen', '/pengaturan', '/sistem'],
     });
   });
@@ -308,6 +481,10 @@ async function startServer() {
   registerProgramAndCorrespondenceRoutes(app);
   registerAddendumRoutes(app);
   registerDocVerifyRoutes(app);
+  registerWorkflowAdminRoutes(app);
+  registerAddendum2EditorialRoutes(app);
+  registerAddendum2FormsGalleryRoutes(app);
+  registerPartnerPortalRoutes(app);
   registerV47Routes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
@@ -334,7 +511,7 @@ async function startServer() {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/galeri', '/formulir', '/mitra', '/portofolio', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (snap.maintenanceScopeMode === 'public_only') {
@@ -360,11 +537,199 @@ async function startServer() {
   let viteServer: ViteDevServer | null = null;
   let viteReadyPromise: Promise<ViteDevServer> | null = null;
 
+  const checkPublicRedirect = (req: express.Request): string | null => {
+    try {
+      const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
+      if ((cleanPath.startsWith('/berita/') && !cleanPath.startsWith('/berita/kategori/')) || (cleanPath.startsWith('/artikel/') && !cleanPath.startsWith('/artikel/kategori/'))) {
+        const isArtikel = cleanPath.startsWith('/artikel/');
+        const rawSub = isArtikel ? cleanPath.slice('/artikel/'.length) : cleanPath.slice('/berita/'.length);
+        const slug = decodeURIComponent(rawSub).split('/')[0];
+        if (slug) {
+          const redir = db
+            .prepare(
+              `SELECT r.new_slug, COALESCE(bp.content_type, 'berita') AS content_type
+               FROM blog_slug_redirects r
+               LEFT JOIN blog_posts bp ON bp.id = r.post_id
+               WHERE r.old_slug = ? LIMIT 1`
+            )
+            .get(slug) as { new_slug: string; content_type: string } | undefined;
+          if (redir) {
+            const prefix = redir.content_type === 'artikel' ? '/artikel' : '/berita';
+            return `${prefix}/${encodeURIComponent(redir.new_slug)}`;
+          }
+        }
+      }
+      if (cleanPath.startsWith('/formulir/')) {
+        const slug = decodeURIComponent(cleanPath.slice('/formulir/'.length));
+        if (slug) {
+          const redir = db.prepare('SELECT new_slug FROM form_slug_redirects WHERE old_slug = ? LIMIT 1').get(slug) as { new_slug: string } | undefined;
+          if (redir) {
+            const safeSub = redir.new_slug.split('/').map((s) => encodeURIComponent(s)).join('/');
+            return `/formulir/${safeSub}`;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const injectRouteSeoHtml = (rawHtml: string, req: express.Request): string => {
+    try {
+      const baseUrl = resolveBaseUrl(req);
+      const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
+      let title = 'SATU DPBI — Portal Resmi Duta Pelajar Berbudaya Indonesia';
+      let description =
+        'Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia — Berita resmi, artikel kebudayaan, verifikasi dokumen digital, galeri nusantara, dan koordinasi 38 provinsi.';
+      let keywords = 'SATU DPBI, Duta Pelajar Berbudaya Indonesia, Berita DPBI, Artikel Kebudayaan Pelajar, Verifikasi Dokumen';
+      let ogImage = `${baseUrl}/assets/aistudio/logotp_bf31c116.png`;
+      let ogType = 'website';
+      let robots = 'index, follow';
+      let canonical = `${baseUrl}${cleanPath === '/' ? '' : cleanPath}`;
+      let extraHead = '';
+      let noscriptContent = '';
+
+      const isPublic = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+        (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
+      );
+      if (!isPublic || cleanPath === '/mitra/dashboard') {
+        robots = 'noindex, nofollow';
+      }
+
+      if (cleanPath.startsWith('/berita/kategori/') || cleanPath.startsWith('/artikel/kategori/')) {
+        const isArtikelCat = cleanPath.startsWith('/artikel/kategori/');
+        const catSlug = decodeURIComponent(cleanPath.slice(isArtikelCat ? '/artikel/kategori/'.length : '/berita/kategori/'.length)).split('/')[0];
+        const cat = catSlug
+          ? (db.prepare("SELECT name, description FROM editorial_categories WHERE slug = ? AND content_type = ? LIMIT 1").get(catSlug, isArtikelCat ? 'artikel' : 'berita') as { name: string; description?: string } | undefined)
+          : undefined;
+        const label = cat?.name || catSlug;
+        title = `${isArtikelCat ? 'Kategori Artikel' : 'Kategori Berita'}: ${label} | SATU DPBI`;
+        description = (cat?.description || `Arsip ${isArtikelCat ? 'artikel' : 'berita'} resmi SATU DPBI pada kategori ${label}.`).slice(0, 165);
+      } else if (cleanPath.startsWith('/berita/') || cleanPath.startsWith('/artikel/')) {
+        const isArtikelRoute = cleanPath.startsWith('/artikel/');
+        const slug = decodeURIComponent(cleanPath.slice(isArtikelRoute ? '/artikel/'.length : '/berita/'.length)).split('/')[0];
+        const post = slug
+          ? (db
+              .prepare("SELECT * FROM blog_posts WHERE slug = ? AND status = 'diterbitkan' LIMIT 1")
+              .get(slug) as Record<string, unknown> | undefined)
+          : undefined;
+        if (post) {
+          const isArtikel = String(post.content_type || 'berita') === 'artikel';
+          title = `${String(post.seo_title || post.title)} | ${isArtikel ? 'Artikel' : 'Berita'} SATU DPBI`;
+          description = String(post.seo_description || post.excerpt || description).slice(0, 165);
+          let tags: string[] = [];
+          try {
+            tags = JSON.parse(String(post.tags_json || '[]')) as string[];
+          } catch {
+            tags = [];
+          }
+          keywords = [String(post.focus_keyword || '').trim(), ...tags, 'SATU DPBI'].filter(Boolean).join(', ');
+          const rawImg = String(post.og_image_url || post.thumbnail_url || '').trim();
+          if (rawImg) {
+            ogImage = rawImg.startsWith('http') ? rawImg : `${baseUrl}${rawImg.startsWith('/') ? rawImg : `/${rawImg}`}`;
+          }
+          ogType = 'article';
+          canonical = `${baseUrl}${isArtikel ? '/artikel' : '/berita'}/${encodeURIComponent(String(post.slug))}`;
+          const jsonLd = JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': isArtikel ? 'Article' : 'NewsArticle',
+            headline: String(post.title || ''),
+            description,
+            articleSection: String(post.category || (isArtikel ? 'Artikel' : 'Berita')),
+            datePublished: String(post.published_at || post.created_at || ''),
+            dateModified: String(post.updated_at || post.published_at || ''),
+            author: { '@type': 'Person', name: String(post.author_name || 'Redaksi SATU DPBI') },
+            publisher: { '@type': 'Organization', name: 'Duta Pelajar Berbudaya Indonesia (DPBI)' },
+            image: [ogImage],
+            mainEntityOfPage: canonical,
+          }).replace(/</g, '\\u003c');
+          extraHead = `\n    <script type="application/ld+json">${jsonLd}</script>`;
+          noscriptContent = `<noscript><article style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:sans-serif"><h1>${htmlEsc(post.title)}</h1><p><em>${htmlEsc(post.category)} — ${htmlEsc(post.author_name)}</em></p><p>${htmlEsc(description)}</p><pre style="white-space:pre-wrap;font-family:inherit">${htmlEsc(post.body_markdown)}</pre></article></noscript>`;
+        } else {
+          robots = 'noindex, nofollow';
+        }
+      } else if (cleanPath === '/berita') {
+        title = 'Portal Berita Resmi Nasional | SATU DPBI';
+        description = 'Laporan faktual, liputan kegiatan, dan kabar resmi 38 provinsi Duta Pelajar Berbudaya Indonesia.';
+      } else if (cleanPath === '/artikel') {
+        title = 'Portal Artikel & Kajian Budaya | SATU DPBI';
+        description = 'Esai, opini pelajar, panduan literasi budaya, dan refleksi edukatif Duta Pelajar Berbudaya Indonesia.';
+      } else if (cleanPath.startsWith('/penulis/')) {
+        const authorKey = decodeURIComponent(cleanPath.slice('/penulis/'.length)).split('/')[0];
+        title = `Profil Penulis${authorKey ? `: ${authorKey}` : ''} | SATU DPBI`;
+        description = 'Karya berita, artikel, dan profil kontributor resmi SATU DPBI.';
+      } else if (cleanPath.startsWith('/formulir/')) {
+        const slug = decodeURIComponent(cleanPath.slice('/formulir/'.length));
+        const form = slug
+          ? (db
+              .prepare("SELECT title, description, is_public, COALESCE(visibility_mode, 'publik') AS visibility_mode, COALESCE(allow_search_index, 1) AS allow_search_index, status, COALESCE(approval_status, 'disetujui') AS approval_status FROM dynamic_forms WHERE slug = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1")
+              .get(slug) as { title: string; description: string; is_public: number; visibility_mode: string; allow_search_index: number; status: string; approval_status: string } | undefined)
+          : undefined;
+        if (form) {
+          title = `${form.title} | Formulir SATU DPBI`;
+          description = String(form.description || description).slice(0, 160);
+          if (form.visibility_mode !== 'publik' || Number(form.is_public) !== 1 || Number(form.allow_search_index) !== 1 || form.status !== 'aktif' || form.approval_status !== 'disetujui') {
+            robots = 'noindex, nofollow';
+          }
+        } else {
+          robots = 'noindex, nofollow';
+        }
+      } else if (cleanPath === '/mitra' || cleanPath.startsWith('/mitra/')) {
+        title = 'Portal Mitra & Kemitraan Strategis | SATU DPBI';
+        description = 'Kanal resmi kemitraan eksternal, pengajuan kerja sama program, dan pemantauan kolaborasi Duta Pelajar Berbudaya Indonesia.';
+      } else if (cleanPath.startsWith('/pengumuman/') && !cleanPath.startsWith('/pengumuman/detail/') && !cleanPath.endsWith('/ubah') && cleanPath !== '/pengumuman/baru') {
+        const slug = decodeURIComponent(cleanPath.slice('/pengumuman/'.length)).split('/')[0];
+        const ann = slug
+          ? (db.prepare("SELECT title, body FROM announcements WHERE slug = ? AND is_public = 1 AND status = 'terbit' LIMIT 1").get(slug) as { title: string; body: string } | undefined)
+          : undefined;
+        if (ann) {
+          title = `${ann.title} | Pengumuman Resmi SATU DPBI`;
+          description = ann.body.slice(0, 160);
+        }
+      }
+
+      const seoTags = [
+        `<meta name="description" content="${htmlEsc(description)}" />`,
+        `<meta name="keywords" content="${htmlEsc(keywords)}" />`,
+        `<meta name="robots" content="${htmlEsc(robots)}" />`,
+        `<link rel="canonical" href="${htmlEsc(canonical)}" />`,
+        `<meta property="og:site_name" content="SATU DPBI" />`,
+        `<meta property="og:type" content="${htmlEsc(ogType)}" />`,
+        `<meta property="og:title" content="${htmlEsc(title)}" />`,
+        `<meta property="og:description" content="${htmlEsc(description)}" />`,
+        `<meta property="og:url" content="${htmlEsc(canonical)}" />`,
+        `<meta property="og:image" content="${htmlEsc(ogImage)}" />`,
+        `<meta name="twitter:card" content="summary_large_image" />`,
+        `<meta name="twitter:title" content="${htmlEsc(title)}" />`,
+        `<meta name="twitter:description" content="${htmlEsc(description)}" />`,
+        `<meta name="twitter:image" content="${htmlEsc(ogImage)}" />`,
+      ].join('\n    ') + extraHead;
+
+      let out = rawHtml.replace(/<title>[\s\S]*?<\/title>/i, `<title>${htmlEsc(title)}</title>`);
+      out = out.replace(/<meta\s+name="description"[^>]*>/i, '');
+      out = out.replace(/<meta\s+property="og:title"[^>]*>/i, '');
+      out = out.replace(/<meta\s+property="og:description"[^>]*>/i, '');
+      out = out.replace('</head>', `    ${seoTags}\n  </head>`);
+      if (noscriptContent) {
+        out = out.replace('</body>', `${noscriptContent}\n  </body>`);
+      }
+      return out;
+    } catch {
+      return rawHtml;
+    }
+  };
+
   // Frontend middleware (Vite in dev initialized concurrently so TCP port binds fast, static dist in production)
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, { index: false }));
     app.get('*', (req, res) => {
+      const redir = checkPublicRedirect(req);
+      if (redir) {
+        res.redirect(301, redir);
+        return;
+      }
       const status = resolveHtmlHttpStatus(req);
       if (status === 503) {
         const snap = getMaintenanceSnapshot(db);
@@ -373,7 +738,9 @@ async function startServer() {
           res.setHeader('Retry-After', String(retryAfterSec));
         }
       }
-      res.status(status).sendFile(path.join(distDir, 'index.html'));
+      const htmlPath = path.join(distDir, 'index.html');
+      const rawHtml = fs.readFileSync(htmlPath, 'utf8');
+      res.status(status).set({ 'Content-Type': 'text/html' }).send(injectRouteSeoHtml(rawHtml, req));
     });
   } else {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
@@ -415,10 +782,16 @@ async function startServer() {
 
     app.get('*', async (req, res, next) => {
       try {
+        const redir = checkPublicRedirect(req);
+        if (redir) {
+          res.redirect(301, redir);
+          return;
+        }
         const v = viteServer || (await viteReadyPromise!);
         const htmlPath = path.resolve(process.cwd(), 'index.html');
         let html = fs.readFileSync(htmlPath, 'utf8');
         html = await v.transformIndexHtml(req.originalUrl, html);
+        html = injectRouteSeoHtml(html, req);
         const status = resolveHtmlHttpStatus(req);
         if (status === 503) {
           const snap = getMaintenanceSnapshot(db);

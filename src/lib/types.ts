@@ -104,11 +104,17 @@ export type LklStatus =
   | 'diarsipkan';
 
 export type TaskStatus =
+  | 'draf'
+  | 'diterbitkan'
+  | 'diterima'
   | 'belum_dimulai'
   | 'dikerjakan'
   | 'menunggu'
+  | 'menunggu_pemeriksaan'
+  | 'perlu_revisi'
   | 'perlu_perhatian'
   | 'selesai'
+  | 'diarsipkan'
   | 'dibatalkan';
 
 export interface TemporaryPermissionRecord {
@@ -146,7 +152,7 @@ export interface AuthUser {
   temporaryPermissions?: TemporaryPermissionRecord[];
 }
 
-export type HttpErrorCode = 400 | 401 | 403 | 404 | 419 | 422 | 429 | 500 | 502 | 503;
+export type HttpErrorCode = 400 | 401 | 403 | 404 | 410 | 419 | 422 | 429 | 500 | 502 | 503;
 
 export interface RegencyRecord {
   code: string;
@@ -426,6 +432,14 @@ export interface TaskRecord {
   programId?: string | null;
   dependsOnTaskId?: string | null;
   category?: string | null;
+  instructions?: string;
+  completionIndicator?: string;
+  evidenceFileId?: string | null;
+  evidenceNote?: string;
+  acceptedAt?: string | null;
+  submittedReviewAt?: string | null;
+  archivedAt?: string | null;
+  lastRemindedAt?: string | null;
   isTemplate: boolean;
   recurrence: 'tidak' | 'bulanan' | 'mingguan';
   version?: number;
@@ -572,6 +586,10 @@ export interface HelpArticleRecord {
   content: string;
   sortOrder: number;
   isPublished: boolean;
+  version?: number;
+  status?: 'aktif' | 'diarsipkan' | 'kedaluwarsa';
+  isOutdated?: boolean;
+  updatedByName?: string;
   updatedAt: string;
 }
 
@@ -662,6 +680,8 @@ export interface EmailCampaignRecord {
   attachments?: EmailAttachmentRecord[];
   scheduledAt: string | null;
   sentAt: string | null;
+  campaignType?: string;
+  clickCount?: number;
   createdByName: string;
   createdAt: string;
 }
@@ -1252,6 +1272,8 @@ export type SignatureTrustLevelDto =
   | 'satu_dpbi_internal_tte'
   | 'psre_certified';
 
+export type DocumentStampMode = 'qr_and_tte' | 'qr_with_caption' | 'qr_only';
+
 export interface SignaturePlacementDto {
   page: number;
   sigX: number;
@@ -1261,6 +1283,7 @@ export interface SignaturePlacementDto {
   qrX: number;
   qrY: number;
   qrSize: number;
+  stampMode?: DocumentStampMode;
 }
 
 export interface OfficialDocumentRecord {
@@ -1298,6 +1321,7 @@ export interface OfficialDocumentRecord {
   finalFileName: string | null;
   finalPdfSha256: string | null;
   signatureTrustLevel: SignatureTrustLevelDto;
+  stampMode?: DocumentStampMode;
   placement: SignaturePlacementDto;
   inspectionStatus: string;
   inspectionReport: {

@@ -119,6 +119,14 @@ export function registerModuleRoutes(app: Express): void {
         dependsOnTaskId: r.depends_on_task_id ? String(r.depends_on_task_id) : null,
         proposalId: r.proposal_id ? String(r.proposal_id) : null,
         category: r.category ? String(r.category) : 'umum',
+        instructions: String(r.instructions || ''),
+        completionIndicator: String(r.completion_indicator || ''),
+        evidenceFileId: r.evidence_file_id ? String(r.evidence_file_id) : null,
+        evidenceNote: String(r.evidence_note || ''),
+        acceptedAt: r.accepted_at ? String(r.accepted_at) : null,
+        submittedReviewAt: r.submitted_review_at ? String(r.submitted_review_at) : null,
+        archivedAt: r.archived_at ? String(r.archived_at) : null,
+        lastRemindedAt: r.last_reminded_at ? String(r.last_reminded_at) : null,
         version: Number(r.version || 1),
         updatedAt: r.updated_at ? String(r.updated_at) : String(r.created_at),
         commentCount,
@@ -140,30 +148,40 @@ export function registerModuleRoutes(app: Express): void {
     const id = crypto.randomUUID();
     const assigneeId = String(b.assigneeId || user.id);
     const assigneeRow = db.prepare('SELECT full_name FROM users WHERE id = ?').get(assigneeId) as { full_name: string } | undefined;
+    const initialStatus = b.asDraft === true || b.status === 'draf' ? 'draf' : 'diterbitkan';
+    const now = new Date().toISOString();
 
     db.prepare(
-      `INSERT INTO tasks (id, reference_number, title, description, priority, status, deadline, province_code, batch_id, assignee_id, assignee_name, creator_id, creator_name, checklist_json, is_template, recurrence, attachment_file_id, attachment_file_name, program_id, depends_on_task_id, category, created_at)
-       VALUES (?, ?, ?, ?, ?, 'belum_dimulai', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO tasks (id, reference_number, title, description, priority, status, deadline, province_code, batch_id, assignee_id, assignee_name, creator_id, creator_name, checklist_json, is_template, recurrence, attachment_file_id, attachment_file_name, program_id, depends_on_task_id, category, instructions, completion_indicator, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
-      id, refNo, String(b.title), String(b.description || ''), String(b.priority || 'sedang'), String(b.deadline),
+      id, refNo, String(b.title), String(b.description || ''), String(b.priority || 'sedang'), initialStatus, String(b.deadline),
       b.provinceCode ? String(b.provinceCode) : user.provinceCode, String(b.batchId || 'batch-3'),
       assigneeId, assigneeRow?.full_name || user.fullName, user.id, user.fullName,
       JSON.stringify(Array.isArray(b.checklist) ? b.checklist : []), b.isTemplate ? 1 : 0, String(b.recurrence || 'tidak'),
       b.attachmentFileId ? String(b.attachmentFileId) : null, b.attachmentFileName ? String(b.attachmentFileName) : null,
       b.programId ? String(b.programId) : null, b.dependsOnTaskId ? String(b.dependsOnTaskId) : null,
       String(b.category || 'umum'),
-      new Date().toISOString()
+      String(b.instructions || ''),
+      String(b.completionIndicator || ''),
+      now,
+      now
     );
 
-    if (assigneeId !== user.id) {
+    db.prepare(
+      `INSERT INTO task_status_history (id, task_id, from_status, to_status, actor_user_id, actor_name, note, created_at)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), id, initialStatus, user.id, user.fullName, initialStatus === 'draf' ? 'Tugas disimpan sebagai draf.' : 'Tugas diterbitkan kepada pelaksana.', now);
+
+    if (initialStatus !== 'draf' && assigneeId !== user.id) {
       db.prepare(
         `INSERT INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at)
          VALUES (?, ?, ?, ?, 'tugas', '/tugas', 0, ?)`
-      ).run(crypto.randomUUID(), assigneeId, `Tugas Baru ${refNo}`, String(b.title), new Date().toISOString());
+      ).run(crypto.randomUUID(), assigneeId, `Tugas Baru ${refNo}`, String(b.title), now);
     }
 
     writeAuditLog(db, user, 'CREATE_TASK', 'task', refNo);
-    res.status(201).json({ ok: true, id, referenceNumber: refNo });
+    res.status(201).json({ ok: true, id, referenceNumber: refNo, status: initialStatus });
   });
 
   app.post('/api/tasks/bulk-assign', requireAuth, requirePermission('tugas', 'assign'), (req: AuthenticatedRequest, res: Response) => {
@@ -262,6 +280,236 @@ export function registerModuleRoutes(app: Express): void {
     );
     writeAuditLog(db, user, 'UPDATE_TASK', 'task', String(task.reference_number), 'berhasil', status ? `Status: ${status}` : 'Checklist/lampiran');
     res.json({ ok: true, version: nextVersion, updatedAt: nowIso });
+  });
+
+  app.post('/api/tasks/:id/transition', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const taskId = String(req.params.id);
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND soft_deleted_at IS NULL').get(taskId) as Record<string, unknown> | undefined;
+    if (!task) {
+      res.status(404).json({ error: 'Tugas tidak ditemukan.' });
+      return;
+    }
+
+    const isNationalMgr = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional'].includes(user.role);
+    const isKorwilSameProv = user.role === 'koordinator_wilayah' && user.provinceCode && task.province_code === user.provinceCode;
+    const isAssignee = task.assignee_id === user.id;
+    const isCreator = task.creator_id === user.id;
+    if (!isNationalMgr && !isKorwilSameProv && !isAssignee && !isCreator) {
+      res.status(403).json({ error: 'Akses ditolak untuk mengubah tahapan tugas ini.', code: 403 });
+      return;
+    }
+
+    const toStatus = String(req.body?.toStatus || '').trim();
+    const note = String(req.body?.note || '').trim();
+    const evidenceFileId = req.body?.evidenceFileId ? String(req.body.evidenceFileId).trim() : null;
+    const evidenceNote = req.body?.evidenceNote !== undefined ? String(req.body.evidenceNote).trim() : null;
+
+    const VALID_STAGES = ['draf', 'diterbitkan', 'diterima', 'dikerjakan', 'menunggu_pemeriksaan', 'perlu_revisi', 'selesai', 'diarsipkan'];
+    if (!VALID_STAGES.includes(toStatus)) {
+      res.status(422).json({ error: 'Status tahapan tugas tidak dikenal.', code: 422 });
+      return;
+    }
+
+    const fromStatus = String(task.status || 'diterbitkan');
+    const ALLOWED_FROM: Record<string, string[]> = {
+      draf: ['diterbitkan'],
+      belum_dimulai: ['diterima', 'dikerjakan', 'menunggu_pemeriksaan'],
+      diterbitkan: ['diterima', 'dikerjakan'],
+      diterima: ['dikerjakan', 'menunggu_pemeriksaan'],
+      sedang_berjalan: ['menunggu_pemeriksaan', 'selesai'],
+      dikerjakan: ['menunggu_pemeriksaan'],
+      perlu_revisi: ['dikerjakan', 'menunggu_pemeriksaan'],
+      menunggu_pemeriksaan: ['perlu_revisi', 'selesai'],
+      selesai: ['diarsipkan', 'perlu_revisi'],
+      diarsipkan: [],
+    };
+    if (fromStatus === toStatus || !(ALLOWED_FROM[fromStatus] || []).includes(toStatus)) {
+      res.status(409).json({
+        error: `Transisi tugas dari "${fromStatus}" ke "${toStatus}" tidak sesuai alur kerja 8-tahap.`,
+        code: 409,
+      });
+      return;
+    }
+
+    if (['selesai', 'perlu_revisi', 'diarsipkan', 'diterbitkan'].includes(toStatus) && !isNationalMgr && !isKorwilSameProv && !isCreator) {
+      res.status(403).json({ error: 'Hanya pembuat tugas, Koordinator Wilayah, atau Pengurus Nasional yang dapat memutuskan persetujuan/revisi/arsip tugas.', code: 403 });
+      return;
+    }
+    if (toStatus === 'perlu_revisi' && note.length < 5) {
+      res.status(422).json({ error: 'Catatan revisi minimal 5 karakter wajib diisi saat mengembalikan tugas.', code: 422 });
+      return;
+    }
+    if (toStatus === 'selesai' && task.depends_on_task_id) {
+      const parentTask = db.prepare('SELECT reference_number, title, status FROM tasks WHERE id = ?').get(String(task.depends_on_task_id)) as
+        | { reference_number: string; title: string; status: string }
+        | undefined;
+      if (parentTask && parentTask.status !== 'selesai') {
+        res.status(409).json({
+          error: `Tugas prasyarat ${parentTask.reference_number} (${parentTask.title}) belum selesai.`,
+          code: 409,
+        });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextVersion = Number(task.version || 1) + 1;
+    db.prepare(
+      `UPDATE tasks SET
+         status = ?,
+         evidence_file_id = COALESCE(?, evidence_file_id),
+         evidence_note = COALESCE(?, evidence_note),
+         accepted_at = CASE WHEN ? = 'diterima' AND accepted_at IS NULL THEN ? ELSE accepted_at END,
+         submitted_review_at = CASE WHEN ? = 'menunggu_pemeriksaan' THEN ? ELSE submitted_review_at END,
+         archived_at = CASE WHEN ? = 'diarsipkan' THEN ? ELSE archived_at END,
+         version = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      toStatus,
+      evidenceFileId,
+      evidenceNote,
+      toStatus,
+      nowIso,
+      toStatus,
+      nowIso,
+      toStatus,
+      nowIso,
+      nextVersion,
+      nowIso,
+      taskId
+    );
+
+    db.prepare(
+      `INSERT INTO task_status_history (id, task_id, from_status, to_status, actor_user_id, actor_name, note, evidence_file_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      taskId,
+      fromStatus,
+      toStatus,
+      user.id,
+      user.fullName,
+      note || evidenceNote || `Status diperbarui ke ${toStatus}`,
+      evidenceFileId,
+      nowIso
+    );
+
+    const notifyUserId =
+      toStatus === 'menunggu_pemeriksaan'
+        ? String(task.creator_id || '')
+        : String(task.assignee_id || '');
+    if (notifyUserId && notifyUserId !== user.id) {
+      createNotificationIdempotent(db, {
+        userId: notifyUserId,
+        title: `Pembaruan Tugas ${String(task.reference_number)}`,
+        message: `${String(task.title)} — status berubah menjadi ${toStatus.replace(/_/g, ' ').toUpperCase()}.`,
+        category: 'tugas',
+        targetPath: '/tugas',
+        eventKey: `task-trans:${taskId}:${toStatus}:${nextVersion}`,
+      });
+    }
+
+    writeAuditLog(db, user, 'TRANSITION_TASK', 'task', String(task.reference_number), 'berhasil', `${fromStatus} -> ${toStatus}`);
+    res.json({ ok: true, status: toStatus, version: nextVersion, updatedAt: nowIso });
+  });
+
+  app.get('/api/tasks/:id/history', requireAuth, requirePermission('tugas', 'view'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const taskId = String(req.params.id);
+    const task = db.prepare('SELECT id, assignee_id, creator_id, province_code FROM tasks WHERE id = ?').get(taskId) as Record<string, unknown> | undefined;
+    if (!task) {
+      res.status(404).json({ error: 'Tugas tidak ditemukan.' });
+      return;
+    }
+    const isNationalMgr = ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional'].includes(user.role);
+    const isKorwilSameProv = user.role === 'koordinator_wilayah' && user.provinceCode && task.province_code === user.provinceCode;
+    if (!isNationalMgr && !isKorwilSameProv && task.assignee_id !== user.id && task.creator_id !== user.id) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    const history = db
+      .prepare('SELECT * FROM task_status_history WHERE task_id = ? ORDER BY created_at DESC')
+      .all(taskId) as Record<string, unknown>[];
+    res.json({
+      history: history.map((h) => ({
+        id: String(h.id),
+        fromStatus: h.from_status ? String(h.from_status) : null,
+        toStatus: String(h.to_status),
+        actorName: String(h.actor_name),
+        note: String(h.note || ''),
+        evidenceFileId: h.evidence_file_id ? String(h.evidence_file_id) : null,
+        createdAt: String(h.created_at),
+      })),
+    });
+  });
+
+  app.post('/api/tasks/send-deadline-reminders', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya pimpinan/koordinator yang dapat memicu pengingat tenggat tugas.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const now = new Date();
+    const cutoffDeadline = new Date(now.getTime() + 72 * 3600_000).toISOString().slice(0, 10);
+    const recentLimit = new Date(now.getTime() - 24 * 3600_000).toISOString();
+    const params: unknown[] = [cutoffDeadline, recentLimit];
+    let provFilter = '';
+    if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      provFilter = ' AND t.province_code = ?';
+      params.push(user.provinceCode);
+    }
+    const dueTasks = db
+      .prepare(
+        `SELECT t.id, t.reference_number, t.title, t.deadline, t.assignee_id, u.email, u.full_name
+         FROM tasks t
+         LEFT JOIN users u ON u.id = t.assignee_id
+         WHERE t.soft_deleted_at IS NULL
+           AND t.status NOT IN ('draf', 'selesai', 'diarsipkan', 'dibatalkan')
+           AND t.deadline <= ?
+           AND (t.last_reminded_at IS NULL OR t.last_reminded_at < ?)
+           ${provFilter}
+         LIMIT 30`
+      )
+      .all(...(params as string[])) as Record<string, unknown>[];
+
+    const nowIso = now.toISOString();
+    let remindedCount = 0;
+    for (const dt of dueTasks) {
+      createNotificationIdempotent(db, {
+        userId: String(dt.assignee_id),
+        title: `Pengingat Tenggat Tugas ${String(dt.reference_number)}`,
+        message: `"${String(dt.title)}" jatuh tempo pada ${String(dt.deadline)}. Mohon segera ditindaklanjuti.`,
+        category: 'tugas',
+        targetPath: '/tugas',
+        eventKey: `task-due:${String(dt.id)}:${nowIso.slice(0, 10)}`,
+      });
+      if (dt.email) {
+        await sendTransactionalEmail(db, {
+          templateCode: 'pengingat_tugas',
+          toEmail: String(dt.email),
+          toName: String(dt.full_name || 'Pelaksana Tugas'),
+          userId: String(dt.assignee_id),
+          referenceCode: String(dt.reference_number),
+          namaProgram: String(dt.title),
+          tenggat: String(dt.deadline),
+          tautan: `${(process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '')}/tugas`,
+          fallbackSubject: `[SATU DPBI] Pengingat Tenggat Tugas ${String(dt.reference_number)}`,
+          fallbackBody: `Yth. ${String(dt.full_name || 'Pelaksana Tugas')},\n\nTugas "${String(dt.title)}" (${String(dt.reference_number)}) memiliki tenggat waktu ${String(dt.deadline)}. Silakan selesaikan dan kirimkan bukti penyelesaian melalui menu Tugas SATU DPBI.`,
+          actorId: user.id,
+          actorName: user.fullName,
+        });
+      }
+      db.prepare('UPDATE tasks SET last_reminded_at = ? WHERE id = ?').run(nowIso, String(dt.id));
+      remindedCount += 1;
+    }
+
+    writeAuditLog(db, user, 'SEND_TASK_DEADLINE_REMINDERS', 'tasks', 'batch', 'berhasil', `Terkirim ${remindedCount} pengingat`);
+    res.json({ ok: true, remindedCount });
   });
 
   app.get('/api/tasks/:id/comments', requireAuth, requirePermission('tugas', 'view'), (req: AuthenticatedRequest, res: Response) => {
@@ -690,18 +938,263 @@ export function registerModuleRoutes(app: Express): void {
   });
 
   // ==================== ANNOUNCEMENTS, CALENDAR, NOTIFICATIONS, SAVED VIEWS ====================
-  app.get('/api/announcements', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const recordAnnouncementHistory = (
+    db: ReturnType<typeof getDb>,
+    announcementId: string,
+    action: string,
+    statusAfter: string,
+    actor: { id: string; fullName: string },
+    note = ''
+  ) => {
+    db.prepare(
+      `INSERT INTO announcement_history (id, announcement_id, action, status_after, actor_user_id, actor_name, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), announcementId, action, statusAfter, actor.id, actor.fullName, note, new Date().toISOString());
+  };
+
+  const fanoutAnnouncementNotifications = async (
+    db: ReturnType<typeof getDb>,
+    ann: {
+      id: string;
+      title: string;
+      body: string;
+      scope: string;
+      provinceCode: string | null;
+      batchId: string | null;
+      roleTargets: string[];
+      sendEmail: boolean;
+    },
+    actor: { id: string; fullName: string }
+  ): Promise<number> => {
+    const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
+    const fanParams: string[] = [];
+    if (ann.roleTargets.length > 0) {
+      conds.push(`role IN (${ann.roleTargets.map(() => '?').join(',')})`);
+      fanParams.push(...ann.roleTargets);
+    }
+    if (ann.provinceCode) {
+      conds.push('province_code = ?');
+      fanParams.push(ann.provinceCode);
+    } else if (ann.scope === 'wilayah' && ann.provinceCode) {
+      conds.push('province_code = ?');
+      fanParams.push(ann.provinceCode);
+    }
+    if (ann.scope === 'angkatan' && ann.batchId) {
+      conds.push('batch_id = ?');
+      fanParams.push(ann.batchId);
+    }
+    const targets = db
+      .prepare(`SELECT id, email, full_name, role, province_code FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
+      .all(...fanParams) as { id: string; email: string; full_name: string; role: string; province_code: string | null }[];
+    for (const t of targets) {
+      createNotificationIdempotent(db, {
+        userId: t.id,
+        title: `Pengumuman: ${ann.title.slice(0, 90)}`,
+        message: ann.body.slice(0, 180),
+        category: 'Pengumuman',
+        targetPath: `/pengumuman/detail/${ann.id}`,
+        eventKey: `ann:${ann.id}:${t.id}`,
+      });
+      if (ann.sendEmail && targets.length <= 25) {
+        await sendTransactionalEmail(db, {
+          templateCode: 'pengumuman_organisasi',
+          toEmail: t.email,
+          toName: t.full_name,
+          userId: t.id,
+          role: ROLE_LABELS[t.role as RoleCode] ?? t.role,
+          provinsi: t.province_code ? PROVINCE_BY_CODE.get(t.province_code)?.name ?? 'Nasional' : 'Nasional',
+          fallbackSubject: `[Pengumuman SATU DPBI] ${ann.title}`,
+          fallbackBody: `Yth. ${t.full_name},\n\n${ann.body}`,
+          actorId: actor.id,
+          actorName: actor.fullName,
+        });
+      }
+    }
+    writeActivityTimeline(db, 'Pengumuman', ann.title, ann.body.slice(0, 140), actor.fullName, ann.provinceCode, null, `/pengumuman/detail/${ann.id}`);
+    return targets.length;
+  };
+
+  const promoteDueAnnouncements = async (db: ReturnType<typeof getDb>): Promise<void> => {
+    const nowIso = new Date().toISOString();
+    const due = db
+      .prepare(
+        `SELECT * FROM announcements
+         WHERE status = 'terjadwal' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`
+      )
+      .all(nowIso) as Record<string, unknown>[];
+    for (const row of due) {
+      const annId = String(row.id);
+      db.prepare("UPDATE announcements SET status = 'terbit', published_at = COALESCE(scheduled_at, ?), updated_at = ? WHERE id = ?").run(
+        nowIso,
+        nowIso,
+        annId
+      );
+      recordAnnouncementHistory(db, annId, 'AUTO_PUBLISH_SCHEDULED', 'terbit', { id: 'system', fullName: 'Penjadwal Otomatis SATU DPBI' }, 'Publikasi otomatis sesuai jadwal WIB.');
+      let roles: string[] = [];
+      try {
+        roles = row.role_targets_json ? JSON.parse(String(row.role_targets_json)) : [];
+      } catch {
+        roles = [];
+      }
+      await fanoutAnnouncementNotifications(
+        db,
+        {
+          id: annId,
+          title: String(row.title || ''),
+          body: String(row.body || ''),
+          scope: String(row.scope || 'nasional'),
+          provinceCode: row.province_code ? String(row.province_code) : null,
+          batchId: row.batch_id ? String(row.batch_id) : null,
+          roleTargets: Array.isArray(roles) ? roles.map(String) : [],
+          sendEmail: Boolean(row.send_email),
+        },
+        { id: 'system', fullName: String(row.author_name || 'Sekretariat Nasional') }
+      );
+    }
+  };
+
+  const canUserSeeAnnouncement = (row: Record<string, unknown>, user: AuthenticatedRequest['authUser']): boolean => {
+    if (!user) return false;
+    const canManage = hasPermission(user.permissions, 'pengumuman', 'create') || hasPermission(user.permissions, 'pengumuman', 'edit');
+    if (canManage) return true;
+    if (String(row.status) !== 'terbit') return false;
+    if (row.expires_at && String(row.expires_at).trim() && String(row.expires_at) <= new Date().toISOString()) return false;
+    if (row.province_code && String(row.province_code) !== String(user.provinceCode || '')) return false;
+    if (row.role_targets_json) {
+      try {
+        const roles = JSON.parse(String(row.role_targets_json)) as string[];
+        if (Array.isArray(roles) && roles.length > 0 && !roles.includes(user.role)) return false;
+      } catch {
+        // ignore invalid json
+      }
+    }
+    return true;
+  };
+
+  app.post('/api/announcements/upload', requireAuth, requirePermission('pengumuman', 'create'), bannerImageUpload.single('file'), (req: AuthenticatedRequest, res: Response) => {
+    const file = req.file;
+    if (!file) {
+      res.status(422).json({ error: 'Tidak ada berkas yang diunggah.' });
+      return;
+    }
+    const kind = String(req.body?.kind || 'image') === 'attachment' ? 'attachment' : 'image';
+    const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
+      allowOfficeDocs: kind === 'attachment',
+      allowRichDocumentMedia: kind === 'attachment',
+    });
+    if (!check.valid) {
+      res.status(422).json({ error: check.reason || 'Berkas tidak lolos validasi magic bytes.' });
+      return;
+    }
+    if (kind === 'image' && !['image/jpeg', 'image/png', 'image/webp'].includes(check.detectedMime)) {
+      res.status(422).json({ error: 'Sampul pengumuman wajib berupa gambar PNG, JPG, atau WebP.' });
+      return;
+    }
     const db = getDb();
-    const canManage = hasPermission(req.authUser!.permissions, 'pengumuman', 'create') ||
-      hasPermission(req.authUser!.permissions, 'pengumuman', 'edit');
-    const announcements = canManage
-      ? db.prepare('SELECT * FROM announcements ORDER BY COALESCE(scheduled_at, published_at) DESC').all()
-      : db.prepare("SELECT * FROM announcements WHERE status = 'terbit' ORDER BY published_at DESC").all();
-    res.json({ announcements });
+    const fileId = crypto.randomUUID();
+    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '') || '.bin';
+    const storedName = `${fileId}${ext}`;
+    fs.writeFileSync(path.join(PRIVATE_STORAGE_DIR, storedName), file.buffer);
+    const mod = kind === 'image' ? 'public_media' : 'pengumuman';
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    ).run(fileId, file.originalname, storedName, check.detectedMime, file.size, sha256(file.buffer), mod, req.authUser!.id, now);
+    db.prepare(
+      `INSERT OR IGNORE INTO file_access_grants (id, file_id, user_id, province_code, module, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(crypto.randomUUID(), fileId, req.authUser!.id, req.authUser!.provinceCode, mod, now);
+    res.status(201).json({
+      ok: true,
+      fileId,
+      fileName: file.originalname,
+      mimeType: check.detectedMime,
+      url: kind === 'image' ? `/api/public/files/${fileId}` : `/api/files/${fileId}/download`,
+    });
+  });
+
+  app.get('/api/announcements', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    await promoteDueAnnouncements(db);
+    const allRows = db
+      .prepare('SELECT * FROM announcements ORDER BY COALESCE(is_pinned, 0) DESC, COALESCE(scheduled_at, published_at) DESC')
+      .all() as Record<string, unknown>[];
+    const nowIso = new Date().toISOString();
+    const visible = allRows
+      .filter((row) => canUserSeeAnnouncement(row, req.authUser!))
+      .map((row) => ({
+        ...row,
+        is_pinned: Number(row.is_pinned || 0) === 1,
+        is_expired: Boolean(row.expires_at && String(row.expires_at).trim() && String(row.expires_at) <= nowIso),
+        image_url: row.image_file_id ? `/api/public/files/${String(row.image_file_id)}` : null,
+        attachment_url: row.attachment_file_id ? `/api/files/${String(row.attachment_file_id)}/download` : null,
+      }));
+    const page = Number(req.query.page || 0);
+    const limit = Number(req.query.limit || 0);
+    const total = visible.length;
+    const announcements =
+      page > 0 && limit > 0 ? visible.slice((page - 1) * limit, page * limit) : visible;
+    res.json({ announcements, total, page: page || 1, totalPages: limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1 });
+  });
+
+  app.get('/api/announcements/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    await promoteDueAnnouncements(db);
+    const id = String(req.params.id);
+    const row = db.prepare('SELECT * FROM announcements WHERE id = ? OR slug = ? LIMIT 1').get(id, id) as Record<string, unknown> | undefined;
+    if (!row || !canUserSeeAnnouncement(row, req.authUser!)) {
+      res.status(404).json({ error: 'Pengumuman tidak ditemukan atau tidak tersedia untuk peran Anda.' });
+      return;
+    }
+    const history = db
+      .prepare('SELECT * FROM announcement_history WHERE announcement_id = ? ORDER BY created_at DESC LIMIT 30')
+      .all(String(row.id));
+    res.json({
+      announcement: {
+        ...row,
+        image_url: row.image_file_id ? `/api/public/files/${String(row.image_file_id)}` : null,
+        attachment_url: row.attachment_file_id ? `/api/files/${String(row.attachment_file_id)}/download` : null,
+      },
+      history,
+    });
+  });
+
+  app.get('/api/announcements/:id/history', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const row = db.prepare('SELECT * FROM announcements WHERE id = ? LIMIT 1').get(id) as Record<string, unknown> | undefined;
+    if (!row || !canUserSeeAnnouncement(row, req.authUser!)) {
+      res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
+      return;
+    }
+    const history = db
+      .prepare('SELECT * FROM announcement_history WHERE announcement_id = ? ORDER BY created_at DESC LIMIT 30')
+      .all(id);
+    res.json({ history });
   });
 
   app.post('/api/announcements', requireAuth, requirePermission('pengumuman', 'create'), async (req: AuthenticatedRequest, res: Response) => {
-    const { title, body, scope, provinceCode, batchId, priority, isPublic, roleTargets, sendEmail, status: reqStatus, scheduledAt, slug: reqSlug } = req.body ?? {};
+    const {
+      title,
+      body,
+      category,
+      scope,
+      provinceCode,
+      batchId,
+      priority,
+      isPublic,
+      isPinned,
+      expiresAt,
+      roleTargets,
+      sendEmail,
+      status: reqStatus,
+      scheduledAt,
+      slug: reqSlug,
+      imageFileId,
+      attachmentFileId,
+      attachmentFileName,
+    } = req.body ?? {};
     if (!title || !body) {
       res.status(422).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
       return;
@@ -709,6 +1202,11 @@ export function registerModuleRoutes(app: Express): void {
     const cleanSched = scheduledAt ? String(scheduledAt).trim() : null;
     if (cleanSched && !Number.isFinite(Date.parse(cleanSched))) {
       res.status(422).json({ error: 'Format jadwal publikasi pengumuman tidak valid.' });
+      return;
+    }
+    const cleanExpires = expiresAt ? String(expiresAt).trim() : null;
+    if (cleanExpires && !Number.isFinite(Date.parse(cleanExpires))) {
+      res.status(422).json({ error: 'Format tanggal kedaluwarsa pengumuman tidak valid.' });
       return;
     }
     const desiredStatus = ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(reqStatus || ''))
@@ -722,160 +1220,400 @@ export function registerModuleRoutes(app: Express): void {
     }
 
     const db = getDb();
+    const user = req.authUser!;
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
-    const allowPublic = Boolean(isPublic) && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
+    const isNationalMgr = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
+    if (user.role === 'koordinator_wilayah') {
+      if (String(scope || '') === 'nasional') {
+        res.status(403).json({ error: 'Koordinator Wilayah tidak berwenang menerbitkan pengumuman berskala nasional.', code: 403 });
+        return;
+      }
+      if (provinceCode && String(provinceCode) !== String(user.provinceCode || '')) {
+        res.status(403).json({ error: 'Koordinator Wilayah hanya berwenang menerbitkan pengumuman untuk provinsi tugasnya sendiri.', code: 403 });
+        return;
+      }
+    }
+    const resolvedScope = user.role === 'koordinator_wilayah'
+      ? (scope === 'angkatan' ? 'angkatan' : 'wilayah')
+      : String(scope || 'nasional');
+    const allowPublic = Boolean(isPublic) && isNationalMgr;
     const cleanRoles: string[] = Array.isArray(roleTargets) ? roleTargets.map(String).filter(Boolean) : [];
-    const targetProv = provinceCode ? String(provinceCode) : null;
-    const targetBatch = batchId ? String(batchId) : 'batch-3';
+    const targetProv = user.role === 'koordinator_wilayah'
+      ? (user.provinceCode || null)
+      : (provinceCode ? String(provinceCode) : (resolvedScope === 'wilayah' ? user.provinceCode : null));
+    const targetBatch = resolvedScope === 'angkatan'
+      ? (batchId ? String(batchId) : 'batch-3')
+      : (batchId ? String(batchId) : null);
     const slugSource = typeof reqSlug === 'string' && reqSlug.trim() ? reqSlug.trim() : String(title);
     const uniqueSlug = ensureUniqueAnnouncementSlug(db, slugSource);
+    const cleanCategory = String(category || 'Umum').trim() || 'Umum';
+    const pinFlag = isPinned && (isNationalMgr || user.role === 'koordinator_wilayah') ? 1 : 0;
 
     db.prepare(
-      `INSERT INTO announcements (id, slug, title, body, scope, province_code, batch_id, priority, author_name, published_at, scheduled_at, status, is_public, role_targets_json, send_email, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO announcements (
+         id, slug, title, body, category, scope, province_code, batch_id, priority, is_pinned, expires_at,
+         author_name, published_at, scheduled_at, status, is_public, role_targets_json,
+         send_email, image_file_id, attachment_file_id, attachment_file_name, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       uniqueSlug,
       String(title),
       String(body),
-      String(scope || 'nasional'),
+      cleanCategory,
+      resolvedScope,
       targetProv,
       targetBatch,
       String(priority || 'normal'),
-      req.authUser!.fullName,
+      pinFlag,
+      cleanExpires ? new Date(cleanExpires).toISOString() : null,
+      user.fullName,
       now,
       cleanSched ? new Date(cleanSched).toISOString() : null,
       desiredStatus,
       allowPublic ? 1 : 0,
       cleanRoles.length > 0 ? JSON.stringify(cleanRoles) : null,
       sendEmail ? 1 : 0,
+      imageFileId ? String(imageFileId) : null,
+      attachmentFileId ? String(attachmentFileId) : null,
+      attachmentFileName ? String(attachmentFileName) : null,
       now
     );
 
+    recordAnnouncementHistory(db, id, 'CREATE_ANNOUNCEMENT', desiredStatus, user, `Kategori: ${cleanCategory} · Lingkup: ${resolvedScope}${pinFlag ? ' · Disematkan' : ''}`);
+
     let notifiedCount = 0;
     if (desiredStatus === 'terbit') {
-      const conds: string[] = ["account_status IN ('aktif', 'alumni_terbatas')"];
-      const fanParams: string[] = [];
-      if (cleanRoles.length > 0) {
-        conds.push(`role IN (${cleanRoles.map(() => '?').join(',')})`);
-        fanParams.push(...cleanRoles);
-      }
-      if (targetProv) {
-        conds.push('province_code = ?');
-        fanParams.push(targetProv);
-      } else if (String(scope || 'nasional') === 'wilayah' && req.authUser!.provinceCode) {
-        conds.push('province_code = ?');
-        fanParams.push(req.authUser!.provinceCode);
-      }
-      if (batchId) {
-        conds.push('batch_id = ?');
-        fanParams.push(targetBatch);
-      }
-      const targets = db
-        .prepare(`SELECT id, email, full_name, role, province_code FROM users WHERE ${conds.join(' AND ')} LIMIT 100`)
-        .all(...fanParams) as { id: string; email: string; full_name: string; role: string; province_code: string | null }[];
-      notifiedCount = targets.length;
-
-      for (const t of targets) {
-        createNotificationIdempotent(db, {
-          userId: t.id,
-          title: `Pengumuman: ${String(title).slice(0, 90)}`,
-          message: String(body).slice(0, 180),
-          category: 'Pengumuman',
-          targetPath: '/pengumuman',
-          eventKey: `ann:${id}:${t.id}`,
-        });
-        if (sendEmail && targets.length <= 25) {
-          await sendTransactionalEmail(db, {
-            templateCode: 'pengumuman_organisasi',
-            toEmail: t.email,
-            toName: t.full_name,
-            userId: t.id,
-            role: ROLE_LABELS[t.role as RoleCode] ?? t.role,
-            provinsi: t.province_code ? PROVINCE_BY_CODE.get(t.province_code)?.name ?? 'Nasional' : 'Nasional',
-            fallbackSubject: `[Pengumuman SATU DPBI] ${String(title)}`,
-            fallbackBody: `Yth. ${t.full_name},\n\n${String(body)}`,
-            actorId: req.authUser!.id,
-            actorName: req.authUser!.fullName,
-          });
-        }
-      }
-
-      writeActivityTimeline(db, 'Pengumuman', String(title), String(body).slice(0, 140), req.authUser!.fullName, targetProv, null, '/pengumuman');
+      notifiedCount = await fanoutAnnouncementNotifications(
+        db,
+        {
+          id,
+          title: String(title),
+          body: String(body),
+          scope: resolvedScope,
+          provinceCode: targetProv,
+          batchId: targetBatch,
+          roleTargets: cleanRoles,
+          sendEmail: Boolean(sendEmail),
+        },
+        user
+      );
     }
 
     writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${desiredStatus} · Slug: ${uniqueSlug} · Target: ${notifiedCount} akun`);
     res.status(201).json({ ok: true, id, slug: uniqueSlug, status: desiredStatus, notifiedCount });
   });
 
-  app.patch('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), (req: AuthenticatedRequest, res: Response) => {
-    const { isPublic, status, title, body, scheduledAt, slug: reqSlug } = req.body ?? {};
+  app.patch('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), async (req: AuthenticatedRequest, res: Response) => {
+    const {
+      isPublic,
+      isPinned,
+      expiresAt,
+      status,
+      title,
+      body,
+      category,
+      scope,
+      provinceCode,
+      batchId,
+      priority,
+      roleTargets,
+      sendEmail,
+      scheduledAt,
+      slug: reqSlug,
+      imageFileId,
+      attachmentFileId,
+      attachmentFileName,
+    } = req.body ?? {};
     const db = getDb();
+    const user = req.authUser!;
     const id = String(req.params.id);
-    const existing = db.prepare('SELECT id, title, slug FROM announcements WHERE id = ?').get(id) as
-      | { id: string; title: string; slug: string | null }
-      | undefined;
+    const existing = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
+      return;
+    }
+    if (user.role === 'koordinator_wilayah' && String(existing.province_code || '') !== String(user.provinceCode || '')) {
+      res.status(403).json({ error: 'Koordinator Wilayah hanya dapat mengubah pengumuman milik provinsinya sendiri.' });
       return;
     }
     if (scheduledAt && !Number.isFinite(Date.parse(String(scheduledAt)))) {
       res.status(422).json({ error: 'Format jadwal pengumuman tidak valid.' });
       return;
     }
+    if (expiresAt && !Number.isFinite(Date.parse(String(expiresAt)))) {
+      res.status(422).json({ error: 'Format tanggal kedaluwarsa pengumuman tidak valid.' });
+      return;
+    }
     const validStatus = status && ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(status)) ? String(status) : null;
     const now = new Date().toISOString();
-    let finalSlug = existing.slug || null;
+    let finalSlug = existing.slug ? String(existing.slug) : null;
     if (typeof reqSlug === 'string' && reqSlug.trim()) {
-      finalSlug = ensureUniqueAnnouncementSlug(db, reqSlug.trim(), existing.id);
+      finalSlug = ensureUniqueAnnouncementSlug(db, reqSlug.trim(), id);
     } else if (!finalSlug) {
-      finalSlug = ensureUniqueAnnouncementSlug(db, title !== undefined ? String(title) : existing.title, existing.id);
+      finalSlug = ensureUniqueAnnouncementSlug(db, title !== undefined ? String(title) : String(existing.title), id);
     }
+    const allowPublicEdit = isPublic !== undefined
+      ? (Boolean(isPublic) && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role) ? 1 : 0)
+      : null;
+    const cleanRoles = Array.isArray(roleTargets) ? roleTargets.map(String).filter(Boolean) : null;
+
+    const safeScope = user.role === 'koordinator_wilayah' && scope === 'nasional'
+      ? 'wilayah'
+      : (scope !== undefined ? String(scope) : null);
+    const safeProv = user.role === 'koordinator_wilayah'
+      ? (user.provinceCode || null)
+      : (provinceCode ? String(provinceCode) : null);
     db.prepare(
       `UPDATE announcements SET
          is_public = COALESCE(?, is_public),
+         is_pinned = COALESCE(?, is_pinned),
+         expires_at = CASE WHEN ? IS NOT NULL THEN ? ELSE expires_at END,
          status = COALESCE(?, status),
          title = COALESCE(?, title),
          body = COALESCE(?, body),
+         category = COALESCE(?, category),
+         scope = COALESCE(?, scope),
+         province_code = CASE WHEN ? IS NOT NULL THEN ? ELSE province_code END,
+         batch_id = CASE WHEN ? IS NOT NULL THEN ? ELSE batch_id END,
+         priority = COALESCE(?, priority),
+         role_targets_json = CASE WHEN ? IS NOT NULL THEN ? ELSE role_targets_json END,
+         send_email = COALESCE(?, send_email),
+         image_file_id = CASE WHEN ? IS NOT NULL THEN ? ELSE image_file_id END,
+         attachment_file_id = CASE WHEN ? IS NOT NULL THEN ? ELSE attachment_file_id END,
+         attachment_file_name = CASE WHEN ? IS NOT NULL THEN ? ELSE attachment_file_name END,
          slug = ?,
          updated_at = ?,
+         published_at = CASE WHEN ? = 'terbit' AND status != 'terbit' THEN ? ELSE published_at END,
          scheduled_at = CASE WHEN ? IS NOT NULL THEN ? ELSE scheduled_at END
        WHERE id = ?`
     ).run(
-      isPublic !== undefined ? (isPublic ? 1 : 0) : null,
+      allowPublicEdit,
+      isPinned !== undefined ? (isPinned ? 1 : 0) : null,
+      expiresAt !== undefined ? '1' : null,
+      expiresAt ? new Date(String(expiresAt)).toISOString() : null,
       validStatus,
       title !== undefined ? String(title) : null,
       body !== undefined ? String(body) : null,
+      category !== undefined ? String(category) : null,
+      safeScope,
+      provinceCode !== undefined || user.role === 'koordinator_wilayah' ? '1' : null,
+      safeProv,
+      batchId !== undefined ? '1' : null,
+      batchId ? String(batchId) : null,
+      priority !== undefined ? String(priority) : null,
+      cleanRoles !== null ? '1' : null,
+      cleanRoles && cleanRoles.length > 0 ? JSON.stringify(cleanRoles) : null,
+      sendEmail !== undefined ? (sendEmail ? 1 : 0) : null,
+      imageFileId !== undefined ? '1' : null,
+      imageFileId ? String(imageFileId) : null,
+      attachmentFileId !== undefined ? '1' : null,
+      attachmentFileId ? String(attachmentFileId) : null,
+      attachmentFileName !== undefined ? '1' : null,
+      attachmentFileName ? String(attachmentFileName) : null,
       finalSlug,
+      now,
+      validStatus,
       now,
       scheduledAt !== undefined ? '1' : null,
       scheduledAt ? new Date(String(scheduledAt)).toISOString() : null,
       id
     );
-    writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', id);
-    res.json({ ok: true, slug: finalSlug });
+
+    const updated = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as Record<string, unknown>;
+    recordAnnouncementHistory(db, id, 'UPDATE_ANNOUNCEMENT', String(updated.status), req.authUser!, `Perubahan konten/pengaturan pengumuman.`);
+
+    let notifiedCount = 0;
+    if (String(existing.status) !== 'terbit' && String(updated.status) === 'terbit') {
+      let roles: string[] = [];
+      try {
+        roles = updated.role_targets_json ? JSON.parse(String(updated.role_targets_json)) : [];
+      } catch {
+        roles = [];
+      }
+      notifiedCount = await fanoutAnnouncementNotifications(
+        db,
+        {
+          id,
+          title: String(updated.title),
+          body: String(updated.body),
+          scope: String(updated.scope || 'nasional'),
+          provinceCode: updated.province_code ? String(updated.province_code) : null,
+          batchId: updated.batch_id ? String(updated.batch_id) : null,
+          roleTargets: Array.isArray(roles) ? roles.map(String) : [],
+          sendEmail: Boolean(updated.send_email),
+        },
+        req.authUser!
+      );
+    }
+
+    writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${String(updated.status)}`);
+    res.json({ ok: true, slug: finalSlug, status: String(updated.status), notifiedCount });
   });
 
-  app.get('/api/calendar', requireAuth, (_req, res: Response) => {
+  app.delete('/api/announcements/:id', requireAuth, requirePermission('pengumuman', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const canDel = hasPermission(req.authUser!.permissions, 'pengumuman', 'delete') ||
+      ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(req.authUser!.role);
+    if (!canDel) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus pengumuman.' });
+      return;
+    }
     const db = getDb();
-    const events = db.prepare('SELECT * FROM calendar_events ORDER BY start_at ASC').all();
-    res.json({ events });
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT id, title FROM announcements WHERE id = ?').get(id) as { id: string; title: string } | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
+      return;
+    }
+    db.prepare('DELETE FROM announcement_history WHERE announcement_id = ?').run(id);
+    db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
+    writeAuditLog(db, req.authUser!, 'DELETE_ANNOUNCEMENT', 'announcement', id, 'berhasil', existing.title);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/public/calendar', (_req, res: Response) => {
+    const db = getDb();
+    const events = db
+      .prepare(
+        `SELECT id, title, category, start_at, end_at, province_code, location, description, COALESCE(visibility, 'internal') AS visibility, COALESCE(status, 'terjadwal') AS status
+         FROM calendar_events
+         WHERE COALESCE(visibility, 'internal') = 'publik'
+           AND COALESCE(status, 'terjadwal') != 'dibatalkan'
+         ORDER BY start_at ASC`
+      )
+      .all() as Record<string, unknown>[];
+    res.json({
+      events: events.map((e) => ({
+        id: String(e.id),
+        title: String(e.title),
+        category: String(e.category),
+        start_at: String(e.start_at),
+        end_at: String(e.end_at || e.start_at),
+        province_code: e.province_code ? String(e.province_code) : null,
+        provinceName: e.province_code ? PROVINCE_BY_CODE.get(String(e.province_code))?.name ?? null : 'Nasional',
+        location: String(e.location),
+        description: String(e.description || ''),
+        visibility: String(e.visibility || 'publik'),
+        status: String(e.status || 'terjadwal'),
+      })),
+    });
+  });
+
+  app.get('/api/calendar', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const prov = req.query.provinceCode ? String(req.query.provinceCode) : '';
+    const category = req.query.category ? String(req.query.category) : '';
+    const visibility = req.query.visibility ? String(req.query.visibility) : '';
+    const conds = ['1=1'];
+    const params: string[] = [];
+    if (prov) {
+      conds.push('province_code = ?');
+      params.push(prov);
+    }
+    if (category) {
+      conds.push('category = ?');
+      params.push(category);
+    }
+    if (visibility) {
+      conds.push("COALESCE(visibility, 'internal') = ?");
+      params.push(visibility);
+    }
+    const events = db
+      .prepare(`SELECT *, COALESCE(visibility, 'internal') AS visibility, COALESCE(status, 'terjadwal') AS status FROM calendar_events WHERE ${conds.join(' AND ')} ORDER BY start_at ASC`)
+      .all(...params) as Record<string, unknown>[];
+
+    let expiryItems: unknown[] = [];
+    if (req.query.includeExpiries === '1') {
+      const pProps = db
+        .prepare("SELECT id, reference_code, org_name, title, valid_until FROM partner_proposals WHERE valid_until IS NOT NULL AND status IN ('aktif', 'disetujui') ORDER BY valid_until ASC LIMIT 12")
+        .all() as Record<string, unknown>[];
+      const pDocs = db
+        .prepare("SELECT pd.id, pd.title, pd.expires_at, pa.organization_name FROM partner_documents pd JOIN partner_accounts pa ON pa.id = pd.partner_account_id WHERE pd.expires_at IS NOT NULL ORDER BY pd.expires_at ASC LIMIT 12")
+        .all() as Record<string, unknown>[];
+      expiryItems = [
+        ...pProps.map((p) => ({
+          id: `exp-prop-${String(p.id)}`,
+          title: `Masa Berlaku MoU: ${String(p.org_name)} — ${String(p.title)}`,
+          category: 'Pengingat Masa Berlaku Kemitraan',
+          start_at: String(p.valid_until),
+          location: 'Portal Mitra SATU DPBI',
+          visibility: 'internal',
+          status: 'pengingat_kadaluwarsa',
+        })),
+        ...pDocs.map((d) => ({
+          id: `exp-doc-${String(d.id)}`,
+          title: `Kedaluwarsa Dokumen: ${String(d.organization_name)} — ${String(d.title)}`,
+          category: 'Pengingat Dokumen Mitra',
+          start_at: String(d.expires_at),
+          location: 'Portal Mitra SATU DPBI',
+          visibility: 'internal',
+          status: 'pengingat_kadaluwarsa',
+        })),
+      ];
+    }
+
+    res.json({ events, expiryItems });
   });
 
   app.post('/api/calendar', requireAuth, requirePermission('kalender', 'create'), (req: AuthenticatedRequest, res: Response) => {
-    const { title, category, startAt, endAt, location, description, provinceCode } = req.body ?? {};
+    const { title, category, startAt, endAt, location, description, provinceCode, visibility } = req.body ?? {};
     if (!title || !startAt) {
       res.status(422).json({ error: 'Judul agenda dan waktu mulai wajib diisi.' });
       return;
     }
+    const vis = visibility === 'publik' ? 'publik' : 'internal';
     const db = getDb();
     const id = crypto.randomUUID();
     db.prepare(
-      `INSERT INTO calendar_events (id, title, category, start_at, end_at, province_code, batch_id, location, description)
-       VALUES (?, ?, ?, ?, ?, ?, 'batch-3', ?, ?)`
-    ).run(id, String(title), String(category || 'Agenda Organisasi'), String(startAt), String(endAt || startAt), provinceCode ? String(provinceCode) : null, String(location || 'Daring / Nasional'), String(description || ''));
-    res.status(201).json({ ok: true, id });
+      `INSERT INTO calendar_events (id, title, category, start_at, end_at, province_code, batch_id, location, description, visibility, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'terjadwal')`
+    ).run(id, String(title), String(category || 'Agenda Organisasi'), String(startAt), String(endAt || startAt), provinceCode ? String(provinceCode) : null, String(location || 'Daring / Nasional'), String(description || ''), vis);
+    writeAuditLog(db, req.authUser!, 'CREATE_CALENDAR_EVENT', 'calendar_event', id, 'berhasil', `${title} (${vis})`);
+    res.status(201).json({ ok: true, id, visibility: vis });
+  });
+
+  app.patch('/api/calendar/:id', requireAuth, requirePermission('kalender', 'create'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT id FROM calendar_events WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Agenda tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    db.prepare(
+      `UPDATE calendar_events
+       SET title = COALESCE(?, title),
+           category = COALESCE(?, category),
+           start_at = COALESCE(?, start_at),
+           end_at = COALESCE(?, end_at),
+           location = COALESCE(?, location),
+           description = COALESCE(?, description),
+           visibility = COALESCE(?, visibility),
+           status = COALESCE(?, status)
+       WHERE id = ?`
+    ).run(
+      b.title !== undefined ? String(b.title) : null,
+      b.category !== undefined ? String(b.category) : null,
+      b.startAt !== undefined ? String(b.startAt) : null,
+      b.endAt !== undefined ? String(b.endAt) : null,
+      b.location !== undefined ? String(b.location) : null,
+      b.description !== undefined ? String(b.description) : null,
+      b.visibility !== undefined ? (b.visibility === 'publik' ? 'publik' : 'internal') : null,
+      b.status !== undefined ? String(b.status) : null,
+      id
+    );
+    writeAuditLog(db, req.authUser!, 'UPDATE_CALENDAR_EVENT', 'calendar_event', id);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/calendar/:id', requireAuth, requirePermission('kalender', 'create'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    db.prepare('DELETE FROM calendar_events WHERE id = ?').run(id);
+    writeAuditLog(db, req.authUser!, 'DELETE_CALENDAR_EVENT', 'calendar_event', id);
+    res.json({ ok: true });
   });
 
   app.get('/api/notifications', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -2875,8 +3613,40 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ ok: true, title: String(rev.title), body: String(rev.body), status: restoredStatus });
   });
 
+  app.get('/api/help-articles', requireAuth, requireCmsEditor, (_req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT id, slug, category, role_target, title, summary, content, sort_order, is_published,
+                COALESCE(version, 1) AS version, COALESCE(status, 'aktif') AS status,
+                COALESCE(is_outdated, 0) AS is_outdated, COALESCE(updated_by_name, 'Sekretariat Nasional DPBI') AS updated_by_name,
+                updated_at
+         FROM help_articles
+         ORDER BY sort_order ASC, updated_at DESC`
+      )
+      .all() as Record<string, unknown>[];
+    res.json({
+      articles: rows.map((a) => ({
+        id: String(a.id),
+        slug: String(a.slug),
+        category: String(a.category),
+        roleTarget: String(a.role_target),
+        title: String(a.title),
+        summary: String(a.summary),
+        content: String(a.content),
+        sortOrder: Number(a.sort_order),
+        isPublished: Boolean(a.is_published),
+        version: Number(a.version || 1),
+        status: String(a.status || 'aktif'),
+        isOutdated: Boolean(a.is_outdated),
+        updatedByName: String(a.updated_by_name || 'Sekretariat Nasional DPBI'),
+        updatedAt: String(a.updated_at),
+      })),
+    });
+  });
+
   app.post('/api/help-articles', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
-    const { title, category, roleTarget, summary, content, sortOrder, isPublished } = req.body ?? {};
+    const { title, category, roleTarget, summary, content, sortOrder, isPublished, status, isOutdated } = req.body ?? {};
     if (!title || !content) {
       res.status(422).json({ error: 'Judul dan isi artikel bantuan wajib diisi.' });
       return;
@@ -2884,21 +3654,30 @@ export function registerModuleRoutes(app: Express): void {
     const db = getDb();
     const id = crypto.randomUUID();
     const slug = `${String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}-${Date.now().toString(36)}`;
+    const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO help_articles (id, slug, category, role_target, title, summary, content, sort_order, is_published, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO help_articles (id, slug, category, role_target, title, summary, content, sort_order, is_published, version, status, is_outdated, updated_by_name, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
     ).run(
       id, slug, String(category || 'Umum & Publik'), String(roleTarget || 'umum'),
       String(title).trim(), String(summary || String(content).slice(0, 140)), String(content).trim(),
-      Number(sortOrder || 10), isPublished === false ? 0 : 1, new Date().toISOString()
+      Number(sortOrder || 10), isPublished === false ? 0 : 1,
+      status ? String(status) : 'aktif', isOutdated ? 1 : 0, req.authUser!.fullName, now
     );
     writeAuditLog(db, req.authUser!, 'CREATE_HELP_ARTICLE', 'help_article', id, 'berhasil', String(title));
-    res.status(201).json({ ok: true, id });
+    res.status(201).json({ ok: true, id, version: 1 });
   });
 
   app.patch('/api/help-articles/:id', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {
-    const { title, category, roleTarget, summary, content, sortOrder, isPublished } = req.body ?? {};
+    const { title, category, roleTarget, summary, content, sortOrder, isPublished, status, isOutdated } = req.body ?? {};
     const db = getDb();
+    const id = String(req.params.id);
+    const existing = db.prepare('SELECT COALESCE(version, 1) AS version FROM help_articles WHERE id = ?').get(id) as { version: number } | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Panduan tidak ditemukan.' });
+      return;
+    }
+    const nextVersion = Number(existing.version || 1) + 1;
     db.prepare(
       `UPDATE help_articles SET
          title = COALESCE(?, title),
@@ -2908,16 +3687,25 @@ export function registerModuleRoutes(app: Express): void {
          content = COALESCE(?, content),
          sort_order = COALESCE(?, sort_order),
          is_published = COALESCE(?, is_published),
+         status = COALESCE(?, status),
+         is_outdated = COALESCE(?, is_outdated),
+         version = ?,
+         updated_by_name = ?,
          updated_at = ?
        WHERE id = ?`
     ).run(
       title ?? null, category ?? null, roleTarget ?? null, summary ?? null, content ?? null,
       sortOrder !== undefined ? Number(sortOrder) : null,
       isPublished !== undefined ? (isPublished ? 1 : 0) : null,
-      new Date().toISOString(), String(req.params.id)
+      status !== undefined ? String(status) : null,
+      isOutdated !== undefined ? (isOutdated ? 1 : 0) : null,
+      nextVersion,
+      req.authUser!.fullName,
+      new Date().toISOString(),
+      id
     );
-    writeAuditLog(db, req.authUser!, 'UPDATE_HELP_ARTICLE', 'help_article', String(req.params.id));
-    res.json({ ok: true });
+    writeAuditLog(db, req.authUser!, 'UPDATE_HELP_ARTICLE', 'help_article', id, 'berhasil', `v${nextVersion}`);
+    res.json({ ok: true, version: nextVersion });
   });
 
   app.delete('/api/help-articles/:id', requireAuth, requireCmsEditor, (req: AuthenticatedRequest, res: Response) => {

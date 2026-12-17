@@ -1,0 +1,1039 @@
+# MASTER PROMPT — AUDIT TOTAL, RESTORASI, PENYEMPURNAAN, DAN PENUNTASAN FITUR SATU DPBI v4.7.0
+
+**Proyek:** SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia  
+**Repository:** `Alfinorizkih/Satu-DPBI-V4`  
+**Versi dasar:** v4.7.0  
+**Target:** Versi berikutnya setelah v4.7.0  
+**Prioritas:** CRITICAL — FULL FUNCTIONALITY RESTORATION & COMPLETION
+
+---
+
+# 1. MISI UTAMA
+
+Saya meminta Anda melakukan AUDIT TOTAL dan PENYEMPURNAAN MENYELURUH terhadap aplikasi SATU DPBI v4.7.0.
+
+Masalah utama yang ditemukan adalah banyak fitur yang sebelumnya diharapkan tersedia justru hilang, tidak dapat diakses, tidak memiliki halaman pengelolaan, atau hanya terlihat secara visual tanpa fungsi yang benar-benar berjalan.
+
+Contoh masalah nyata:
+- Fitur membuat pengumuman baru gagal dan justru mengarahkan pengguna ke halaman "Pengumuman Tidak Tersedia".
+- Tidak tersedia pengelolaan berita atau artikel yang benar-benar berfungsi.
+- Pengelolaan Galeri Nusantara tidak tersedia atau belum lengkap.
+- Pengelolaan formulir publik belum tersedia secara utuh.
+- Portal kemitraan tidak memiliki rangkaian fitur operasional yang lengkap.
+- Portofolio Duta tidak tersedia sebagaimana mestinya.
+- Sejumlah fitur publik dan administratif belum terhubung dengan dashboard, backend, database, maupun alur persetujuan.
+
+**JANGAN hanya memperbaiki lima masalah yang disebutkan. Anda WAJIB mencari sendiri seluruh fitur lain yang hilang, rusak, tidak lengkap, tidak terhubung, atau hanya berupa tampilan.**
+
+Tujuan akhir adalah menjadikan SATU DPBI sebagai sistem administrasi organisasi nasional yang benar-benar dapat digunakan dalam operasional sehari-hari.
+
+## Prinsip pengerjaan
+
+1. Audit dahulu, implementasikan kemudian.
+2. Jangan mengasumsikan fitur sudah tersedia hanya karena nama menu atau halamannya muncul.
+3. Jangan menghapus fitur lama yang masih berfungsi.
+4. Jangan mengganti keseluruhan desain aplikasi.
+5. Jangan membuat fitur dummy, simulasi, atau tombol yang tidak memiliki aksi.
+6. Jangan mengganti backend dengan data statis.
+7. Jangan membuat halaman baru tanpa integrasi dengan navigasi, hak akses, API, dan database.
+8. Semua proses harus memiliki validasi, notifikasi keberhasilan/kegagalan, dan pencatatan aktivitas.
+9. Semua perubahan wajib kompatibel dengan data produksi yang sudah ada.
+10. Setiap fitur harus diuji sebelum dinyatakan selesai.
+
+**Definisi selesai: fitur dapat digunakan oleh role yang berhak, data tersimpan secara permanen, proses bisnis berjalan sesuai aturan, dan hasilnya dapat dilihat oleh pengguna yang memiliki akses.**
+
+---
+
+# 2. AUDIT MENYELURUH SEBELUM IMPLEMENTASI
+
+Lakukan pemeriksaan seluruh repository, bukan hanya halaman yang disebutkan.
+
+Periksa minimal:
+
+- Seluruh halaman frontend.
+- Seluruh komponen dan modal.
+- Sidebar, navbar, bottom navigation, dan routing.
+- Seluruh menu berdasarkan role.
+- Backend API dan middleware.
+- Database SQLite, tabel, relasi, indeks, serta migrasi.
+- RBAC dan permission.
+- Workflow persetujuan.
+- CMS dan pengelolaan konten publik.
+- Sistem unggah dan penyimpanan berkas.
+- Email Center dan notifikasi.
+- Integrasi halaman publik dengan dashboard.
+- Sistem pencarian.
+- Sistem SEO.
+- Audit log.
+- Backup dan pemulihan data.
+- Responsivitas desktop, tablet, dan mobile.
+
+## Buat matriks audit
+
+Setiap fitur harus diklasifikasikan:
+
+| Status | Arti |
+|---|---|
+| BERFUNGSI | Fitur lengkap dan sudah diuji |
+| RUSAK | Fitur tersedia tetapi tidak bekerja |
+| TIDAK LENGKAP | Hanya sebagian proses yang berjalan |
+| TIDAK TERINTEGRASI | UI tersedia tetapi API/database/workflow tidak terhubung |
+| HILANG | Fitur tidak ditemukan |
+| TIDAK AMAN | Memiliki kelemahan keamanan atau hak akses |
+| PERLU PENYEMPURNAAN | Berfungsi tetapi pengalaman pengguna atau prosesnya belum memadai |
+
+Untuk setiap temuan, jelaskan:
+- Nama fitur.
+- Lokasi file atau modul.
+- Masalah yang ditemukan.
+- Penyebab teknis.
+- Dampak terhadap pengguna.
+- Solusi yang akan diterapkan.
+- Pengujian yang diperlukan.
+
+Jangan berhenti pada laporan audit. Setelah audit, langsung kerjakan seluruh perbaikan yang diperlukan.
+
+---
+
+# 3. RESTORASI DAN PENYEMPURNAAN PENGUMUMAN
+
+Ini merupakan bug prioritas pertama.
+
+Saat pengguna mencoba membuat pengumuman baru, aplikasi justru mengarah ke halaman "Pengumuman Tidak Tersedia".
+
+WAJIB:
+- Temukan akar penyebabnya.
+- Periksa routing, permission, API, backend, database, dan komponen halaman.
+- Perbaiki proses pembuatan pengumuman.
+- Pastikan pengumuman dapat dibuat, diedit, disimpan sebagai draft, diterbitkan, dijadwalkan, diarsipkan, dan dihapus sesuai permission.
+- Pastikan pengumuman yang diterbitkan muncul pada website publik.
+- Pastikan perubahan pengumuman langsung tersinkronisasi dengan halaman publik.
+- Tambahkan thumbnail atau gambar jika diperlukan.
+- Tambahkan kategori, prioritas, tanggal publikasi, masa berlaku, dan target audiens.
+- Tambahkan pin pengumuman penting.
+- Tambahkan status publikasi.
+- Tambahkan riwayat perubahan dan siapa yang melakukan perubahan.
+- Tambahkan pratinjau sebelum publikasi.
+- Tambahkan pencarian, filter, dan pagination.
+- Pastikan pengumuman yang sudah kedaluwarsa ditangani dengan benar.
+
+Jangan membuat ulang fitur jika sebenarnya hanya terdapat kesalahan routing atau integrasi. Pertahankan data lama.
+
+---
+
+# 4. SISTEM BERITA DAN ARTIKEL NASIONAL
+
+Bangun atau sempurnakan CMS berita dan artikel yang terintegrasi dengan website publik SATU DPBI.
+
+## A. Fitur penulisan artikel
+
+Semua role yang berhak, termasuk Duta dan Koordinator Wilayah, dapat mengajukan artikel.
+
+Sediakan:
+- Judul artikel.
+- Slug URL otomatis dan dapat disunting.
+- Ringkasan atau deskripsi singkat.
+- Isi artikel dengan rich text editor.
+- Foto utama/thumbnail.
+- Galeri foto pendukung.
+- Caption dan sumber foto.
+- Kategori.
+- Tag.
+- Lokasi kegiatan.
+- Nama penulis.
+- Wilayah asal.
+- Tanggal kegiatan.
+- Referensi atau sumber informasi.
+- SEO title.
+- Meta description.
+- Focus keyword.
+- Open Graph image.
+- Pratinjau artikel.
+- Simpan draft.
+- Simpan otomatis.
+- Riwayat revisi.
+
+Editor harus mendukung format artikel profesional, termasuk heading, paragraf, daftar, kutipan, tautan, tabel sederhana, dan gambar.
+
+## B. Workflow persetujuan artikel
+
+Terapkan aturan berikut secara konsisten.
+
+### Jika pengusul adalah Duta atau role di bawah Koordinator Wilayah
+
+Alur wajib:
+
+Duta → Koordinator Wilayah → Super Admin dan Sekretaris Nasional → Publikasi.
+
+Ketentuan:
+1. Artikel yang dikirim Duta masuk ke antrean Koordinator Wilayah sesuai wilayahnya.
+2. Koordinator dapat menyetujui, menolak, atau meminta revisi.
+3. Jika disetujui, artikel masuk ke tahap persetujuan Super Admin dan Sekretaris Nasional.
+4. Publikasi hanya dilakukan setelah seluruh persetujuan wajib terpenuhi.
+5. Jika salah satu pihak meminta revisi, artikel kembali kepada penulis dengan catatan revisi.
+6. Semua keputusan harus tersimpan di riwayat persetujuan.
+
+### Jika pengusul adalah Koordinator Wilayah
+
+Alur:
+
+Koordinator Wilayah → Super Admin dan Sekretaris Nasional → Publikasi.
+
+Koordinator tidak perlu meminta persetujuan Koordinator Wilayah lain.
+
+### Jika pengusul adalah Super Admin atau Sekretaris Nasional
+
+Ikuti kebijakan kewenangan nasional yang berlaku. Jangan menghilangkan pencatatan audit atau kontrol publikasi.
+
+### Ketentuan persetujuan
+
+- Persetujuan Super Admin dan Sekretaris Nasional harus tercatat secara terpisah.
+- Publikasi tidak boleh terjadi hanya karena satu persetujuan jika dua persetujuan diwajibkan.
+- Cegah pengusul menyetujui artikelnya sendiri melalui role lain.
+- Cegah manipulasi status melalui request API.
+- Simpan siapa yang menyetujui, kapan, dan apa keputusannya.
+- Berikan notifikasi kepada pihak berikutnya dalam alur.
+- Artikel yang ditolak tidak boleh muncul di website publik.
+- Artikel yang sudah dipublikasikan harus dapat dikoreksi melalui proses revisi yang tercatat.
+
+## C. SEO dan indeks Google
+
+Berita dan artikel harus memiliki kemampuan SEO yang layak untuk diindeks mesin pencari.
+
+Implementasikan:
+- URL artikel yang bersih dan SEO-friendly.
+- Meta title dan description.
+- Canonical URL.
+- Open Graph.
+- Twitter Card.
+- Structured Data Schema.org `NewsArticle` atau `Article` sesuai jenis konten.
+- XML sitemap otomatis.
+- Sitemap khusus berita jika diperlukan.
+- Robots.txt.
+- Breadcrumb.
+- Internal linking.
+- Alt text gambar.
+- Halaman artikel yang dapat diakses crawler.
+- HTTP status yang benar.
+- Redirect slug lama ketika slug berubah.
+- Pengaturan noindex untuk draft, artikel pending, dan konten privat.
+- RSS feed jika sesuai.
+
+PENTING:
+Jangan menganggap SEO selesai hanya dengan menambahkan meta tag pada SPA. Periksa apakah konten artikel benar-benar dapat dirender dan dibaca crawler Google. Terapkan SSR atau prerendering jika diperlukan dan kompatibel dengan arsitektur aplikasi.
+
+Sediakan panduan Google Search Console, sitemap submission, dan pemeriksaan URL Inspection.
+
+Jangan menjanjikan artikel pasti masuk halaman pertama Google. Pastikan secara teknis konten memenuhi persyaratan agar dapat ditemukan dan diindeks.
+
+---
+
+# 5. GALERI NUSANTARA
+
+Bangun CMS Galeri Nusantara yang benar-benar operasional.
+
+Fitur:
+- Tambah foto dan video.
+- Upload banyak file sekaligus.
+- Kategori budaya, kegiatan, daerah, program, dan dokumentasi organisasi.
+- Nama kegiatan.
+- Deskripsi.
+- Lokasi.
+- Tanggal dokumentasi.
+- Fotografer atau sumber dokumentasi.
+- Kredit foto.
+- Hak penggunaan dan izin publikasi.
+- Alt text.
+- Thumbnail otomatis.
+- Optimasi ukuran gambar.
+- Tampilan grid dan masonry.
+- Album berdasarkan kegiatan atau daerah.
+- Pencarian dan filter.
+- Publikasi dan arsip.
+- Moderasi sebelum tampil publik.
+- Preview.
+- Bulk upload dan bulk management.
+- Penghapusan dengan konfirmasi.
+- Riwayat perubahan.
+
+Tambahkan perlindungan privasi, khususnya foto pelajar:
+- Hindari publikasi data pribadi yang terlihat pada gambar.
+- Sediakan penanda persetujuan penggunaan foto.
+- Batasi akses file asli jika diperlukan.
+- Jangan mempublikasikan dokumentasi yang belum mendapatkan izin yang diwajibkan.
+
+Semua konten yang telah disetujui harus muncul otomatis di website publik.
+
+---
+
+# 6. FORMULIR PUBLIK DINAMIS
+
+Bangun Form Builder yang benar-benar dapat digunakan untuk pendaftaran dan kebutuhan organisasi.
+
+Contoh penggunaan:
+- Pendaftaran program.
+- Seleksi Duta.
+- Pendaftaran relawan.
+- Pendaftaran lomba.
+- Workshop dan pelatihan.
+- Pendaftaran mitra.
+- Pengajuan proposal.
+- Pendataan kegiatan.
+- Survei.
+- Registrasi acara.
+
+## A. Form Builder
+
+Sediakan field:
+- Teks pendek.
+- Teks panjang.
+- Email.
+- Nomor telepon.
+- Angka.
+- Tanggal.
+- Pilihan tunggal.
+- Pilihan ganda.
+- Dropdown.
+- Upload berkas.
+- Checkbox persetujuan.
+- Section atau halaman.
+- Field wajib dan opsional.
+
+Kemampuan:
+- Drag and drop.
+- Preview desktop dan mobile.
+- Pengaturan validasi.
+- Batas jumlah pendaftar.
+- Tanggal buka dan tutup.
+- Pesan setelah submit.
+- Email konfirmasi.
+- Export Excel.
+- Dashboard hasil.
+- Filter dan pencarian respons.
+- Status verifikasi.
+- Penutupan formulir.
+- Duplikasi formulir.
+- Template formulir.
+- Draft dan publikasi.
+
+## B. Hak akses pembuatan formulir
+
+### Panitia Nasional
+
+Super Admin, Sekretaris Nasional, dan role nasional yang ditetapkan dapat:
+- Membuat formulir nasional.
+- Mengedit formulir.
+- Menentukan periode.
+- Menerbitkan formulir.
+- Mengelola hasil.
+- Mengarsipkan formulir.
+
+### Koordinator Wilayah
+
+Koordinator Wilayah juga dapat mengajukan pembuatan formulir regional.
+
+Alur:
+Koordinator Wilayah → Persetujuan Nasional → Publikasi.
+
+Formulir regional harus memiliki batas wilayah dan tidak boleh mengambil alih formulir nasional.
+
+### Duta
+
+Duta tidak otomatis memiliki kewenangan membuat formulir publik. Hak akses dapat diberikan melalui permission khusus apabila diperlukan.
+
+## C. Custom URL
+
+Setiap formulir harus dapat memiliki URL khusus.
+
+Contoh:
+- `/formulir/pendaftaran-relawan-2027`
+- `/formulir/kompetisi-budaya`
+- `/formulir/lampung/pendataan-kegiatan`
+
+Sediakan:
+- Custom slug.
+- Pemeriksaan slug duplikat.
+- Validasi karakter URL.
+- Redirect jika slug berubah.
+- QR Code.
+- Tombol salin tautan.
+- Status publikasi.
+- Halaman formulir publik responsif.
+
+Jangan membuat URL formulir yang bisa digunakan sebelum formulir diterbitkan.
+
+## D. Keamanan formulir
+
+- Validasi backend untuk semua field.
+- Batas ukuran dan jenis file.
+- Validasi MIME dan magic bytes.
+- Perlindungan spam.
+- Rate limiting.
+- Proteksi CSRF sesuai arsitektur.
+- Sanitasi input.
+- Proteksi duplikasi submission.
+- Penyimpanan data privat.
+- Pembatasan akses hasil berdasarkan wilayah dan permission.
+- Persetujuan privasi jika mengumpulkan data pribadi.
+
+---
+
+# 7. PORTAL KEMITRAAN
+
+Bangun Portal Kemitraan sebagai modul yang dapat digunakan pihak eksternal dan pengelola internal.
+
+## Portal mitra
+
+Mitra dapat:
+- Mendaftarkan organisasi atau institusi.
+- Mengajukan kerja sama.
+- Mengirim proposal.
+- Mengunggah dokumen.
+- Melihat status pengajuan.
+- Melihat catatan revisi.
+- Memperbarui dokumen sesuai permintaan.
+- Melihat riwayat komunikasi.
+- Melihat status kerja sama.
+- Mengakses dokumen yang memang diberikan kepada mitra.
+
+## Dashboard internal
+
+Petugas dapat:
+- Melihat seluruh pengajuan.
+- Memfilter berdasarkan status dan wilayah.
+- Memverifikasi mitra.
+- Memeriksa proposal.
+- Meminta revisi.
+- Menyetujui atau menolak.
+- Mencatat hasil negosiasi.
+- Membuat dokumen kerja sama.
+- Mengelola masa berlaku kerja sama.
+- Mengirim pengingat masa berakhir.
+- Melihat histori kerja sama.
+- Mengelola daftar mitra aktif dan nonaktif.
+
+Tambahkan:
+- Database mitra.
+- Kategori mitra.
+- PIC.
+- Kontak resmi.
+- Jenis kerja sama.
+- Dokumen pendukung.
+- Riwayat kerja sama.
+- Program yang didukung.
+- Evaluasi kemitraan.
+- Dashboard statistik.
+
+Pastikan portal eksternal terpisah dari dashboard internal dan tidak dapat mengakses data organisasi yang bukan haknya.
+
+---
+
+# 8. PORTOFOLIO DUTA
+
+Bangun Portofolio Duta Pelajar Berbudaya Indonesia yang dapat menjadi rekam jejak aktivitas dan pencapaian.
+
+Isi portofolio:
+- Profil singkat.
+- Wilayah.
+- Batch atau angkatan.
+- Riwayat program.
+- Kegiatan.
+- Dokumentasi.
+- Karya.
+- Prestasi.
+- Penghargaan.
+- Sertifikat.
+- Kontribusi sosial.
+- Pengalaman kepanitiaan.
+- Kolaborasi.
+- Artikel yang ditulis.
+- Dampak kegiatan.
+
+Fitur:
+- Tambah dan edit portofolio.
+- Upload bukti pendukung.
+- Pengaturan privasi.
+- Status verifikasi.
+- Moderasi oleh pengelola.
+- Riwayat perubahan.
+- Tampilan publik yang profesional.
+- URL profil khusus jika diizinkan.
+- QR Code profil jika diperlukan.
+- Arsip alumni.
+- Ekspor profil PDF.
+
+Ketentuan:
+- Data pribadi sensitif tidak boleh ditampilkan secara publik.
+- Duta dapat mengatur informasi yang layak dipublikasikan.
+- Pengelola dapat memverifikasi prestasi dan aktivitas.
+- Portofolio publik harus melalui moderasi sesuai kebijakan.
+- Jangan membuat data portofolio otomatis seolah-olah benar tanpa bukti.
+
+---
+
+# 9. CARI DAN PERBAIKI FITUR LAIN YANG HILANG
+
+Selain enam modul di atas, audit dan sempurnakan seluruh ekosistem SATU DPBI.
+
+Jangan membatasi pemeriksaan hanya pada daftar berikut.
+
+## A. Website publik dan CMS
+
+Periksa:
+- Beranda.
+- Tentang organisasi.
+- Visi dan misi.
+- Struktur organisasi.
+- Program.
+- Berita.
+- Pengumuman.
+- Galeri.
+- Peta persebaran.
+- Daftar wilayah.
+- Formulir publik.
+- Kemitraan.
+- Portofolio Duta.
+- Verifikasi dokumen.
+- FAQ.
+- Bantuan.
+- Kontak.
+- Halaman legal dan privasi.
+
+Semua halaman yang memiliki konten dinamis harus dapat dikelola dari dashboard sesuai permission.
+
+Jangan sampai admin mengubah konten di dashboard tetapi website publik tidak ikut berubah.
+
+## B. Program dan kegiatan
+
+Pastikan tersedia:
+- Pembuatan program.
+- Kategori program.
+- Periode.
+- Target peserta.
+- Wilayah.
+- Penanggung jawab.
+- Anggaran jika relevan.
+- Dokumentasi.
+- Indikator keberhasilan.
+- Laporan.
+- Evaluasi.
+- Publikasi hasil.
+
+## C. LKL dan laporan wilayah
+
+Pastikan:
+- Draft.
+- Pengajuan.
+- Review.
+- Revisi.
+- Persetujuan.
+- Penolakan.
+- Bukti dokumentasi.
+- Checklist kegiatan.
+- Laporan wilayah.
+- Riwayat perubahan.
+- Pengingat keterlambatan.
+- Rekap nasional.
+
+Status harus konsisten antara frontend, backend, database, dan notifikasi.
+
+## D. Proposal dan persetujuan
+
+Periksa seluruh alur:
+- Pengajuan.
+- Pemeriksaan.
+- Persetujuan.
+- Revisi.
+- Penolakan.
+- Disposisi.
+- Riwayat.
+- Dokumen pendukung.
+- Notifikasi.
+- Penguncian status.
+
+## E. Surat dan dokumen resmi
+
+Sempurnakan:
+- Surat masuk.
+- Surat keluar.
+- Nomor surat.
+- Template surat.
+- Disposisi.
+- Tanda tangan.
+- Dokumen digital.
+- Sertifikat.
+- Arsip.
+- Riwayat dokumen.
+- Pencarian.
+- Export dan cetak A4.
+
+Pastikan tanda tangan elektronik tidak diklaim sebagai tanda tangan tersertifikasi PSrE/BSrE jika belum terintegrasi dengan penyelenggara resmi.
+
+## F. Sistem keanggotaan dan organisasi
+
+Periksa:
+- Personel.
+- Data Duta.
+- Pengurus.
+- Koordinator Wilayah.
+- Sekretariat.
+- Super Admin.
+- Undangan.
+- Pengajuan akun.
+- Aktivasi.
+- Penonaktifan.
+- Perpindahan wilayah.
+- Batch.
+- Riwayat kepengurusan.
+- Alumni.
+
+Pastikan tidak ada duplikasi identitas atau nomor keanggotaan.
+
+## G. Email Center dan notifikasi
+
+Periksa:
+- Template email.
+- Pengiriman.
+- Status pengiriman.
+- Antrean.
+- Retry.
+- Kegagalan.
+- Log.
+- Notifikasi dalam aplikasi.
+- Pengingat tenggat.
+- Preferensi notifikasi.
+- Digest harian/mingguan.
+
+Jangan menampilkan status terkirim jika SMTP sebenarnya gagal.
+
+## H. Dashboard dan analitik
+
+Buat dashboard berdasarkan kebutuhan role.
+
+Tampilkan informasi yang benar-benar berasal dari database:
+- Tugas yang perlu diselesaikan.
+- Persetujuan tertunda.
+- Laporan terlambat.
+- Proposal.
+- Tiket bantuan.
+- Kegiatan aktif.
+- Statistik personel.
+- Statistik wilayah.
+- Artikel dan pengumuman.
+- Program.
+- Kemitraan.
+- Capaian organisasi.
+
+Hindari angka dummy dan statistik yang tidak memiliki sumber data.
+
+## I. Global Search
+
+Pastikan pencarian dapat menemukan data sesuai hak akses:
+- Personel.
+- Proposal.
+- Dokumen.
+- Berita.
+- Pengumuman.
+- Program.
+- Tiket.
+- Formulir.
+- Mitra.
+- Portofolio.
+
+Tambahkan filter dan navigasi ke halaman hasil.
+
+## J. Backup dan keamanan
+
+Periksa:
+- SQLite WAL.
+- Integritas database.
+- Foreign key.
+- Backup konsisten.
+- Restore test.
+- Session.
+- Cookie Secure, HttpOnly, dan SameSite.
+- RBAC.
+- IDOR.
+- Rate limiting.
+- Upload.
+- Audit log.
+- Akses penyimpanan privat.
+- Pengelolaan akun tidak aktif.
+- Hak akses sementara.
+
+Semua fitur keamanan harus benar-benar diterapkan pada backend, bukan hanya menyembunyikan tombol di frontend.
+
+---
+
+# 10. PENYEMPURNAAN SISTEM MODAL, POPUP, DAN DIALOG
+
+Ini merupakan persyaratan wajib untuk seluruh aplikasi.
+
+Setiap modal, popup, dialog, dropdown, date picker, dan komponen overlay harus memiliki posisi yang benar dan tidak boleh keluar dari area layar.
+
+## Aturan modal
+
+- Modal selalu berada di dalam viewport.
+- Posisi modal berada di tengah layar atau posisi yang sesuai konteks.
+- Tinggi maksimal mengikuti tinggi layar.
+- Konten modal dapat di-scroll secara internal.
+- Header dan tombol aksi tetap mudah diakses.
+- Tidak terpotong pada layar kecil.
+- Tidak tertutup sidebar atau navbar.
+- Tidak menutupi tombol penting secara tidak sengaja.
+- Tidak muncul di luar layar.
+- Tidak mengalami horizontal overflow.
+- Background overlay tidak mengganggu interaksi modal.
+- Modal dapat ditutup menggunakan tombol yang jelas.
+- Escape dapat menutup modal jika aman.
+- Fokus keyboard berada di dalam modal saat terbuka.
+- Fokus dikembalikan ke pemicu saat modal ditutup.
+- Accessible label dan semantic dialog tersedia.
+
+## Responsivitas
+
+Uji minimal:
+- Desktop 1920×1080.
+- Laptop 1366×768.
+- Tablet 768×1024.
+- Mobile 390×844.
+- Mobile 360×800.
+
+Untuk mobile:
+- Modal lebar mengikuti viewport dengan margin aman.
+- Dialog kompleks dapat berubah menjadi bottom sheet atau full-screen page.
+- Tombol aksi tidak boleh tertutup keyboard.
+- Form tetap dapat diisi dengan nyaman.
+- Tidak ada konten yang terpotong.
+
+Gunakan satu sistem modal yang konsisten, bukan setiap halaman membuat implementasi overlay sendiri.
+
+Lakukan audit terhadap semua modal yang sudah ada dan perbaiki semuanya, bukan hanya modal yang baru dibuat.
+
+---
+
+# 11. PENYEMPURNAAN DESAIN TANPA REDESAIN TOTAL
+
+**PENTING: INI BUKAN REDESAIN TOTAL. INI PENYEMPURNAAN.**
+
+Pertahankan identitas visual SATU DPBI yang sudah ada.
+
+Arah desain:
+- Institusional.
+- Profesional.
+- Modern.
+- Bersih.
+- Mudah dipahami.
+- Tidak terlalu ramai.
+- Konsisten.
+- Nyaman digunakan dalam waktu lama.
+
+Pertahankan karakter desain yang sudah digunakan:
+- Navy, putih, dan aksen emas.
+- Floating glassmorphic cards.
+- Floating navigation dengan blur jika memang sudah diterapkan.
+- Sidebar internal.
+- Mobile bottom navigation.
+- Hierarki informasi yang jelas.
+- Tipografi konsisten.
+- Komponen yang seragam.
+
+Perbaiki:
+- Halaman kosong.
+- Tombol yang membingungkan.
+- Modal tidak proporsional.
+- Formulir yang terlalu padat.
+- Tabel yang sulit digunakan.
+- Tampilan mobile.
+- Navigasi yang tidak konsisten.
+- Status yang tidak jelas.
+- Halaman yang tidak memiliki empty state.
+- Loading state.
+- Error state.
+- Offline state.
+- Unauthorized state.
+- Not found state.
+
+Jangan mengganti struktur visual yang sudah baik hanya demi membuat tampilan terlihat berbeda.
+
+---
+
+# 12. STANDAR IMPLEMENTASI TEKNIS
+
+Semua fitur wajib memiliki integrasi penuh.
+
+Untuk setiap fitur, pastikan tersedia:
+
+1. Frontend.
+2. Backend API.
+3. Validasi input.
+4. Permission.
+5. Database.
+6. Relasi dan indeks.
+7. Migrasi database jika dibutuhkan.
+8. Audit log.
+9. Notifikasi.
+10. Error handling.
+11. Loading state.
+12. Empty state.
+13. Success state.
+14. Test otomatis.
+15. Pengujian integrasi.
+
+Jangan:
+- Membuat tombol tanpa handler.
+- Membuat form yang tidak tersimpan.
+- Membuat data statis sebagai pengganti API.
+- Menggunakan localStorage sebagai database utama.
+- Menggunakan mock data di produksi.
+- Menggunakan permission hanya di frontend.
+- Membuat endpoint tanpa autentikasi yang sesuai.
+- Mengabaikan error dari backend.
+- Menambahkan migrasi yang merusak database lama.
+- Menghapus tabel atau data lama tanpa alasan dan migrasi yang aman.
+
+Gunakan transaksi database untuk operasi penting dan cegah race condition pada proses persetujuan, publikasi, nomor dokumen, serta submission formulir.
+
+---
+
+# 13. SISTEM PERMISSION DAN WORKFLOW
+
+Audit seluruh role yang sudah ada di repository.
+
+Jangan membuat nama role baru secara sembarangan. Gunakan role dan struktur organisasi yang benar-benar sudah diterapkan.
+
+Pastikan:
+- Super Admin memiliki kewenangan manajemen sistem secara menyeluruh.
+- Sekretaris Nasional menjalankan kewenangan sesuai kebijakan nasional.
+- Koordinator Wilayah hanya mengelola ruang lingkup wilayahnya.
+- Duta hanya mengakses fungsi yang menjadi haknya.
+- Role pendukung memiliki batasan sesuai tanggung jawabnya.
+
+Untuk Super Admin, jangan membatasi operasional dengan persetujuan rutin yang tidak diperlukan. Namun tindakan kritis tetap harus memiliki audit trail, alasan tindakan, dan konfirmasi yang sesuai.
+
+Seluruh workflow harus diperiksa dari awal hingga akhir:
+- Siapa yang dapat membuat.
+- Siapa yang dapat melihat.
+- Siapa yang dapat mengedit.
+- Siapa yang dapat menyetujui.
+- Siapa yang dapat menolak.
+- Siapa yang dapat memublikasikan.
+- Siapa yang dapat mengarsipkan.
+
+Tidak boleh ada pengguna yang dapat menaikkan status persetujuan secara manual dengan memanipulasi request.
+
+---
+
+# 14. PENGUJIAN WAJIB
+
+Jangan menyatakan fitur selesai hanya karena berhasil dikompilasi.
+
+Buat test untuk seluruh alur penting.
+
+Contoh skenario:
+
+### Pengumuman
+- Pengguna berhak membuat pengumuman.
+- Pengumuman tersimpan.
+- Pengumuman dapat diedit.
+- Pengumuman terbit di publik.
+- Pengumuman tidak muncul sebelum diterbitkan.
+
+### Berita
+- Duta mengajukan artikel.
+- Artikel masuk ke Koordinator Wilayah yang benar.
+- Koordinator menyetujui.
+- Artikel masuk ke persetujuan nasional.
+- Persetujuan Super Admin dan Sekretaris Nasional tercatat.
+- Artikel baru dipublikasikan setelah seluruh persetujuan terpenuhi.
+- Artikel muncul pada website publik dan sitemap.
+
+### Formulir
+- Pengguna nasional membuat formulir.
+- Koordinator mengajukan formulir regional.
+- Persetujuan nasional berjalan.
+- Custom URL dapat diakses.
+- Submission tersimpan.
+- Data tidak dapat diakses role yang tidak berhak.
+
+### Galeri
+- Upload gambar.
+- Validasi file.
+- Publikasi.
+- Gambar muncul pada website publik.
+- Hak penggunaan dan moderasi tercatat.
+
+### Kemitraan
+- Mitra mendaftar.
+- Mitra mengajukan proposal.
+- Petugas melakukan verifikasi.
+- Revisi dapat dikirim.
+- Persetujuan dan status dapat dilihat.
+
+### Portofolio
+- Duta membuat portofolio.
+- Bukti pendukung tersimpan.
+- Pengelola memverifikasi.
+- Halaman publik hanya menampilkan informasi yang diizinkan.
+
+### Modal
+- Modal terbuka dengan posisi benar.
+- Modal tidak terpotong.
+- Scroll internal berfungsi.
+- Tombol tetap dapat diakses.
+- Keyboard navigation berfungsi.
+
+Tambahkan:
+- Unit test.
+- Integration test.
+- API test.
+- RBAC test.
+- Workflow test.
+- Regression test.
+- Build test.
+
+Jalankan seluruh test yang relevan dan perbaiki setiap kegagalan yang disebabkan oleh perubahan ini.
+
+---
+
+# 15. MANAJEMEN VERSI DAN KOMPATIBILITAS PRODUKSI
+
+Versi dasar saat ini adalah v4.7.0.
+
+Naikkan versi aplikasi ke versi patch/minor berikutnya sesuai besarnya perubahan dan konvensi versioning repository.
+
+Pastikan:
+- package.json.
+- package-lock.json.
+- endpoint versi.
+- informasi versi pada UI.
+- changelog.
+- migration version.
+- release notes.
+
+Jangan mengubah konfigurasi produksi secara sembarangan.
+
+Jangan menghapus:
+- Database produksi.
+- Data personel.
+- Dokumen.
+- File upload.
+- Storage.
+- Konfigurasi environment.
+- Session secret.
+- Konfigurasi Passenger.
+- Backup.
+
+Pertahankan kompatibilitas dengan lingkungan produksi Node.js 22 dan SQLite yang digunakan aplikasi.
+
+Jika perubahan membutuhkan migrasi:
+- Buat migrasi yang aman.
+- Jangan menghapus data lama.
+- Gunakan backup sebelum migrasi.
+- Uji migrasi pada salinan database.
+- Pastikan migrasi dapat dijalankan tanpa merusak data produksi.
+
+Jangan melakukan deployment produksi otomatis tanpa persetujuan eksplisit.
+
+---
+
+# 16. TAHAPAN PENGERJAAN WAJIB
+
+Kerjakan secara bertahap tetapi jangan berhenti hanya setelah memberikan laporan.
+
+**TAHAP 1 — AUDIT TOTAL**
+Periksa seluruh repository dan buat daftar semua masalah.
+
+**TAHAP 2 — PERBAIKAN BUG KRITIS**
+Perbaiki pengumuman yang tidak bisa dibuat, routing yang rusak, API yang gagal, dan fitur yang hilang akibat regresi.
+
+**TAHAP 3 — RESTORASI MODUL**
+Implementasikan berita, Galeri Nusantara, Form Builder, Portal Kemitraan, dan Portofolio Duta.
+
+**TAHAP 4 — PENYEMPURNAAN EKOSISTEM**
+Sempurnakan CMS, program, laporan, proposal, dokumen, personel, notifikasi, dashboard, pencarian, dan seluruh fitur lain yang ditemukan belum lengkap.
+
+**TAHAP 5 — WORKFLOW DAN KEAMANAN**
+Pastikan permission, persetujuan, audit log, validasi backend, dan keamanan data.
+
+**TAHAP 6 — UI/UX**
+Audit seluruh halaman, modal, popup, dialog, form, tabel, navigasi, dan tampilan mobile.
+
+**TAHAP 7 — PENGUJIAN**
+Jalankan seluruh test, perbaiki kegagalan, dan lakukan regression test.
+
+**TAHAP 8 — FINAL VALIDATION**
+Pastikan seluruh fitur yang dikerjakan benar-benar berfungsi.
+
+---
+
+# 17. FORMAT LAPORAN AKHIR
+
+Setelah selesai, berikan laporan yang jujur dan terukur:
+
+1. Versi sebelum dan sesudah.
+2. Jumlah fitur yang diaudit.
+3. Jumlah fitur yang sebelumnya hilang.
+4. Jumlah bug yang diperbaiki.
+5. Jumlah modul yang disempurnakan.
+6. Daftar file utama yang diubah.
+7. Database dan migrasi yang ditambahkan.
+8. Daftar API baru atau yang diperbaiki.
+9. Daftar workflow yang berhasil diuji.
+10. Hasil test otomatis.
+11. Hasil build.
+12. Hasil pemeriksaan keamanan.
+13. Hasil pengujian responsivitas.
+14. Masalah yang belum terselesaikan beserta alasannya.
+
+Gunakan status:
+- DONE — sudah diimplementasikan dan diuji.
+- PARTIAL — sebagian sudah berjalan.
+- BLOCKED — belum dapat dikerjakan karena kendala yang jelas.
+- NOT STARTED — belum dikerjakan.
+
+Jangan menandai DONE hanya karena kode sudah ditulis atau build berhasil.
+
+---
+
+# 18. KRITERIA KELULUSAN FINAL
+
+Pekerjaan baru dapat dinyatakan selesai jika:
+
+- Tidak ada fitur lama yang rusak akibat perubahan.
+- Pengumuman dapat dibuat dan diterbitkan.
+- Berita dan artikel dapat dibuat dengan workflow persetujuan yang benar.
+- Artikel memiliki infrastruktur SEO yang layak.
+- Galeri Nusantara dapat dikelola.
+- Form Builder dapat digunakan dan memiliki custom URL.
+- Portal Kemitraan dapat digunakan.
+- Portofolio Duta dapat dikelola.
+- Fitur-fitur lain yang ditemukan hilang telah diperbaiki atau memiliki status BLOCKED yang jelas.
+- Seluruh halaman terhubung dengan API dan database.
+- Permission berjalan pada backend.
+- Tidak ada tombol utama yang hanya menjadi hiasan.
+- Tidak ada data dummy di fitur produksi.
+- Modal dan popup tidak keluar dari viewport.
+- Tampilan desktop dan mobile berfungsi.
+- Migrasi aman.
+- Build berhasil.
+- Regression test lulus.
+- Tidak ada kegagalan kritis yang disembunyikan dalam laporan.
+
+## PERINTAH PENUTUP
+
+Saya tidak meminta Anda membuat konsep, mockup, dokumentasi semata, atau sekadar mempercantik UI.
+
+Saya meminta Anda **MENGERJAKAN DAN MENUNTASKAN APLIKASI YANG SUDAH ADA.**
+
+Jangan mengganti aplikasi dengan sistem baru. Jangan menghilangkan fitur yang sebelumnya tersedia. Jangan menyederhanakan proses bisnis yang penting. Jangan membuat fitur palsu.
+
+Buka seluruh repository, pahami arsitekturnya, telusuri penyebab masalah, perbaiki implementasinya, lengkapi modul yang hilang, hubungkan seluruh sistem, dan uji setiap alur.
+
+Jika menemukan fitur yang belum pernah disebutkan dalam prompt ini tetapi seharusnya ada dalam sistem administrasi organisasi nasional, Anda wajib mengidentifikasi dan menyempurnakannya berdasarkan arsitektur dan kebutuhan SATU DPBI.
+
+**TARGET AKHIR: SATU DPBI harus menjadi aplikasi yang lengkap, stabil, aman, terintegrasi, mudah digunakan, dan benar-benar siap untuk operasional organisasi nasional.**
+
+Jangan berhenti pada tahap audit. Jangan berhenti pada tahap UI. Jangan berhenti pada tahap build.
+
+**KERJAKAN SAMPAI SELESAI DAN BUKTIKAN DENGAN HASIL PENGUJIAN NYATA.**

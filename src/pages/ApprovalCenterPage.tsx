@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
+  Eye,
   FileWarning,
   History,
   RefreshCw,
@@ -14,16 +17,18 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet, apiPost } from '../lib/api';
+import { apiGet, apiPatch, apiPost } from '../lib/api';
 import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import type { ApprovalHistoryRecord, ApprovalQueueItem, RoleCode, TwoPersonApprovalRecord } from '../lib/types';
+import { SafeMarkdownView } from '../components/cms/MarkdownRenderer';
 import {
   Button,
   Card,
   ConfirmDialog,
   EmptyState,
   Input,
+  Modal,
   PageContainer,
   PageHeader,
   SearchBar,
@@ -169,6 +174,20 @@ export function ApprovalCenterPage() {
   const [tpaNoteMap, setTpaNoteMap] = useState<Record<string, string>>({});
   const canViewTwoPerson = ['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user?.role || '');
 
+  // Additional editorial & content approval queues
+  const [queueTab, setQueueTab] = useState<'operasional' | 'berita' | 'formulir'>('operasional');
+  const [blogQueue, setBlogQueue] = useState<Record<string, unknown>[]>([]);
+  const [blogNoteMap, setBlogNoteMap] = useState<Record<string, string>>({});
+  const [previewBlogPost, setPreviewBlogPost] = useState<Record<string, unknown> | null>(null);
+  const [decidingBlogId, setDecidingBlogId] = useState<string | null>(null);
+
+  const [formQueue, setFormQueue] = useState<Record<string, unknown>[]>([]);
+  const [formNoteMap, setFormNoteMap] = useState<Record<string, string>>({});
+  const [decidingFormId, setDecidingFormId] = useState<string | null>(null);
+
+  const canModerateContent = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(user?.role || '');
+  const canApproveNationalForms = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user?.role || '');
+
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
@@ -189,12 +208,20 @@ export function ApprovalCenterPage() {
         }));
         setTwoPersonList(tpaRes.approvals || []);
       }
+      if (canModerateContent) {
+        const blogRes = await apiGet<{ posts: Record<string, unknown>[] }>('/api/v47/blog').catch(() => ({ posts: [] }));
+        setBlogQueue((blogRes.posts || []).filter((p) => String(p.status) === 'ditinjau'));
+      }
+      if (canApproveNationalForms) {
+        const formRes = await apiGet<{ forms: Record<string, unknown>[] }>('/api/v47/forms').catch(() => ({ forms: [] }));
+        setFormQueue((formRes.forms || []).filter((f) => String(f.approvalStatus) === 'menunggu_nasional'));
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat antrean persetujuan.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [filterType, filterStatus, filterProv, canViewTwoPerson, notify]);
+  }, [filterType, filterStatus, filterProv, canViewTwoPerson, canModerateContent, canApproveNationalForms, notify]);
 
   useEffect(() => {
     loadQueue();
@@ -330,6 +357,306 @@ export function ApprovalCenterPage() {
         </Card>
       </div>
 
+      {/* Queue Category Switcher (Operasional vs Berita/Artikel vs Formulir Regional) */}
+      {(canModerateContent || canApproveNationalForms) && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
+          <button
+            type="button"
+            onClick={() => setQueueTab('operasional')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              queueTab === 'operasional'
+                ? 'bg-[#0284C7] text-white'
+                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-slate-900'
+            }`}
+          >
+            Antrean Operasional ({summary.totalCount})
+          </button>
+          {canModerateContent && (
+            <button
+              type="button"
+              onClick={() => setQueueTab('berita')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                queueTab === 'berita'
+                  ? 'bg-[#0284C7] text-white'
+                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Artikel Berita ({blogQueue.length})
+            </button>
+          )}
+          {canApproveNationalForms && (
+            <button
+              type="button"
+              onClick={() => setQueueTab('formulir')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                queueTab === 'formulir'
+                  ? 'bg-[#0284C7] text-white'
+                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              Formulir Regional ({formQueue.length})
+            </button>
+          )}
+        </div>
+      )}
+
+      {queueTab === 'berita' && canModerateContent && (
+        <Card className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#0284C7]" /> Tinjauan Artikel Berita Berjenjang
+              </h2>
+              <p className="text-xs text-slate-500">
+                Alur persetujuan: Duta → Koordinator Wilayah → Super Admin &amp; Sekretariat Nasional (tanda tangan ganda, anti-self-approval).
+              </p>
+            </div>
+          </div>
+          {blogQueue.length === 0 ? (
+            <EmptyState
+              title="Tidak ada artikel menunggu persetujuan"
+              description="Semua pengajuan artikel berita wilayah atau nasional sudah selesai diputuskan."
+            />
+          ) : (
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 text-xs">
+              {blogQueue.map((post) => {
+                const postId = String(post.id);
+                const stage = String(post.approvalStage || post.approval_stage || 'menunggu_nasional');
+                const isSelf = String(post.author_id || '') === user?.id;
+                const canDecide = Boolean(post.canCurrentUserDecide);
+                const korwilOk = Boolean(post.korwilApproved);
+                const superOk = Boolean(post.superAdminApproved);
+                const sekOk = Boolean(post.sekretariatApproved);
+                return (
+                  <div key={postId} className="py-4 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#0284C7] uppercase">{String(post.category)}</span>
+                          <span className="font-mono text-[11px] text-slate-500">/{String(post.slug)}</span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-semibold text-[11px]">
+                            Tahap: {stage === 'menunggu_korwil' ? 'Menunggu Korwil' : 'Menunggu Nasional'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{String(post.title)}</h3>
+                        <p className="text-slate-500">
+                          Penulis: <strong className="text-slate-700 dark:text-slate-200">{String(post.author_name)}</strong> ·{' '}
+                          {String(post.provinceName || 'Nasional')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                          <span className={korwilOk ? 'text-emerald-600 font-semibold' : 'text-slate-400'}>
+                            {korwilOk ? '✓ Korwil' : '○ Korwil'}
+                          </span>
+                          <span className={superOk ? 'text-emerald-600 font-semibold' : 'text-slate-400'}>
+                            {superOk ? '✓ Super Admin' : '○ Super Admin'}
+                          </span>
+                          <span className={sekOk ? 'text-emerald-600 font-semibold' : 'text-slate-400'}>
+                            {sekOk ? '✓ Sekretariat Nasional' : '○ Sekretariat Nasional'}
+                          </span>
+                        </div>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => setPreviewBlogPost(post)}>
+                        <Eye className="w-3.5 h-3.5" /> Pratinjau Naskah
+                      </Button>
+                    </div>
+                    {isSelf ? (
+                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-1.5 inline-block">
+                        Anti-self-approval: Penulis tidak dapat menyetujui artikel sendiri.
+                      </p>
+                    ) : !canDecide ? (
+                      <p className="text-[11px] text-slate-500">
+                        Menunggu verifikasi tahap/peran pasangan persetujuan yang berwenang.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={blogNoteMap[postId] || ''}
+                          onChange={(e) => setBlogNoteMap((p) => ({ ...p, [postId]: e.target.value }))}
+                          placeholder="Catatan redaksi / revisi / alasan tolak (min. 5 karakter untuk revisi/tolak)..."
+                          className="flex-1 min-w-[220px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5"
+                        />
+                        <Button
+                          size="sm"
+                          loading={decidingBlogId === postId}
+                          onClick={async () => {
+                            setDecidingBlogId(postId);
+                            try {
+                              const r = await apiPost<{ ok: boolean; status: string; awaitingPartnerRole?: string }>(
+                                `/api/v47/blog/${postId}/decide`,
+                                { decision: 'approve', note: blogNoteMap[postId] || '' }
+                              );
+                              notify(
+                                r.awaitingPartnerRole
+                                  ? `Persetujuan dicatat. Menunggu pengesahan ${r.awaitingPartnerRole}.`
+                                  : `Artikel diproses (${r.status}).`,
+                                'success'
+                              );
+                              await loadQueue();
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Gagal memutuskan artikel.', 'error');
+                            } finally {
+                              setDecidingBlogId(null);
+                            }
+                          }}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Setujui
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={decidingBlogId === postId}
+                          onClick={async () => {
+                            const note = (blogNoteMap[postId] || '').trim();
+                            if (note.length < 5) {
+                              notify('Tuliskan catatan revisi minimal 5 karakter.', 'warning');
+                              return;
+                            }
+                            setDecidingBlogId(postId);
+                            try {
+                              await apiPost(`/api/v47/blog/${postId}/decide`, { decision: 'revisi', note });
+                              notify('Artikel dikembalikan ke penulis untuk revisi.', 'info');
+                              await loadQueue();
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Gagal meminta revisi.', 'error');
+                            } finally {
+                              setDecidingBlogId(null);
+                            }
+                          }}
+                        >
+                          Minta Revisi
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          loading={decidingBlogId === postId}
+                          onClick={async () => {
+                            const note = (blogNoteMap[postId] || '').trim();
+                            if (note.length < 5) {
+                              notify('Tuliskan alasan penolakan minimal 5 karakter.', 'warning');
+                              return;
+                            }
+                            setDecidingBlogId(postId);
+                            try {
+                              await apiPost(`/api/v47/blog/${postId}/decide`, { decision: 'reject', note });
+                              notify('Artikel ditolak & diarsipkan.', 'info');
+                              await loadQueue();
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : 'Gagal menolak artikel.', 'error');
+                            } finally {
+                              setDecidingBlogId(null);
+                            }
+                          }}
+                        >
+                          Tolak
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {queueTab === 'formulir' && canApproveNationalForms && (
+        <Card className="p-5 space-y-4">
+          <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ClipboardCheck className="w-4 h-4 text-[#0284C7]" /> Persetujuan Formulir Regional (Koordinator Wilayah)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Formulir publik dari daerah wajib disetujui Pengelola Nasional agar dapat tayang di `/formulir/...`.
+            </p>
+          </div>
+          {formQueue.length === 0 ? (
+            <EmptyState
+              title="Tidak ada pengajuan formulir regional"
+              description="Seluruh pengajuan formulir dinamis dari Koordinator Wilayah sudah disetujui atau ditinjau."
+            />
+          ) : (
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 text-xs">
+              {formQueue.map((frm) => {
+                const frmId = String(frm.id);
+                const fields = Array.isArray(frm.fields) ? frm.fields : [];
+                return (
+                  <div key={frmId} className="py-4 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono text-[11px] text-[#0284C7]">/formulir/{String(frm.slug)}</p>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{String(frm.title)}</h3>
+                        <p className="text-slate-500">
+                          Pengaju: <strong>{String(frm.createdByName)}</strong> · {String(frm.provinceName || 'Nasional')} · {fields.length} pertanyaan
+                        </p>
+                        {Boolean(frm.description) && <p className="text-slate-600 dark:text-slate-300 mt-1">{String(frm.description)}</p>}
+                      </div>
+                      <StatusIndicator status={String(frm.approvalStatus || 'menunggu_nasional')} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={formNoteMap[frmId] || ''}
+                        onChange={(e) => setFormNoteMap((p) => ({ ...p, [frmId]: e.target.value }))}
+                        placeholder="Catatan persetujuan / alasan penolakan..."
+                        className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5"
+                      />
+                      <Button
+                        size="sm"
+                        loading={decidingFormId === frmId}
+                        onClick={async () => {
+                          setDecidingFormId(frmId);
+                          try {
+                            await apiPost(`/api/v47/forms/${frmId}/approve`, {
+                              decision: 'disetujui',
+                              note: formNoteMap[frmId] || 'Disetujui & diaktifkan nasional.',
+                            });
+                            notify('Formulir regional disetujui dan langsung diaktifkan.', 'success');
+                            await loadQueue();
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Gagal menyetujui formulir.', 'error');
+                          } finally {
+                            setDecidingFormId(null);
+                          }
+                        }}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Setujui &amp; Aktifkan
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={decidingFormId === frmId}
+                        onClick={async () => {
+                          setDecidingFormId(frmId);
+                          try {
+                            await apiPost(`/api/v47/forms/${frmId}/approve`, {
+                              decision: 'ditolak',
+                              note: formNoteMap[frmId] || 'Perlu penyesuaian struktur formulir.',
+                            });
+                            notify('Formulir regional dikembalikan sebagai draft.', 'info');
+                            await loadQueue();
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Gagal menolak formulir.', 'error');
+                          } finally {
+                            setDecidingFormId(null);
+                          }
+                        }}
+                      >
+                        Tolak
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {queueTab === 'operasional' && (
+      <>
       {/* Filters */}
       <Card className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -789,6 +1116,33 @@ export function ApprovalCenterPage() {
           </div>
         </Card>
       )}
+      </>
+      )}
+
+      <Modal
+        open={Boolean(previewBlogPost)}
+        onClose={() => setPreviewBlogPost(null)}
+        title={previewBlogPost ? String(previewBlogPost.title || 'Pratinjau Naskah') : 'Pratinjau Naskah'}
+        subtitle={
+          previewBlogPost
+            ? `Oleh ${String(previewBlogPost.author_name || '')} · ${String(previewBlogPost.category || '')} · ${String(previewBlogPost.provinceName || 'Nasional')}`
+            : undefined
+        }
+        maxWidth="max-w-3xl"
+      >
+        {previewBlogPost && (
+          <div className="space-y-4">
+            {Boolean(previewBlogPost.thumbnail_url) && (
+              <img
+                src={String(previewBlogPost.thumbnail_url)}
+                alt={String(previewBlogPost.title || 'Foto sampul')}
+                className="w-full max-h-64 object-cover rounded-xl border border-slate-200 dark:border-slate-800"
+              />
+            )}
+            <SafeMarkdownView content={String(previewBlogPost.body_markdown || previewBlogPost.excerpt || '')} />
+          </div>
+        )}
+      </Modal>
 
       {canViewTwoPerson && (
         <Card className="p-5 space-y-3">

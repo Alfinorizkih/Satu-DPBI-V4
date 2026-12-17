@@ -330,6 +330,8 @@ export type PublicVerificationStatus =
   | 'file_tidak_dapat_diverifikasi'
   | 'hash_tidak_cocok';
 
+export type StampMode = 'qr_and_tte' | 'qr_with_caption' | 'qr_only';
+
 export interface SignaturePlacementConfig {
   page: number;
   sigX: number;
@@ -339,6 +341,7 @@ export interface SignaturePlacementConfig {
   qrX: number;
   qrY: number;
   qrSize: number;
+  stampMode?: StampMode;
 }
 
 export const DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT: SignaturePlacementConfig = {

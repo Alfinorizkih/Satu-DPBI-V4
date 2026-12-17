@@ -32,6 +32,121 @@ export interface ResolvedRecipient {
   kabupaten?: string;
   angkatan: string;
   nomorAnggota?: string;
+  unsubscribeToken?: string;
+}
+
+export function ensurePromoPreferenceRow(
+  db: DatabaseSync,
+  emailRaw: string,
+  userId?: string | null,
+  partnerId?: string | null
+): { email: string; optInPromo: boolean; unsubscribeToken: string } {
+  const email = String(emailRaw || '').trim().toLowerCase();
+  const existing = db
+    .prepare('SELECT email, opt_in_promo, unsubscribe_token FROM promotional_email_preferences WHERE LOWER(email) = ? LIMIT 1')
+    .get(email) as { email: string; opt_in_promo: number; unsubscribe_token: string } | undefined;
+  if (existing) {
+    return {
+      email: existing.email,
+      optInPromo: Number(existing.opt_in_promo ?? 1) === 1,
+      unsubscribeToken: existing.unsubscribe_token,
+    };
+  }
+  const token = crypto.randomBytes(20).toString('hex');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT OR IGNORE INTO promotional_email_preferences
+     (email, user_id, partner_id, opt_in_promo, unsubscribe_token, unsubscribed_at, unsubscribe_reason, updated_at)
+     VALUES (?, ?, ?, 1, ?, NULL, '', ?)`
+  ).run(email, userId || null, partnerId || null, token, now);
+  const created = db
+    .prepare('SELECT email, opt_in_promo, unsubscribe_token FROM promotional_email_preferences WHERE LOWER(email) = ? LIMIT 1')
+    .get(email) as { email: string; opt_in_promo: number; unsubscribe_token: string };
+  return {
+    email: created?.email || email,
+    optInPromo: Number(created?.opt_in_promo ?? 1) === 1,
+    unsubscribeToken: created?.unsubscribe_token || token,
+  };
+}
+
+export function resolvePromoAudienceWithOptOut(
+  db: DatabaseSync,
+  filter: AudienceFilter & { includeVerifiedPartners?: boolean },
+  frequencyCapHours = 24
+): {
+  recipients: ResolvedRecipient[];
+  totalMatched: number;
+  optedOutExcludedCount: number;
+  cappedRecentCount: number;
+  truncatedByLimit: boolean;
+  batchLimit: number;
+} {
+  const base = resolveEmailAudience(db, filter);
+  const combinedMap = new Map<string, ResolvedRecipient>();
+  for (const r of base.recipients) {
+    combinedMap.set(r.email.toLowerCase(), r);
+  }
+  if (filter.includeVerifiedPartners) {
+    const partnerRows = db
+      .prepare("SELECT id, email, pic_name, organization_name, province_code FROM partner_accounts WHERE status = 'aktif' AND verification_status IN ('disetujui', 'terverifikasi')")
+      .all() as Record<string, unknown>[];
+    for (const p of partnerRows) {
+      const em = String(p.email || '').trim().toLowerCase();
+      if (!isValidEmailAddress(em) || combinedMap.has(em)) continue;
+      const provCode = p.province_code ? String(p.province_code) : null;
+      combinedMap.set(em, {
+        userId: null,
+        email: em,
+        fullName: String(p.pic_name || p.organization_name || em),
+        jabatan: `PIC Mitra (${String(p.organization_name || 'Mitra')})`,
+        role: 'Mitra Resmi',
+        provinsi: provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : 'Nasional',
+        kabupaten: '—',
+        angkatan: 'Mitra Resmi',
+        nomorAnggota: '—',
+      });
+    }
+  }
+
+  const allCandidates = [...combinedMap.values()];
+  const cutoffIso = frequencyCapHours > 0 ? new Date(Date.now() - frequencyCapHours * 3600_000).toISOString() : null;
+  let optedOutExcludedCount = 0;
+  let cappedRecentCount = 0;
+  const eligible: ResolvedRecipient[] = [];
+
+  for (const cand of allCandidates) {
+    const pref = ensurePromoPreferenceRow(db, cand.email, cand.userId);
+    if (!pref.optInPromo) {
+      optedOutExcludedCount += 1;
+      continue;
+    }
+    if (cutoffIso) {
+      const recentPromo = db
+        .prepare(
+          `SELECT 1 FROM email_logs l
+           JOIN email_campaigns c ON c.id = l.campaign_id
+           WHERE LOWER(l.recipient_email) = ?
+             AND COALESCE(c.campaign_type, 'operasional') = 'promosi_publikasi'
+             AND COALESCE(l.sent_at, l.created_at) >= ?
+           LIMIT 1`
+        )
+        .get(cand.email.toLowerCase(), cutoffIso);
+      if (recentPromo) {
+        cappedRecentCount += 1;
+        continue;
+      }
+    }
+    eligible.push({ ...cand, unsubscribeToken: pref.unsubscribeToken });
+  }
+
+  return {
+    recipients: eligible.slice(0, base.batchLimit),
+    totalMatched: allCandidates.length,
+    optedOutExcludedCount,
+    cappedRecentCount,
+    truncatedByLimit: eligible.length > base.batchLimit,
+    batchLimit: base.batchLimit,
+  };
 }
 
 const BLOCKED_ATTACHMENT_EXTENSIONS = new Set([
@@ -470,7 +585,6 @@ export function wrapBrandedEmailShell(
   preheaderOrOptions?: string | BrandedEmailShellOptions
 ): string {
   const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
-  const logoSatuUrl = `${appUrl}/assets/aistudio/icon-utama_7bb14cc7.png`;
   const logoDpbiUrl = `${appUrl}/assets/aistudio/logotp_bf31c116.png`;
   const opts: BrandedEmailShellOptions =
     typeof preheaderOrOptions === 'string'
@@ -482,17 +596,19 @@ export function wrapBrandedEmailShell(
   ).trim();
   const orgDisplayName = (opts.orgDisplayName || 'Duta Pelajar Berbudaya Indonesia').trim();
   const officialContactEmail = (opts.contactEmail || 'dutapelajarberbudayaindonesia@gmail.com').trim();
+  const helpCenterUrl = `${appUrl}/bantuan`;
+  const privacyUrl = `${appUrl}/privasi`;
   const preheaderText = (opts.preheader || `${headline} — Pemberitahuan resmi SATU DPBI.`).slice(0, 140);
   const year = new Date().getFullYear();
 
   const dataBoxHtml =
     opts.dataRows && opts.dataRows.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px 0;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;border-collapse:separate;">
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px 0;background-color:#F8FAFC;border:1px solid #CBD5E1;border-left:4px solid #C9972C;">
            ${opts.dataRows
              .map(
                (row, idx) => `<tr>
-                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:12px;font-weight:600;color:#475569;width:38%;vertical-align:top;">${escapeHtmlEmail(row.label)}</td>
-                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:13px;font-weight:600;color:#0F172A;vertical-align:top;">${escapeHtmlEmail(row.value)}</td>
+                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:12px;font-weight:700;color:#475569;width:38%;vertical-align:top;">${escapeHtmlEmail(row.label)}</td>
+                 <td style="padding:10px 14px;${idx < opts.dataRows!.length - 1 ? 'border-bottom:1px solid #E2E8F0;' : ''}font-size:13px;font-weight:600;color:#0B1F3A;vertical-align:top;">${escapeHtmlEmail(row.value)}</td>
                </tr>`
              )
              .join('')}
@@ -503,15 +619,15 @@ export function wrapBrandedEmailShell(
     opts.ctaLabel && opts.ctaUrl
       ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 12px 0;">
            <tr>
-             <td style="border-radius:8px;background-color:#0F172A;">
-               <a href="${escapeHtmlEmail(opts.ctaUrl)}" style="display:inline-block;padding:12px 24px;font-size:13px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;letter-spacing:0.01em;">${escapeHtmlEmail(opts.ctaLabel)}</a>
+             <td align="center" bgcolor="#0B1F3A" style="border-radius:6px;background-color:#0B1F3A;border-bottom:3px solid #C9972C;">
+               <a href="${escapeHtmlEmail(opts.ctaUrl)}" style="display:inline-block;padding:12px 24px;font-size:13px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.02em;">${escapeHtmlEmail(opts.ctaLabel)}</a>
              </td>
            </tr>
          </table>`
       : '';
 
   const helpNoteHtml = opts.helpNote
-    ? `<p style="margin:16px 0 0 0;padding:12px 14px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;font-size:12px;line-height:1.6;color:#475569;">${escapeHtmlEmail(opts.helpNote)}</p>`
+    ? `<p style="margin:16px 0 0 0;padding:12px 14px;background-color:#FFFBEB;border:1px solid #FDE68A;border-radius:6px;font-size:12px;line-height:1.6;color:#78350F;">${escapeHtmlEmail(opts.helpNote)}</p>`
     : '';
 
   return `<!DOCTYPE html>
@@ -521,39 +637,30 @@ export function wrapBrandedEmailShell(
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>${escapeHtmlEmail(subject)}</title>
 </head>
-<body style="margin:0;padding:28px 12px;background-color:#F1F5F9;font-family:'Plus Jakarta Sans','Segoe UI',Arial,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
+<body style="margin:0;padding:24px 12px;background-color:#EEF2F6;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${escapeHtmlEmail(preheaderText)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" align="center" style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #CBD5E1;">
     <tr>
-      <td style="padding:24px 28px 20px 28px;background-color:#FFFFFF;border-bottom:1px solid #E2E8F0;">
+      <td bgcolor="#0B1F3A" style="padding:20px 28px;background-color:#0B1F3A;border-bottom:3px solid #C9972C;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
+            <td width="48" style="vertical-align:middle;padding-right:14px;">
+              <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo Resmi Duta Pelajar Berbudaya Indonesia" height="40" style="display:block;height:40px;width:auto;border:0;" />
+            </td>
             <td style="vertical-align:middle;">
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo Resmi Duta Pelajar Berbudaya Indonesia" height="36" style="display:block;height:36px;width:auto;" />
-                  </td>
-                  <td style="vertical-align:middle;padding-right:12px;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="32" style="display:block;height:32px;width:auto;" />
-                  </td>
-                  <td style="vertical-align:middle;border-left:1px solid #E2E8F0;padding-left:12px;">
-                    <p style="margin:0;font-size:13px;font-weight:700;color:#0F172A;line-height:1.2;">SATU DPBI</p>
-                    <p style="margin:2px 0 0 0;font-size:11px;color:#64748B;line-height:1.3;">${escapeHtmlEmail(orgDisplayName)}</p>
-                  </td>
-                </tr>
-              </table>
+              <p style="margin:0;font-size:15px;font-weight:700;color:#FFFFFF;letter-spacing:0.03em;line-height:1.2;">SATU DPBI</p>
+              <p style="margin:3px 0 0 0;font-size:11px;color:#E2E8F0;line-height:1.3;">${escapeHtmlEmail(orgDisplayName)}</p>
             </td>
           </tr>
         </table>
       </td>
     </tr>
     <tr>
-      <td style="padding:26px 28px 10px 28px;background-color:#FFFFFF;">
-        <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0284C7;">Pemberitahuan Resmi Sistem</p>
-        <h1 style="margin:0 0 6px 0;font-size:21px;line-height:1.32;font-weight:700;color:#0F172A;">${escapeHtmlEmail(headline)}</h1>
-        <p style="margin:0 0 20px 0;font-size:13px;line-height:1.5;color:#64748B;">${escapeHtmlEmail(subheadline)}</p>
-        <div style="border-top:1px solid #F1F5F9;padding-top:18px;color:#334155;font-size:14px;line-height:1.68;">
+      <td style="padding:28px 28px 18px 28px;background-color:#FFFFFF;">
+        <p style="margin:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#9A6E14;">Pemberitahuan Resmi Sistem</p>
+        <h1 style="margin:0 0 6px 0;font-size:20px;line-height:1.32;font-weight:700;color:#0B1F3A;">${escapeHtmlEmail(headline)}</h1>
+        <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#64748B;">${escapeHtmlEmail(subheadline)}</p>
+        <div style="border-top:1px solid #E2E8F0;padding-top:18px;color:#334155;font-size:14px;line-height:1.68;">
           ${innerHtml}
           ${dataBoxHtml}
           ${ctaHtml}
@@ -562,31 +669,19 @@ export function wrapBrandedEmailShell(
       </td>
     </tr>
     <tr>
-      <td style="padding:20px 28px 24px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;">
+      <td bgcolor="#F8FAFC" style="padding:20px 28px 24px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td style="padding-bottom:12px;">
-              <p style="margin:0 0 8px 0;font-size:11px;font-weight:600;color:#64748B;">Didukung oleh</p>
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo DPBI" height="26" style="display:block;height:26px;width:auto;" />
-                  </td>
-                  <td style="vertical-align:middle;">
-                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo SATU DPBI" height="24" style="display:block;height:24px;width:auto;" />
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
             <td style="font-size:12px;color:#475569;line-height:1.6;">
-              <p style="margin:0 0 6px 0;"><strong style="color:#0F172A;">SATU DPBI</strong> — ${escapeHtmlEmail(orgDisplayName)}</p>
-              <p style="margin:0 0 8px 0;font-size:11px;color:#64748B;">
-                Portal Resmi: <a href="${escapeHtmlEmail(appUrl)}" style="color:#0284C7;text-decoration:none;">${escapeHtmlEmail(appUrl)}</a> &middot; Kontak Resmi: <a href="mailto:${escapeHtmlEmail(officialContactEmail)}" style="color:#0284C7;text-decoration:none;">${escapeHtmlEmail(officialContactEmail)}</a>
+              <p style="margin:0 0 8px 0;padding:10px 12px;background-color:#FFFFFF;border:1px solid #E2E8F0;font-size:11px;color:#334155;line-height:1.55;">
+                Email ini dikirim secara otomatis oleh sistem SATU DPBI. Kotak masuk ini tidak dipantau, sehingga mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan gunakan Pusat Bantuan SATU DPBI.
               </p>
-              <p style="margin:0 0 8px 0;font-size:11px;color:#64748B;">
-                Email ini dikirim secara otomatis oleh sistem SATU DPBI. Pesan ini tidak perlu dibalas. Mohon tidak membalas email ini karena kotak surat pengirim tidak menerima balasan.
+              <p style="margin:0 0 4px 0;font-weight:700;color:#0B1F3A;">SATU DPBI — ${escapeHtmlEmail(orgDisplayName)}</p>
+              <p style="margin:0 0 6px 0;font-size:11px;color:#64748B;">
+                Website: <a href="${escapeHtmlEmail(appUrl)}" style="color:#0B1F3A;text-decoration:underline;">${escapeHtmlEmail(appUrl)}</a>
+                &middot; Kontak Resmi: <a href="mailto:${escapeHtmlEmail(officialContactEmail)}" style="color:#0B1F3A;text-decoration:underline;">${escapeHtmlEmail(officialContactEmail)}</a>
+                &middot; <a href="${escapeHtmlEmail(helpCenterUrl)}" style="color:#0B1F3A;text-decoration:underline;">Pusat Bantuan</a>
+                &middot; <a href="${escapeHtmlEmail(privacyUrl)}" style="color:#0B1F3A;text-decoration:underline;">Kebijakan Privasi</a>
               </p>
               <p style="margin:0;font-size:11px;color:#64748B;">
                 &copy; ${year} ${escapeHtmlEmail(orgDisplayName)}. Seluruh hak dilindungi.
@@ -620,6 +715,17 @@ export type EmailDispatchStatus =
   | 'gagal'
   | 'tidak_dapat_dipastikan';
 
+export const NO_REPLY_TEXT_NOTICE =
+  'Email ini dikirim secara otomatis oleh sistem SATU DPBI. Kotak masuk ini tidak dipantau, sehingga mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan gunakan Pusat Bantuan SATU DPBI.';
+
+export function appendNoReplyFooterText(bodyText: string): string {
+  const clean = String(bodyText || '').trimEnd();
+  if (/kotak masuk ini tidak dipantau|pusat bantuan satu dpbi/i.test(clean)) {
+    return clean;
+  }
+  return `${clean}\n\n---\n${NO_REPLY_TEXT_NOTICE}\nWebsite: https://satu.dutapelajarberbudaya.web.id | Pusat Bantuan: https://satu.dutapelajarberbudaya.web.id/bantuan\n© ${new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia`;
+}
+
 async function dispatchSingleEmail(
   recipientEmail: string,
   subject: string,
@@ -634,10 +740,11 @@ async function dispatchSingleEmail(
   error?: string;
 }> {
   const runtime = getEmailRuntimeStatus();
+  const finalBodyText = appendNoReplyFooterText(bodyText);
   const safeHtml = bodyHtml ? sanitizeEmailHtmlFragment(bodyHtml) : '';
   const effectiveHtml = !safeHtml
     ? wrapBrandedEmailHtml(subject, bodyText)
-    : /<!doctype\s+html/i.test(safeHtml) && safeHtml.includes('logotp_bf31c116.png') && safeHtml.includes('Didukung oleh')
+    : /<!doctype\s+html/i.test(safeHtml) && safeHtml.includes('Kotak masuk ini tidak dipantau')
     ? safeHtml
     : /<!doctype\s+html/i.test(safeHtml)
     ? wrapBrandedEmailHtml(subject, bodyText)
@@ -668,7 +775,7 @@ async function dispatchSingleEmail(
       from: runtime.senderAddress,
       to: recipientEmail,
       subject,
-      text: bodyText,
+      text: finalBodyText,
       html: effectiveHtml,
       ...(attachments.length > 0 ? { attachments } : {}),
     });
@@ -1309,7 +1416,7 @@ let schedulerTimer: ReturnType<typeof setInterval> | null = null;
 export function processScheduledContent(
   db: DatabaseSync,
   nowIso = new Date().toISOString()
-): { publishedAnnouncements: number; activatedBanners: number; expiredBanners: number } {
+): { publishedAnnouncements: number; activatedBanners: number; expiredBanners: number; publishedEditorial: number } {
   const dueAnnouncements = db
     .prepare(
       `SELECT id, title, body, scope, province_code, batch_id, role_targets_json
@@ -1373,6 +1480,60 @@ export function processScheduledContent(
     }
   }
 
+  let publishedEditorial = 0;
+  try {
+    const duePosts = db
+      .prepare(
+        `SELECT id, slug, title, content_type, author_id, scheduled_publish_at
+         FROM blog_posts
+         WHERE status = 'terjadwal' AND scheduled_publish_at IS NOT NULL AND scheduled_publish_at <= ?`
+      )
+      .all(nowIso) as {
+      id: string;
+      slug: string;
+      title: string;
+      content_type: string | null;
+      author_id: string | null;
+      scheduled_publish_at: string | null;
+    }[];
+
+    for (const p of duePosts) {
+      const ch = db
+        .prepare(
+          `UPDATE blog_posts
+           SET status = 'diterbitkan',
+               approval_stage = 'selesai',
+               published_at = COALESCE(published_at, scheduled_publish_at, ?),
+               updated_at = ?
+           WHERE id = ? AND status = 'terjadwal'`
+        )
+        .run(nowIso, nowIso, p.id);
+      if (Number(ch.changes ?? 0) === 0) continue;
+      publishedEditorial += 1;
+      db.prepare(
+        `INSERT INTO blog_post_history (id, post_id, action, status_after, actor_user_id, actor_name, note, created_at)
+         VALUES (?, ?, 'terbit_terjadwal', 'diterbitkan', 'system', 'Penjadwal Otomatis', ?, ?)`
+      ).run(crypto.randomUUID(), p.id, `Publikasi otomatis sesuai jadwal (${p.scheduled_publish_at || nowIso})`, nowIso);
+      if (p.author_id) {
+        const routePrefix = String(p.content_type || 'berita') === 'artikel' ? '/artikel' : '/berita';
+        db.prepare(
+          `INSERT OR IGNORE INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
+           VALUES (?, ?, ?, ?, 'Editorial', ?, 0, ?, ?)`
+        ).run(
+          crypto.randomUUID(),
+          p.author_id,
+          `Konten Terjadwal Kini Terbit: ${p.title.slice(0, 80)}`,
+          `"${p.title}" telah diterbitkan otomatis sesuai jadwal tayang.`,
+          `${routePrefix}/${p.slug}`,
+          nowIso,
+          `ed-sched:${p.id}:${p.author_id}`
+        );
+      }
+    }
+  } catch {
+    // non-fatal if blog_posts table unavailable
+  }
+
   const activatedBanners = Number(
     db
       .prepare(
@@ -1396,7 +1557,7 @@ export function processScheduledContent(
       .run(nowIso, nowIso).changes ?? 0
   );
 
-  return { publishedAnnouncements, activatedBanners, expiredBanners };
+  return { publishedAnnouncements, activatedBanners, expiredBanners, publishedEditorial };
 }
 
 export async function runEmailSchedulerTick(
@@ -1616,6 +1777,9 @@ export async function executeEmailCampaign(
     subject: string;
     bodyText: string;
     bodyHtml?: string | null;
+    campaignType?: 'operasional' | 'promosi_publikasi';
+    sourceContentType?: string | null;
+    sourceContentId?: string | null;
     audienceFilter: AudienceFilter;
     recipients: ResolvedRecipient[];
     actionMode: 'send_now' | 'save_draft' | 'schedule' | 'test_self';
@@ -1657,6 +1821,11 @@ export async function executeEmailCampaign(
   const runtime = getEmailRuntimeStatus();
   const campaignId = crypto.randomUUID();
   const now = new Date().toISOString();
+  const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+  const campaignType = input.campaignType === 'promosi_publikasi' ? 'promosi_publikasi' : 'operasional';
+  const sourceContentType = input.sourceContentType || null;
+  const sourceContentId = input.sourceContentId || null;
+
   const tanggalLabel = new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
     day: '2-digit',
@@ -1677,12 +1846,41 @@ export async function executeEmailCampaign(
 
   const safeInputBodyHtml = input.bodyHtml ? sanitizeEmailHtmlFragment(input.bodyHtml) : null;
 
+  const injectPromoFooterAndTracking = (
+    recipient: ResolvedRecipient,
+    logId: string,
+    vars: Record<string, string>,
+    bodyTextRaw: string,
+    bodyHtmlRaw: string | null
+  ) => {
+    if (campaignType !== 'promosi_publikasi') {
+      return {
+        bodyText: renderEmailTemplate(bodyTextRaw, vars),
+        bodyHtml: bodyHtmlRaw ? renderEmailTemplate(bodyHtmlRaw, vars, { htmlEscape: true }) : null,
+      };
+    }
+    const token = recipient.unsubscribeToken || ensurePromoPreferenceRow(db, recipient.email, recipient.userId).unsubscribeToken;
+    const unsubUrl = `${appUrl}/berhenti-berlangganan?token=${encodeURIComponent(token)}`;
+    const trackedLink =
+      input.tautan && (input.tautan.startsWith('/') || input.tautan.startsWith(appUrl))
+        ? `${appUrl}/api/public/email/click/${encodeURIComponent(campaignId)}/${encodeURIComponent(logId)}?url=${encodeURIComponent(input.tautan)}`
+        : vars.tautan;
+    const promoVars = { ...vars, tautan: trackedLink, tautan_aksi: trackedLink };
+    const renderedText = `${renderEmailTemplate(bodyTextRaw, promoVars)}\n\n---\nIngin berhenti menerima email promosi & ringkasan publikasi? Klik tautan berikut:\n${unsubUrl}`;
+    const renderedHtmlBase = bodyHtmlRaw ? renderEmailTemplate(bodyHtmlRaw, promoVars, { htmlEscape: true }) : null;
+    const promoUnsubHtml = `<p style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;">Email promosi publikasi SATU DPBI. <a href="${escapeHtmlEmail(unsubUrl)}" style="color:#0B1F3A;text-decoration:underline;">Berhenti berlangganan email promosi</a> (email akun &amp; verifikasi sistem tetap berjalan).</p>`;
+    return {
+      bodyText: renderedText,
+      bodyHtml: renderedHtmlBase ? `${renderedHtmlBase}${promoUnsubHtml}` : null,
+    };
+  };
+
   if (input.actionMode === 'save_draft' || input.actionMode === 'schedule') {
     const status = input.actionMode === 'schedule' ? 'terjadwal' : 'draft';
     db.prepare(
       `INSERT INTO email_campaigns
-       (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, scheduled_at, sent_at, created_by, created_by_name, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, NULL, ?, ?, ?)`
+       (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, scheduled_at, sent_at, created_by, created_by_name, campaign_type, source_content_type, source_content_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, NULL, ?, ?, ?, ?, ?, ?)`
     ).run(
       campaignId,
       input.title,
@@ -1697,6 +1895,9 @@ export async function executeEmailCampaign(
       input.scheduledAt || null,
       input.createdBy,
       input.createdByName,
+      campaignType,
+      sourceContentType,
+      sourceContentId,
       now
     );
     persistCampaignAttachments();
@@ -1721,8 +1922,8 @@ export async function executeEmailCampaign(
   if (shouldUseQueue) {
     db.prepare(
       `INSERT INTO email_campaigns
-       (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, paused, scheduled_at, sent_at, created_by, created_by_name, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sedang_dikirim', ?, 0, 0, ?, 0, NULL, ?, ?, ?, ?)`
+       (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, paused, scheduled_at, sent_at, created_by, created_by_name, campaign_type, source_content_type, source_content_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sedang_dikirim', ?, 0, 0, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       campaignId,
       input.title,
@@ -1737,6 +1938,9 @@ export async function executeEmailCampaign(
       now,
       input.createdBy,
       input.createdByName,
+      campaignType,
+      sourceContentType,
+      sourceContentId,
       now
     );
     persistCampaignAttachments();
@@ -1747,11 +1951,17 @@ export async function executeEmailCampaign(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'dalam_antrean', 0, ?)`
     );
     for (const r of input.recipients) {
+      const qId = crypto.randomUUID();
       const vars = buildTemplateVars(r, campaignId, tanggalLabel, input, db);
       const subjectRendered = renderEmailTemplate(input.subject, vars);
-      const bodyRendered = renderEmailTemplate(input.bodyText, vars);
-      const htmlRendered = safeInputBodyHtml ? renderEmailTemplate(safeInputBodyHtml, vars, { htmlEscape: true }) : null;
-      qStmt.run(crypto.randomUUID(), campaignId, r.userId, r.email, r.fullName, subjectRendered, bodyRendered, htmlRendered, now);
+      const { bodyText: bodyRendered, bodyHtml: htmlRendered } = injectPromoFooterAndTracking(
+        r,
+        qId,
+        vars,
+        input.bodyText,
+        safeInputBodyHtml
+      );
+      qStmt.run(qId, campaignId, r.userId, r.email, r.fullName, subjectRendered, bodyRendered, htmlRendered, now);
     }
 
     const firstChunk = await processQueuedCampaignChunk(db, campaignId, 15);
@@ -1781,8 +1991,8 @@ export async function executeEmailCampaign(
 
   db.prepare(
     `INSERT INTO email_campaigns
-     (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, scheduled_at, sent_at, created_by, created_by_name, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'terkirim', ?, 0, 0, 0, NULL, ?, ?, ?, ?)`
+     (id, title, template_id, subject, body_text, body_html, audience_filter_json, delivery_mode, status, total_recipients, sent_count, failed_count, queued_count, scheduled_at, sent_at, created_by, created_by_name, campaign_type, source_content_type, source_content_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'terkirim', ?, 0, 0, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     campaignId,
     input.title,
@@ -1796,6 +2006,9 @@ export async function executeEmailCampaign(
     now,
     input.createdBy,
     input.createdByName,
+    campaignType,
+    sourceContentType,
+    sourceContentId,
     now
   );
   persistCampaignAttachments();
@@ -1808,17 +2021,23 @@ export async function executeEmailCampaign(
   );
 
   for (const r of input.recipients) {
+    const logId = crypto.randomUUID();
     const vars = buildTemplateVars(r, campaignId, tanggalLabel, input, db);
     const subjectRendered = renderEmailTemplate(input.subject, vars);
-    const bodyRendered = renderEmailTemplate(input.bodyText, vars);
-    const htmlRendered = safeInputBodyHtml ? renderEmailTemplate(safeInputBodyHtml, vars, { htmlEscape: true }) : null;
+    const { bodyText: bodyRendered, bodyHtml: htmlRendered } = injectPromoFooterAndTracking(
+      r,
+      logId,
+      vars,
+      input.bodyText,
+      safeInputBodyHtml
+    );
     const result = await dispatchSingleEmail(r.email, subjectRendered, bodyRendered, htmlRendered, mailAttachments);
 
     if (result.ok) sentCount += 1;
     else failedCount += 1;
 
     logStmt.run(
-      crypto.randomUUID(),
+      logId,
       campaignId,
       r.userId,
       r.email,
@@ -1895,6 +2114,14 @@ export async function sendTransactionalEmail(
     return { ok: false, campaignId: '', status: 'invalid_email', mode: 'sandbox_outbox' };
   }
   const runtime = getEmailRuntimeStatus();
+  const SECURITY_CRITICAL_TEMPLATES = new Set([
+    'otp_verifikasi',
+    'reset_password',
+    'aktivasi_akun',
+    'undangan_akun',
+    'perubahan_email_otp',
+  ]);
+  const isSecurityCritical = SECURITY_CRITICAL_TEMPLATES.has(input.templateCode);
   if (input.userId) {
     const prefRow = db
       .prepare('SELECT * FROM notification_preferences WHERE user_id = ?')
@@ -1920,8 +2147,28 @@ export async function sendTransactionalEmail(
         }
       }
     }
-    if (!shouldSendNotificationEmailForCategory(input.templateCode, userPrefs)) {
+    if (!isSecurityCritical && !shouldSendNotificationEmailForCategory(input.templateCode, userPrefs)) {
       return { ok: true, campaignId: '', status: 'dilewati_preferensi_pengguna', mode: runtime.deliveryMode };
+    }
+    if (!isSecurityCritical && prefRow) {
+      const digestMode = String(prefRow.digest_mode || 'instant');
+      if (digestMode === 'daily_wib' || digestMode === 'weekly_wib') {
+        return { ok: true, campaignId: '', status: 'dijadwalkan_digest', mode: runtime.deliveryMode };
+      }
+      if (Number(prefRow.quiet_hours_enabled ?? 0) === 1) {
+        const wibTime = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date());
+        const start = String(prefRow.quiet_start_wib || '22:00');
+        const end = String(prefRow.quiet_end_wib || '06:00');
+        const inQuiet = start <= end ? wibTime >= start && wibTime <= end : wibTime >= start || wibTime <= end;
+        if (inQuiet) {
+          return { ok: true, campaignId: '', status: 'ditunda_quiet_hours', mode: runtime.deliveryMode };
+        }
+      }
     }
   }
 

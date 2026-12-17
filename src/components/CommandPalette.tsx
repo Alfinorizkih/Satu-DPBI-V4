@@ -25,6 +25,13 @@ const QUICK_ROUTES: { label: string; path: string; module?: ModuleCode }[] = [
   { label: 'Task Management Center', path: '/tugas', module: 'tugas' },
   { label: 'Pusat Dokumen Resmi & TTE Internal', path: '/pusat-dokumen', module: 'dokumen' },
   { label: 'Digital Document Center & SOP', path: '/dokumen', module: 'dokumen' },
+  { label: 'Studio Konten & Publikasi (Berita & Artikel)', path: '/studio-konten' },
+  { label: 'Kalender Editorial Berita & Artikel', path: '/kalendar-editorial' },
+  { label: 'Pustaka Media & Aset Privat', path: '/pustaka-media' },
+  { label: 'Analitik Konten & Formulir', path: '/analitik-konten' },
+  { label: 'Formulir Digital & Distribusi', path: '/formulir-builder' },
+  { label: 'Galeri Nusantara & Watermark Studio', path: '/galeri-admin' },
+  { label: 'Tata Kelola Portal Kemitraan', path: '/mitra-kelola' },
   { label: 'Pengumuman Resmi', path: '/pengumuman', module: 'pengumuman' },
   { label: 'Pusat Email & Pengiriman Massal', path: '/email', module: 'email' },
   { label: 'Kalender Organisasi', path: '/kalender', module: 'kalender' },
@@ -67,7 +74,7 @@ export function CommandPalette({
       try {
         const res = await apiGet<{
           results: { category?: string; type?: string; title: string; subtitle: string; path: string }[];
-        }>(`/api/v47/search?q=${encodeURIComponent(query.trim())}`);
+        }>(`/api/search?q=${encodeURIComponent(query.trim())}`);
         setResults(
           (res.results || []).map((r) => ({
             type: r.category || r.type || 'Data',

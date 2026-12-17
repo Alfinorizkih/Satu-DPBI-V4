@@ -22,9 +22,10 @@ test('v4.7 route matcher handles analytics, doc center, creation paths, and publ
 
   assert.equal(resolveBaseNavPath('/analytics'), '/analitik');
 
-  for (const pub of ['/berita', '/berita/festival-nusantara', '/galeri', '/formulir', '/formulir/daftar', '/mitra', '/portofolio']) {
+  for (const pub of ['/berita', '/berita/festival-nusantara', '/artikel', '/artikel/esai-pelajar', '/galeri', '/formulir', '/formulir/daftar', '/mitra']) {
     assert.equal(isPublicWebsitePath(pub), true, `Expected ${pub} to be recognized as public path`);
   }
+  assert.equal(isPublicWebsitePath('/portofolio'), false);
   assert.equal(isPublicWebsitePath('/analitik'), false);
 });
 

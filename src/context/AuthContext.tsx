@@ -78,6 +78,13 @@ export const ROUTE_TITLES: Record<string, string> = {
   '/analitik': 'Analitik Dampak & Business Intelligence',
   '/bantuan': 'Pusat Bantuan & Panduan',
   '/kendala': 'Pusat Kendala & Laporan Error',
+  '/studio-konten': 'Studio Konten & Publikasi',
+  '/kalendar-editorial': 'Kalender Editorial Berita & Artikel',
+  '/pustaka-media': 'Pustaka Media & Aset Privat',
+  '/analitik-konten': 'Analitik Konten, Formulir & Keterbacaan',
+  '/formulir-builder': 'Form Builder Digital & Distribusi',
+  '/galeri-admin': 'Pengelolaan Galeri Nusantara & Watermark',
+  '/mitra-kelola': 'Tata Kelola Portal Kemitraan',
 };
 
 interface AuthContextValue {
@@ -162,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const p = normalizePathname(window.location.pathname || '/');
     return matchPrivateRoute(p) ? p : null;
   });
-  const [appVersion, setAppVersion] = useState('4.7.0');
+  const [appVersion, setAppVersion] = useState('4.10.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');

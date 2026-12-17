@@ -81,6 +81,35 @@ export function ProposalsPage({
     { id: string; referenceNumber: string; title: string; eventDate: string; provinceName: string; status: string }[]
   >([]);
   const [pendingDecision, setPendingDecision] = useState<'disetujui' | 'ditolak' | null>(null);
+  const [changeRequests, setChangeRequests] = useState<
+    {
+      id: string;
+      requestType: string;
+      requestedEventDate: string | null;
+      requestedLocation: string | null;
+      requestedBudgetNotes: string;
+      reason: string;
+      status: string;
+      requesterUserId: string;
+      requesterName: string;
+      decisionNote: string | null;
+      createdAt: string;
+    }[]
+  >([]);
+  const [crForm, setCrForm] = useState({
+    requestType: 'jadwal_dan_anggaran',
+    requestedEventDate: '',
+    requestedLocation: '',
+    requestedBudgetNotes: '',
+    reason: '',
+  });
+  const [realizationForm, setRealizationForm] = useState({
+    realizationBudgetPlanned: 0,
+    realizationBudgetActual: 0,
+    realizationSummary: '',
+    realizationOutcomes: '',
+  });
+  const [savingExtra, setSavingExtra] = useState(false);
 
   const [programs, setPrograms] = useState<FlagshipProgramRecord[]>([]);
   const [offlineDraftBanner, setOfflineDraftBanner] = useState<{ savedAt: string; data: typeof defaultForm } | null>(null);
@@ -154,12 +183,28 @@ export function ProposalsPage({
     }
   }, [initialMode]);
 
+  const loadChangeRequests = async (proposalId: string) => {
+    try {
+      const crRes = await apiGet<{ changeRequests: typeof changeRequests }>(`/api/proposals/${proposalId}/change-requests`);
+      setChangeRequests(crRes.changeRequests || []);
+    } catch {
+      setChangeRequests([]);
+    }
+  };
+
   const openDetail = async (p: ProposalRecord, updateUrl = true) => {
     setSelected(p);
     setDecisionNote('');
     setReviseNote('');
     setReviseFile(null);
     setPreviewPdfId(null);
+    const pAny = p as unknown as Record<string, unknown>;
+    setRealizationForm({
+      realizationBudgetPlanned: Number(pAny.realizationBudgetPlanned ?? pAny.realization_budget_planned ?? 0),
+      realizationBudgetActual: Number(pAny.realizationBudgetActual ?? pAny.realization_budget_actual ?? 0),
+      realizationSummary: String(pAny.realizationSummary ?? pAny.realization_summary ?? ''),
+      realizationOutcomes: String(pAny.realizationOutcomes ?? pAny.realization_outcomes ?? ''),
+    });
     if (updateUrl) navigate(`/proposal/${p.id}`);
     try {
       const vRes = await apiGet<{ versions: Record<string, unknown>[] }>(`/api/proposals/${p.id}/versions`);
@@ -167,6 +212,7 @@ export function ProposalsPage({
     } catch {
       setVersions([]);
     }
+    await loadChangeRequests(p.id);
   };
 
   useEffect(() => {
@@ -832,6 +878,228 @@ export function ProposalsPage({
               >
                 Lanjutkan & Kirim Draft Ini
               </button>
+            </div>
+          )}
+
+          {(selected.status === 'disetujui' || String(selected.status) === 'selesai') && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
+                <div>
+                  <p className="font-bold text-slate-900 dark:text-white">Permohonan Perubahan Resmi Jadwal / Anggaran</p>
+                  <p className="text-[11px] text-slate-500">
+                    Proposal yang sudah disetujui hanya dapat diubah jadwal/lokasi/RAB-nya melalui permohonan resmi yang disetujui peninjau.
+                  </p>
+                </div>
+                {changeRequests.length > 0 && (
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {changeRequests.map((cr) => (
+                      <div key={cr.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900 dark:text-white">{cr.requesterName}</span>
+                          <StatusIndicator status={cr.status} />
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300">{cr.reason}</p>
+                        {(cr.requestedEventDate || cr.requestedLocation || cr.requestedBudgetNotes) && (
+                          <p className="text-[11px] text-slate-500">
+                            {cr.requestedEventDate ? `Usul Jadwal: ${cr.requestedEventDate} · ` : ''}
+                            {cr.requestedLocation ? `Lokasi: ${cr.requestedLocation} · ` : ''}
+                            {cr.requestedBudgetNotes ? `Anggaran: ${cr.requestedBudgetNotes}` : ''}
+                          </p>
+                        )}
+                        {cr.decisionNote && <p className="text-[11px] text-[#0284C7]">Catatan Peninjau: {cr.decisionNote}</p>}
+                        {cr.status === 'menunggu' && can('proposal', 'review') && user?.role !== 'duta' && (
+                          <div className="flex gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={savingExtra}
+                              onClick={async () => {
+                                setSavingExtra(true);
+                                try {
+                                  await apiPost(`/api/proposals/change-requests/${cr.id}/decide`, {
+                                    decision: 'disetujui',
+                                    note: 'Perubahan jadwal/anggaran disetujui peninjau.',
+                                  });
+                                  notify('Permohonan perubahan proposal disetujui.', 'success');
+                                  await loadChangeRequests(selected.id);
+                                  load();
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Gagal memutuskan permohonan.', 'error');
+                                } finally {
+                                  setSavingExtra(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                            >
+                              Setujui Perubahan
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingExtra}
+                              onClick={async () => {
+                                setSavingExtra(true);
+                                try {
+                                  await apiPost(`/api/proposals/change-requests/${cr.id}/decide`, {
+                                    decision: 'ditolak',
+                                    note: 'Perubahan belum dapat disetujui.',
+                                  });
+                                  notify('Permohonan perubahan ditolak.', 'info');
+                                  await loadChangeRequests(selected.id);
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Gagal menolak permohonan.', 'error');
+                                } finally {
+                                  setSavingExtra(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {selected.status === 'disetujui' && can('proposal', 'edit') && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setSavingExtra(true);
+                      try {
+                        await apiPost(`/api/proposals/${selected.id}/change-requests`, crForm);
+                        notify('Permohonan perubahan resmi dikirim ke peninjau.', 'success');
+                        setCrForm({
+                          requestType: 'jadwal_dan_anggaran',
+                          requestedEventDate: '',
+                          requestedLocation: '',
+                          requestedBudgetNotes: '',
+                          reason: '',
+                        });
+                        await loadChangeRequests(selected.id);
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : 'Gagal mengajukan permohonan perubahan.', 'error');
+                      } finally {
+                        setSavingExtra(false);
+                      }
+                    }}
+                    className="space-y-2 pt-1"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={crForm.requestedEventDate}
+                        onChange={(e) => setCrForm({ ...crForm, requestedEventDate: e.target.value })}
+                        placeholder="Usul tanggal baru"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                      />
+                      <input
+                        value={crForm.requestedLocation}
+                        onChange={(e) => setCrForm({ ...crForm, requestedLocation: e.target.value })}
+                        placeholder="Usul lokasi baru (opsional)"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                      />
+                    </div>
+                    <input
+                      value={crForm.requestedBudgetNotes}
+                      onChange={(e) => setCrForm({ ...crForm, requestedBudgetNotes: e.target.value })}
+                      placeholder="Catatan penyesuaian anggaran/RAB (opsional)"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    />
+                    <textarea
+                      rows={2}
+                      required
+                      minLength={10}
+                      value={crForm.reason}
+                      onChange={(e) => setCrForm({ ...crForm, reason: e.target.value })}
+                      placeholder="Alasan resmi perubahan jadwal/lokasi/anggaran (minimal 10 karakter)..."
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingExtra}
+                      className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold disabled:opacity-60"
+                    >
+                      Ajukan Permohonan Perubahan
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/40">
+                <div>
+                  <p className="font-bold text-slate-900 dark:text-white">Laporan Realisasi Anggaran &amp; Capaian</p>
+                  <p className="text-[11px] text-slate-500">
+                    Catat realisasi anggaran terencana vs aktual serta capaian akhir pascakegiatan.
+                  </p>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingExtra(true);
+                    try {
+                      await apiPost(`/api/proposals/${selected.id}/realization`, realizationForm);
+                      notify('Laporan realisasi proposal tersimpan.', 'success');
+                      load();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'Gagal menyimpan laporan realisasi.', 'error');
+                    } finally {
+                      setSavingExtra(false);
+                    }
+                  }}
+                  className="space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Anggaran Rencana (Rp)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={realizationForm.realizationBudgetPlanned}
+                        onChange={(e) =>
+                          setRealizationForm({ ...realizationForm, realizationBudgetPlanned: Number(e.target.value) || 0 })
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-0.5">Anggaran Aktual (Rp)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={realizationForm.realizationBudgetActual}
+                        onChange={(e) =>
+                          setRealizationForm({ ...realizationForm, realizationBudgetActual: Number(e.target.value) || 0 })
+                        }
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    minLength={15}
+                    value={realizationForm.realizationSummary}
+                    onChange={(e) => setRealizationForm({ ...realizationForm, realizationSummary: e.target.value })}
+                    placeholder="Ringkasan realisasi kegiatan & penggunaan anggaran (min. 15 karakter)..."
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                  />
+                  <input
+                    value={realizationForm.realizationOutcomes}
+                    onChange={(e) => setRealizationForm({ ...realizationForm, realizationOutcomes: e.target.value })}
+                    placeholder="Capaian terukur / luaran utama..."
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                  />
+                  {can('proposal', 'edit') && (
+                    <button
+                      type="submit"
+                      disabled={savingExtra}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-60"
+                    >
+                      Simpan Laporan Realisasi
+                    </button>
+                  )}
+                </form>
+              </div>
             </div>
           )}
 

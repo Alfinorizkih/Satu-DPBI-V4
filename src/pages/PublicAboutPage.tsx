@@ -37,6 +37,7 @@ export function PublicAboutPage() {
   }, []);
 
   const about = cms.about_dpbi;
+  const orgProfile = cms.org_profile;
   const vision = cms.vision_mission;
   const contact = cms.official_contact;
   const social = cms.social_links;
@@ -58,6 +59,20 @@ export function PublicAboutPage() {
           characterSrc="/assets/optimized/assets-bersama_e0ffac58.webp"
           characterAlt="Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia"
         />
+
+        {orgProfile && (orgProfile.title || orgProfile.body) && (
+          <GlassCard className="p-5 sm:p-6 border-l-4 border-l-[#0284C7] space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7]">
+              Profil Resmi Organisasi
+            </p>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+              {orgProfile.title}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+              {orgProfile.body}
+            </p>
+          </GlassCard>
+        )}
 
         {/* Vision, Mission & Governance */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

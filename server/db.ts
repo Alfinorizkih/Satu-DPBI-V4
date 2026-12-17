@@ -12,11 +12,13 @@ const DATA_ROOT = process.env.SATU_DPBI_DATA_ROOT
   : process.cwd();
 const DATA_DIR = path.resolve(DATA_ROOT, 'data');
 export const PRIVATE_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'private');
+export const WATERMARK_CACHE_DIR = path.resolve(DATA_ROOT, 'storage', 'watermarked_cache');
 export const PUBLIC_BANNERS_DIR = path.resolve(DATA_ROOT, 'storage', 'public_banners');
 export const BACKUP_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'backups');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+fs.mkdirSync(WATERMARK_CACHE_DIR, { recursive: true });
 fs.mkdirSync(PUBLIC_BANNERS_DIR, { recursive: true });
 fs.mkdirSync(BACKUP_STORAGE_DIR, { recursive: true });
 
@@ -2263,6 +2265,796 @@ function initSchema(db: DatabaseSync): void {
   migStmt.run(24, 'v47_superadmin_temp_permissions_and_war_room', migNow);
   migStmt.run(25, 'v47_dynamic_forms_partner_portal_and_portfolios', migNow);
   migStmt.run(26, 'v47_cms_blog_gallery_faq_bi_snapshots_and_excel_logs', migNow);
+
+  // Migration 27: Pemulihan & penyempurnaan menyeluruh Pengumuman, Blog, Galeri, Formulir Dinamis, Kemitraan & Portofolio
+  addColumnIfMissing('announcements', 'category', "TEXT NOT NULL DEFAULT 'Umum'");
+  addColumnIfMissing('announcements', 'attachment_file_id', 'TEXT');
+  addColumnIfMissing('announcements', 'attachment_file_name', 'TEXT');
+
+  addColumnIfMissing('blog_posts', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+
+  addColumnIfMissing('curated_gallery', 'album_name', "TEXT NOT NULL DEFAULT 'Galeri Nusantara'");
+  addColumnIfMissing('curated_gallery', 'alt_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('curated_gallery', 'sort_order', 'INTEGER NOT NULL DEFAULT 10');
+
+  addColumnIfMissing('dynamic_forms', 'confirmation_message', "TEXT NOT NULL DEFAULT 'Pendaftaran atau kiriman formulir Anda telah diterima dan tercatat resmi.'");
+  addColumnIfMissing('dynamic_forms', 'notify_emails_json', "TEXT NOT NULL DEFAULT '[]'");
+
+  addColumnIfMissing('partner_proposals', 'mou_file_id', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'mou_file_name', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'monitoring_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_proposals', 'outcome_report', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('duta_portfolios', 'evidence_file_name', 'TEXT');
+  addColumnIfMissing('duta_portfolios', 'visibility', "TEXT NOT NULL DEFAULT 'publik'");
+  addColumnIfMissing('duta_portfolios', 'works_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'certificates_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'org_experience_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'impact_summary', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS announcement_history (
+      id TEXT PRIMARY KEY,
+      announcement_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status_after TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ann_history ON announcement_history(announcement_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS blog_post_history (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status_after TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_blog_history ON blog_post_history(post_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS partner_messages (
+      id TEXT PRIMARY KEY,
+      proposal_id TEXT NOT NULL,
+      sender_type TEXT NOT NULL DEFAULT 'sekretariat',
+      sender_name TEXT NOT NULL,
+      message TEXT NOT NULL,
+      attachment_file_id TEXT,
+      attachment_file_name TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_msg_prop ON partner_messages(proposal_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS portfolio_history (
+      id TEXT PRIMARY KEY,
+      portfolio_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status_after TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_portfolio_hist ON portfolio_history(portfolio_id, created_at);
+  `);
+
+  migStmt.run(27, 'v47_recovery_full_cms_comms_forms_partners_portfolios', migNow);
+
+  // Migration 28: Penyempurnaan menyeluruh v4.8.0 (pin & masa berlaku pengumuman, alur persetujuan & SEO artikel multi-tahap, galeri video/riwayat, persetujuan formulir regional & redirect slug, masa berlaku kemitraan, profil publik portofolio)
+  addColumnIfMissing('announcements', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('announcements', 'expires_at', 'TEXT');
+
+  addColumnIfMissing('blog_posts', 'focus_keyword', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'event_location', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'event_date', 'TEXT');
+  addColumnIfMissing('blog_posts', 'photo_caption', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'photo_source', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'source_references', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'supporting_gallery_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('blog_posts', 'og_image_url', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'approval_stage', "TEXT NOT NULL DEFAULT 'selesai'");
+  addColumnIfMissing('blog_posts', 'proposer_role', "TEXT NOT NULL DEFAULT 'sekretariat_nasional'");
+  addColumnIfMissing('blog_posts', 'korwil_approved_by', 'TEXT');
+  addColumnIfMissing('blog_posts', 'korwil_approved_at', 'TEXT');
+  addColumnIfMissing('blog_posts', 'super_admin_approved_by', 'TEXT');
+  addColumnIfMissing('blog_posts', 'super_admin_approved_at', 'TEXT');
+  addColumnIfMissing('blog_posts', 'sekretariat_approved_by', 'TEXT');
+  addColumnIfMissing('blog_posts', 'sekretariat_approved_at', 'TEXT');
+  addColumnIfMissing('blog_posts', 'revision_note', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('curated_gallery', 'media_type', "TEXT NOT NULL DEFAULT 'image'");
+  addColumnIfMissing('curated_gallery', 'location', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('curated_gallery', 'activity_date', 'TEXT');
+
+  addColumnIfMissing('dynamic_forms', 'requires_national_approval', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('dynamic_forms', 'approval_status', "TEXT NOT NULL DEFAULT 'disetujui'");
+  addColumnIfMissing('dynamic_forms', 'approved_by_name', 'TEXT');
+  addColumnIfMissing('dynamic_forms', 'approval_note', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('partner_proposals', 'valid_from', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'valid_until', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'partner_status', "TEXT NOT NULL DEFAULT 'aktif'");
+
+  addColumnIfMissing('duta_portfolios', 'batch_label', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'program_slug', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'awards_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('duta_portfolios', 'articles_summary', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS blog_slug_redirects (
+      old_slug TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      new_slug TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_blog_redirect_post ON blog_slug_redirects(post_id);
+
+    CREATE TABLE IF NOT EXISTS blog_approval_history (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_blog_approval_post ON blog_approval_history(post_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS gallery_history (
+      id TEXT PRIMARY KEY,
+      gallery_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status_after TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_gallery_hist ON gallery_history(gallery_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS form_slug_redirects (
+      old_slug TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      new_slug TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_form_redirect_id ON form_slug_redirects(form_id);
+  `);
+
+  migStmt.run(28, 'v48_article_workflow_seo_gallery_video_forms_partner_portfolio', migNow);
+
+  // Migration 29: Addendum v4.9.0 — Pemisahan Berita & Artikel, Komentar & Rating, Revisi & Pemulihan Konten,
+  // Form Builder 4 Mode Visibilitas + Undangan Massal, dan Galeri Watermark Otomatis
+  addColumnIfMissing('blog_posts', 'content_type', "TEXT NOT NULL DEFAULT 'berita'");
+  addColumnIfMissing('blog_posts', 'subtitle', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'reporter_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'editor_reviewer_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'fact_check_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'interviewees_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('blog_posts', 'interview_quotes_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('blog_posts', 'supporting_doc_refs_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('blog_posts', 'who_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'what_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'when_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'where_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'why_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'how_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'bibliography', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'article_kind', "TEXT NOT NULL DEFAULT 'opini'");
+  addColumnIfMissing('blog_posts', 'author_bio', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'is_featured', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('blog_posts', 'comments_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('blog_posts', 'ratings_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('blog_posts', 'rating_scale_max', 'INTEGER NOT NULL DEFAULT 5');
+  addColumnIfMissing('blog_posts', 'views_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('blog_posts', 'unique_visitors_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('blog_posts', 'reading_minutes', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('blog_posts', 'correction_note', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('blog_posts', 'corrected_at', 'TEXT');
+  addColumnIfMissing('blog_posts', 'written_at', 'TEXT');
+  addColumnIfMissing('blog_posts', 'program_slug', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS editorial_comments (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      parent_comment_id TEXT,
+      user_id TEXT,
+      author_name TEXT NOT NULL,
+      author_role TEXT NOT NULL DEFAULT 'publik',
+      author_email TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      report_count INTEGER NOT NULL DEFAULT 0,
+      report_reasons_json TEXT NOT NULL DEFAULT '[]',
+      moderated_by TEXT,
+      moderation_note TEXT NOT NULL DEFAULT '',
+      ip_hash TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_comments_post ON editorial_comments(post_id, status, created_at);
+
+    CREATE TABLE IF NOT EXISTS editorial_ratings (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      rating INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(post_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_ratings_post ON editorial_ratings(post_id);
+
+    CREATE TABLE IF NOT EXISTS editorial_revisions (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      content_type TEXT NOT NULL DEFAULT 'berita',
+      title TEXT NOT NULL,
+      status_at_snapshot TEXT NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      change_note TEXT NOT NULL DEFAULT '',
+      editor_note TEXT NOT NULL DEFAULT '',
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_revisions_post ON editorial_revisions(post_id, version_number);
+
+    CREATE TABLE IF NOT EXISTS editorial_views (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      visitor_hash TEXT NOT NULL,
+      view_date TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(post_id, visitor_hash, view_date)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_views_post ON editorial_views(post_id, view_date);
+  `);
+
+  addColumnIfMissing('dynamic_forms', 'visibility_mode', "TEXT NOT NULL DEFAULT 'publik'");
+  addColumnIfMissing('dynamic_forms', 'show_in_public_list', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('dynamic_forms', 'show_in_internal_search', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('dynamic_forms', 'allow_search_index', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('dynamic_forms', 'require_login', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('dynamic_forms', 'one_response_per_user', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('dynamic_forms', 'allowed_roles_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('dynamic_forms', 'allowed_provinces_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('dynamic_forms', 'allowed_batches_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('dynamic_forms', 'access_token_hash', 'TEXT');
+  addColumnIfMissing('dynamic_forms', 'access_token_preview', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('dynamic_forms', 'link_expires_at', 'TEXT');
+  addColumnIfMissing('dynamic_forms', 'closed_message', "TEXT NOT NULL DEFAULT 'Formulir ini sedang ditutup atau tidak lagi menerima tanggapan.'");
+  addColumnIfMissing('dynamic_forms', 'is_archived', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('dynamic_forms', 'form_settings_json', "TEXT NOT NULL DEFAULT '{}'");
+
+  addColumnIfMissing('dynamic_form_submissions', 'user_id', 'TEXT');
+  addColumnIfMissing('dynamic_form_submissions', 'invitation_id', 'TEXT');
+  addColumnIfMissing('dynamic_form_submissions', 'completion_seconds', 'INTEGER NOT NULL DEFAULT 0');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS form_invitations (
+      id TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      campaign_id TEXT,
+      recipient_user_id TEXT,
+      recipient_email TEXT NOT NULL,
+      recipient_name TEXT NOT NULL DEFAULT '',
+      province_code TEXT,
+      role_code TEXT,
+      token_hash TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'terjadwal',
+      sent_at TEXT,
+      opened_at TEXT,
+      submitted_at TEXT,
+      expires_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_form_inv_form ON form_invitations(form_id, status);
+    CREATE INDEX IF NOT EXISTS idx_form_inv_email ON form_invitations(form_id, recipient_email);
+
+    CREATE TABLE IF NOT EXISTS form_submission_history (
+      id TEXT PRIMARY KEY,
+      submission_id TEXT NOT NULL,
+      form_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      status_after TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_form_sub_hist ON form_submission_history(submission_id, created_at);
+  `);
+
+  addColumnIfMissing('curated_gallery', 'allow_download', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('curated_gallery', 'private_file_id', 'TEXT');
+  addColumnIfMissing('curated_gallery', 'photographer_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('curated_gallery', 'event_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('curated_gallery', 'watermark_override_json', "TEXT NOT NULL DEFAULT '{}'");
+  addColumnIfMissing('curated_gallery', 'download_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('curated_gallery', 'is_archived', 'INTEGER NOT NULL DEFAULT 0');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gallery_download_logs (
+      id TEXT PRIMARY KEY,
+      gallery_id TEXT NOT NULL,
+      user_id TEXT,
+      user_name TEXT NOT NULL DEFAULT 'Publik',
+      downloader_ip_hash TEXT NOT NULL DEFAULT '',
+      watermark_applied INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_gal_dl_logs ON gallery_download_logs(gallery_id, created_at);
+  `);
+
+  const watermarkDefaults: Array<[string, string]> = [
+    ['watermark_enabled', 'true'],
+    ['watermark_text', 'Foto ini milik Duta Pelajar Berbudaya Indonesia'],
+    ['watermark_logo_path', '/assets/aistudio/logotp_bf31c116.png'],
+    ['watermark_logo_file_id', ''],
+    ['watermark_position', 'bottom-right'],
+    ['watermark_opacity', '0.88'],
+    ['watermark_logo_scale', '0.12'],
+    ['watermark_font_size', '18'],
+    ['watermark_margin', '24'],
+  ];
+  const seedWmStmt = db.prepare('INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)');
+  for (const [wk, wv] of watermarkDefaults) {
+    seedWmStmt.run(wk, wv, migNow);
+  }
+
+  db.prepare(
+    `UPDATE blog_posts
+     SET content_type = 'artikel',
+         article_kind = 'edukasi',
+         bibliography = CASE WHEN bibliography = '' THEN 'Pedoman Tata Persuratan Nasional SATU DPBI v4.9; Standar Hashing Integritas SHA-256.' ELSE bibliography END,
+         author_bio = CASE WHEN author_bio = '' THEN 'Pengelola sistem administrasi terpadu dan arsitektur verifikasi naskah resmi DPBI.' ELSE author_bio END,
+         reading_minutes = 2,
+         is_featured = 1
+     WHERE id = 'blg-demo-1' AND content_type = 'berita' AND bibliography = ''`
+  ).run();
+
+  migStmt.run(29, 'v49_addendum_berita_artikel_forms_watermark_analytics', migNow);
+
+  // Migration 30: Penyempurnaan Menyeluruh v4.9.0 — Kategori & Tag Terpisah Berita/Artikel,
+  // Portal Mitra Eksternal Terisolasi, LKL 9-Tahap + Komentar/Revisi, Realisasi & Perubahan Resmi Proposal,
+  // Monitoring Program Kerja, Arsip & Template Persuratan, Mode Stempel QR PDF, Quiet Hours & Digest Notifikasi
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS editorial_categories (
+      id TEXT PRIMARY KEY,
+      content_type TEXT NOT NULL DEFAULT 'berita',
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'aktif',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(content_type, slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_cat_type ON editorial_categories(content_type, status, sort_order);
+
+    CREATE TABLE IF NOT EXISTS editorial_tags (
+      id TEXT PRIMARY KEY,
+      content_type TEXT NOT NULL DEFAULT 'berita',
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(content_type, slug)
+    );
+
+    CREATE TABLE IF NOT EXISTS partner_accounts (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      organization_name TEXT NOT NULL,
+      organization_type TEXT NOT NULL DEFAULT 'Komunitas / Lembaga',
+      pic_name TEXT NOT NULL,
+      pic_title TEXT NOT NULL DEFAULT 'Penanggung Jawab',
+      pic_phone TEXT NOT NULL DEFAULT '',
+      website TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      cooperation_focus TEXT NOT NULL DEFAULT 'Pendidikan & Kebudayaan',
+      organization_profile TEXT NOT NULL DEFAULT '',
+      logo_file_id TEXT,
+      legal_doc_file_id TEXT,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      verification_status TEXT NOT NULL DEFAULT 'menunggu',
+      verification_note TEXT NOT NULL DEFAULT '',
+      reset_token_hash TEXT,
+      reset_expires_at TEXT,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_acc_email ON partner_accounts(email, status);
+
+    CREATE TABLE IF NOT EXISTS partner_sessions (
+      id TEXT PRIMARY KEY,
+      partner_account_id TEXT NOT NULL,
+      csrf_token TEXT NOT NULL,
+      ip_address TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (partner_account_id) REFERENCES partner_accounts(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_sess_acc ON partner_sessions(partner_account_id, expires_at);
+
+    CREATE TABLE IF NOT EXISTS lkl_comments (
+      id TEXT PRIMARY KEY,
+      lkl_id TEXT NOT NULL,
+      section_key TEXT NOT NULL DEFAULT 'umum',
+      author_user_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      author_role TEXT NOT NULL,
+      comment TEXT NOT NULL,
+      is_resolved INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lkl_comments ON lkl_comments(lkl_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS lkl_revisions (
+      id TEXT PRIMARY KEY,
+      lkl_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      change_note TEXT NOT NULL DEFAULT '',
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lkl_revisions ON lkl_revisions(lkl_id, version_number);
+
+    CREATE TABLE IF NOT EXISTS proposal_change_requests (
+      id TEXT PRIMARY KEY,
+      proposal_id TEXT NOT NULL,
+      request_type TEXT NOT NULL DEFAULT 'jadwal_dan_anggaran',
+      requested_event_date TEXT,
+      requested_location TEXT,
+      requested_budget_notes TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL,
+      supporting_file_id TEXT,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      requester_user_id TEXT NOT NULL,
+      requester_name TEXT NOT NULL,
+      decided_by TEXT,
+      decision_note TEXT,
+      decided_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_prop_chg_req ON proposal_change_requests(proposal_id, status);
+  `);
+
+  addColumnIfMissing('partner_proposals', 'partner_account_id', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'milestones_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('partner_proposals', 'meeting_notes_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('partner_proposals', 'evaluation_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_proposals', 'mou_file_id', 'TEXT');
+  addColumnIfMissing('partner_proposals', 'expiry_alert_sent_at', 'TEXT');
+
+  addColumnIfMissing('lkl_reports', 'approval_stage', "TEXT NOT NULL DEFAULT 'pengajuan'");
+  addColumnIfMissing('lkl_reports', 'korwil_reviewed_by', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'korwil_reviewed_at', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'sekretariat_reviewed_by', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'sekretariat_reviewed_at', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'finalized_by', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'finalized_at', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'archived_at', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'archived_by', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'completeness_checklist_json', "TEXT NOT NULL DEFAULT '{}'");
+  addColumnIfMissing('lkl_reports', 'impact_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('lkl_reports', 'partner_org', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('lkl_reports', 'achievement_indicators', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('lkl_reports', 'submission_deadline', 'TEXT');
+  addColumnIfMissing('lkl_reports', 'updated_at', 'TEXT');
+
+  addColumnIfMissing('proposals', 'rab_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'funding_source', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'success_indicators', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'partner_org', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'risk_mitigation', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'realization_summary', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'realization_budget_planned', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('proposals', 'realization_budget_actual', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('proposals', 'realization_proof_file_id', 'TEXT');
+  addColumnIfMissing('proposals', 'realization_outcomes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('proposals', 'realization_submitted_at', 'TEXT');
+  addColumnIfMissing('proposals', 'archived_at', 'TEXT');
+
+  addColumnIfMissing('flagship_programs', 'progress_percent', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('flagship_programs', 'realization_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'evaluation_report', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'evidence_file_ids_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('flagship_programs', 'budget_amount', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('flagship_programs', 'resource_needs', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'risk_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'partner_org', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('flagship_programs', 'province_code', 'TEXT');
+
+  addColumnIfMissing('correspondence', 'template_code', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('correspondence', 'body_html', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('correspondence', 'verification_id', 'TEXT');
+  addColumnIfMissing('correspondence', 'official_doc_id', 'TEXT');
+  addColumnIfMissing('correspondence', 'archived_at', 'TEXT');
+  addColumnIfMissing('correspondence', 'archived_by', 'TEXT');
+
+  addColumnIfMissing('official_documents', 'stamp_mode', "TEXT NOT NULL DEFAULT 'qr_and_tte'");
+
+  addColumnIfMissing('notification_preferences', 'quiet_hours_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('notification_preferences', 'quiet_start_wib', "TEXT NOT NULL DEFAULT '22:00'");
+  addColumnIfMissing('notification_preferences', 'quiet_end_wib', "TEXT NOT NULL DEFAULT '06:00'");
+  addColumnIfMissing('notification_preferences', 'digest_mode', "TEXT NOT NULL DEFAULT 'instant'");
+  addColumnIfMissing('notification_preferences', 'last_digest_sent_at', 'TEXT');
+
+  // Seed kategori berita & artikel terpisah
+  const seedCatStmt = db.prepare(
+    `INSERT OR IGNORE INTO editorial_categories (id, content_type, name, slug, description, image_url, status, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, '', 'aktif', ?, ?, ?)`
+  );
+  const beritaCats: Array<[string, string, string, string]> = [
+    ['cat-b-kegiatan-nas', 'Kegiatan Nasional', 'kegiatan-nasional', 'Liputan faktual agenda tingkat nasional DPBI.'],
+    ['cat-b-kegiatan-wil', 'Kegiatan Wilayah', 'kegiatan-wilayah', 'Pelaporan kegiatan pelajar dan Koordinator di 38 provinsi.'],
+    ['cat-b-pendidikan', 'Pendidikan', 'pendidikan', 'Berita kegiatan pendidikan dan literasi pelajar.'],
+    ['cat-b-budaya', 'Budaya', 'budaya', 'Peliputan pelestarian budaya dan bahasa daerah.'],
+    ['cat-b-organisasi', 'Organisasi', 'organisasi', 'Perkembangan kelembagaan, rapat koordinasi, dan pelantikan.'],
+    ['cat-b-kemitraan', 'Kemitraan', 'kemitraan', 'Penandatanganan kerja sama sekolah, pemerintah, dan mitra.'],
+    ['cat-b-prestasi', 'Prestasi', 'prestasi', 'Pencapaian resmi Duta dan wilayah berprestasi.'],
+    ['cat-b-pengumuman', 'Pengumuman', 'pengumuman', 'Siaran berita informatif untuk publik.'],
+    ['cat-b-program', 'Program', 'program', 'Peluncuran dan capaian program unggulan DPBI.'],
+  ];
+  beritaCats.forEach(([cid, name, slug, desc], idx) => {
+    seedCatStmt.run(cid, 'berita', name, slug, desc, (idx + 1) * 10, migNow, migNow);
+  });
+
+  const artikelCats: Array<[string, string, string, string]> = [
+    ['cat-a-pendidikan', 'Pendidikan', 'pendidikan', 'Artikel analitis dan edukatif seputar dunia pendidikan.'],
+    ['cat-a-kebudayaan', 'Kebudayaan', 'kebudayaan', 'Esai mendalam pelestarian tradisi dan budaya Nusantara.'],
+    ['cat-a-kepemimpinan', 'Kepemimpinan', 'kepemimpinan', 'Gagasan dan panduan kepemimpinan pelajar berintegritas.'],
+    ['cat-a-literasi', 'Literasi', 'literasi', 'Penguatan budaya baca, tulis, dan literasi digital.'],
+    ['cat-a-pengembangan', 'Pengembangan Diri', 'pengembangan-diri', 'Panduan keterampilan karakter dan kapasitas pelajar.'],
+    ['cat-a-opini', 'Opini', 'opini', 'Opini dan sudut pandang penulis berlabel editorial jelas.'],
+    ['cat-a-nusantara', 'Wawasan Nusantara', 'wawasan-nusantara', 'Kebinekaan, persatuan, dan sejarah daerah Indonesia.'],
+    ['cat-a-lingkungan', 'Lingkungan', 'lingkungan', 'Kajian ekologi, kearifan lokal alam, dan keberlanjutan.'],
+    ['cat-a-sosial', 'Sosial', 'sosial', 'Analisis isu sosial kepemudaan dan komunitas pelajar.'],
+    ['cat-a-teknologi', 'Teknologi', 'teknologi', 'Teknologi pendidikan, tata kelola digital, dan keamanan siber.'],
+    ['cat-a-edukasi-tata', 'Edukasi & Tata Kelola', 'edukasi-tata-kelola', 'Panduan administrasi, integritas dokumen, dan tata kelola organisasi.'],
+  ];
+  artikelCats.forEach(([cid, name, slug, desc], idx) => {
+    seedCatStmt.run(cid, 'artikel', name, slug, desc, (idx + 1) * 10, migNow, migNow);
+  });
+
+  const seedTagStmt = db.prepare(
+    `INSERT OR IGNORE INTO editorial_tags (id, content_type, name, slug, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'aktif', ?, ?)`
+  );
+  [
+    ['tag-b-rakornas', 'berita', 'Rakornas', 'rakornas'],
+    ['tag-b-38prov', 'berita', '38 Provinsi', '38-provinsi'],
+    ['tag-b-lkl', 'berita', 'Pelaporan LKL', 'pelaporan-lkl'],
+    ['tag-a-verifikasi', 'artikel', 'Verifikasi QR', 'verifikasi-qr'],
+    ['tag-a-literasi', 'artikel', 'Literasi Budaya', 'literasi-budaya'],
+    ['tag-a-tata-kelola', 'artikel', 'Tata Kelola', 'tata-kelola'],
+  ].forEach(([tid, ctype, name, slug]) => seedTagStmt.run(tid, ctype, name, slug, migNow, migNow));
+
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '4.9.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(30, 'v49_final_complete_workflows_editorial_partner_doc_email', migNow);
+
+  // Migration 31: Penyempurnaan Menyeluruh v4.10.0 — Portal Mitra 4-Langkah & Portofolio Publik,
+  // Opini + Riwayat Komentar Editorial, Email Promosi Publikasi & Unsubscribe Terpisah,
+  // Revisi & Draf Formulir Digital, Watermark Logo Monokrom DPBI, Tugas 8-Tahap,
+  // Panduan Berversi, Kalender Publik/Internal, dan Konsolidasi Korwil
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS partner_documents (
+      id TEXT PRIMARY KEY,
+      partner_account_id TEXT NOT NULL,
+      doc_type TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      file_id TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT '',
+      expires_at TEXT,
+      review_status TEXT NOT NULL DEFAULT 'menunggu',
+      review_note TEXT NOT NULL DEFAULT '',
+      version_number INTEGER NOT NULL DEFAULT 1,
+      uploaded_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (partner_account_id) REFERENCES partner_accounts(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_docs_acc ON partner_documents(partner_account_id, doc_type);
+
+    CREATE TABLE IF NOT EXISTS partner_verification_history (
+      id TEXT PRIMARY KEY,
+      partner_account_id TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      action TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      actor_user_id TEXT,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (partner_account_id) REFERENCES partner_accounts(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_ver_hist ON partner_verification_history(partner_account_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS partner_registration_drafts (
+      id TEXT PRIMARY KEY,
+      draft_token TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL DEFAULT '',
+      step INTEGER NOT NULL DEFAULT 1,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_reg_draft_email ON partner_registration_drafts(email);
+
+    CREATE TABLE IF NOT EXISTS editorial_comment_history (
+      id TEXT PRIMARY KEY,
+      comment_id TEXT NOT NULL,
+      post_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      before_body TEXT,
+      after_body TEXT,
+      before_status TEXT,
+      after_status TEXT,
+      actor_user_id TEXT,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ed_cmt_hist ON editorial_comment_history(comment_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS promotional_email_preferences (
+      email TEXT PRIMARY KEY,
+      user_id TEXT,
+      partner_id TEXT,
+      opt_in_promo INTEGER NOT NULL DEFAULT 1,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      unsubscribed_at TEXT,
+      unsubscribe_reason TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_promo_pref_token ON promotional_email_preferences(unsubscribe_token);
+
+    CREATE TABLE IF NOT EXISTS email_promo_clicks (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL,
+      email_log_id TEXT,
+      target_url TEXT NOT NULL,
+      clicked_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_promo_clicks_cmp ON email_promo_clicks(campaign_id, clicked_at);
+
+    CREATE TABLE IF NOT EXISTS dynamic_form_revisions (
+      id TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      fields_json TEXT NOT NULL,
+      change_note TEXT NOT NULL DEFAULT '',
+      actor_user_id TEXT,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dyn_form_rev ON dynamic_form_revisions(form_id, version_number);
+
+    CREATE TABLE IF NOT EXISTS dynamic_form_drafts (
+      id TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      draft_key TEXT NOT NULL,
+      applicant_name TEXT NOT NULL DEFAULT '',
+      applicant_email TEXT NOT NULL DEFAULT '',
+      answers_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      UNIQUE(form_id, draft_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS task_status_history (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      actor_user_id TEXT,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      evidence_file_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_stat_hist ON task_status_history(task_id, created_at);
+  `);
+
+  addColumnIfMissing('partner_accounts', 'registration_code', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'short_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'sector', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'province_code', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'regency', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'institution_phone', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'pic_id_file_id', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'pic_relationship', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'consents_json', "TEXT NOT NULL DEFAULT '{}'");
+  addColumnIfMissing('partner_accounts', 'consent_public_portfolio', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('partner_accounts', 'portfolio_visible', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('partner_accounts', 'portfolio_sort_order', 'INTEGER NOT NULL DEFAULT 100');
+  addColumnIfMissing('partner_accounts', 'portfolio_category', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'submitted_at', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'verified_by', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'verified_at', 'TEXT');
+  addColumnIfMissing('partner_accounts', 'suspended_reason', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('partner_accounts', 'revoked_reason', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('editorial_comments', 'edited_at', 'TEXT');
+  addColumnIfMissing('editorial_comments', 'deleted_by', 'TEXT');
+  addColumnIfMissing('editorial_comments', 'deleted_reason', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('email_campaigns', 'campaign_type', "TEXT NOT NULL DEFAULT 'operasional'");
+  addColumnIfMissing('email_campaigns', 'source_content_type', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'source_content_id', 'TEXT');
+  addColumnIfMissing('email_campaigns', 'click_count', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('dynamic_forms', 'allow_edit_response', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('dynamic_forms', 'allow_draft', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('dynamic_forms', 'version', 'INTEGER NOT NULL DEFAULT 1');
+
+  addColumnIfMissing('tasks', 'instructions', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('tasks', 'completion_indicator', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('tasks', 'evidence_file_id', 'TEXT');
+  addColumnIfMissing('tasks', 'evidence_note', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('tasks', 'accepted_at', 'TEXT');
+  addColumnIfMissing('tasks', 'submitted_review_at', 'TEXT');
+  addColumnIfMissing('tasks', 'archived_at', 'TEXT');
+  addColumnIfMissing('tasks', 'last_reminded_at', 'TEXT');
+
+  addColumnIfMissing('help_articles', 'version', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('help_articles', 'status', "TEXT NOT NULL DEFAULT 'aktif'");
+  addColumnIfMissing('help_articles', 'is_outdated', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('help_articles', 'updated_by_name', "TEXT NOT NULL DEFAULT 'Sekretariat Nasional DPBI'");
+
+  addColumnIfMissing('calendar_events', 'visibility', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('calendar_events', 'status', "TEXT NOT NULL DEFAULT 'terjadwal'");
+
+  // Seed Opini categories/tags alongside Artikel & Berita
+  seedCatStmt.run('cat-o-opini-pelajar', 'opini', 'Opini Pelajar', 'opini-pelajar', 'Sudut pandang dan gagasan resmi pelajar berbudaya.', 10, migNow, migNow);
+  seedCatStmt.run('cat-o-refleksi', 'opini', 'Refleksi Kebudayaan', 'refleksi-kebudayaan', 'Tulisan argumentatif dan refleksi kebudayaan Nusantara.', 20, migNow, migNow);
+
+  // Enforce v4.10.0 monochrome DPBI-logo-only watermark default when upgrading from old v4.9 text defaults
+  const prevWmText = db.prepare("SELECT value FROM system_settings WHERE key = 'watermark_text'").get() as { value?: string } | undefined;
+  if (!prevWmText || prevWmText.value === 'Foto ini milik Duta Pelajar Berbudaya Indonesia') {
+    db.prepare(
+      "INSERT INTO system_settings (key, value, updated_at) VALUES ('watermark_text', '', ?) ON CONFLICT(key) DO UPDATE SET value = '', updated_at = excluded.updated_at"
+    ).run(migNow);
+    db.prepare(
+      "INSERT INTO system_settings (key, value, updated_at) VALUES ('watermark_opacity', '0.35', ?) ON CONFLICT(key) DO UPDATE SET value = '0.35', updated_at = excluded.updated_at"
+    ).run(migNow);
+    db.prepare(
+      "INSERT INTO system_settings (key, value, updated_at) VALUES ('watermark_logo_scale', '0.09', ?) ON CONFLICT(key) DO UPDATE SET value = '0.09', updated_at = excluded.updated_at"
+    ).run(migNow);
+    db.prepare(
+      "INSERT INTO system_settings (key, value, updated_at) VALUES ('watermark_position', 'bottom-right', ?) ON CONFLICT(key) DO UPDATE SET value = 'bottom-right', updated_at = excluded.updated_at"
+    ).run(migNow);
+  }
+
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '4.10.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(31, 'v410_comprehensive_refinement_partner_editorial_promo_watermark_korwil', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {
@@ -2284,7 +3076,7 @@ export function cleanupSqliteSidecarFiles(dbPath: string): void {
 
 export function nextReferenceNumber(
   db: DatabaseSync,
-  category: 'PROP' | 'LKL' | 'LKW' | 'AKUN' | 'DOC' | 'TGS' | 'ADU' | 'INS' | 'PERS' | 'HND' | 'SURAT' | 'PROG' | 'TIKET' | 'DUTA',
+  category: 'PROP' | 'LKL' | 'LKW' | 'AKUN' | 'DOC' | 'TGS' | 'ADU' | 'INS' | 'PERS' | 'HND' | 'SURAT' | 'PROG' | 'TIKET' | 'DUTA' | 'MTR',
   year: number = new Date().getFullYear()
 ): string {
   db.exec('SAVEPOINT next_ref_sp;');
@@ -2309,6 +3101,9 @@ export function nextReferenceNumber(
     db.exec('RELEASE SAVEPOINT next_ref_sp;');
     if (category === 'DUTA') {
       return `DPBI-${year}-${String(nextSeq).padStart(4, '0')}`;
+    }
+    if (category === 'MTR') {
+      return `MTR-REG-${year}-${String(nextSeq).padStart(4, '0')}`;
     }
     return `DPBI/${category}/${year}/${String(nextSeq).padStart(4, '0')}`;
   } catch (err) {

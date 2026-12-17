@@ -351,6 +351,34 @@ export function EmailCenterPage({
   const [runningSweep, setRunningSweep] = useState(false);
   const [exclusionReasonByUser, setExclusionReasonByUser] = useState<Record<string, string>>({});
 
+  // Promo Publikasi state (v4.10.0)
+  const [promoPubs, setPromoPubs] = useState<
+    { id: string; contentType: string; title: string; category: string; summary: string; url: string; publishedAt: string | null }[]
+  >([]);
+  const [promoPubsLoading, setPromoPubsLoading] = useState(false);
+  const [selectedPromoPubId, setSelectedPromoPubId] = useState('');
+  const [promoSourceType, setPromoSourceType] = useState('');
+  const [promoTitle, setPromoTitle] = useState('');
+  const [promoSubject, setPromoSubject] = useState('');
+  const [promoBodyText, setPromoBodyText] = useState('');
+  const [promoLink, setPromoLink] = useState('');
+  const [promoAllActive, setPromoAllActive] = useState(true);
+  const [promoRoles, setPromoRoles] = useState<string[]>(['duta', 'koordinator_wilayah', 'alumni']);
+  const [promoProvinceCode, setPromoProvinceCode] = useState('');
+  const [promoIncludePartners, setPromoIncludePartners] = useState(true);
+  const [promoDisableCap, setPromoDisableCap] = useState(false);
+  const [promoScheduledAt, setPromoScheduledAt] = useState('');
+  const [promoEstimate, setPromoEstimate] = useState<{
+    totalMatched: number;
+    eligibleCount: number;
+    optedOutExcludedCount: number;
+    cappedRecentCount: number;
+    truncatedByLimit: boolean;
+    sample: { email: string; fullName: string; jabatan: string; provinsi: string }[];
+  } | null>(null);
+  const [promoEstimating, setPromoEstimating] = useState(false);
+  const [promoSending, setPromoSending] = useState(false);
+
   const toLocalDateTimeInput = (iso?: string | null): string => {
     if (!iso) return '';
     const d = new Date(iso);
@@ -386,6 +414,18 @@ export function EmailCenterPage({
     }
   }, [canManageInactiveReminders, notify]);
 
+  const loadPromoPublications = useCallback(async () => {
+    setPromoPubsLoading(true);
+    try {
+      const res = await apiGet<{ publications: any[] }>('/api/email/promo/publications');
+      setPromoPubs(res.publications || []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat daftar publikasi promosi.', 'error');
+    } finally {
+      setPromoPubsLoading(false);
+    }
+  }, [notify]);
+
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
@@ -393,8 +433,10 @@ export function EmailCenterPage({
   useEffect(() => {
     if (activeTab === 'inactive' && canManageInactiveReminders) {
       loadInactiveReminders();
+    } else if (activeTab === 'promo' && promoPubs.length === 0) {
+      void loadPromoPublications();
     }
-  }, [activeTab, canManageInactiveReminders, loadInactiveReminders]);
+  }, [activeTab, canManageInactiveReminders, loadInactiveReminders, loadPromoPublications, promoPubs.length]);
 
   const routedTemplate = useMemo(() => {
     if (subKind !== 'template' || !subId || subId === 'baru' || !data) return null;
@@ -464,6 +506,97 @@ export function EmailCenterPage({
     );
     if (!isEditable) setCampaignSubMode('detail');
   }, [subKind, routedCampaign]);
+
+  const buildPromoFilter = () => ({
+    mode: 'bulk' as const,
+    allActive: promoAllActive,
+    roles: !promoAllActive ? promoRoles : undefined,
+    provinceCode: promoProvinceCode || undefined,
+    includeVerifiedPartners: promoIncludePartners,
+  });
+
+  const handleSelectPromoPub = (pubId: string) => {
+    setSelectedPromoPubId(pubId);
+    const pub = promoPubs.find((p) => p.id === pubId);
+    if (!pub) return;
+    setPromoSourceType(pub.contentType);
+    const typeLabel =
+      pub.contentType === 'berita'
+        ? 'Berita Terbaru'
+        : pub.contentType === 'artikel'
+        ? 'Artikel Pilihan'
+        : pub.contentType === 'opini'
+        ? 'Opini Publik'
+        : pub.contentType === 'program'
+        ? 'Program Resmi'
+        : 'Pengumuman Resmi';
+    setPromoTitle(`Promosi ${typeLabel}: ${pub.title}`);
+    setPromoSubject(`[SATU DPBI] ${typeLabel}: ${pub.title}`);
+    setPromoBodyText(
+      `Yth. {{nama}} ({{provinsi}}),\n\nKami mengajak Anda membaca publikasi terbaru SATU DPBI berjudul "${pub.title}" (${pub.category}).\n\nRingkasan:\n${pub.summary || pub.title}\n\nBaca selengkapnya melalui tautan resmi berikut:\n{{tautan}}`
+    );
+    setPromoLink(pub.url);
+  };
+
+  const handleEstimatePromo = async () => {
+    setPromoEstimating(true);
+    try {
+      const res = await apiPost<any>('/api/email/promo/estimate', {
+        filter: buildPromoFilter(),
+        disableFrequencyCap: promoDisableCap,
+        frequencyCapHours: 24,
+      });
+      setPromoEstimate(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghitung estimasi audiens opt-in.', 'error');
+    } finally {
+      setPromoEstimating(false);
+    }
+  };
+
+  const handleSendPromo = async (actionMode: 'send_now' | 'schedule' | 'test_self') => {
+    if (!promoSubject.trim() || !promoBodyText.trim()) {
+      notify('Subjek dan isi email promosi wajib diisi.', 'warning');
+      return;
+    }
+    if (actionMode === 'schedule' && !promoScheduledAt) {
+      notify('Pilih jadwal pengiriman promosi terlebih dahulu.', 'warning');
+      return;
+    }
+    setPromoSending(true);
+    try {
+      const res = await apiPost<{ ok: boolean; sentCount: number; totalRecipients: number; optedOutExcludedCount?: number }>(
+        '/api/email/promo/send',
+        {
+          title: promoTitle.trim() || promoSubject.trim(),
+          subject: promoSubject.trim(),
+          bodyText: promoBodyText.trim(),
+          tautan: promoLink.trim() || '/',
+          sourceContentType: promoSourceType || undefined,
+          sourceContentId: selectedPromoPubId || undefined,
+          audienceFilter: buildPromoFilter(),
+          disableFrequencyCap: promoDisableCap,
+          frequencyCapHours: 24,
+          actionMode,
+          scheduledAt: actionMode === 'schedule' ? new Date(promoScheduledAt).toISOString() : null,
+        }
+      );
+      notify(
+        actionMode === 'test_self'
+          ? 'Email uji promosi dikirim ke alamat Anda.'
+          : actionMode === 'schedule'
+          ? 'Kampanye promosi publikasi berhasil dijadwalkan.'
+          : `Promosi terkirim ke ${res.sentCount}/${res.totalRecipients} penerima opt-in${res.optedOutExcludedCount ? ` (${res.optedOutExcludedCount} opt-out dilewati)` : ''}.`,
+        'success'
+      );
+      await loadOverview();
+      if (actionMode !== 'test_self') setActiveTab('sent');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memproses email promosi.', 'error');
+    } finally {
+      setPromoSending(false);
+    }
+  };
 
   const handleSaveInactiveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1661,6 +1794,13 @@ export function EmailCenterPage({
                   </div>
                 </div>
                 <div className="pt-2 space-y-1 text-slate-500 tabular-nums">
+                  <p>
+                    Jenis Kampanye:{' '}
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {routedCampaign.campaignType === 'promosi_publikasi' ? 'Promosi Publikasi (Opt-In)' : 'Operasional Resmi'}
+                    </strong>
+                  </p>
+                  <p>Klik Tautan Terlacak: <strong className="text-[#0284C7]">{routedCampaign.clickCount ?? 0} klik</strong></p>
                   <p>Pembuat: <strong className="text-slate-800 dark:text-slate-200">{routedCampaign.createdByName}</strong></p>
                   <p>Dibuat: {formatTanggalIndonesia(routedCampaign.createdAt, true)}</p>
                   <p>Jadwal: {routedCampaign.scheduledAt ? formatTanggalIndonesia(routedCampaign.scheduledAt, true) : '—'}</p>
@@ -1839,6 +1979,7 @@ export function EmailCenterPage({
         }}
         tabs={[
           { id: 'composer', label: 'Komposer & Audiens' },
+          { id: 'promo', label: 'Email Promosi Publikasi' },
           { id: 'scheduled', label: `Email Terjadwal (${scheduledCampaigns.length})` },
           { id: 'sent', label: `Email Terkirim (${sentCampaigns.length})` },
           { id: 'failed', label: `Email Gagal (${failedCampaigns.length})` },
@@ -1849,6 +1990,179 @@ export function EmailCenterPage({
             : []),
         ]}
       />
+
+      {activeTab === 'promo' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <Card className="lg:col-span-2 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Promosi Publikasi Berita, Artikel, Opini &amp; Program</h2>
+                <p className="text-xs text-slate-500">
+                  Otomatis menyertakan tautan berhenti berlangganan satu klik &amp; mengecualikan akun opt-out (tanpa memblokir email keamanan/OTP).
+                </p>
+              </div>
+              <Button size="sm" variant="secondary" loading={promoPubsLoading} onClick={loadPromoPublications}>
+                <RefreshCw className="w-3.5 h-3.5" /> Muat Ulang Konten
+              </Button>
+            </div>
+
+            <Select
+              label="Pilih Konten Publikasi Resmi *"
+              value={selectedPromoPubId}
+              onChange={(e) => handleSelectPromoPub(e.target.value)}
+            >
+              <option value="">-- Pilih Berita / Artikel / Opini / Program / Pengumuman --</option>
+              {promoPubs.map((pub) => (
+                <option key={`${pub.contentType}-${pub.id}`} value={pub.id}>
+                  [{pub.contentType.toUpperCase()}] {pub.title} ({pub.category})
+                </option>
+              ))}
+            </Select>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Judul Kampanye Promosi"
+                value={promoTitle}
+                onChange={(e) => setPromoTitle(e.target.value)}
+                placeholder="Promosi Publikasi DPBI..."
+              />
+              <Input
+                label="Tautan Tujuan ({{tautan}})"
+                value={promoLink}
+                onChange={(e) => setPromoLink(e.target.value)}
+                placeholder="/opini/judul-opini atau https://..."
+              />
+            </div>
+
+            <Input
+              label="Subjek Email Promosi *"
+              value={promoSubject}
+              onChange={(e) => setPromoSubject(e.target.value)}
+              placeholder="[SATU DPBI] Sorotan Publikasi Terbaru..."
+            />
+
+            <Textarea
+              label="Isi Pesan Promosi *"
+              rows={6}
+              value={promoBodyText}
+              onChange={(e) => setPromoBodyText(e.target.value)}
+              placeholder="Yth. {{nama}}, silakan simak publikasi terbaru DPBI..."
+            />
+
+            <BrandedEmailPreviewPane subject={promoSubject} bodyText={promoBodyText} tautan={promoLink} />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <Input
+                type="datetime-local"
+                label="Jadwalkan Pengiriman (Opsional)"
+                value={promoScheduledAt}
+                onChange={(e) => setPromoScheduledAt(e.target.value)}
+              />
+              <div className="pb-1">
+                <Switch
+                  label="Abaikan batas frekuensi 24 jam (khusus pengumuman mendesak)"
+                  checked={promoDisableCap}
+                  onChange={setPromoDisableCap}
+                />
+              </div>
+            </div>
+
+            {canCreate && (
+              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <Button variant="secondary" loading={promoSending} onClick={() => handleSendPromo('test_self')}>
+                  Uji Kirim ke Email Saya
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={promoSending}
+                  disabled={!promoScheduledAt}
+                  onClick={() => handleSendPromo('schedule')}
+                >
+                  Jadwalkan Promosi
+                </Button>
+                <Button variant="primary" loading={promoSending} onClick={() => handleSendPromo('send_now')}>
+                  <Send className="w-4 h-4" /> Kirim Promosi Opt-In
+                </Button>
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#0284C7]" /> Audiens Opt-In &amp; Mitra
+            </h3>
+            <Switch label="Seluruh akun internal aktif (opt-in)" checked={promoAllActive} onChange={setPromoAllActive} />
+            {!promoAllActive && (
+              <div className="flex flex-wrap gap-1.5">
+                {ROLE_OPTIONS.map((r) => {
+                  const active = promoRoles.includes(r);
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() =>
+                        setPromoRoles((prev) => (prev.includes(r) ? prev.filter((item) => item !== r) : [...prev, r]))
+                      }
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border ${
+                        active
+                          ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {ROLE_LABELS[r]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <Select label="Filter Wilayah Provinsi" value={promoProvinceCode} onChange={(e) => setPromoProvinceCode(e.target.value)}>
+              <option value="">Seluruh Provinsi</option>
+              {INDONESIA_PROVINCES.map((p) => (
+                <option key={p.code} value={p.code}>{p.name}</option>
+              ))}
+            </Select>
+            <Switch
+              label="Sertakan Akun Mitra Resmi Terverifikasi (Opt-In)"
+              checked={promoIncludePartners}
+              onChange={setPromoIncludePartners}
+            />
+            <Button variant="secondary" className="w-full" loading={promoEstimating} onClick={handleEstimatePromo}>
+              <RefreshCw className="w-3.5 h-3.5" /> Hitung Audiens Opt-In (24j Cap)
+            </Button>
+
+            {promoEstimate && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2 bg-slate-50/70 dark:bg-slate-950/40 text-xs tabular-nums">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total Cocok:</span>
+                  <strong>{promoEstimate.totalMatched}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Siap Dikirim (Eligible):</span>
+                  <strong className="text-emerald-600">{promoEstimate.eligibleCount}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Opt-Out Dilewati:</span>
+                  <strong className="text-amber-600">{promoEstimate.optedOutExcludedCount}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Cap 24 Jam Dilewati:</span>
+                  <strong className="text-slate-600 dark:text-slate-300">{promoEstimate.cappedRecentCount}</strong>
+                </div>
+                {promoEstimate.sample.length > 0 && (
+                  <ul className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-44 overflow-y-auto pt-1 text-[11px]">
+                    {promoEstimate.sample.map((s) => (
+                      <li key={s.email} className="py-1">
+                        <p className="font-semibold truncate">{s.fullName}</p>
+                        <p className="text-slate-500 truncate">{s.email} · {s.provinsi}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
 
       {activeTab === 'composer' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -2386,6 +2700,11 @@ export function EmailCenterPage({
                           <span className="text-xs font-mono text-slate-500">
                             {c.deliveryMode === 'smtp_live' ? 'Server SMTP Resmi' : 'Antrean Internal'}
                           </span>
+                          {c.campaignType === 'promosi_publikasi' && (
+                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              Promosi · {c.clickCount ?? 0} klik
+                            </span>
+                          )}
                           {c.attachments && c.attachments.length > 0 && (
                             <span className="text-xs text-[#0284C7] inline-flex items-center gap-1 font-medium">
                               <Paperclip className="w-3 h-3" /> {c.attachments.length} lampiran

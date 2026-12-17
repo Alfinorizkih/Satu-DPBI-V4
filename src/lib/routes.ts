@@ -16,7 +16,7 @@ export type MatchedPrivateRoute =
   | { kind: 'tasks'; module: ModuleCode; title: string; scope: 'all' | 'mine'; mode?: 'list' | 'create' | 'detail'; id?: string }
   | { kind: 'official_doc_center'; module: ModuleCode; title: string; initialTab?: string; docId?: string }
   | { kind: 'documents'; module: ModuleCode; title: string; mode?: 'list' | 'create' | 'detail'; id?: string }
-  | { kind: 'announcements'; module: ModuleCode; title: string; mode?: 'list' | 'create' }
+  | { kind: 'announcements'; module: ModuleCode; title: string; mode?: 'list' | 'create' | 'detail' | 'edit'; id?: string }
   | { kind: 'calendar'; module: ModuleCode; title: string; mode?: 'list' | 'create' }
   | { kind: 'notifications'; title: string }
   | { kind: 'safeguarding'; module: ModuleCode; title: string }
@@ -31,9 +31,16 @@ export type MatchedPrivateRoute =
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'notifikasi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms'; createUser?: boolean }
   | { kind: 'help'; title: string }
   | { kind: 'support'; title: string; id?: string }
-  | { kind: 'legal'; section: 'privasi' | 'ketentuan'; title: string };
+  | { kind: 'legal'; section: 'privasi' | 'ketentuan'; title: string }
+  | { kind: 'content_studio'; title: string; initialTab?: 'berita' | 'artikel' | 'opini' | 'kategori' | 'komentar' | 'kalendar' | 'media' | 'analitik' | 'galeri' | 'formulir' | 'mitra' }
+  | { kind: 'editorial_calendar'; title: string }
+  | { kind: 'media_library'; title: string }
+  | { kind: 'content_analytics'; title: string }
+  | { kind: 'form_builder'; title: string; formId?: string }
+  | { kind: 'gallery_admin'; title: string }
+  | { kind: 'partner_admin'; title: string };
 
-export const VALID_ERROR_CODES: HttpErrorCode[] = [400, 401, 403, 404, 419, 422, 429, 500, 502, 503];
+export const VALID_ERROR_CODES: HttpErrorCode[] = [400, 401, 403, 404, 410, 419, 422, 429, 500, 502, 503];
 
 export function normalizePathname(pathname: string): string {
   const clean = (pathname || '/').split('?')[0].split('#')[0];
@@ -52,14 +59,20 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p.startsWith('/wilayah/') ||
     p === '/program' ||
     p.startsWith('/program/') ||
-    p.startsWith('/pengumuman/') ||
+    (p.startsWith('/pengumuman/') && !matchPrivateRoute(p)) ||
     p === '/berita' ||
     p.startsWith('/berita/') ||
+    p === '/artikel' ||
+    p.startsWith('/artikel/') ||
+    p === '/opini' ||
+    p.startsWith('/opini/') ||
+    p.startsWith('/penulis/') ||
+    p === '/berhenti-berlangganan' ||
     p === '/galeri' ||
     p === '/formulir' ||
     p.startsWith('/formulir/') ||
     p === '/mitra' ||
-    p === '/portofolio' ||
+    p.startsWith('/mitra/') ||
     p === '/bantuan' ||
     p === '/pusat-bantuan' ||
     p === '/privasi' ||
@@ -114,6 +127,15 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   }
   if (p === '/pengumuman') return { kind: 'announcements', module: 'pengumuman', title: 'Pusat Pengumuman', mode: 'list' };
   if (p === '/pengumuman/baru') return { kind: 'announcements', module: 'pengumuman', title: 'Terbitkan Pengumuman Baru', mode: 'create' };
+  if (p.startsWith('/pengumuman/detail/')) {
+    const id = safeSegment(p.slice('/pengumuman/detail/'.length));
+    return id ? { kind: 'announcements', module: 'pengumuman', title: 'Detail Pengumuman Resmi', mode: 'detail', id } : null;
+  }
+  if (p.startsWith('/pengumuman/') && p.endsWith('/ubah')) {
+    const rawId = p.slice('/pengumuman/'.length, -'/ubah'.length);
+    const id = safeSegment(rawId);
+    return id ? { kind: 'announcements', module: 'pengumuman', title: 'Ubah Pengumuman', mode: 'edit', id } : null;
+  }
   if (p === '/kalender') return { kind: 'calendar', module: 'kalender', title: 'Kalender Organisasi', mode: 'list' };
   if (p === '/kalender/baru') return { kind: 'calendar', module: 'kalender', title: 'Tambah Agenda Organisasi', mode: 'create' };
   if (p === '/notifikasi') return { kind: 'notifications', title: 'Pusat Notifikasi' };
@@ -167,6 +189,17 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/pengaturan/pengguna/tambah') return { kind: 'settings', module: 'pengaturan', title: 'Tambah Pengguna Baru', initialTab: 'pengguna', createUser: true };
   if (p === '/pengaturan/hak-akses') return { kind: 'settings', module: 'pengaturan', title: 'Hak Akses & Peran (RBAC)', initialTab: 'hak_akses' };
   if (p === '/pengaturan/cms' || p === '/cms') return { kind: 'settings', module: 'pengaturan', title: 'CMS Portal Publik & Bantuan', initialTab: 'cms' };
+  if (p === '/studio-konten') return { kind: 'content_studio', title: 'Studio Konten & Publikasi' };
+  if (p === '/kalendar-editorial') return { kind: 'editorial_calendar', title: 'Kalender Editorial Berita & Artikel' };
+  if (p === '/pustaka-media') return { kind: 'media_library', title: 'Pustaka Media & Aset Privat' };
+  if (p === '/analitik-konten') return { kind: 'content_analytics', title: 'Analitik Konten, Formulir & Keterbacaan' };
+  if (p === '/formulir-builder') return { kind: 'form_builder', title: 'Form Builder Digital & Distribusi' };
+  if (p.startsWith('/formulir-builder/')) {
+    const formId = safeSegment(p.slice('/formulir-builder/'.length));
+    return formId ? { kind: 'form_builder', title: 'Editor Formulir Digital', formId } : null;
+  }
+  if (p === '/galeri-admin') return { kind: 'gallery_admin', title: 'Pengelolaan Galeri Nusantara & Watermark' };
+  if (p === '/mitra-kelola') return { kind: 'partner_admin', title: 'Tata Kelola Portal Kemitraan' };
 
   // Personalia
   if (p === '/personalia' || p === '/personalia/daftar') return { kind: 'personnel', module: 'personalia', title: 'Personalia & Verifikasi Profil', mode: 'list' };
@@ -271,6 +304,13 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p.startsWith('/pengaturan/pengguna')) return '/pengaturan/pengguna';
   if (p === '/pengaturan/hak-akses') return '/pengaturan/hak-akses';
   if (p === '/pengaturan/cms' || p === '/cms') return '/pengaturan/cms';
+  if (p === '/studio-konten') return '/studio-konten';
+  if (p === '/kalendar-editorial') return '/kalendar-editorial';
+  if (p === '/pustaka-media') return '/pustaka-media';
+  if (p === '/analitik-konten') return '/analitik-konten';
+  if (p === '/formulir-builder' || p.startsWith('/formulir-builder/')) return '/formulir-builder';
+  if (p === '/galeri-admin') return '/galeri-admin';
+  if (p === '/mitra-kelola') return '/mitra-kelola';
   if (p.startsWith('/personalia')) return '/personalia';
   if (p.startsWith('/wilayah')) return '/wilayah';
   if (p.startsWith('/angkatan')) return '/angkatan';

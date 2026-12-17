@@ -1,23 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Award,
   Camera,
   CheckCircle2,
   Clock,
   FileEdit,
-  Globe,
   KeyRound,
   Lock,
   Mail,
   MonitorSmartphone,
-  Plus,
   Save,
   ShieldCheck,
   Trash2,
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUploadProfileAvatar, apiUrl } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiUploadProfileAvatar, apiUrl } from '../lib/api';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type { NotificationPreferenceSettings, ProfileDataPayload } from '../lib/types';
 import {
@@ -78,43 +75,29 @@ export function ProfilePage() {
   const [correctionReason, setCorrectionReason] = useState('');
   const [submittingCorrection, setSubmittingCorrection] = useState(false);
 
-  // Portfolio & Alumni Retention / Consent state
-  const [portfolios, setPortfolios] = useState<Record<string, unknown>[]>([]);
-  const [portfolioFormOpen, setPortfolioFormOpen] = useState(false);
-  const [portfolioTitle, setPortfolioTitle] = useState('');
-  const [portfolioCategory, setPortfolioCategory] = useState('Prestasi Budaya');
-  const [portfolioDesc, setPortfolioDesc] = useState('');
-  const [portfolioEvidenceUrl, setPortfolioEvidenceUrl] = useState('');
-  const [portfolioAchievedAt, setPortfolioAchievedAt] = useState(() => new Date().toISOString().slice(0, 10));
-  const [portfolioConsent, setPortfolioConsent] = useState(false);
-  const [submittingPortfolio, setSubmittingPortfolio] = useState(false);
+  // Alumni Retention Info
   const [retentionInfo, setRetentionInfo] = useState<{
     role: string;
     retentionWindowDays: number;
     alumniAccessExpiresAt: string | null;
     windowInfo: { daysRemaining: number; isGraceExpired: boolean; reminderStage: string } | null;
-    publicConsentGranted: boolean;
     memberNumber: string | null;
   } | null>(null);
-  const [savingConsent, setSavingConsent] = useState(false);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, portRes, retRes] = await Promise.all([
+      const [res, retRes] = await Promise.all([
         apiGet<ProfileDataPayload>('/api/profile'),
-        apiGet<{ portfolios: Record<string, unknown>[] }>('/api/v47/portfolios').catch(() => ({ portfolios: [] })),
         apiGet<{
           role: string;
           retentionWindowDays: number;
           alumniAccessExpiresAt: string | null;
           windowInfo: { daysRemaining: number; isGraceExpired: boolean; reminderStage: string } | null;
-          publicConsentGranted: boolean;
           memberNumber: string | null;
         }>('/api/v47/alumni/retention').catch(() => null),
       ]);
       setData(res);
-      setPortfolios(portRes.portfolios || []);
       if (retRes) setRetentionInfo(retRes);
       setFullName(res.user.fullName || '');
       setNickname(res.personnel?.nickname || '');
@@ -315,57 +298,6 @@ export function ProfilePage() {
       notify(err instanceof Error ? err.message : 'Gagal mengirim pengajuan koreksi data.', 'error');
     } finally {
       setSubmittingCorrection(false);
-    }
-  };
-
-  const handleSubmitPortfolio = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!portfolioTitle.trim() || portfolioDesc.trim().length < 15) {
-      notify('Judul karya/prestasi dan deskripsi minimal 15 karakter wajib diisi.', 'warning');
-      return;
-    }
-    setSubmittingPortfolio(true);
-    try {
-      await apiPost('/api/v47/portfolios', {
-        title: portfolioTitle.trim(),
-        category: portfolioCategory,
-        description: portfolioDesc.trim(),
-        evidenceUrl: portfolioEvidenceUrl.trim(),
-        achievedAt: portfolioAchievedAt,
-        consentPublic: portfolioConsent,
-      });
-      notify('Portofolio berhasil dikirim untuk moderasi.', 'success');
-      setPortfolioTitle('');
-      setPortfolioDesc('');
-      setPortfolioEvidenceUrl('');
-      setPortfolioConsent(false);
-      setPortfolioFormOpen(false);
-      await loadProfile();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan portofolio.', 'error');
-    } finally {
-      setSubmittingPortfolio(false);
-    }
-  };
-
-  const handleTogglePublicConsent = async (granted: boolean) => {
-    setSavingConsent(true);
-    try {
-      const res = await apiPut<{ ok: boolean; publicConsentGranted: boolean }>('/api/v47/alumni/consent', {
-        publicConsentGranted: granted,
-      });
-      setRetentionInfo((prev) => (prev ? { ...prev, publicConsentGranted: res.publicConsentGranted } : prev));
-      notify(
-        res.publicConsentGranted
-          ? 'Persetujuan penayangan portofolio publik diaktifkan.'
-          : 'Penayangan portofolio publik dinonaktifkan.',
-        'success'
-      );
-      await loadProfile();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memperbarui persetujuan publik.', 'error');
-    } finally {
-      setSavingConsent(false);
     }
   };
 
@@ -620,13 +552,13 @@ export function ProfilePage() {
               </dl>
             </GlassCard>
 
-            {/* Alumni Retention Window & Public Consent Card */}
+            {/* Alumni Retention Window Card */}
             {retentionInfo && (
               <GlassCard className="p-5 space-y-3 text-xs">
                 <div className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-[#0284C7]" />
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Masa Retensi Alumni &amp; Izin Publik
+                    Masa Retensi Alumni
                   </h2>
                 </div>
                 <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -646,21 +578,6 @@ export function ProfilePage() {
                     )}
                   </div>
                 )}
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
-                  <label className="flex items-start gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={savingConsent}
-                      checked={retentionInfo.publicConsentGranted}
-                      onChange={(e) => handleTogglePublicConsent(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-[#0284C7]"
-                    />
-                    <span className="text-slate-700 dark:text-slate-200">
-                      Saya memberi izin eksplisit agar karya/portofolio yang telah dimoderasi dapat tampil pada halaman{' '}
-                      <strong className="inline-flex items-center gap-1"><Globe className="w-3 h-3 text-[#0284C7]" /> Portofolio Publik</strong> (tanpa data sensitif/PII).
-                    </span>
-                  </label>
-                </div>
               </GlassCard>
             )}
           </div>
@@ -1015,150 +932,6 @@ export function ProfilePage() {
                     </button>
                   </div>
                 </form>
-              )}
-            </GlassCard>
-
-            {/* Duta Portfolio & Achievements Catalog */}
-            <GlassCard className="p-5 space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Award className="w-4 h-4 text-[#0284C7]" />
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Katalog Portofolio &amp; Karya Duta
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Dokumentasikan prestasi budaya, literasi, atau aksi sosial Anda untuk dimoderasi.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPortfolioFormOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{portfolioFormOpen ? 'Tutup Form' : 'Tambah Karya / Prestasi'}</span>
-                </button>
-              </div>
-
-              {portfolioFormOpen && (
-                <form onSubmit={handleSubmitPortfolio} className="rounded-xl border border-sky-200 dark:border-sky-800/80 bg-slate-50/80 dark:bg-slate-900/60 p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="prt-title" className="block font-semibold mb-1">Judul Karya / Prestasi *</label>
-                      <input
-                        id="prt-title"
-                        required
-                        value={portfolioTitle}
-                        onChange={(e) => setPortfolioTitle(e.target.value)}
-                        placeholder="Contoh: Lokakarya Aksara Nusantara SMP"
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="prt-cat" className="block font-semibold mb-1">Kategori</label>
-                      <select
-                        id="prt-cat"
-                        value={portfolioCategory}
-                        onChange={(e) => setPortfolioCategory(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      >
-                        <option value="Prestasi Budaya">Prestasi Budaya</option>
-                        <option value="Literasi Pelajar">Literasi Pelajar</option>
-                        <option value="Karya Digital & Publikasi">Karya Digital &amp; Publikasi</option>
-                        <option value="Pengabdian Masyarakat">Pengabdian Masyarakat</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label htmlFor="prt-desc" className="block font-semibold mb-1">Deskripsi &amp; Dampak (Min. 15 karakter) *</label>
-                    <textarea
-                      id="prt-desc"
-                      rows={2}
-                      required
-                      minLength={15}
-                      value={portfolioDesc}
-                      onChange={(e) => setPortfolioDesc(e.target.value)}
-                      placeholder="Uraikan peran Anda, sekolah/komunitas terlibat, dan capaian terukur..."
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="prt-url" className="block font-semibold mb-1">Tautan Bukti / Publikasi (Opsional)</label>
-                      <input
-                        id="prt-url"
-                        type="url"
-                        value={portfolioEvidenceUrl}
-                        onChange={(e) => setPortfolioEvidenceUrl(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="prt-date" className="block font-semibold mb-1">Tanggal Capaian</label>
-                      <input
-                        id="prt-date"
-                        type="date"
-                        value={portfolioAchievedAt}
-                        onChange={(e) => setPortfolioAchievedAt(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                  </div>
-                  <label className="flex items-start gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={portfolioConsent}
-                      onChange={(e) => setPortfolioConsent(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-[#0284C7]"
-                    />
-                    <span>Izinkan tampil pada halaman <strong>Portofolio Publik SATU DPBI</strong> setelah disetujui moderator.</span>
-                  </label>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPortfolioFormOpen(false)}
-                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submittingPortfolio}
-                      className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
-                    >
-                      {submittingPortfolio ? 'Menyimpan...' : 'Kirim Portofolio'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {portfolios.length === 0 ? (
-                <EmptyState
-                  title="Belum ada entri portofolio"
-                  description="Tambahkan karya, inisiatif budaya, atau prestasi Anda untuk membangun rekam jejak terkurasi."
-                />
-              ) : (
-                <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                  {portfolios.map((p) => (
-                    <div key={String(p.id)} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-0.5 min-w-0">
-                        <p className="font-semibold text-slate-900 dark:text-white">{String(p.title)}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {String(p.category)} · {formatTanggalIndonesia(String(p.achieved_at || p.created_at))} ·{' '}
-                          {Number(p.consent_public || 0) === 1 ? 'Izin Publik Aktif' : 'Internal Saja'}
-                        </p>
-                        <p className="text-slate-600 dark:text-slate-300">{String(p.description)}</p>
-                        {Boolean(p.moderator_note) && (
-                          <p className="text-[11px] text-sky-700 dark:text-sky-300">Catatan Moderator: {String(p.moderator_note)}</p>
-                        )}
-                      </div>
-                      <StatusIndicator status={String(p.moderation_status || 'menunggu')} />
-                    </div>
-                  ))}
-                </div>
               )}
             </GlassCard>
           </div>

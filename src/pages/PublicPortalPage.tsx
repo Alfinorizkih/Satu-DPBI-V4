@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
@@ -7,11 +7,14 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   Eye,
   EyeOff,
   Globe,
+  Handshake,
   HelpCircle,
   KeyRound,
   Lock,
@@ -22,7 +25,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { ApiError, apiDelete, apiGet, apiPost } from '../lib/api';
+import { ApiError, apiDelete, apiGet, apiPost, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { getProvinceLogoUrl } from '../lib/provinces';
@@ -200,6 +203,29 @@ export function PublicPortalPage({
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [publicPrograms, setPublicPrograms] = useState<FlagshipProgramRecord[]>([]);
+  const [publicPartners, setPublicPartners] = useState<
+    {
+      id: string;
+      organizationName: string;
+      organizationType: string;
+      provinceName: string;
+      cooperationFocus: string;
+      relationshipStatus: string;
+      cooperationPeriod: string;
+      publicSummary: string;
+      organizationProfile?: string;
+      logoUrl: string | null;
+    }[]
+  >([]);
+  const partnerCarouselRef = useRef<HTMLDivElement | null>(null);
+  const [loginMode, setLoginMode] = useState<'internal' | 'partner'>('internal');
+  const [partnerStatusNotice, setPartnerStatusNotice] = useState<{
+    message: string;
+    verificationStatus?: string;
+    registrationCode?: string;
+    revisionNote?: string;
+    suspensionReason?: string;
+  } | null>(null);
   const [invitePreview, setInvitePreview] = useState<{
     valid: boolean;
     fullName: string;
@@ -396,6 +422,9 @@ export function PublicPortalPage({
       apiGet<{ programs: FlagshipProgramRecord[] }>('/api/public/programs', true)
         .then((d) => setPublicPrograms(d.programs || []))
         .catch(() => {});
+      apiGet<{ partners: typeof publicPartners }>('/api/public/partners', true)
+        .then((d) => setPublicPartners(d.partners || []))
+        .catch(() => {});
     }
   }, [mode]);
 
@@ -498,8 +527,15 @@ export function PublicPortalPage({
     e.preventDefault();
     setError(null);
     setInfoMsg(null);
+    setPartnerStatusNotice(null);
     setSubmitting(true);
     try {
+      if (loginMode === 'partner' && mode !== 'admin_access') {
+        await apiPost('/api/partner-auth/login', { email, password }, true);
+        notify('Berhasil masuk ke Portal Mitra Resmi.', 'success');
+        navigate('/mitra/dashboard');
+        return;
+      }
       const res = await apiPost<LoginResponsePayload>(
         '/api/auth/login',
         { email, password, adminAccessOnly: mode === 'admin_access' },
@@ -526,6 +562,16 @@ export function PublicPortalPage({
       await refreshUser();
       redirectAfterAuth();
     } catch (err) {
+      if (loginMode === 'partner' && err instanceof ApiError && err.status === 403 && err.payload) {
+        setPartnerStatusNotice({
+          message: err.message,
+          verificationStatus: String(err.payload.verificationStatus || ''),
+          registrationCode: err.payload.registrationCode ? String(err.payload.registrationCode) : undefined,
+          revisionNote: err.payload.revisionNote ? String(err.payload.revisionNote) : undefined,
+          suspensionReason: err.payload.suspensionReason ? String(err.payload.suspensionReason) : undefined,
+        });
+        return;
+      }
       if (err instanceof ApiError && err.accountStatus === 'menunggu_persetujuan') {
         setAccountPending(true);
         return;
@@ -960,11 +1006,12 @@ export function PublicPortalPage({
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                 {[
-                  { label: 'Berita & Artikel', path: '/berita' },
+                  { label: 'Berita Resmi', path: '/berita' },
+                  { label: 'Artikel', path: '/artikel' },
+                  { label: 'Opini Publik', path: '/opini' },
                   { label: 'Galeri Nusantara', path: '/galeri' },
                   { label: 'Formulir Kegiatan', path: '/formulir' },
                   { label: 'Portal Kemitraan', path: '/mitra' },
-                  { label: 'Portofolio Duta', path: '/portofolio' },
                 ].map((link) => (
                   <button
                     key={link.path}
@@ -1182,6 +1229,116 @@ export function PublicPortalPage({
                 <p className="text-xs text-slate-500 dark:text-slate-400 py-4">
                   Belum ada pengumuman publik terbaru saat ini.
                 </p>
+              )}
+            </GlassCard>
+          </section>
+
+          {/* Official Partner Portfolio Horizontal Carousel */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-4">
+            <GlassCard className="p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7] flex items-center gap-1.5">
+                    <Handshake className="w-4 h-4" />
+                    <span>Portofolio Mitra Resmi DPBI</span>
+                  </p>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                    Jejaring Institusi &amp; Mitra Kolaborasi Terverifikasi
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  {publicPartners.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Mitra sebelumnya"
+                        onClick={() => partnerCarouselRef.current?.scrollBy({ left: -320, behavior: 'smooth' })}
+                        className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7]"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Mitra berikutnya"
+                        onClick={() => partnerCarouselRef.current?.scrollBy({ left: 320, behavior: 'smooth' })}
+                        className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7]"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/mitra/daftar')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
+                  >
+                    <span>Ajukan Kemitraan</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {publicPartners.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Institusi pendidikan, komunitas budaya, media, dan dunia usaha dapat bergabung dalam jaringan mitra resmi DPBI.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/mitra')}
+                    className="px-3.5 py-2 rounded-lg bg-[#0284C7] text-white font-semibold"
+                  >
+                    Buka Portal Kemitraan
+                  </button>
+                </div>
+              ) : (
+                <div
+                  ref={partnerCarouselRef}
+                  className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2 -mx-1 px-1"
+                >
+                  {publicPartners.map((partner) => (
+                    <button
+                      key={partner.id}
+                      type="button"
+                      onClick={() => navigate(`/mitra/profil/${encodeURIComponent(partner.id)}`)}
+                      className="snap-start shrink-0 w-[260px] sm:w-[290px] text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:border-[#0284C7] p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                            {partner.logoUrl ? (
+                              <img
+                                src={apiUrl(partner.logoUrl)}
+                                alt={`Logo ${partner.organizationName}`}
+                                loading="lazy"
+                                className="w-full h-full object-contain p-1"
+                              />
+                            ) : (
+                              <Building2 className="w-5 h-5 text-[#0284C7]" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold text-[#0284C7] truncate">{partner.organizationType}</p>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {partner.organizationName}
+                            </h3>
+                          </div>
+                        </div>
+                        {(partner.organizationProfile || partner.publicSummary) && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                            {partner.organizationProfile || partner.publicSummary}
+                          </p>
+                        )}
+                      </div>
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="truncate">{partner.provinceName || 'Nasional'}</span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                          {partner.relationshipStatus || 'Mitra Aktif'}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               )}
             </GlassCard>
           </section>
@@ -1759,6 +1916,40 @@ export function PublicPortalPage({
 
                     {(authTab === 'login' || isAdminAccess) && (
                       <form onSubmit={handleLogin} className="space-y-4">
+                        {!isAdminAccess && (
+                          <div className="grid grid-cols-2 p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/70 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLoginMode('internal');
+                                setError(null);
+                                setPartnerStatusNotice(null);
+                              }}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                loginMode === 'internal'
+                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Masuk Portal Internal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLoginMode('partner');
+                                setError(null);
+                                setPartnerStatusNotice(null);
+                              }}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                loginMode === 'partner'
+                                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Masuk Mitra Resmi
+                            </button>
+                          </div>
+                        )}
                         <div className="space-y-1">
                           {isAdminAccess && (
                             <p className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7] flex items-center gap-1.5">
@@ -1767,12 +1958,18 @@ export function PublicPortalPage({
                             </p>
                           )}
                           <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                            {isAdminAccess ? 'Masuk Pengelola Utama' : 'Masuk ke SATU DPBI'}
+                            {isAdminAccess
+                              ? 'Masuk Pengelola Utama'
+                              : loginMode === 'partner'
+                              ? 'Masuk Portal Mitra Resmi'
+                              : 'Masuk ke SATU DPBI'}
                           </h2>
                           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                             {isAdminAccess
                               ? 'Hanya akun dengan peran Super Admin yang diizinkan masuk melalui jalur ini.'
-                              : 'Gunakan email resmi dan kata sandi akun Anda.'}
+                              : loginMode === 'partner'
+                              ? 'Khusus organisasi/institusi mitra eksternal yang sudah terverifikasi oleh Sekretariat Nasional.'
+                              : 'Gunakan email resmi dan kata sandi akun internal Anda.'}
                           </p>
                         </div>
                         <div>
@@ -1788,7 +1985,7 @@ export function PublicPortalPage({
                               autoComplete="email"
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
-                              placeholder="nama@dpbi.or.id"
+                              placeholder={loginMode === 'partner' ? 'kemitraan@institusi.ac.id' : 'nama@dpbi.or.id'}
                               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-3.5 py-2.5 text-sm"
                             />
                           </div>
@@ -1801,7 +1998,7 @@ export function PublicPortalPage({
                             {!isAdminAccess && (
                               <button
                                 type="button"
-                                onClick={() => navigate('/forgot-password')}
+                                onClick={() => navigate(loginMode === 'partner' ? '/mitra/lupa-sandi' : '/forgot-password')}
                                 className="text-xs font-medium text-[#0284C7] hover:underline"
                               >
                                 Lupa kata sandi?
@@ -1831,6 +2028,42 @@ export function PublicPortalPage({
                           </div>
                         </div>
 
+                        {partnerStatusNotice && (
+                          <div role="alert" className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 p-3.5 text-xs space-y-2">
+                            <p className="font-bold text-amber-900 dark:text-amber-200">{partnerStatusNotice.message}</p>
+                            {partnerStatusNotice.registrationCode && (
+                              <p className="font-mono text-amber-800 dark:text-amber-300">
+                                Kode Registrasi: <strong>{partnerStatusNotice.registrationCode}</strong>
+                              </p>
+                            )}
+                            {partnerStatusNotice.revisionNote && (
+                              <p className="text-slate-700 dark:text-slate-200">
+                                Catatan Revisi: {partnerStatusNotice.revisionNote}
+                              </p>
+                            )}
+                            {partnerStatusNotice.suspensionReason && (
+                              <p className="text-rose-700 dark:text-rose-300">
+                                Keterangan: {partnerStatusNotice.suspensionReason}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  navigate(
+                                    partnerStatusNotice.registrationCode
+                                      ? `/mitra/daftar?code=${encodeURIComponent(partnerStatusNotice.registrationCode)}`
+                                      : '/mitra/daftar'
+                                  )
+                                }
+                                className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
+                              >
+                                Cek Status / Ajukan Revisi Mitra
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         {error && (
                           <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
                             {error}
@@ -1847,9 +2080,30 @@ export function PublicPortalPage({
                           disabled={submitting}
                           className="motion-cta w-full inline-flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold disabled:opacity-50"
                         >
-                          <span>{submitting ? 'Memproses...' : isAdminAccess ? 'Verifikasi Super Admin' : 'Masuk ke Portal'}</span>
+                          <span>
+                            {submitting
+                              ? 'Memproses...'
+                              : isAdminAccess
+                              ? 'Verifikasi Super Admin'
+                              : loginMode === 'partner'
+                              ? 'Masuk Dashboard Mitra Resmi'
+                              : 'Masuk ke Portal'}
+                          </span>
                           <ArrowRight className="w-4 h-4" />
                         </button>
+
+                        {!isAdminAccess && loginMode === 'partner' && (
+                          <p className="text-[11px] text-center text-slate-500 dark:text-slate-400 pt-1">
+                            Institusi belum terdaftar?{' '}
+                            <button
+                              type="button"
+                              onClick={() => navigate('/mitra/daftar')}
+                              className="text-[#0284C7] font-semibold hover:underline"
+                            >
+                              Daftar Kemitraan Baru (4 Tahap)
+                            </button>
+                          </p>
+                        )}
                       </form>
                     )}
 

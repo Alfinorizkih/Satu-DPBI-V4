@@ -117,6 +117,12 @@ const ERROR_DEFAULTS: Record<HttpErrorCode, { title: string; message: string; as
     asset: '/assets/optimized/assets-error_be995b32.webp',
     alt: 'Ilustrasi halaman tidak ditemukan',
   },
+  410: {
+    title: 'Formulir atau Tautan Ditutup (410 Gone)',
+    message: 'Tautan atau formulir ini sudah kedaluwarsa, mencapai kuota, atau ditutup permanen oleh pengelola.',
+    asset: '/assets/optimized/assets-error_be995b32.webp',
+    alt: 'Ilustrasi tautan tidak lagi tersedia',
+  },
   419: {
     title: 'Sesi atau Token Telah Kedaluwarsa (419)',
     message: 'Demi keamanan data organisasi, sesi Anda telah berakhir atau diakhiri karena tidak ada aktivitas. Silakan masuk kembali.',
@@ -235,12 +241,16 @@ export function ErrorView({
         {code === 503 && (
           <div className={`px-5 py-3 ${activeHeaderBg} text-white flex items-center justify-between gap-3 text-left`}>
             <div className="flex items-center gap-2.5 min-w-0">
-              <img
-                src={activeLogoSrc}
-                alt="SATU DPBI"
-                referrerPolicy="no-referrer"
-                className="h-7 w-auto object-contain rounded-lg bg-white px-1.5 py-0.5 shrink-0"
-              />
+              <span className="h-7 w-7 aspect-square rounded-lg bg-white p-0.5 inline-flex items-center justify-center shrink-0">
+                <img
+                  src={activeLogoSrc}
+                  alt="SATU DPBI"
+                  width={24}
+                  height={24}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                />
+              </span>
               <span className="text-xs font-semibold truncate text-slate-200">Pemeliharaan Layanan</span>
             </div>
             <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
@@ -325,6 +335,8 @@ export function ErrorView({
                 ? 'Masuk kembali ke portal. Jika Anda sedang mengisi formulir Proposal atau LKL, draf lokal Anda tetap tersimpan otomatis.'
                 : code === 403
                 ? 'Pastikan Anda menggunakan akun dengan peran yang sesuai atau hubungi Koordinator/Sekretariat bila memerlukan delegasi akses.'
+                : code === 410
+                ? 'Tautan formulir atau undangan sudah berakhir dan tidak menerima pengisian baru. Hubungi panitia atau pengelola bila memerlukan tautan pengganti.'
                 : code === 503
                 ? 'Operasi perubahan data ditangguhkan sementara oleh pengelola sistem. Muat ulang halaman beberapa saat lagi atau hubungi Sekretariat.'
                 : 'Muat ulang halaman atau kembali ke Beranda. Bila kendala berulang, kirimkan laporan melalui Pusat Kendala.'}

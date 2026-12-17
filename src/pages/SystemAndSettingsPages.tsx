@@ -12,15 +12,12 @@ import {
   FileText,
   Filter,
   Globe,
-  Handshake,
   HardDrive,
   Hash,
-  HelpCircle,
   Image as ImageIcon,
   KeyRound,
   Laptop,
   Lock,
-  Newspaper,
   Play,
   Plus,
   RefreshCw,
@@ -49,6 +46,13 @@ import {
 } from '../components/ui/Primitives';
 import { ErrorView } from '../components/ui/Feedback';
 import { BannerManager } from '../components/BannerManager';
+import {
+  BeritaPanel,
+  FaqPanel,
+  FormulirPanel,
+  GaleriPanel,
+  MitraPanel,
+} from '../components/cms/CmsCommunityPanels';
 import { BASE_ROLE_PERMISSIONS, formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import type {
   CmsContentHistoryRecord,
@@ -494,7 +498,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.7.0'}
+              v{data.version || '4.10.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -878,7 +882,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.7.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.10.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -1953,52 +1957,11 @@ export function SettingsPage({
   const [suspendReason, setSuspendReason] = useState('');
   const [submittingSuspend, setSubmittingSuspend] = useState(false);
 
-  // CMS Studio v4.7 state (Berita, Galeri, Formulir, Mitra, FAQ)
+  // CMS Studio v4.8 list counts & panels
   const [blogPosts, setBlogPosts] = useState<any[]>([]);
-  const [blogForm, setBlogForm] = useState({
-    title: '',
-    category: 'Berita Organisasi',
-    excerpt: '',
-    bodyMarkdown: '',
-    coverImageUrl: '',
-    status: 'diterbitkan' as 'draft' | 'ditinjau' | 'diterbitkan',
-    provinceCode: '',
-  });
-  const [savingBlog, setSavingBlog] = useState(false);
-
   const [galleryItems, setGalleryItems] = useState<any[]>([]);
-  const [galleryForm, setGalleryForm] = useState({
-    title: '',
-    caption: '',
-    programSlug: '',
-    provinceCode: '',
-    imageUrl: '',
-    photoCredit: '',
-    piiScreened: true,
-  });
-  const [savingGallery, setSavingGallery] = useState(false);
-
   const [dynamicForms, setDynamicForms] = useState<any[]>([]);
-  const [formBuilder, setFormBuilder] = useState({
-    title: '',
-    category: 'kegiatan',
-    description: '',
-    quota: '',
-    fieldsRaw: 'instansi|Asal Sekolah / Instansi|text|true\nmotivasi|Motivasi Mengikuti Kegiatan|textarea|true',
-  });
-  const [savingDynamicForm, setSavingDynamicForm] = useState(false);
-  const [selectedFormSubs, setSelectedFormSubs] = useState<{ formId: string; title: string; items: any[] } | null>(null);
-
   const [partnerProposals, setPartnerProposals] = useState<any[]>([]);
-  const [editingPartner, setEditingPartner] = useState<{
-    id: string;
-    trackingCode: string;
-    organizationName: string;
-    status: string;
-    picName: string;
-    decisionNote: string;
-    publicMilestoneNote: string;
-  } | null>(null);
   const [faqCandidates, setFaqCandidates] = useState<any[]>([]);
 
   // Profile & notification prefs
@@ -2611,111 +2574,6 @@ export function SettingsPage({
       notify(err instanceof Error ? err.message : 'Gagal menjalankan penangguhan darurat.', 'error');
     } finally {
       setSubmittingSuspend(false);
-    }
-  };
-
-  const handleCreateBlog = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingBlog(true);
-    try {
-      await apiPost('/api/v47/blog', {
-        ...blogForm,
-        provinceCode: blogForm.provinceCode || undefined,
-      });
-      notify('Artikel berita/kabar berhasil disimpan ke CMS.', 'success');
-      setBlogForm({ title: '', category: 'Berita Organisasi', excerpt: '', bodyMarkdown: '', coverImageUrl: '', status: 'diterbitkan', provinceCode: '' });
-      loadCmsStudioExtras();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan artikel berita.', 'error');
-    } finally {
-      setSavingBlog(false);
-    }
-  };
-
-  const handleCreateGallery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingGallery(true);
-    try {
-      await apiPost('/api/v47/gallery', {
-        ...galleryForm,
-        programSlug: galleryForm.programSlug || undefined,
-        provinceCode: galleryForm.provinceCode || undefined,
-      });
-      notify('Item galeri terkurasi berhasil ditambahkan.', 'success');
-      setGalleryForm({ title: '', caption: '', programSlug: '', provinceCode: '', imageUrl: '', photoCredit: '', piiScreened: true });
-      loadCmsStudioExtras();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menambahkan galeri.', 'error');
-    } finally {
-      setSavingGallery(false);
-    }
-  };
-
-  const handleCreateDynamicForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingDynamicForm(true);
-    try {
-      const parsedFields = formBuilder.fieldsRaw
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line, i) => {
-          const [key, label, type, req] = line.split('|').map((s) => s.trim());
-          return {
-            key: key || `field_${i + 1}`,
-            label: label || key || `Pertanyaan ${i + 1}`,
-            type: ['text', 'textarea', 'select', 'number', 'email'].includes(type || '') ? type : 'text',
-            required: req !== 'false',
-          };
-        });
-      await apiPost('/api/v47/forms', {
-        title: formBuilder.title,
-        category: formBuilder.category,
-        description: formBuilder.description,
-        quota: formBuilder.quota ? Number(formBuilder.quota) : null,
-        status: 'aktif',
-        fields: parsedFields,
-      });
-      notify('Formulir pendaftaran dinamis berhasil diterbitkan.', 'success');
-      setFormBuilder({
-        title: '',
-        category: 'kegiatan',
-        description: '',
-        quota: '',
-        fieldsRaw: 'instansi|Asal Sekolah / Instansi|text|true\nmotivasi|Motivasi Mengikuti Kegiatan|textarea|true',
-      });
-      loadCmsStudioExtras();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat formulir dinamis.', 'error');
-    } finally {
-      setSavingDynamicForm(false);
-    }
-  };
-
-  const handleInspectFormSubmissions = async (form: any) => {
-    try {
-      const res = await apiGet<{ submissions: any[] }>(`/api/v47/forms/${form.id}/submissions`);
-      setSelectedFormSubs({ formId: form.id, title: form.title, items: res.submissions || [] });
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memuat pendaftar formulir.', 'error');
-    }
-  };
-
-  const handleSavePartnerDecision = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPartner) return;
-    try {
-      await apiPatch(`/api/v47/partners/${editingPartner.id}`, {
-        status: editingPartner.status,
-        picName: editingPartner.picName,
-        decisionNote: editingPartner.decisionNote,
-        publicMilestoneNote: editingPartner.publicMilestoneNote,
-      });
-      notify(`Status usulan kemitraan ${editingPartner.trackingCode} diperbarui.`, 'success');
-      setEditingPartner(null);
-      loadCmsStudioExtras();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memperbarui usulan kemitraan.', 'error');
     }
   };
 
@@ -4657,6 +4515,26 @@ export function SettingsPage({
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {cmsContents.map((sec) => {
                     const secStatus = (sec.status || 'terbit') as CmsContentStatus;
+                    const CMS_KEY_NAMES: Record<string, string> = {
+                      hero_headline: 'Hero Utama Beranda (/)',
+                      hero_subtitle: 'Subjudul Beranda (/)',
+                      services_overview: 'Ringkasan Layanan (/)',
+                      access_guide: 'Panduan Akses Portal',
+                      about_dpbi: 'Tentang DPBI (/tentang)',
+                      vision_mission: 'Visi & Misi (/tentang)',
+                      official_contact: 'Kontak Resmi (/tentang & Footer)',
+                      social_links: 'Tautan Media Sosial',
+                      footer_copyright: 'Hak Cipta & Footer Global',
+                      seo_meta: 'Meta Title & Description Global',
+                      faq_public: 'FAQ Publik Beranda',
+                      org_profile: 'Profil Organisasi (/tentang)',
+                      programs_intro: 'Pengantar Program (/program)',
+                      activities_intro: 'Pengantar Kegiatan Publik',
+                      regions_intro: 'Pengantar Wilayah (/wilayah)',
+                      legal_privacy: 'Kebijakan Privasi (/privasi)',
+                      legal_terms: 'Ketentuan Penggunaan (/ketentuan)',
+                      help_contact: 'Kontak Pusat Bantuan (/bantuan)',
+                    };
                     const schedLocal = sec.scheduledAt
                       ? (() => {
                           const d = new Date(sec.scheduledAt);
@@ -4671,8 +4549,9 @@ export function SettingsPage({
                         className="motion-card rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-2.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[11px] font-semibold text-[#0284C7]">{sec.key}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-800 dark:text-slate-100">{CMS_KEY_NAMES[sec.key] || sec.key}</span>
+                            <span className="font-mono text-[10px] font-semibold text-[#0284C7] bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 rounded">{sec.key}</span>
                             <StatusIndicator
                               status={
                                 secStatus === 'terbit'
@@ -4967,465 +4846,11 @@ export function SettingsPage({
             </div>
           )}
 
-          {cmsSubTab === 'berita' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-              <GlassCard className="p-5 space-y-3">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Newspaper className="w-4 h-4 text-[#0284C7]" /> Terbitkan Kabar &amp; Artikel Organisasi (/berita)
-                </h2>
-                <form onSubmit={handleCreateBlog} className="space-y-3">
-                  <div>
-                    <label className="block font-semibold mb-1">Judul Berita / Artikel *</label>
-                    <input
-                      required
-                      value={blogForm.title}
-                      onChange={(e) => setBlogForm({ ...blogForm, title: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Kategori</label>
-                      <input
-                        value={blogForm.category}
-                        onChange={(e) => setBlogForm({ ...blogForm, category: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Status</label>
-                      <select
-                        value={blogForm.status}
-                        onChange={(e) => setBlogForm({ ...blogForm, status: e.target.value as 'draft' | 'ditinjau' | 'diterbitkan' })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      >
-                        <option value="diterbitkan">Diterbitkan Langsung</option>
-                        <option value="ditinjau">Menunggu Tinjauan</option>
-                        <option value="draft">Draft</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Ringkasan (Opsional)</label>
-                    <input
-                      value={blogForm.excerpt}
-                      onChange={(e) => setBlogForm({ ...blogForm, excerpt: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">URL Gambar Sampul (Opsional)</label>
-                    <input
-                      value={blogForm.coverImageUrl}
-                      onChange={(e) => setBlogForm({ ...blogForm, coverImageUrl: e.target.value })}
-                      placeholder="/assets/..."
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Isi Artikel (Markdown / Teks min. 20 karakter) *</label>
-                    <textarea
-                      rows={5}
-                      required
-                      minLength={20}
-                      value={blogForm.bodyMarkdown}
-                      onChange={(e) => setBlogForm({ ...blogForm, bodyMarkdown: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button type="submit" disabled={savingBlog} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
-                      {savingBlog ? 'Menyimpan...' : 'Simpan Artikel Berita'}
-                    </button>
-                  </div>
-                </form>
-              </GlassCard>
-
-              <GlassCard className="p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Daftar Kabar DPBI ({blogPosts.length})</h3>
-                  <a href="/berita" className="text-[#0284C7] font-semibold hover:underline">Lihat Halaman /berita</a>
-                </div>
-                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
-                  {blogPosts.length === 0 ? (
-                    <p className="py-6 text-center text-slate-500">Belum ada artikel berita tersimpan.</p>
-                  ) : (
-                    blogPosts.map((p) => (
-                      <div key={p.id} className="py-3 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="font-bold text-slate-900 dark:text-white">{p.title}</p>
-                          <Badge tone={p.status === 'diterbitkan' ? 'emerald' : 'amber'}>{p.status}</Badge>
-                        </div>
-                        <p className="text-slate-500">{p.category} · {p.author_name} · /berita/{p.slug}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </GlassCard>
-            </div>
-          )}
-
-          {cmsSubTab === 'galeri' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-              <GlassCard className="p-5 space-y-3">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-[#0284C7]" /> Tambah Foto Galeri Terkurasi (/galeri)
-                </h2>
-                <form onSubmit={handleCreateGallery} className="space-y-3">
-                  <div>
-                    <label className="block font-semibold mb-1">Judul Dokumentasi *</label>
-                    <input
-                      required
-                      value={galleryForm.title}
-                      onChange={(e) => setGalleryForm({ ...galleryForm, title: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">URL / Path Gambar Publik *</label>
-                    <input
-                      required
-                      value={galleryForm.imageUrl}
-                      onChange={(e) => setGalleryForm({ ...galleryForm, imageUrl: e.target.value })}
-                      placeholder="/assets/..."
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Kredit Fotografer / Wilayah</label>
-                      <input
-                        value={galleryForm.photoCredit}
-                        onChange={(e) => setGalleryForm({ ...galleryForm, photoCredit: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Slug Program (Opsional)</label>
-                      <input
-                        value={galleryForm.programSlug}
-                        onChange={(e) => setGalleryForm({ ...galleryForm, programSlug: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block font-semibold mb-1">Keterangan Foto</label>
-                    <textarea
-                      rows={3}
-                      value={galleryForm.caption}
-                      onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={galleryForm.piiScreened}
-                      onChange={(e) => setGalleryForm({ ...galleryForm, piiScreened: e.target.checked })}
-                    />
-                    <span>Foto telah lolos pemeriksaan privasi &amp; izin tayang publik (bebas PII sensitif)</span>
-                  </label>
-                  <div className="flex justify-end">
-                    <button type="submit" disabled={savingGallery} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
-                      {savingGallery ? 'Mengunggah...' : 'Tambahkan ke Galeri'}
-                    </button>
-                  </div>
-                </form>
-              </GlassCard>
-
-              <GlassCard className="p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Koleksi Galeri Terkurasi ({galleryItems.length})</h3>
-                  <a href="/galeri" className="text-[#0284C7] font-semibold hover:underline">Lihat Halaman /galeri</a>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto">
-                  {galleryItems.map((g) => (
-                    <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5">
-                      <p className="font-bold text-slate-900 dark:text-white line-clamp-1">{g.title}</p>
-                      <p className="text-[11px] text-slate-500">{g.moderation_status} · {g.photo_credit}</p>
-                    </div>
-                  ))}
-                </div>
-              </GlassCard>
-            </div>
-          )}
-
-          {cmsSubTab === 'formulir' && (
-            <div className="space-y-5 text-xs">
-              {selectedFormSubs && (
-                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Pendaftar Formulir: {selectedFormSubs.title} ({selectedFormSubs.items.length})
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={apiUrl(`/api/v47/forms/${selectedFormSubs.formId}/export-csv`)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
-                      >
-                        <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Ekspor CSV
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedFormSubs(null)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
-                      >
-                        Tutup
-                      </button>
-                    </div>
-                  </div>
-                  {selectedFormSubs.items.length === 0 ? (
-                    <p className="text-slate-500">Belum ada kiriman formulir pada kanal ini.</p>
-                  ) : (
-                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800 max-h-72 overflow-y-auto">
-                      {selectedFormSubs.items.map((sub) => (
-                        <div key={sub.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-slate-900 dark:text-white">
-                              {sub.submitterName} ({sub.submitterEmail})
-                            </p>
-                            <p className="font-mono text-[11px] text-slate-500">
-                              {sub.referenceCode} · {formatTanggalIndonesia(sub.createdAt, true)}
-                            </p>
-                          </div>
-                          <Badge tone="sky">{sub.status}</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </GlassCard>
-              )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <GlassCard className="p-5 space-y-3">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[#0284C7]" /> Pembuat Formulir Pendaftaran Dinamis (/formulir)
-                  </h2>
-                  <form onSubmit={handleCreateDynamicForm} className="space-y-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Judul Formulir / Open Recruitment *</label>
-                      <input
-                        required
-                        value={formBuilder.title}
-                        onChange={(e) => setFormBuilder({ ...formBuilder, title: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold mb-1">Kategori</label>
-                        <select
-                          value={formBuilder.category}
-                          onChange={(e) => setFormBuilder({ ...formBuilder, category: e.target.value })}
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                        >
-                          <option value="kegiatan">Pendaftaran Kegiatan</option>
-                          <option value="rekruitmen">Open Recruitment</option>
-                          <option value="lokakarya">Lokakarya &amp; Webinar</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block font-semibold mb-1">Kuota (Opsional)</label>
-                        <input
-                          type="number"
-                          value={formBuilder.quota}
-                          onChange={(e) => setFormBuilder({ ...formBuilder, quota: e.target.value })}
-                          placeholder="Tanpa batas"
-                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Deskripsi Singkat</label>
-                      <textarea
-                        rows={2}
-                        value={formBuilder.description}
-                        onChange={(e) => setFormBuilder({ ...formBuilder, description: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Definisi Kolom Isian (key|Label|tipe|wajib per baris)</label>
-                      <textarea
-                        rows={4}
-                        value={formBuilder.fieldsRaw}
-                        onChange={(e) => setFormBuilder({ ...formBuilder, fieldsRaw: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-[11px]"
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <button type="submit" disabled={savingDynamicForm} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50">
-                        {savingDynamicForm ? 'Menerbitkan...' : 'Terbitkan Formulir'}
-                      </button>
-                    </div>
-                  </form>
-                </GlassCard>
-
-                <GlassCard className="p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Formulir Aktif ({dynamicForms.length})</h3>
-                    <a href="/formulir" className="text-[#0284C7] font-semibold hover:underline">Buka Kanal /formulir</a>
-                  </div>
-                  <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
-                    {dynamicForms.map((df) => (
-                      <div key={df.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-slate-900 dark:text-white">{df.title}</p>
-                          <p className="text-slate-500">{df.category} · /formulir/{df.slug} · {df.submissionCount} pendaftar</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleInspectFormSubmissions(df)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                        >
-                          Lihat Pendaftar ({df.submissionCount})
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </GlassCard>
-              </div>
-            </div>
-          )}
-
-          {cmsSubTab === 'mitra' && (
-            <div className="space-y-4 text-xs">
-              {editingPartner && (
-                <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Perbarui Status Kemitraan: {editingPartner.trackingCode} ({editingPartner.organizationName})
-                    </h3>
-                    <button type="button" onClick={() => setEditingPartner(null)} className="p-1.5 rounded-lg border border-slate-200">
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <form onSubmit={handleSavePartnerDecision} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold mb-1">Status Pengajuan</label>
-                      <select
-                        value={editingPartner.status}
-                        onChange={(e) => setEditingPartner({ ...editingPartner, status: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      >
-                        <option value="diajukan">Diajukan</option>
-                        <option value="ditinjau">Sedang Ditinjau</option>
-                        <option value="diskusi_lanjutan">Diskusi Lanjutan / MoU</option>
-                        <option value="disetujui">Disetujui / Mitra Aktif</option>
-                        <option value="ditolak">Ditolak</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">PIC Penanggung Jawab DPBI</label>
-                      <input
-                        value={editingPartner.picName}
-                        onChange={(e) => setEditingPartner({ ...editingPartner, picName: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block font-semibold mb-1">Catatan Kemajuan (Ditampilkan Saat Mitra Cek Token)</label>
-                      <textarea
-                        rows={2}
-                        value={editingPartner.decisionNote}
-                        onChange={(e) => setEditingPartner({ ...editingPartner, decisionNote: e.target.value })}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                    </div>
-                    <div className="sm:col-span-2 flex justify-end gap-2">
-                      <button type="button" onClick={() => setEditingPartner(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold">
-                        Batal
-                      </button>
-                      <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold">
-                        Simpan Pembaruan
-                      </button>
-                    </div>
-                  </form>
-                </GlassCard>
-              )}
-
-              <GlassCard className="p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Handshake className="w-4 h-4 text-[#0284C7]" /> Antrean Usulan Kemitraan &amp; Sponsor (/mitra)
-                  </h2>
-                  <a href="/mitra" className="text-[#0284C7] font-semibold hover:underline">Buka Halaman /mitra</a>
-                </div>
-                <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                  {partnerProposals.length === 0 ? (
-                    <p className="py-6 text-center text-slate-500">Belum ada usulan kemitraan masuk.</p>
-                  ) : (
-                    partnerProposals.map((pt) => (
-                      <div key={pt.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-slate-900 dark:text-white">
-                            {pt.trackingCode} — {pt.organizationName} ({pt.title})
-                          </p>
-                          <p className="text-slate-500">
-                            {pt.partnershipType} · Narahubung: {pt.contactName} ({pt.contactEmail})
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge tone={pt.status === 'disetujui' ? 'emerald' : pt.status === 'ditolak' ? 'rose' : 'sky'}>{pt.status}</Badge>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingPartner({
-                                id: pt.id,
-                                trackingCode: pt.trackingCode,
-                                organizationName: pt.organizationName,
-                                status: pt.status,
-                                picName: pt.picName || user?.fullName || '',
-                                decisionNote: pt.decisionNote || '',
-                                publicMilestoneNote: pt.publicMilestoneNote || '',
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
-                          >
-                            Kelola Status
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </GlassCard>
-            </div>
-          )}
-
-          {cmsSubTab === 'faq' && (
-            <GlassCard className="p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <HelpCircle className="w-4 h-4 text-[#0284C7]" /> Kandidat FAQ Publik dari Tiket Kendala ({faqCandidates.length})
-                  </h2>
-                  <p className="text-slate-500">Seluruh konten disaring otomatis dari PII sebelum ditampilkan di Pusat Bantuan (/bantuan).</p>
-                </div>
-              </div>
-              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                {faqCandidates.length === 0 ? (
-                  <p className="py-6 text-center text-slate-500">Belum ada kandidat FAQ yang dipromosikan dari tiket kendala.</p>
-                ) : (
-                  faqCandidates.map((fq: any) => (
-                    <div key={fq.id} className="py-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-bold text-slate-900 dark:text-white">{fq.question}</p>
-                        <Badge tone={fq.status === 'disetujui' ? 'emerald' : 'amber'}>{fq.status}</Badge>
-                      </div>
-                      <p className="text-slate-600 dark:text-slate-300">{fq.answer}</p>
-                      <p className="text-[11px] text-slate-500">
-                        Kategori: {fq.category} · Pembersihan PII: {fq.pii_scrubbed ? 'Ya (Redacted)' : 'Belum'}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </GlassCard>
-          )}
+          {cmsSubTab === 'berita' && <BeritaPanel posts={blogPosts} onReload={loadCmsStudioExtras} />}
+          {cmsSubTab === 'galeri' && <GaleriPanel items={galleryItems} onReload={loadCmsStudioExtras} />}
+          {cmsSubTab === 'formulir' && <FormulirPanel forms={dynamicForms} onReload={loadCmsStudioExtras} />}
+          {cmsSubTab === 'mitra' && <MitraPanel partners={partnerProposals} onReload={loadCmsStudioExtras} />}
+          {cmsSubTab === 'faq' && <FaqPanel faqs={faqCandidates} onReload={loadCmsStudioExtras} />}
         </div>
       )}
 

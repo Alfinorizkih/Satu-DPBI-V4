@@ -156,6 +156,8 @@ const STATUS_STYLE_MAP: Record<
   sehat: { text: 'text-emerald-700 dark:text-emerald-400', icon: CheckCircle2, label: 'Sehat' },
 
   draft: { text: 'text-slate-600 dark:text-slate-300', icon: FileEdit, label: 'Draft' },
+  draf: { text: 'text-slate-600 dark:text-slate-300', icon: FileEdit, label: 'Draf' },
+  pengingat_kadaluwarsa: { text: 'text-amber-700 dark:text-amber-400', icon: Clock, label: 'Pengingat Kedaluwarsa' },
   belum_diterbitkan: { text: 'text-slate-600 dark:text-slate-300', icon: Clock, label: 'Belum Diterbitkan' },
   belum_diuji: { text: 'text-slate-600 dark:text-slate-300', icon: Clock, label: 'Belum Diuji' },
   diajukan: { text: 'text-[#0284C7] dark:text-sky-400', icon: Info, label: 'Diajukan' },

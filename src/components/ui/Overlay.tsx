@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
@@ -147,7 +148,7 @@ export function Modal({
     });
 
   if (!open) return null;
-  return (
+  const dialogNode = (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
       role="dialog"
@@ -213,6 +214,7 @@ export function Modal({
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(dialogNode, document.body) : dialogNode;
 }
 
 export const Dialog = Modal;
@@ -291,7 +293,7 @@ export function Drawer({
     });
 
   if (!open) return null;
-  return (
+  const drawerNode = (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
       <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs" onClick={requestClose} />
       <aside
@@ -341,6 +343,7 @@ export function Drawer({
       </aside>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(drawerNode, document.body) : drawerNode;
 }
 
 export function DropdownMenu({
@@ -351,10 +354,16 @@ export function DropdownMenu({
   items: { label: string; onClick: () => void; danger?: boolean }[];
 }) {
   const [open, setOpen] = useState(false);
+  const [alignLeft, setAlignLeft] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    if (rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
+      // If right-aligned menu (width ~192px) would overflow the left viewport edge, anchor left
+      setAlignLeft(rect.right < 216);
+    }
     const onPointerDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -394,7 +403,7 @@ export function DropdownMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-1.5 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-40"
+          className={`absolute ${alignLeft ? 'left-0' : 'right-0'} mt-1.5 w-48 max-w-[calc(100vw-1.5rem)] max-h-[60dvh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-40`}
         >
           {items.map((item) => (
             <button
@@ -405,7 +414,7 @@ export function DropdownMenu({
                 setOpen(false);
                 item.onClick();
               }}
-              className={`w-full text-left px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${
+              className={`w-full text-left px-3 py-2 min-h-[36px] text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${
                 item.danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'
               }`}
             >
@@ -461,7 +470,7 @@ export function Tooltip({ text, children }: { text: string; children: React.Reac
       {children}
       <span
         role="tooltip"
-        className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] whitespace-nowrap shadow-md z-40"
+        className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] max-w-[min(16rem,calc(100vw-2rem))] whitespace-normal text-center shadow-md z-40"
       >
         {text}
       </span>

@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { getDb, IS_DEMO_MODE } from './db';
+import { getDb, IS_DEMO_MODE, PRIVATE_STORAGE_DIR } from './db';
 import { hasPermission, hasScopedPermission, resolveEffectivePermissions, ROLE_LABELS } from '../src/lib/rbac';
 import type {
   AuthUser,
@@ -847,6 +847,15 @@ export function canAccessStoredFile(
     }
   }
 
+  if (mod === 'pengumuman') {
+    const ann = db
+      .prepare("SELECT status, province_code FROM announcements WHERE attachment_file_id = ? LIMIT 1")
+      .get(fileId) as { status: string; province_code: string | null } | undefined;
+    if (ann && ann.status === 'terbit' && (!ann.province_code || ann.province_code === user.provinceCode)) {
+      return { exists: true, allowed: true, file };
+    }
+  }
+
   return { exists: true, allowed: false, file };
 }
 
@@ -994,6 +1003,81 @@ export function inspectFileMagicBytes(
       ? 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, MP4, atau WebM yang lolos validasi keamanan.'
       : 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, atau CSV yang lolos validasi signature MIME.',
   };
+}
+
+export function persistUploadedFile(
+  db: DatabaseSync,
+  file: Express.Multer.File,
+  moduleName: string,
+  uploadedBy: string,
+  options?: { allowImagesOnly?: boolean; allowVideo?: boolean; maxBytes?: number; allowOfficeDocs?: boolean }
+): { fileId: string; originalName: string; mimeType: string; sizeBytes: number } {
+  const maxBytes = options?.maxBytes ?? 8 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error(`Ukuran berkas melebihi batas maksimal ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+  }
+  const magic = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
+    allowOfficeDocs: options?.allowOfficeDocs ?? true,
+    allowVideo: Boolean(options?.allowVideo),
+  });
+  if (!magic.valid) {
+    throw new Error(magic.reason || 'Format berkas tidak valid atau tidak cocok dengan tanda tangan isi file.');
+  }
+  const allowedMimes = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!options?.allowImagesOnly) {
+    allowedMimes.push(
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+  }
+  if (options?.allowVideo) {
+    allowedMimes.push('video/mp4', 'video/webm');
+  }
+  if (
+    options?.allowImagesOnly &&
+    !['image/png', 'image/jpeg', 'image/webp', ...(options.allowVideo ? ['video/mp4', 'video/webm'] : [])].includes(
+      magic.detectedMime
+    )
+  ) {
+    throw new Error(
+      options.allowVideo
+        ? 'Hanya gambar PNG/JPG/WebP atau video MP4/WebM yang diizinkan.'
+        : 'Hanya gambar PNG, JPG, atau WebP yang diizinkan.'
+    );
+  }
+  if (!allowedMimes.includes(magic.detectedMime)) {
+    throw new Error('Format berkas tidak diizinkan untuk modul ini.');
+  }
+
+  const fileId = crypto.randomUUID();
+  const ext = path.extname(file.originalname || '').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12) || '.bin';
+  const storedName = `${fileId}${ext}`;
+  const fullPath = path.join(PRIVATE_STORAGE_DIR, storedName);
+  fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+  fs.writeFileSync(fullPath, file.buffer);
+  const checksum = crypto.createHash('sha256').update(file.buffer).digest('hex');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(fileId, file.originalname, storedName, magic.detectedMime, file.size, checksum, moduleName, uploadedBy, now);
+  return { fileId, originalName: file.originalname, mimeType: magic.detectedMime, sizeBytes: file.size };
+}
+
+export function streamStoredFile(res: Response, db: DatabaseSync, fileId: string, download = false): boolean {
+  const sf = db
+    .prepare('SELECT original_name, stored_name, mime_type FROM stored_files WHERE id = ? AND is_archived = 0 LIMIT 1')
+    .get(fileId) as { original_name: string; stored_name: string; mime_type: string } | undefined;
+  if (!sf) return false;
+  const fullPath = path.join(PRIVATE_STORAGE_DIR, path.basename(sf.stored_name));
+  if (!fs.existsSync(fullPath)) return false;
+  res.setHeader('Content-Type', sf.mime_type || 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const safeName = sf.original_name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeName}"`);
+  fs.createReadStream(fullPath).pipe(res);
+  return true;
 }
 
 function sanitizeAuditSnapshot(value: unknown): string | null {
@@ -1162,9 +1246,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.7.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.9.0';
   } catch {
-    cachedAppVersion = '4.7.0';
+    cachedAppVersion = '4.9.0';
   }
   return cachedAppVersion;
 }
