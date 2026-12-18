@@ -22,6 +22,8 @@ import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4Pr
 import type { FlagshipProgramRecord, LklRecord, ProposalRecord } from '../lib/types';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { clearOfflineDraft, loadOfflineDraft, saveOfflineDraft } from '../lib/offlineDraft';
+import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 import {
   enqueueLklOfflineDraft,
   flushLklSyncQueue,
@@ -112,6 +114,16 @@ export function LklPage({
   };
 
   const [form, setForm] = useState(defaultForm);
+
+  const lklWorkDraft = useWorkDraft('lkl', 'new', form, {
+    enabled: createOpen,
+    dirty: formDirty,
+    onApplyServerDraft: (payload) => {
+      setForm({ ...defaultForm, ...payload });
+      setFormDirty(true);
+      notify('Draf LKL dari server diterapkan.', 'info');
+    },
+  });
 
   const load = async () => {
     setLoading(true);
@@ -349,6 +361,7 @@ export function LklPage({
         { idempotencyKey: generateIdempotencyKey('lkl') }
       );
       clearOfflineDraft(user?.id, 'lkl_form');
+      await lklWorkDraft.clearServerDraft().catch(() => {});
       setOfflineDraftBanner(null);
       setFormDirty(false);
       notify(`LKL ${res.referenceNumber} berhasil dikirim untuk pemeriksaan Koordinator Wilayah.`, 'success');
@@ -434,6 +447,12 @@ export function LklPage({
           backLabel="Daftar LKL"
           onBack={closeCreateModal}
           hasUnsavedChanges={formDirty}
+          actions={
+            <AutosaveBadge
+              status={lklWorkDraft.status}
+              lastSavedAt={lklWorkDraft.lastSavedAt}
+            />
+          }
         />
 
         <OfflineSyncStatusStrip
@@ -444,6 +463,32 @@ export function LklPage({
         />
 
         <GlassCard className="p-5 sm:p-6 space-y-4 text-xs">
+          <DraftRecoveryAndConflictBanner
+            serverDraft={lklWorkDraft.serverDraft}
+            conflictInfo={lklWorkDraft.conflictInfo}
+            onRecover={lklWorkDraft.recoverServerDraft}
+            onDismiss={lklWorkDraft.dismissServerDraft}
+            onReloadLatest={() => void lklWorkDraft.reloadLatestAfterConflict()}
+            onForceOverwrite={() => void lklWorkDraft.forceSaveDraft()}
+          />
+
+          <PdfExtractHelper
+            existingValues={{
+              title: form.activityName,
+              location: form.venueName,
+              eventDate: form.eventDate,
+              summary: form.summary,
+            }}
+            onApplyFields={(fields) => {
+              updateLklForm({
+                activityName: fields.title ?? form.activityName,
+                venueName: fields.location ?? form.venueName,
+                eventDate: fields.eventDate ?? form.eventDate,
+                summary: fields.summary ?? form.summary,
+              });
+              notify('Data kegiatan dari PDF diterapkan ke formulir LKL.', 'success');
+            }}
+          />
           <GuidedStepperForm
             steps={[
               { id: 'identitas', title: 'Identitas & Proposal', description: 'Nama kegiatan, proposal & program' },

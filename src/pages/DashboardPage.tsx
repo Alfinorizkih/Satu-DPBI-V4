@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Award,
   BarChart3,
   Briefcase,
+  Building2,
   Calendar,
   CheckCircle2,
   Clock,
@@ -12,8 +14,12 @@ import {
   Inbox,
   ListTodo,
   MapPin,
+  MessageSquare,
   Printer,
+  ShieldCheck,
+  Trash2,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import {
@@ -156,6 +162,7 @@ export function DashboardPage() {
   const [dashboardActions, setDashboardActions] = useState<DashboardActionItem[]>([]);
   const [selectedProv, setSelectedProv] = useState<ProvinceRecord | null>(null);
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
+  const [alumniWindow, setAlumniWindow] = useState<{ daysRemaining: number; expiresAtIso: string; expired: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -167,11 +174,16 @@ export function DashboardPage() {
     if (can('tugas', 'view')) {
       reqs.push(apiGet<{ tasks: TaskRecord[] }>('/api/tasks').catch(() => ({ tasks: [] })));
     }
+    if (user?.role === 'alumni') {
+      reqs.push(apiGet<{ alumniWindow?: { daysRemaining: number; expiresAtIso: string; expired: boolean } | null }>('/api/archive').catch(() => ({ alumniWindow: null })));
+    }
     Promise.all(reqs)
-      .then(([dash, provRes, actionsRes, taskRes]) => {
+      .then(([dash, provRes, actionsRes, thirdRes, fourthRes]) => {
         setData(dash as DashboardData);
         setProvinces((provRes as { provinces: ProvinceRecord[] }).provinces);
         setDashboardActions(((actionsRes as { actions?: DashboardActionItem[] })?.actions) || []);
+        const taskRes = can('tugas', 'view') ? thirdRes : null;
+        const archRes = user?.role === 'alumni' ? (can('tugas', 'view') ? fourthRes : thirdRes) : null;
         if (taskRes) {
           const allTasks = (taskRes as { tasks: TaskRecord[] }).tasks || [];
           const active = allTasks
@@ -184,9 +196,12 @@ export function DashboardPage() {
               .slice(0, 5)
           );
         }
+        if (archRes && (archRes as { alumniWindow?: { daysRemaining: number; expiresAtIso: string; expired: boolean } | null }).alumniWindow) {
+          setAlumniWindow((archRes as { alumniWindow: { daysRemaining: number; expiresAtIso: string; expired: boolean } }).alumniWindow);
+        }
       })
       .finally(() => setLoading(false));
-  }, [can, daysWindow, user?.id, user?.fullName]);
+  }, [can, daysWindow, user?.id, user?.fullName, user?.role]);
 
   if (loading || !data || !user) {
     return <LoadingSkeleton rows={6} />;
@@ -293,6 +308,13 @@ export function DashboardPage() {
             )}
             <button
               type="button"
+              onClick={() => navigate('/obrolan')}
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7] whitespace-nowrap"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Ruang Obrolan
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('/analitik')}
               className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7] whitespace-nowrap"
             >
@@ -309,6 +331,158 @@ export function DashboardPage() {
           </div>
         }
       />
+
+      {/* Panel Komando Khusus Peran (8 Peran Operasional) */}
+      <GlassCard className="p-4 sm:p-5 space-y-3 border-slate-200/90 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+            <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
+            <span>Fokus Operasional Peran: {user.roleLabel}</span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            {user.role === 'alumni' ? 'Mode Baca-Saja & Unduh Arsip' : 'Pintasan Modul Utama'}
+          </span>
+        </div>
+
+        {user.role === 'alumni' && (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <Archive className="w-4 h-4 text-amber-600 shrink-0" />
+              <div>
+                <p className="font-bold text-amber-900 dark:text-amber-200">
+                  Akses Baca-Saja &amp; Jendela Arsip Purna Tugas
+                </p>
+                <p className="text-amber-800 dark:text-amber-300">
+                  {alumniWindow
+                    ? alumniWindow.expired
+                      ? 'Masa akses 30 hari Anda telah berakhir. Hubungi Sekretariat Nasional untuk perpanjangan.'
+                      : `Sisa jendela unduh arsip: ${alumniWindow.daysRemaining} hari (hingga ${formatTanggalIndonesia(alumniWindow.expiresAtIso, true)}).`
+                    : 'Anda dapat mengunduh dokumen dan arsip resmi DPBI selama masa transisi alumni 30 hari.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/arsip')}
+                className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
+              >
+                Buka Arsip Saya
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/alumni')}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+              >
+                Direktori Alumni
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          {user.role === 'super_admin' && (
+            <>
+              <button type="button" onClick={() => navigate('/otomatisasi')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Workflow className="w-3.5 h-3.5 text-[#0284C7]" /> Pusat Otomatisasi</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Scheduler WIB &amp; antrean digest email</p>
+              </button>
+              <button type="button" onClick={() => navigate('/sampah')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Trash2 className="w-3.5 h-3.5 text-rose-500" /> Sampah &amp; Hapus Massal</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Pulihkan data &amp; backup pra-hapus</p>
+              </button>
+              <button type="button" onClick={() => navigate('/audit-log')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Audit Log &amp; Keamanan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Jejak perubahan &amp; status sistem</p>
+              </button>
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Ruang Obrolan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Moderasi &amp; koordinasi lintas bidang</p>
+              </button>
+            </>
+          )}
+          {(user.role === 'wakil_super_admin' || user.role === 'penanggung_jawab') && (
+            <>
+              <button type="button" onClick={() => navigate('/persetujuan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Pusat Persetujuan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingProposals} proposal · {data.summary.pendingLkl} LKL</p>
+              </button>
+              <button type="button" onClick={() => navigate('/evaluasi')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Monitoring &amp; Evaluasi</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Penilaian kinerja bidang &amp; provinsi</p>
+              </button>
+              <button type="button" onClick={() => navigate('/perlindungan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Safeguarding &amp; Perlindungan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Penanganan insiden &amp; pengaduan</p>
+              </button>
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Ruang Obrolan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi pimpinan &amp; pengumuman</p>
+              </button>
+            </>
+          )}
+          {user.role === 'sekretariat_nasional' && (
+            <>
+              <button type="button" onClick={() => navigate('/mitra-kelola')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-[#0284C7]" /> Antrean Verifikasi Mitra</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.partnerProposalsPending ?? 0} usulan kemitraan menunggu</p>
+              </button>
+              <button type="button" onClick={() => navigate('/persuratan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Persuratan &amp; Disposisi</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Penomoran surat &amp; disposisi resmi</p>
+              </button>
+              <button type="button" onClick={() => navigate('/personalia')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Personalia &amp; SK Duta</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.totalPersonnel} personel terdaftar</p>
+              </button>
+              <button type="button" onClick={() => navigate('/pusat-dokumen')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Pusat Dokumen &amp; Watermark</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">TTE internal &amp; PDF watermark logo</p>
+              </button>
+            </>
+          )}
+          {user.role === 'koordinator_wilayah' && (
+            <>
+              <button type="button" onClick={() => navigate('/wilayah')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Wilayah {user.provinceName || 'Provinsi'}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Pemetaan Duta &amp; kabupaten/kota</p>
+              </button>
+              <button type="button" onClick={() => navigate('/laporan-koordinator')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Laporan Koordinator</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Susun &amp; kirim laporan wilayah</p>
+              </button>
+              <button type="button" onClick={() => navigate('/laporan-kegiatan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Review LKL Wilayah</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingLkl} laporan menunggu telaah</p>
+              </button>
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Forum Korwil &amp; Obrolan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi antar provinsi</p>
+              </button>
+            </>
+          )}
+          {user.role === 'duta' && (
+            <>
+              <button type="button" onClick={() => navigate('/proposal/baru')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Ajukan Proposal Baru</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Otomatisasi draf &amp; ekstrak PDF</p>
+              </button>
+              <button type="button" onClick={() => navigate('/laporan-kegiatan/baru')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Kirim LKL Kegiatan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Dokumentasi &amp; koordinat wilayah</p>
+              </button>
+              <button type="button" onClick={() => navigate('/tugas-saya')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Tugas Saya</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{myTasks.length} tugas aktif Anda</p>
+              </button>
+              <button type="button" onClick={() => navigate('/kalender')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Kalender Kegiatan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.upcomingEvents.length} agenda mendatang</p>
+              </button>
+            </>
+          )}
+        </div>
+      </GlassCard>
 
       {dashboardActions.length > 0 && (
         <GlassCard className="p-4 sm:p-5 space-y-3 border-sky-200 dark:border-sky-800/80">

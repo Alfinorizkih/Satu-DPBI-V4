@@ -2093,8 +2093,8 @@ export function registerDocVerifyRoutes(app: Express): void {
     const textAlign = b.textAlign === 'left' ? 'left' : 'center';
     const dividerThickness = Math.max(1, Math.min(4, Math.round(Number(b.dividerThickness ?? 2) || 2)));
     const watermarkEnabled = b.watermarkEnabled !== false && b.watermarkEnabled !== 0 ? 1 : 0;
-    const watermarkSource = b.watermarkSource === 'logo' ? 'logo' : 'pattern';
-    const watermarkText = String(b.watermarkText ?? 'RESMI SATU DPBI').trim().slice(0, 60) || 'RESMI SATU DPBI';
+    const watermarkSource = 'logo';
+    const watermarkText = '';
     const watermarkOpacity = Math.max(5, Math.min(35, Math.round(Number(b.watermarkOpacity ?? 15) || 15)));
     const watermarkSize = Math.max(20, Math.min(64, Math.round(Number(b.watermarkSize ?? 36) || 36)));
     const watermarkPosition =

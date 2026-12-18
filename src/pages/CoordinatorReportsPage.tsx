@@ -31,6 +31,8 @@ import { LocationVerifyModal } from '../components/LocationVerifyModal';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { clearOfflineDraft, getOfflineSyncLabel, loadOfflineDraft, saveOfflineDraft, type StoredDraft } from '../lib/offlineDraft';
+import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
 interface CoordReport {
   id: string;
@@ -117,6 +119,15 @@ export function CoordinatorReportsPage({
   const [form, setForm] = useState(defaultForm);
   const [formDirty, setFormDirty] = useState(false);
   const [offlineDraftBanner, setOfflineDraftBanner] = useState<StoredDraft<typeof defaultForm> | null>(null);
+  const coordWorkDraft = useWorkDraft('laporan_koordinator', 'new', form, {
+    enabled: mode === 'create',
+    dirty: formDirty,
+    onApplyServerDraft: (payload) => {
+      setForm({ ...defaultForm, ...payload });
+      setFormDirty(true);
+      notify('Draf laporan koordinator dari server diterapkan.', 'info');
+    },
+  });
   const {
     confirmLeaveOpen: coordLeaveOpen,
     guardAction: guardCoordLeave,
@@ -166,6 +177,7 @@ export function CoordinatorReportsPage({
     try {
       const res = await apiPost<{ referenceNumber: string }>('/api/coordinator-reports', form);
       clearOfflineDraft(user?.id, 'coordinator_report_form');
+      await coordWorkDraft.clearServerDraft().catch(() => {});
       setOfflineDraftBanner(null);
       setFormDirty(false);
       notify(`Laporan Koordinator ${res.referenceNumber} berhasil dikirim.`, 'success');
@@ -245,9 +257,15 @@ export function CoordinatorReportsPage({
             { label: 'Kirim Laporan Wilayah' },
           ]}
           title="Kirim Laporan Koordinator Wilayah"
-          description="Isian otomatis tersimpan secara lokal (offline draft) sebelum dikirimkan ke tingkat nasional."
+          description="Isian otomatis tersimpan di perangkat maupun server sebelum dikirimkan ke tingkat nasional."
           onBack={() => guardCoordLeave(() => navigate('/laporan-koordinator'))}
           hasUnsavedChanges={formDirty}
+          actions={
+            <AutosaveBadge
+              status={coordWorkDraft.status}
+              lastSavedAt={coordWorkDraft.lastSavedAt}
+            />
+          }
         />
         <InlineLeaveGuardBanner
           open={coordLeaveOpen}
@@ -257,7 +275,30 @@ export function CoordinatorReportsPage({
             confirmCoordLeave();
           }}
         />
-        <GlassCard className="p-5 sm:p-6">
+        <GlassCard className="p-5 sm:p-6 space-y-4">
+          <DraftRecoveryAndConflictBanner
+            serverDraft={coordWorkDraft.serverDraft}
+            conflictInfo={coordWorkDraft.conflictInfo}
+            onRecover={coordWorkDraft.recoverServerDraft}
+            onDismiss={coordWorkDraft.dismissServerDraft}
+            onReloadLatest={() => void coordWorkDraft.reloadLatestAfterConflict()}
+            onForceOverwrite={() => void coordWorkDraft.forceSaveDraft()}
+          />
+
+          <PdfExtractHelper
+            existingValues={{
+              title: form.periodLabel,
+              summary: form.activitiesSummary,
+            }}
+            onApplyFields={(fields) => {
+              updateCoordForm({
+                periodLabel: fields.title ?? form.periodLabel,
+                activitiesSummary: fields.summary ?? form.activitiesSummary,
+              });
+              notify('Ringkasan PDF diterapkan ke formulir laporan.', 'success');
+            }}
+          />
+
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             {offlineDraftBanner && (
               <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-3 flex flex-wrap items-center justify-between gap-2">

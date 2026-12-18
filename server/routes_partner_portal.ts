@@ -3,11 +3,13 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { getDb, IS_DEMO_MODE, nextReferenceNumber } from './db';
 import { sendTransactionalEmail } from './email';
+import { extractPdfStructuredData } from './docPdfService';
 import {
   type AuthenticatedRequest,
   checkGenericThrottle,
   createNotificationIdempotent,
   hashPassword,
+  inspectFileMagicBytes,
   persistUploadedFile,
   requireAuth,
   sha256,
@@ -886,6 +888,49 @@ export function registerPartnerPortalRoutes(app: Express): void {
     if (!partner.logoFileId) missingChecklist.push('Unggah logo resmi organisasi');
     if (!partner.address) missingChecklist.push('Lengkapi alamat sekretariat organisasi');
 
+    const mouDocuments = proposals
+      .filter((p) => p.mouFileId)
+      .map((p) => ({
+        proposalId: p.id,
+        referenceCode: p.trackingCode,
+        title: p.title,
+        status: p.status,
+        validFrom: p.validFrom,
+        validUntil: p.validUntil,
+        fileId: p.mouFileId,
+        fileName: p.mouFileName || `MoU-${p.trackingCode}.pdf`,
+        downloadUrl: `/api/partner/files/${p.mouFileId}?download=1`,
+      }));
+
+    const verificationHistory = (
+      db
+        .prepare('SELECT id, from_status, to_status, action, note, actor_name, created_at FROM partner_verification_history WHERE partner_account_id = ? ORDER BY created_at DESC LIMIT 20')
+        .all(partner.id) as Record<string, unknown>[]
+    ).map((h) => ({
+      id: String(h.id),
+      fromStatus: h.from_status ? String(h.from_status) : null,
+      toStatus: String(h.to_status),
+      action: String(h.action),
+      note: String(h.note || ''),
+      actorName: String(h.actor_name || ''),
+      createdAt: String(h.created_at),
+    }));
+
+    const faqItems = [
+      {
+        q: 'Bagaimana alur verifikasi proposal kerja sama di SATU DPBI?',
+        a: 'Proposal yang dikirim melalui Dashboard Mitra berstatus Diajukan -> Verifikasi Sekretariat -> Ditinjau Pengurus -> Disetujui / Aktif dengan penerbitan dokumen MoU/PKS resmi.',
+      },
+      {
+        q: 'Bagaimana jika dokumen legalitas mendekati masa kedaluwarsa?',
+        a: 'Sistem scheduler mengirimkan pengingat otomatis H-30 dan H-7 sebelum masa berlaku berakhir. Unggah pembaruan dokumen berversi baru pada tab Dokumen & Legalitas.',
+      },
+      {
+        q: 'Siapa yang dapat melihat pesan dan dokumen organisasi kami?',
+        a: 'Semua data proposal, dokumen legalitas, dan pesan bersifat terisolasi ketat per organisasi mitra dan hanya dapat diakses akun mitra Anda serta Sekretariat Nasional DPBI.',
+      },
+    ];
+
     res.json({
       partner,
       summary: {
@@ -901,8 +946,107 @@ export function registerPartnerPortalRoutes(app: Express): void {
       proposals,
       recentMessages,
       upcomingMeetings,
+      mouDocuments,
+      verificationHistory,
+      faqItems,
     });
   });
+
+  app.get('/api/partner/sessions', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
+    const db = getDb();
+    const rows = db
+      .prepare(
+        `SELECT id, ip_address, user_agent, expires_at, revoked_at, created_at
+         FROM partner_sessions
+         WHERE partner_account_id = ? AND revoked_at IS NULL AND expires_at > ?
+         ORDER BY created_at DESC LIMIT 20`
+      )
+      .all(req.partnerAccount!.id, new Date().toISOString()) as Record<string, unknown>[];
+    res.json({
+      sessions: rows.map((s) => ({
+        id: String(s.id),
+        isCurrent: String(s.id) === req.partnerSessionId,
+        ipAddress: String(s.ip_address || '-'),
+        userAgent: String(s.user_agent || 'Perangkat Tidak Dikenal'),
+        expiresAt: String(s.expires_at),
+        createdAt: String(s.created_at),
+      })),
+    });
+  });
+
+  app.delete('/api/partner/sessions/:sessionId', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
+    const db = getDb();
+    const targetId = String(req.params.sessionId);
+    if (targetId === req.partnerSessionId) {
+      res.status(400).json({ error: 'Gunakan tombol Keluar untuk mengakhiri sesi perangkat saat ini.' });
+      return;
+    }
+    const info = db
+      .prepare('UPDATE partner_sessions SET revoked_at = ? WHERE id = ? AND partner_account_id = ? AND revoked_at IS NULL')
+      .run(new Date().toISOString(), targetId, req.partnerAccount!.id);
+    if (!info.changes) {
+      res.status(404).json({ error: 'Sesi tidak ditemukan atau sudah berakhir.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/partner/sessions/revoke-others', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
+    const db = getDb();
+    const info = db
+      .prepare('UPDATE partner_sessions SET revoked_at = ? WHERE partner_account_id = ? AND id != ? AND revoked_at IS NULL')
+      .run(new Date().toISOString(), req.partnerAccount!.id, req.partnerSessionId || '');
+    res.json({ ok: true, revokedCount: Number(info.changes || 0) });
+  });
+
+  app.post('/api/partner/change-password', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
+    const partner = req.partnerAccount!;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    if (!currentPassword || newPassword.length < 8) {
+      res.status(422).json({ error: 'Kata sandi saat ini wajib diisi dan kata sandi baru minimal 8 karakter.' });
+      return;
+    }
+    const db = getDb();
+    const row = db
+      .prepare('SELECT id, password_hash FROM partner_accounts WHERE id = ? LIMIT 1')
+      .get(partner.id) as { id: string; password_hash: string } | undefined;
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+      res.status(401).json({ error: 'Kata sandi saat ini tidak sesuai.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE partner_accounts SET password_hash = ?, updated_at = ? WHERE id = ?').run(
+      hashPassword(newPassword),
+      now,
+      partner.id
+    );
+    db.prepare('UPDATE partner_sessions SET revoked_at = ? WHERE partner_account_id = ? AND id != ? AND revoked_at IS NULL').run(
+      now,
+      partner.id,
+      req.partnerSessionId || ''
+    );
+    res.json({ ok: true, message: 'Kata sandi Portal Mitra berhasil diperbarui dan sesi perangkat lain dicabut.' });
+  });
+
+  app.post(
+    '/api/partner/extract-pdf',
+    requirePartnerAuth,
+    partnerUpload.single('file'),
+    async (req: PartnerRequest, res: Response) => {
+      if (!req.file?.buffer) {
+        res.status(422).json({ error: 'Pilih berkas PDF untuk diekstrak.' });
+        return;
+      }
+      const magic = inspectFileMagicBytes(req.file.buffer, req.file.mimetype, req.file.originalname, { allowOfficeDocs: false });
+      if (!magic.valid || magic.detectedMime !== 'application/pdf') {
+        res.status(400).json({ error: magic.reason || 'Berkas harus berupa PDF yang valid.' });
+        return;
+      }
+      const extracted = await extractPdfStructuredData(req.file.buffer);
+      res.json({ ok: extracted.validPdf, fileName: req.file.originalname, extracted });
+    }
+  );
 
   app.get('/api/partner/profile', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
     res.json({ partner: req.partnerAccount });

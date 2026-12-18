@@ -25,6 +25,7 @@ import {
   Skeleton,
   StatusIndicator,
 } from '../components/ui';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
 export function ProfilePage() {
   const { user, notify, navigate, refreshUser, updatePreferences } = useAuth();
@@ -48,6 +49,38 @@ export function ProfilePage() {
     emailKegiatan: true,
     emailPengingatAktif: true,
     pengingatSesi: true,
+  });
+
+  const [initialProfileSnapshot, setInitialProfileSnapshot] = useState<string | null>(null);
+  const profileDraftPayload = {
+    fullName,
+    nickname,
+    phone,
+    altContact,
+    skills,
+    culturalInterests,
+    activityInterests,
+    orgExperience,
+    notifPrefs,
+  };
+  const profileDirty = Boolean(
+    initialProfileSnapshot && JSON.stringify(profileDraftPayload) !== initialProfileSnapshot
+  );
+  const profileWorkDraft = useWorkDraft('profile', user?.id || 'me', profileDraftPayload, {
+    enabled: Boolean(data),
+    dirty: profileDirty,
+    onApplyServerDraft: (p) => {
+      if (p.fullName !== undefined) setFullName(p.fullName);
+      if (p.nickname !== undefined) setNickname(p.nickname);
+      if (p.phone !== undefined) setPhone(p.phone);
+      if (p.altContact !== undefined) setAltContact(p.altContact);
+      if (p.skills !== undefined) setSkills(p.skills);
+      if (p.culturalInterests !== undefined) setCulturalInterests(p.culturalInterests);
+      if (p.activityInterests !== undefined) setActivityInterests(p.activityInterests);
+      if (p.orgExperience !== undefined) setOrgExperience(p.orgExperience);
+      if (p.notifPrefs) setNotifPrefs(p.notifPrefs);
+      notify('Draf perubahan profil diterapkan.', 'info');
+    },
   });
 
   // Avatar cropper modal
@@ -109,6 +142,19 @@ export function ProfilePage() {
       setOrgExperience(res.personnel?.orgExperience || '');
       setNotifPrefs(res.notificationPrefs);
       setPendingEmail(res.user.pendingEmail);
+      setInitialProfileSnapshot(
+        JSON.stringify({
+          fullName: res.user.fullName || '',
+          nickname: res.personnel?.nickname || '',
+          phone: res.personnel?.phone || '',
+          altContact: res.personnel?.altContact || '',
+          skills: res.personnel?.skills || '',
+          culturalInterests: res.personnel?.culturalInterests || '',
+          activityInterests: res.personnel?.activityInterests || '',
+          orgExperience: res.personnel?.orgExperience || '',
+          notifPrefs: res.notificationPrefs,
+        })
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat profil pribadi.', 'error');
     } finally {
@@ -222,6 +268,7 @@ export function ProfilePage() {
         notificationPrefs: notifPrefs,
       });
       await updatePreferences({ notificationPrefs: notifPrefs });
+      await profileWorkDraft.clearServerDraft().catch(() => {});
       await Promise.all([loadProfile(), refreshUser()]);
       notify('Perubahan profil & preferensi notifikasi tersimpan.', 'success');
     } catch (err) {
@@ -585,12 +632,27 @@ export function ProfilePage() {
           {/* Right Column: Editable Form, Email OTP, Correction History */}
           <div className="lg:col-span-8 space-y-5">
             <GlassCard className="p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#0284C7]" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Data Pribadi & Preferensi Notifikasi
-                </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-[#0284C7]" />
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Data Pribadi & Preferensi Notifikasi
+                  </h2>
+                </div>
+                <AutosaveBadge
+                  status={profileWorkDraft.status}
+                  lastSavedAt={profileWorkDraft.lastSavedAt}
+                />
               </div>
+
+              <DraftRecoveryAndConflictBanner
+                serverDraft={profileWorkDraft.serverDraft}
+                conflictInfo={profileWorkDraft.conflictInfo}
+                onRecover={profileWorkDraft.recoverServerDraft}
+                onDismiss={profileWorkDraft.dismissServerDraft}
+                onReloadLatest={() => void profileWorkDraft.reloadLatestAfterConflict()}
+                onForceOverwrite={() => void profileWorkDraft.forceSaveDraft()}
+              />
 
               <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

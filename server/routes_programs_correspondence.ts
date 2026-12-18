@@ -401,7 +401,7 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     const status = req.query.status ? String(req.query.status) : '';
     const provinceCode = req.query.provinceCode ? String(req.query.provinceCode) : '';
 
-    const conds: string[] = [];
+    const conds: string[] = ['soft_deleted_at IS NULL'];
     const params: string[] = [];
     if (direction) {
       conds.push('direction = ?');

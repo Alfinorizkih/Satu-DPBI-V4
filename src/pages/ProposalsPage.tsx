@@ -19,6 +19,8 @@ import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4Pr
 import type { FlagshipProgramRecord, ProposalRecord } from '../lib/types';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import { clearOfflineDraft, loadOfflineDraft, saveOfflineDraft } from '../lib/offlineDraft';
+import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
 const PAGE_SIZE = 10;
 
@@ -134,6 +136,16 @@ export function ProposalsPage({
   };
 
   const [form, setForm] = useState(defaultForm);
+
+  const proposalWorkDraft = useWorkDraft('proposal', editingDraftId || 'new', form, {
+    enabled: createOpen,
+    dirty: formDirty,
+    onApplyServerDraft: (payload) => {
+      setForm({ ...defaultForm, ...payload });
+      setFormDirty(true);
+      notify('Draf proposal dari server diterapkan.', 'info');
+    },
+  });
 
   useEffect(() => {
     apiGet<{ programs: FlagshipProgramRecord[] }>('/api/programs')
@@ -365,6 +377,7 @@ export function ProposalsPage({
         );
       }
       setFormDirty(false);
+      await proposalWorkDraft.clearServerDraft().catch(() => {});
       setCreateOpen(false);
       setEditingDraftId(null);
       setEditingUpdatedAt(null);
@@ -450,9 +463,41 @@ export function ProposalsPage({
           backLabel="Daftar Proposal"
           onBack={closeCreateModal}
           hasUnsavedChanges={formDirty}
+          actions={
+            <AutosaveBadge
+              status={proposalWorkDraft.status}
+              lastSavedAt={proposalWorkDraft.lastSavedAt}
+            />
+          }
         />
 
         <GlassCard className="p-5 sm:p-6 space-y-4 text-xs">
+          <DraftRecoveryAndConflictBanner
+            serverDraft={proposalWorkDraft.serverDraft}
+            conflictInfo={proposalWorkDraft.conflictInfo}
+            onRecover={proposalWorkDraft.recoverServerDraft}
+            onDismiss={proposalWorkDraft.dismissServerDraft}
+            onReloadLatest={() => void proposalWorkDraft.reloadLatestAfterConflict()}
+            onForceOverwrite={() => void proposalWorkDraft.forceSaveDraft()}
+          />
+
+          <PdfExtractHelper
+            existingValues={{
+              title: form.title,
+              location: form.location,
+              eventDate: form.eventDate,
+              summary: form.objective,
+            }}
+            onApplyFields={(fields) => {
+              updateProposalForm({
+                title: fields.title ?? form.title,
+                location: fields.location ?? form.location,
+                eventDate: fields.eventDate ?? form.eventDate,
+                objective: fields.summary ?? form.objective,
+              });
+              notify('Data proposal dari PDF diterapkan ke formulir.', 'success');
+            }}
+          />
           {conflictLatest && (
             <div
               role="alert"

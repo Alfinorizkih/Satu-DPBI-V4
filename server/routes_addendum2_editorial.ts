@@ -295,7 +295,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     const page = Math.max(1, Number(req.query.page || 1) || 1);
     const limit = Math.max(1, Math.min(48, Number(req.query.limit || 12) || 12));
 
-    const where: string[] = ["status IN ('diterbitkan', 'dikoreksi')"];
+    const where: string[] = ["soft_deleted_at IS NULL", "status IN ('diterbitkan', 'dikoreksi')"];
     const params: (string | number)[] = [];
     if (typeParam) {
       where.push("COALESCE(content_type, 'berita') = ?");
@@ -359,7 +359,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       .prepare(
         `SELECT category, tags_json, COALESCE(published_at, created_at) AS pub_date
          FROM blog_posts
-         WHERE status IN ('diterbitkan', 'dikoreksi') ${typeParam ? "AND COALESCE(content_type, 'berita') = ?" : ''}`
+         WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') ${typeParam ? "AND COALESCE(content_type, 'berita') = ?" : ''}`
       )
       .all(...(typeParam ? [typeParam] : [])) as { category: string; tags_json: string; pub_date: string }[];
 
@@ -413,7 +413,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
 
     const reqSlug = String(req.params.slug || '').trim();
     let post = db
-      .prepare("SELECT * FROM blog_posts WHERE slug = ? AND status IN ('diterbitkan', 'dikoreksi') LIMIT 1")
+      .prepare("SELECT * FROM blog_posts WHERE soft_deleted_at IS NULL AND slug = ? AND status IN ('diterbitkan', 'dikoreksi') LIMIT 1")
       .get(reqSlug) as Record<string, unknown> | undefined;
     let redirectToSlug: string | null = null;
     if (!post) {
@@ -422,7 +422,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
         | undefined;
       if (redir) {
         const target = db
-          .prepare("SELECT * FROM blog_posts WHERE slug = ? AND status IN ('diterbitkan', 'dikoreksi') LIMIT 1")
+          .prepare("SELECT * FROM blog_posts WHERE soft_deleted_at IS NULL AND slug = ? AND status IN ('diterbitkan', 'dikoreksi') LIMIT 1")
           .get(redir.new_slug) as Record<string, unknown> | undefined;
         if (target) {
           post = target;
@@ -849,14 +849,14 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     if (isNationalEditorialRole(user.role)) {
       rows = db
         .prepare(
-          `SELECT * FROM blog_posts ${typeFilter ? "WHERE COALESCE(content_type, 'berita') = ?" : ''} ORDER BY updated_at DESC, created_at DESC LIMIT 250`
+          `SELECT * FROM blog_posts WHERE soft_deleted_at IS NULL ${typeFilter ? "AND COALESCE(content_type, 'berita') = ?" : ''} ORDER BY updated_at DESC, created_at DESC LIMIT 250`
         )
         .all(...(typeFilter ? [typeFilter] : [])) as Record<string, unknown>[];
     } else if (user.role === 'koordinator_wilayah') {
       rows = db
         .prepare(
           `SELECT * FROM blog_posts
-           WHERE (author_id = ? OR (province_code IS NOT NULL AND province_code = ?))
+           WHERE soft_deleted_at IS NULL AND (author_id = ? OR (province_code IS NOT NULL AND province_code = ?))
              ${typeFilter ? "AND COALESCE(content_type, 'berita') = ?" : ''}
            ORDER BY updated_at DESC, created_at DESC LIMIT 180`
         )
@@ -864,7 +864,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     } else {
       rows = db
         .prepare(
-          `SELECT * FROM blog_posts WHERE author_id = ? ${typeFilter ? "AND COALESCE(content_type, 'berita') = ?" : ''} ORDER BY updated_at DESC, created_at DESC LIMIT 180`
+          `SELECT * FROM blog_posts WHERE soft_deleted_at IS NULL AND author_id = ? ${typeFilter ? "AND COALESCE(content_type, 'berita') = ?" : ''} ORDER BY updated_at DESC, created_at DESC LIMIT 180`
         )
         .all(...(typeFilter ? [user.id, typeFilter] : [user.id])) as Record<string, unknown>[];
     }

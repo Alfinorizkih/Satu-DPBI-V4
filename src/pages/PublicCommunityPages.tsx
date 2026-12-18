@@ -19,7 +19,10 @@ import {
   Film,
   Grid,
   Handshake,
+  KeyRound,
+  Laptop,
   LayoutGrid,
+  Lock,
   LogIn,
   LogOut,
   MailCheck,
@@ -37,7 +40,7 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { ApiError, apiGet, apiPatch, apiPost, apiPostFormData, apiUrl } from '../lib/api';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
@@ -1642,13 +1645,38 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
   const [resetToken, setResetToken] = useState('');
   const [resetPassword, setResetPassword] = useState('');
 
-  // Partner Dashboard Proposals & Docs
+  // Partner Dashboard Proposals, Profile, Security & Tabs
+  const [dashTab, setDashTab] = useState<'ringkasan' | 'profil' | 'dokumen' | 'proposal' | 'mou' | 'keamanan' | 'bantuan'>('ringkasan');
   const [propForm, setPropForm] = useState({ title: '', summary: '', partnershipType: 'Pendidikan & Kebudayaan', provinceCode: '31' });
   const [selectedPropDetail, setSelectedPropDetail] = useState<any | null>(null);
   const [msgText, setMsgText] = useState('');
+  const [msgAttFile, setMsgAttFile] = useState<{ fileId: string; fileName: string } | null>(null);
   const [reportText, setReportText] = useState('');
   const [docForm, setDocForm] = useState({ docType: 'legalitas_institusi', title: 'Dokumen Legalitas Resmi', expiresAt: '' });
   const [docBusy, setDocBusy] = useState(false);
+  const [extractBusy, setExtractBusy] = useState(false);
+  const [extractHint, setExtractHint] = useState<string | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    organizationName: '',
+    shortName: '',
+    organizationType: '',
+    provinceCode: '31',
+    regency: '',
+    institutionPhone: '',
+    picName: '',
+    picTitle: '',
+    picPhone: '',
+    picRelationship: '',
+    website: '',
+    address: '',
+    cooperationFocus: '',
+    organizationProfile: '',
+    consentPublicPortfolio: true,
+  });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [partnerSessions, setPartnerSessions] = useState<Array<{ id: string; isCurrent: boolean; ipAddress: string; userAgent: string; expiresAt: string; createdAt: string }>>([]);
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwSaving, setPwSaving] = useState(false);
 
   // Public tracking fallback on /mitra landing
   const [trackCode, setTrackCode] = useState('');
@@ -1660,21 +1688,42 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
       const sess = await apiGet<{ authenticated: boolean; partner: any | null }>('/api/partner-auth/session', true);
       if (sess.authenticated && sess.partner) {
         setPartner(sess.partner);
-        const [dash, docsRes] = await Promise.all([
+        setProfileForm({
+          organizationName: sess.partner.organizationName || '',
+          shortName: sess.partner.shortName || '',
+          organizationType: sess.partner.organizationType || '',
+          provinceCode: sess.partner.provinceCode || '31',
+          regency: sess.partner.regency || '',
+          institutionPhone: sess.partner.institutionPhone || '',
+          picName: sess.partner.picName || '',
+          picTitle: sess.partner.picTitle || '',
+          picPhone: sess.partner.picPhone || '',
+          picRelationship: sess.partner.picRelationship || '',
+          website: sess.partner.website || '',
+          address: sess.partner.address || '',
+          cooperationFocus: sess.partner.cooperationFocus || '',
+          organizationProfile: sess.partner.organizationProfile || '',
+          consentPublicPortfolio: Boolean(sess.partner.consentPublicPortfolio),
+        });
+        const [dash, docsRes, sessRes] = await Promise.all([
           apiGet('/api/partner/dashboard', true),
           apiGet<{ documents: any[] }>('/api/partner/documents', true).catch(() => ({ documents: [] })),
+          apiGet<{ sessions: any[] }>('/api/partner/sessions', true).catch(() => ({ sessions: [] })),
         ]);
         setDashboard(dash);
         setPartnerDocs(docsRes.documents || []);
+        setPartnerSessions(sessRes.sessions || []);
       } else {
         setPartner(null);
         setDashboard(null);
         setPartnerDocs([]);
+        setPartnerSessions([]);
       }
     } catch {
       setPartner(null);
       setDashboard(null);
       setPartnerDocs([]);
+      setPartnerSessions([]);
     } finally {
       setAuthChecked(true);
     }
@@ -1840,15 +1889,101 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
     navigate('/mitra');
   };
 
-  const handleCreateProposal = async (e: React.FormEvent) => {
+  const handleCreateProposal = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
     try {
-      await apiPost('/api/partner/proposals', propForm);
+      await apiPost('/api/partner/proposals', { ...propForm, asDraft });
       setPropForm({ ...propForm, title: '', summary: '' });
-      notify('Proposal kerja sama berhasil dikirimkan ke Sekretariat DPBI.', 'success');
+      notify(
+        asDraft
+          ? 'Draf proposal kerja sama disimpan di Dashboard Mitra.'
+          : 'Proposal kerja sama berhasil dikirimkan ke Sekretariat DPBI.',
+        'success'
+      );
       await loadPartnerSession();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengajukan proposal.', 'error');
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan proposal.', 'error');
+    }
+  };
+
+  const handleSubmitDraftProposal = async (id: string) => {
+    try {
+      await apiPatch(`/api/partner/proposals/${encodeURIComponent(id)}`, { submit: true });
+      notify('Draf proposal berhasil diajukan ke Sekretariat Nasional.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengajukan draf proposal.', 'error');
+    }
+  };
+
+  const handlePartnerExtractPdf = async (file: File, target: 'proposal' | 'document') => {
+    setExtractBusy(true);
+    setExtractHint(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiPostFormData<{ ok: boolean; fileName: string; extracted: any }>('/api/partner/extract-pdf', fd);
+      const ex = res.extracted;
+      if (ex?.isScanned) {
+        setExtractHint('PDF terdeteksi sebagai hasil pindai gambar (scanned) — lengkapi rincian secara manual bila teks kurang terbaca.');
+      } else if (ex) {
+        if (target === 'proposal') {
+          setPropForm((prev) => ({
+            ...prev,
+            title: !prev.title.trim() && ex.title ? ex.title : prev.title,
+            summary: !prev.summary.trim() && ex.summarySnippet ? ex.summarySnippet : prev.summary,
+          }));
+          setExtractHint(`Ekstraksi PDF "${res.fileName}" berhasil mengisi usulan kolom kosong.`);
+        } else {
+          setDocForm((prev) => ({
+            ...prev,
+            title: ex.title || ex.documentNumber || prev.title,
+            expiresAt: ex.detectedDates?.[0] && /^\d{4}-\d{2}-\d{2}$/.test(ex.detectedDates[0]) ? ex.detectedDates[0] : prev.expiresAt,
+          }));
+          setExtractHint(`Ekstraksi PDF "${res.fileName}" mendeteksi ${ex.pageCount || 1} halaman.`);
+        }
+      }
+      notify('Analisis PDF selesai.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengekstrak data PDF.', 'error');
+    } finally {
+      setExtractBusy(false);
+    }
+  };
+
+  const handleSavePartnerProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileSaving(true);
+    try {
+      await apiPatch('/api/partner/profile', profileForm);
+      notify('Profil organisasi mitra berhasil diperbarui.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui profil organisasi.', 'error');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleChangePartnerPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pwForm.newPassword.length < 8 || pwForm.newPassword !== pwForm.confirmPassword) {
+      notify('Kata sandi baru minimal 8 karakter dan konfirmasi harus cocok.', 'warning');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await apiPost<{ message: string }>('/api/partner/change-password', {
+        currentPassword: pwForm.currentPassword,
+        newPassword: pwForm.newPassword,
+      });
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      notify(res.message || 'Kata sandi diperbarui.', 'success');
+      await loadPartnerSession();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah kata sandi.', 'error');
+    } finally {
+      setPwSaving(false);
     }
   };
 
@@ -2231,128 +2366,387 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
 
         {(cleanSub === 'dashboard' || (partner && !cleanSub)) && dashboard && (
           <div className="space-y-5">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <GlassCard className="p-4">
-                <p className="text-slate-500">Status Verifikasi Akun</p>
-                <p className="text-lg font-bold mt-0.5 capitalize">{partner.verificationStatus}</p>
-              </GlassCard>
-              <GlassCard className="p-4">
-                <p className="text-slate-500">Kerja Sama Aktif</p>
-                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.activeCooperations ?? 0}</p>
-              </GlassCard>
-              <GlassCard className="p-4">
-                <p className="text-slate-500">Dalam Penelaahan</p>
-                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.inProcess ?? 0}</p>
-              </GlassCard>
-              <GlassCard className="p-4">
-                <p className="text-slate-500">Segera Berakhir</p>
-                <p className="text-lg font-bold mt-0.5">{dashboard.summary?.expiringSoon ?? 0}</p>
-              </GlassCard>
+            {/* Sub-Navigasi 7 Bagian Dashboard Mitra */}
+            <div className="flex flex-wrap p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 gap-1 text-xs">
+              {[
+                ['ringkasan', 'Ringkasan'],
+                ['profil', 'Profil Organisasi'],
+                ['dokumen', `Dokumen (${partnerDocs.length})`],
+                ['proposal', `Proposal (${(dashboard.proposals || []).length})`],
+                ['mou', `MoU / PKS (${(dashboard.mouDocuments || []).length})`],
+                ['keamanan', 'Keamanan & Sesi'],
+                ['bantuan', 'Panduan & FAQ'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setDashTab(k as any)}
+                  className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${
+                    dashTab === k
+                      ? 'bg-[#0284C7] text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
 
-            {dashboard.missingChecklist && dashboard.missingChecklist.length > 0 && (
-              <GlassCard className="p-4 border-amber-200 dark:border-amber-900 text-xs space-y-2">
-                <p className="font-bold text-amber-800 dark:text-amber-300">Kelengkapan Dokumen Organisasi:</p>
-                <ul className="list-disc pl-5 text-slate-600 dark:text-slate-300 space-y-0.5">
-                  {dashboard.missingChecklist.map((c: string) => (<li key={c}>{c}</li>))}
-                </ul>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
-                    Unggah Dokumen Legalitas (PDF)
-                    <input type="file" accept=".pdf,.docx" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('legal_doc', e.target.files[0])} />
-                  </label>
-                  <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
-                    Unggah Logo Organisasi
-                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('logo', e.target.files[0])} />
-                  </label>
+            {dashTab === 'ringkasan' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Status Verifikasi Akun</p>
+                    <p className="text-lg font-bold mt-0.5 capitalize">{partner.verificationStatus}</p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Kerja Sama Aktif</p>
+                    <p className="text-lg font-bold mt-0.5 tabular-nums">{dashboard.summary?.activeCooperations ?? 0}</p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Dalam Penelaahan</p>
+                    <p className="text-lg font-bold mt-0.5 tabular-nums">{dashboard.summary?.inProcess ?? 0}</p>
+                  </GlassCard>
+                  <GlassCard className="p-4">
+                    <p className="text-slate-500">Segera Berakhir</p>
+                    <p className="text-lg font-bold mt-0.5 tabular-nums">{dashboard.summary?.expiringSoon ?? 0}</p>
+                  </GlassCard>
                 </div>
+
+                {dashboard.missingChecklist && dashboard.missingChecklist.length > 0 && (
+                  <GlassCard className="p-4 border-amber-200 dark:border-amber-900 text-xs space-y-2">
+                    <p className="font-bold text-amber-800 dark:text-amber-300">Kelengkapan Dokumen Organisasi:</p>
+                    <ul className="list-disc pl-5 text-slate-600 dark:text-slate-300 space-y-0.5">
+                      {dashboard.missingChecklist.map((c: string) => (<li key={c}>{c}</li>))}
+                    </ul>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                        Unggah Dokumen Legalitas (PDF)
+                        <input type="file" accept=".pdf,.docx" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('legal_doc', e.target.files[0])} />
+                      </label>
+                      <label className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
+                        Unggah Logo Organisasi
+                        <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadAsset('logo', e.target.files[0])} />
+                      </label>
+                    </div>
+                  </GlassCard>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  <GlassCard className="p-5 space-y-3">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#0284C7]" /> Jadwal Pertemuan &amp; Notulen
+                    </h2>
+                    {(!dashboard.upcomingMeetings || dashboard.upcomingMeetings.length === 0) ? (
+                      <p className="text-slate-500">Belum ada jadwal pertemuan atau notulen kerja sama tercatat.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {dashboard.upcomingMeetings.map((m: any, idx: number) => (
+                          <div key={idx} className="py-2 space-y-0.5">
+                            <p className="font-bold text-slate-900 dark:text-white">{m.agenda || m.proposalTitle}</p>
+                            <p className="text-[11px] text-[#0284C7] font-mono">{m.referenceCode} · {m.date || 'Jadwal fleksibel'}</p>
+                            {m.summary && <p className="text-slate-600 dark:text-slate-300">{m.summary}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </GlassCard>
+
+                  <GlassCard className="p-5 space-y-3">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-[#0284C7]" /> Pesan Sekretariat Terbaru
+                    </h2>
+                    {(!dashboard.recentMessages || dashboard.recentMessages.length === 0) ? (
+                      <p className="text-slate-500">Belum ada pesan korespondensi kemitraan terbaru.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {dashboard.recentMessages.slice(0, 5).map((m: any) => (
+                          <div key={m.id} className="py-2 space-y-0.5">
+                            <p className="font-bold text-slate-900 dark:text-white">{m.senderName} <span className="font-normal text-slate-500">({m.referenceCode})</span></p>
+                            <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{m.message}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </GlassCard>
+                </div>
+
+                {Array.isArray(dashboard.verificationHistory) && dashboard.verificationHistory.length > 0 && (
+                  <GlassCard className="p-5 space-y-3 text-xs">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Verifikasi Akun Institusi</h2>
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {dashboard.verificationHistory.map((h: any) => (
+                        <div key={h.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">{h.action} → {h.toStatus}</p>
+                            {h.note && <p className="text-slate-500">{h.note}</p>}
+                          </div>
+                          <span className="text-[11px] text-slate-400 tabular-nums">{formatTanggalIndonesia(h.createdAt, true)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </GlassCard>
+                )}
+              </div>
+            )}
+
+            {dashTab === 'profil' && (
+              <GlassCard className="p-5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Profil Institusi &amp; Penanggung Jawab (PIC)</h2>
+                  <span className="font-mono text-[#0284C7]">{partner.registrationCode || partner.id}</span>
+                </div>
+                <form onSubmit={handleSavePartnerProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input required placeholder="Nama Institusi *" value={profileForm.organizationName} onChange={(e) => setProfileForm({ ...profileForm, organizationName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Singkatan Institusi" value={profileForm.shortName} onChange={(e) => setProfileForm({ ...profileForm, shortName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Jenis Organisasi" value={profileForm.organizationType} onChange={(e) => setProfileForm({ ...profileForm, organizationType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Fokus Kerja Sama" value={profileForm.cooperationFocus} onChange={(e) => setProfileForm({ ...profileForm, cooperationFocus: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <select value={profileForm.provinceCode} onChange={(e) => setProfileForm({ ...profileForm, provinceCode: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    {INDONESIA_PROVINCES.map((p) => (
+                      <option key={p.code} value={p.code}>{p.name}</option>
+                    ))}
+                  </select>
+                  <input placeholder="Kabupaten / Kota" value={profileForm.regency} onChange={(e) => setProfileForm({ ...profileForm, regency: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input required placeholder="Nama PIC *" value={profileForm.picName} onChange={(e) => setProfileForm({ ...profileForm, picName: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Jabatan PIC" value={profileForm.picTitle} onChange={(e) => setProfileForm({ ...profileForm, picTitle: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Telepon / WhatsApp PIC" value={profileForm.picPhone} onChange={(e) => setProfileForm({ ...profileForm, picPhone: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input placeholder="Situs Web Resmi" value={profileForm.website} onChange={(e) => setProfileForm({ ...profileForm, website: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <textarea rows={2} placeholder="Alamat Sekretariat Organisasi" value={profileForm.address} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <textarea rows={3} placeholder="Profil singkat & deskripsi kolaborasi" value={profileForm.organizationProfile} onChange={(e) => setProfileForm({ ...profileForm, organizationProfile: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <label className="sm:col-span-2 flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={profileForm.consentPublicPortfolio} onChange={(e) => setProfileForm({ ...profileForm, consentPublicPortfolio: e.target.checked })} />
+                    <span>Tampilkan nama &amp; logo organisasi pada Direktori Mitra Publik resmi (tanpa PII).</span>
+                  </label>
+                  <div className="sm:col-span-2">
+                    <Button type="submit" size="sm" loading={profileSaving}>Simpan Perubahan Profil</Button>
+                  </div>
+                </form>
               </GlassCard>
             )}
 
-            {/* Versioned Partner Document & Expiry Management */}
-            <GlassCard className="p-5 space-y-3 text-xs">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dokumen Legalitas &amp; Masa Berlaku ({partnerDocs.length})</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-                <select value={docForm.docType} onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                  <option value="legalitas_institusi">Legalitas Institusi</option>
-                  <option value="identitas_pic">Identitas PIC</option>
-                  <option value="surat_tugas">Surat Tugas</option>
-                  <option value="pendukung_kerjasama">Pendukung Kerja Sama / MoU</option>
-                </select>
-                <input placeholder="Judul Dokumen" value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                <input type="date" aria-label="Tanggal kedaluwarsa dokumen" value={docForm.expiresAt} onChange={(e) => setDocForm({ ...docForm, expiresAt: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0284C7] text-white font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> {docBusy ? 'Mengunggah...' : 'Unggah Versi Baru'}
-                  <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadPartnerDocumentVersion(e.target.files[0])} />
-                </label>
-              </div>
-              {partnerDocs.length > 0 && (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {partnerDocs.map((d) => (
-                    <div key={d.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-white">{d.title} (v{d.versionNumber})</p>
-                        <p className="text-[11px] text-slate-500">
-                          {d.fileName} {d.expiresAt ? `· Berlaku s.d. ${d.expiresAt}` : ''}
-                        </p>
-                        {d.reviewNote && <p className="text-[11px] text-amber-700 dark:text-amber-300">Catatan Pemeriksa: {d.reviewNote}</p>}
+            {dashTab === 'dokumen' && (
+              <GlassCard className="p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dokumen Legalitas &amp; Masa Berlaku ({partnerDocs.length})</h2>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 text-[#0284C7] font-semibold cursor-pointer">
+                    <Sparkles className="w-3.5 h-3.5" /> {extractBusy ? 'Mengekstrak...' : 'Ekstrak Info dari PDF'}
+                    <input type="file" accept=".pdf" className="sr-only" onChange={(e) => e.target.files?.[0] && handlePartnerExtractPdf(e.target.files[0], 'document')} />
+                  </label>
+                </div>
+                {extractHint && <p className="text-[11px] text-[#0284C7]">{extractHint}</p>}
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                  <select value={docForm.docType} onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                    <option value="legalitas_institusi">Legalitas Institusi</option>
+                    <option value="identitas_pic">Identitas PIC</option>
+                    <option value="surat_tugas">Surat Tugas</option>
+                    <option value="pendukung_kerjasama">Pendukung Kerja Sama / MoU</option>
+                  </select>
+                  <input placeholder="Judul Dokumen" value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <input type="date" aria-label="Tanggal kedaluwarsa dokumen" value={docForm.expiresAt} onChange={(e) => setDocForm({ ...docForm, expiresAt: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0284C7] text-white font-semibold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" /> {docBusy ? 'Mengunggah...' : 'Unggah Versi Baru'}
+                    <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" className="sr-only" onChange={(e) => e.target.files?.[0] && handleUploadPartnerDocumentVersion(e.target.files[0])} />
+                  </label>
+                </div>
+                {partnerDocs.length > 0 && (
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {partnerDocs.map((d) => (
+                      <div key={d.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-900 dark:text-white">{d.title} (v{d.versionNumber})</p>
+                          <p className="text-[11px] text-slate-500">
+                            {d.fileName} {d.expiresAt ? `· Berlaku s.d. ${d.expiresAt}` : ''}
+                          </p>
+                          {d.reviewNote && <p className="text-[11px] text-amber-700 dark:text-amber-300">Catatan Pemeriksa: {d.reviewNote}</p>}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(d.isExpired || d.isExpiringSoon) && (
+                            <Badge tone={d.isExpired ? 'rose' : 'amber'}>{d.isExpired ? 'Kedaluwarsa' : 'Segera Berakhir'}</Badge>
+                          )}
+                          <Badge tone={d.reviewStatus === 'terverifikasi' ? 'emerald' : d.reviewStatus === 'perlu_revisi' ? 'amber' : 'neutral'}>
+                            {d.reviewStatus}
+                          </Badge>
+                          <a href={apiUrl(`/api/partner/files/${d.fileId}?download=1`)} className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold">
+                            Unduh
+                          </a>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {(d.isExpired || d.isExpiringSoon) && (
-                          <Badge tone={d.isExpired ? 'rose' : 'amber'}>{d.isExpired ? 'Kedaluwarsa' : 'Segera Berakhir'}</Badge>
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
+            )}
+
+            {dashTab === 'proposal' && (
+              <div className="space-y-4">
+                <GlassCard className="p-5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">Ajukan Proposal Kerja Sama Baru</h2>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 text-[#0284C7] font-semibold cursor-pointer">
+                      <Sparkles className="w-3.5 h-3.5" /> {extractBusy ? 'Mengekstrak...' : 'Isi Otomatis dari PDF'}
+                      <input type="file" accept=".pdf" className="sr-only" onChange={(e) => e.target.files?.[0] && handlePartnerExtractPdf(e.target.files[0], 'proposal')} />
+                    </label>
+                  </div>
+                  {extractHint && <p className="text-[11px] text-[#0284C7]">{extractHint}</p>}
+                  <form onSubmit={(e) => handleCreateProposal(e, false)} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input required minLength={5} placeholder="Judul Program Kerja Sama *" value={propForm.title} onChange={(e) => setPropForm({ ...propForm, title: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <select value={propForm.partnershipType} onChange={(e) => setPropForm({ ...propForm, partnershipType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+                        <option value="Pendidikan & Kebudayaan">Pendidikan &amp; Kebudayaan</option>
+                        <option value="Sponsorship Program Nasional">Sponsorship Program Nasional</option>
+                        <option value="Kolaborasi Media & Publikasi">Kolaborasi Media &amp; Publikasi</option>
+                      </select>
+                    </div>
+                    <textarea required minLength={15} rows={3} placeholder="Ringkasan ruang lingkup kolaborasi (min. 15 karakter) *" value={propForm.summary} onChange={(e) => setPropForm({ ...propForm, summary: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={(e) => handleCreateProposal(e as any, true)}>
+                        <Save className="w-3.5 h-3.5" /> Simpan sebagai Draf
+                      </Button>
+                      <Button type="submit" size="sm">Kirim Proposal Kemitraan</Button>
+                    </div>
+                  </form>
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3 text-xs">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Daftar Pengajuan &amp; Kerja Sama ({(dashboard.proposals || []).length})</h2>
+                  {(dashboard.proposals || []).map((p: any) => (
+                    <div key={p.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-[#0284C7]">{p.trackingCode}</span>
+                          <Badge tone={p.status === 'aktif' || p.status === 'disetujui' ? 'emerald' : p.status === 'draf' ? 'neutral' : 'amber'}>{p.status}</Badge>
+                        </div>
+                        <p className="font-bold text-slate-900 dark:text-white mt-0.5">{p.title}</p>
+                        <p className="text-slate-500">{p.decisionNote}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {p.status === 'draf' && (
+                          <Button size="sm" onClick={() => handleSubmitDraftProposal(p.id)}>
+                            Ajukan Draf
+                          </Button>
                         )}
-                        <Badge tone={d.reviewStatus === 'terverifikasi' ? 'emerald' : d.reviewStatus === 'perlu_revisi' ? 'amber' : 'neutral'}>
-                          {d.reviewStatus}
-                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            const d = await apiGet<{ proposal?: any; messages?: any[] }>(`/api/partner/proposals/${encodeURIComponent(p.id)}`, true);
+                            setSelectedPropDetail(d);
+                            setReportText(d.proposal?.outcomeReport || '');
+                          }}
+                        >
+                          Diskusi &amp; Laporan
+                        </Button>
                       </div>
                     </div>
                   ))}
-                </div>
-              )}
-            </GlassCard>
+                </GlassCard>
+              </div>
+            )}
 
-            <GlassCard className="p-5 space-y-3 text-xs">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Ajukan Proposal Kerja Sama Baru</h2>
-              <form onSubmit={handleCreateProposal} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input required minLength={5} placeholder="Judul Program Kerja Sama *" value={propForm.title} onChange={(e) => setPropForm({ ...propForm, title: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                  <select value={propForm.partnershipType} onChange={(e) => setPropForm({ ...propForm, partnershipType: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                    <option value="Pendidikan & Kebudayaan">Pendidikan &amp; Kebudayaan</option>
-                    <option value="Sponsorship Program Nasional">Sponsorship Program Nasional</option>
-                    <option value="Kolaborasi Media & Publikasi">Kolaborasi Media &amp; Publikasi</option>
-                  </select>
-                </div>
-                <textarea required minLength={15} rows={3} placeholder="Ringkasan ruang lingkup kolaborasi (min. 15 karakter) *" value={propForm.summary} onChange={(e) => setPropForm({ ...propForm, summary: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                <Button type="submit" size="sm">Kirim Proposal Kemitraan</Button>
-              </form>
-            </GlassCard>
-
-            <GlassCard className="p-5 space-y-3 text-xs">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Daftar Pengajuan &amp; Kerja Sama ({(dashboard.proposals || []).length})</h2>
-              {(dashboard.proposals || []).map((p: any) => (
-                <div key={p.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-[#0284C7]">{p.trackingCode}</span>
-                      <Badge tone={p.status === 'aktif' || p.status === 'disetujui' ? 'emerald' : 'amber'}>{p.status}</Badge>
-                    </div>
-                    <p className="font-bold text-slate-900 dark:text-white mt-0.5">{p.title}</p>
-                    <p className="text-slate-500">{p.decisionNote}</p>
+            {dashTab === 'mou' && (
+              <GlassCard className="p-5 space-y-3 text-xs">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Dokumen MoU &amp; Perjanjian Kerja Sama (PKS) Resmi</h2>
+                {(!dashboard.mouDocuments || dashboard.mouDocuments.length === 0) ? (
+                  <EmptyState title="Belum ada dokumen MoU/PKS terbit" description="Dokumen MoU resmi yang diunggah Sekretariat Nasional akan tersedia di sini." />
+                ) : (
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {dashboard.mouDocuments.map((m: any) => (
+                      <div key={m.proposalId} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{m.title}</p>
+                          <p className="text-[11px] text-slate-500 font-mono">
+                            {m.referenceCode} · {m.fileName}
+                            {m.validFrom || m.validUntil ? ` · Berlaku: ${m.validFrom || '-'} s.d. ${m.validUntil || '-'}` : ''}
+                          </p>
+                        </div>
+                        <a
+                          href={apiUrl(m.downloadUrl)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Unduh MoU
+                        </a>
+                      </div>
+                    ))}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={async () => {
-                      const d = await apiGet<{ proposal?: any; messages?: any[] }>(`/api/partner/proposals/${encodeURIComponent(p.id)}`, true);
-                      setSelectedPropDetail(d);
-                      setReportText(d.proposal?.outcomeReport || '');
-                    }}
-                  >
-                    Diskusi &amp; Laporan
-                  </Button>
+                )}
+              </GlassCard>
+            )}
+
+            {dashTab === 'keamanan' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                <GlassCard className="p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#0284C7]" /> Ubah Kata Sandi Portal Mitra
+                  </h2>
+                  <form onSubmit={handleChangePartnerPassword} className="space-y-2.5">
+                    <input required type="password" placeholder="Kata Sandi Saat Ini *" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input required minLength={8} type="password" placeholder="Kata Sandi Baru (min. 8 karakter) *" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input required minLength={8} type="password" placeholder="Konfirmasi Kata Sandi Baru *" value={pwForm.confirmPassword} onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <Button type="submit" size="sm" loading={pwSaving}>Perbarui Kata Sandi</Button>
+                  </form>
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Laptop className="w-4 h-4 text-[#0284C7]" /> Sesi &amp; Perangkat Aktif ({partnerSessions.length})
+                    </h2>
+                    {partnerSessions.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          await apiPost('/api/partner/sessions/revoke-others', {});
+                          notify('Semua sesi perangkat lain dicabut.', 'success');
+                          await loadPartnerSession();
+                        }}
+                      >
+                        Cabut Sesi Lain
+                      </Button>
+                    )}
+                  </div>
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {partnerSessions.map((s) => (
+                      <div key={s.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold truncate">{s.userAgent}</p>
+                          <p className="text-[11px] text-slate-500">
+                            IP {s.ipAddress} · Masuk {formatTanggalIndonesia(s.createdAt, true)} {s.isCurrent ? '· Sesi Saat Ini' : ''}
+                          </p>
+                        </div>
+                        {!s.isCurrent && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              await apiDelete(`/api/partner/sessions/${encodeURIComponent(s.id)}`);
+                              notify('Sesi dicabut.', 'success');
+                              await loadPartnerSession();
+                            }}
+                          >
+                            Cabut
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </GlassCard>
+              </div>
+            )}
+
+            {dashTab === 'bantuan' && (
+              <GlassCard className="p-5 space-y-3 text-xs">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Panduan &amp; FAQ Portal Mitra DPBI</h2>
+                <div className="space-y-3">
+                  {(dashboard.faqItems || []).map((f: any, idx: number) => (
+                    <div key={idx} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-1">
+                      <p className="font-bold text-slate-900 dark:text-white">{f.q}</p>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{f.a}</p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </GlassCard>
+              </GlassCard>
+            )}
 
             <Modal open={Boolean(selectedPropDetail)} onClose={() => setSelectedPropDetail(null)} title={selectedPropDetail?.proposal?.title || 'Detail Kerja Sama'} maxWidth="max-w-2xl">
               {selectedPropDetail && (
@@ -2362,21 +2756,50 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                       <div key={m.id} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
                         <p className="font-bold">{m.senderName}</p>
                         <p className="text-slate-600 dark:text-slate-300">{m.message}</p>
+                        {m.attachmentFileId && (
+                          <a href={apiUrl(`/api/partner/files/${m.attachmentFileId}?download=1`)} className="inline-flex items-center gap-1 text-[#0284C7] font-semibold mt-1 hover:underline">
+                            <Download className="w-3 h-3" /> {m.attachmentFileName || 'Unduh Lampiran'}
+                          </a>
+                        )}
                       </div>
                     ))}
                   </div>
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      await apiPost(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}/messages`, { message: msgText });
+                      await apiPost(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}/messages`, {
+                        message: msgText,
+                        attachmentFileId: msgAttFile?.fileId,
+                        attachmentFileName: msgAttFile?.fileName,
+                      });
                       setMsgText('');
+                      setMsgAttFile(null);
                       const refreshed = await apiGet(`/api/partner/proposals/${encodeURIComponent(selectedPropDetail.proposal.id)}`, true);
                       setSelectedPropDetail(refreshed);
                     }}
-                    className="flex gap-2"
+                    className="space-y-2"
                   >
-                    <input required minLength={3} placeholder="Tulis pesan ke Sekretariat DPBI..." value={msgText} onChange={(e) => setMsgText(e.target.value)} className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                    <Button type="submit" size="sm">Kirim</Button>
+                    <div className="flex gap-2">
+                      <input required minLength={3} placeholder="Tulis pesan ke Sekretariat DPBI..." value={msgText} onChange={(e) => setMsgText(e.target.value)} className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <label className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 cursor-pointer font-semibold">
+                        <Upload className="w-3.5 h-3.5" />
+                        <input
+                          type="file"
+                          className="sr-only"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const fd = new FormData();
+                            fd.append('assetKind', 'proposal_doc');
+                            fd.append('file', file);
+                            const up = await apiPostFormData<{ fileId: string; originalName: string }>('/api/partner/upload-asset', fd);
+                            setMsgAttFile({ fileId: up.fileId, fileName: up.originalName });
+                          }}
+                        />
+                      </label>
+                      <Button type="submit" size="sm">Kirim</Button>
+                    </div>
+                    {msgAttFile && <p className="text-[11px] text-[#0284C7]">Lampiran siap: {msgAttFile.fileName}</p>}
                   </form>
                   <form
                     onSubmit={async (e) => {

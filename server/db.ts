@@ -1762,7 +1762,7 @@ function initSchema(db: DatabaseSync): void {
       logo_url TEXT NOT NULL,
       border_style TEXT NOT NULL DEFAULT 'double_black',
       header_image_file_id TEXT,
-      watermark_text TEXT NOT NULL DEFAULT 'RESMI SATU DPBI',
+      watermark_text TEXT NOT NULL DEFAULT '',
       watermark_opacity INTEGER NOT NULL DEFAULT 15,
       is_default INTEGER NOT NULL DEFAULT 0,
       updated_by TEXT NOT NULL DEFAULT 'system',
@@ -1896,7 +1896,7 @@ function initSchema(db: DatabaseSync): void {
   db.prepare(
     `INSERT OR IGNORE INTO letterhead_configs
      (id, name, scope, org_line_1, org_line_2, email_line, website_line, logo_url, border_style, watermark_text, watermark_opacity, watermark_enabled, is_default, updated_by, updated_at)
-     VALUES ('kop-dpbi-resmi', 'Kop Surat Resmi Nasional DPBI', 'nasional', 'DUTA PELAJAR', 'BERBUDAYA INDONESIA', 'E-mail: dutapelajarberbudayaindonesia@gmail.com', 'Website: linktr.ee/dutapelajarberbudaya', '/assets/aistudio/logotp_bf31c116.png', 'double_black', 'RESMI SATU DPBI', 15, 1, 1, 'system', ?)`
+     VALUES ('kop-dpbi-resmi', 'Kop Surat Resmi Nasional DPBI', 'nasional', 'DUTA PELAJAR', 'BERBUDAYA INDONESIA', 'E-mail: dutapelajarberbudayaindonesia@gmail.com', 'Website: linktr.ee/dutapelajarberbudaya', '/assets/aistudio/logotp_bf31c116.png', 'double_black', '', 15, 1, 1, 'system', ?)`
   ).run(migNow);
 
   db.prepare(
@@ -3055,6 +3055,269 @@ function initSchema(db: DatabaseSync): void {
   ).run(migNow);
 
   migStmt.run(31, 'v410_comprehensive_refinement_partner_editorial_promo_watermark_korwil', migNow);
+
+  // ==================== MIGRATION 32: v4.10.0 MASTER REFINEMENT ====================
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS scheduled_jobs (
+      id TEXT PRIMARY KEY,
+      job_key TEXT NOT NULL,
+      job_type TEXT NOT NULL,
+      domain TEXT NOT NULL,
+      title TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'pending',
+      scheduled_for TEXT NOT NULL,
+      next_run_at TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 3,
+      lock_owner TEXT,
+      locked_at TEXT,
+      started_at TEXT,
+      finished_at TEXT,
+      last_error TEXT,
+      idempotency_key TEXT UNIQUE,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sched_jobs_status_due ON scheduled_jobs(status, scheduled_for);
+    CREATE INDEX IF NOT EXISTS idx_sched_jobs_domain ON scheduled_jobs(domain, status);
+
+    CREATE TABLE IF NOT EXISTS scheduler_runs (
+      id TEXT PRIMARY KEY,
+      trigger_source TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      checked_count INTEGER NOT NULL DEFAULT 0,
+      executed_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      summary_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_sched_runs_started ON scheduler_runs(started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS email_digest_queue (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      recipient_email TEXT NOT NULL,
+      recipient_name TEXT NOT NULL,
+      digest_mode TEXT NOT NULL,
+      template_code TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'sistem',
+      reference_code TEXT NOT NULL DEFAULT '',
+      target_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      scheduled_for TEXT NOT NULL,
+      sent_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_digest_queue_due ON email_digest_queue(status, digest_mode, scheduled_for);
+    CREATE INDEX IF NOT EXISTS idx_digest_queue_user ON email_digest_queue(user_id, status);
+
+    CREATE TABLE IF NOT EXISTS chat_rooms (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      room_type TEXT NOT NULL DEFAULT 'organisasi',
+      scope_province_code TEXT,
+      scope_bidang TEXT,
+      program_slug TEXT,
+      is_read_only_for_members INTEGER NOT NULL DEFAULT 0,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL DEFAULT 'Sistem SATU DPBI',
+      archived_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_rooms_type ON chat_rooms(room_type, archived_at);
+
+    CREATE TABLE IF NOT EXISTS chat_room_members (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      member_role TEXT NOT NULL DEFAULT 'anggota',
+      is_muted INTEGER NOT NULL DEFAULT 0,
+      last_read_message_id TEXT,
+      last_read_at TEXT,
+      joined_at TEXT NOT NULL,
+      UNIQUE(room_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_members_user ON chat_room_members(user_id, room_id);
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      sender_user_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      reply_to_message_id TEXT,
+      message_type TEXT NOT NULL DEFAULT 'text',
+      body TEXT NOT NULL,
+      attachment_file_id TEXT,
+      attachment_name TEXT,
+      attachment_mime TEXT,
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      pinned_by TEXT,
+      pinned_at TEXT,
+      edited_at TEXT,
+      deleted_at TEXT,
+      deleted_by TEXT,
+      deleted_reason TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_messages_room_time ON chat_messages(room_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS chat_message_reactions (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(message_id, user_id, emoji)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_reactions_msg ON chat_message_reactions(message_id);
+
+    CREATE TABLE IF NOT EXISTS chat_reports (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      reporter_user_id TEXT NOT NULL,
+      reporter_name TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      reviewed_by TEXT,
+      reviewed_at TEXT,
+      resolution_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_reports_status ON chat_reports(status, created_at);
+
+    CREATE TABLE IF NOT EXISTS pdf_watermarked_files (
+      id TEXT PRIMARY KEY,
+      source_file_id TEXT NOT NULL,
+      output_file_id TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      output_name TEXT NOT NULL,
+      config_json TEXT NOT NULL DEFAULT '{}',
+      page_selection TEXT NOT NULL DEFAULT 'all',
+      created_by TEXT NOT NULL,
+      created_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pdf_wm_source ON pdf_watermarked_files(source_file_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS work_drafts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT 'new',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, entity_type, entity_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_work_drafts_lookup ON work_drafts(user_id, entity_type, entity_id);
+  `);
+
+  // Extended calendar metadata columns
+  addColumnIfMissing('calendar_events', 'source_type', 'TEXT');
+  addColumnIfMissing('calendar_events', 'source_id', 'TEXT');
+  addColumnIfMissing('calendar_events', 'pic_user_id', 'TEXT');
+  addColumnIfMissing('calendar_events', 'pic_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('calendar_events', 'organizer', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('calendar_events', 'target_participants', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('calendar_events', 'attachment_file_id', 'TEXT');
+  addColumnIfMissing('calendar_events', 'reminder_minutes', 'INTEGER NOT NULL DEFAULT 60');
+  addColumnIfMissing('calendar_events', 'cancelled_reason', 'TEXT');
+  addColumnIfMissing('calendar_events', 'cancelled_at', 'TEXT');
+  addColumnIfMissing('calendar_events', 'updated_at', 'TEXT');
+
+  // Ensure soft-delete audit metadata across Trash-capable modules
+  for (const tbl of ['proposals', 'lkl_reports', 'tasks', 'documents', 'announcements', 'blog_posts', 'dynamic_forms', 'correspondence', 'personnel']) {
+    addColumnIfMissing(tbl, 'soft_deleted_at', 'TEXT');
+    addColumnIfMissing(tbl, 'soft_deleted_by', 'TEXT');
+    addColumnIfMissing(tbl, 'soft_deleted_reason', 'TEXT');
+  }
+
+  // Enforce clean monochrome DPBI logo watermark defaults in default letterhead (no unrequested text stamp)
+  db.prepare(
+    `UPDATE letterhead_configs
+     SET watermark_source = 'logo', watermark_text = ''
+     WHERE id = 'kop-dpbi-resmi' AND (watermark_text = 'RESMI SATU DPBI' OR watermark_source = 'pattern')`
+  ).run();
+
+  // Seed core organizational chat rooms idempotently
+  const seedChatRoom = db.prepare(
+    `INSERT OR IGNORE INTO chat_rooms
+     (id, slug, name, description, room_type, scope_province_code, scope_bidang, is_read_only_for_members, created_by_id, created_by_name, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'system', 'Sistem SATU DPBI', ?, ?)`
+  );
+  seedChatRoom.run(
+    'room-nasional',
+    'ruang-nasional-dpbi',
+    'Ruang Koordinasi Nasional DPBI',
+    'Kanal diskusi resmi lintas pengurus nasional, koordinator wilayah, dan duta aktif SATU DPBI.',
+    'organisasi',
+    null,
+    null,
+    0,
+    migNow,
+    migNow
+  );
+  seedChatRoom.run(
+    'room-pengumuman-resmi',
+    'kanal-pengumuman-resmi',
+    'Kanal Pengumuman & Instruksi Resmi',
+    'Pengumuman satu arah dari Admin/Sekretariat Nasional untuk seluruh anggota terdaftar.',
+    'pengumuman_resmi',
+    null,
+    null,
+    1,
+    migNow,
+    migNow
+  );
+  seedChatRoom.run(
+    'room-korwil',
+    'ruang-koordinator-wilayah',
+    'Forum Koordinator Wilayah 38 Provinsi',
+    'Ruang koordinasi operasional antar Koordinator Wilayah, Pengurus Nasional, dan Sekretariat.',
+    'wilayah',
+    null,
+    null,
+    0,
+    migNow,
+    migNow
+  );
+
+  // Seed missing automation job definitions in automation_jobs so Pusat Otomatisasi covers all 14 domains
+  const seedAutoJob = db.prepare(
+    `INSERT OR IGNORE INTO automation_jobs
+     (id, job_key, name, schedule_label, enabled, last_run_at, last_status, last_message)
+     VALUES (?, ?, ?, ?, 1, NULL, 'siap', 'Menunggu jadwal eksekusi berikutnya (WIB).')`
+  );
+  const autoJobsCatalog: Array<[string, string, string, string]> = [
+    ['auto-email-campaigns', 'email_campaigns_queue', 'Antrean Email Massal & Retry Gagal', 'Setiap 1 menit (WIB)'],
+    ['auto-email-digest', 'email_digest_wib', 'Ringkasan Email Harian & Mingguan (Digest WIB)', 'Setiap hari 07:00 WIB / Senin 07:00 WIB'],
+    ['auto-announcements', 'scheduled_announcements', 'Publikasi Pengumuman Terjadwal', 'Setiap 1 menit (WIB)'],
+    ['auto-editorial', 'scheduled_editorial', 'Publikasi Berita, Artikel & Opini Terjadwal', 'Setiap 1 menit (WIB)'],
+    ['auto-forms', 'scheduled_forms_window', 'Buka/Tutup Jadwal Formulir Otomatis', 'Setiap 5 menit (WIB)'],
+    ['auto-calendar-reminders', 'calendar_upcoming_reminders', 'Pengingat Agenda Kegiatan & Rapat Mendatang', 'Setiap 15 menit (WIB)'],
+    ['auto-task-overdue', 'task_overdue_reminders', 'Pengingat Tugas Mendekati & Melewati Tenggat', 'Setiap 1 jam (WIB)'],
+    ['auto-lkl-h7', 'proposal_lkl_h7_reminders', 'Pengingat Wajib Unggah LKL (H+1 s.d. H+7)', 'Setiap hari 08:00 WIB'],
+    ['auto-approval-sla', 'approval_sla_escalation', 'Eskalasi Antrean Persetujuan Melewati SLA', 'Setiap 1 jam (WIB)'],
+    ['auto-expiry-alerts', 'document_partner_expiry_alerts', 'Peringatan Masa Berlaku Sertifikat, Dokumen & Legalitas Mitra', 'Setiap hari 07:30 WIB'],
+    ['auto-invite-cleanup', 'expired_invitations_cleanup', 'Penandaan Kedaluwarsa Tautan Undangan Aktivasi', 'Setiap 1 jam (WIB)'],
+    ['auto-alumni-window', 'alumni_retention_window', 'Evaluasi Jendela Akses Alumni 30 Hari', 'Setiap hari 01:00 WIB'],
+    ['auto-auto-archive', 'expired_content_auto_archive', 'Pengarsipan Otomatis Agenda & Dokumen Kedaluwarsa', 'Setiap hari 02:00 WIB'],
+    ['auto-db-maintenance', 'wal_backup_housekeeping', 'Pemeliharaan & Checksum Cadangan Berkala', 'Setiap hari 03:00 WIB'],
+  ];
+  for (const [jid, jkey, jname, jsched] of autoJobsCatalog) {
+    seedAutoJob.run(jid, jkey, jname, jsched);
+  }
+
+  migStmt.run(32, 'v410_scheduler_digest_chat_watermark_pdf_trash_workdrafts', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

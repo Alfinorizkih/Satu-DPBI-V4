@@ -1,0 +1,700 @@
+# MASTER INSTRUCTION — PENYEMPURNAAN MENYELURUH SATU DPBI v4.10.0
+
+## 1. TUJUAN UTAMA
+
+Lakukan audit, perbaikan, penyempurnaan, dan penyelesaian menyeluruh terhadap proyek **SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia**.
+
+Targetnya bukan sekadar membuat aplikasi terlihat lebih modern atau menambahkan banyak menu. Target sebenarnya adalah menjadikan SATU DPBI sebagai sistem organisasi yang benar-benar matang, terintegrasi, dapat digunakan setiap hari, aman, responsif, dan setiap fungsinya bekerja sesuai tujuan.
+
+**Prinsip paling penting: PENYEMPURNAAN, BUKAN REDESAIN.**
+
+Jangan merombak identitas dan arsitektur aplikasi secara sembarangan. Pertahankan fondasi yang sudah dibangun, kemudian perbaiki seluruh bagian yang belum matang, tidak konsisten, kurang detail, tidak berfungsi, atau masih sekadar pajangan.
+
+Jangan hanya memberikan daftar rekomendasi, mockup, tampilan contoh, atau dokumentasi. Periksa kode, implementasikan perbaikan, hubungkan frontend dengan backend, perbaiki database jika diperlukan, dan uji hasilnya.
+
+Tidak boleh ada klaim fitur selesai apabila alur sebenarnya belum berhasil digunakan.
+
+## 2. AUDIT TOTAL SEBELUM MELAKUKAN PERUBAHAN
+
+Periksa seluruh repositori dari awal sampai akhir, meliputi:
+
+- Seluruh halaman publik dan halaman internal.
+- Semua dashboard, sidebar, navigasi, tab, menu, dan tombol tindakan.
+- Semua API, endpoint, middleware autentikasi, dan otorisasi.
+- Seluruh database, tabel, relasi, migrasi, dan data historis.
+- Semua formulir, pengajuan, pendaftaran, persetujuan, revisi, dan arsip.
+- Seluruh sistem email, notifikasi, kalender, penjadwalan, dan otomatisasi.
+- Seluruh fitur mitra dan autentikasinya.
+- Seluruh komponen desain, modal, loading, transisi, dan tampilan responsif.
+- Seluruh fitur yang belum terhubung atau hanya menampilkan data contoh.
+
+Cari sendiri masalah yang belum disebutkan dalam instruksi ini. Jangan membatasi audit hanya pada 18 poin permintaan pengguna.
+
+Buat inventaris dengan klasifikasi:
+
+1. Sudah berfungsi dan telah dibuktikan.
+2. Berfungsi tetapi masih memiliki kekurangan.
+3. Hanya sebagian terhubung.
+4. Hanya tampilan atau tombol tanpa proses sebenarnya.
+5. Mengalami error atau gagal menyimpan.
+6. Memiliki celah keamanan atau kesalahan otorisasi.
+7. Belum tersedia tetapi dibutuhkan agar alur modul lengkap.
+
+Setelah audit, langsung perbaiki. Jangan berhenti pada laporan audit.
+
+## 3. MESIN OTOMATISASI DAN PENJADWALAN
+
+Ini menjadi salah satu prioritas tertinggi.
+
+Seluruh fitur yang mempunyai jadwal, tanggal, waktu, tenggat, atau status otomatis harus benar-benar bekerja. Jangan membuat penjadwalan yang hanya menyimpan tanggal lalu menunggu tindakan manual.
+
+Bangun atau sempurnakan mesin penjadwalan terpusat dengan ketentuan:
+
+- Penyimpanan jadwal secara persisten di database.
+- Eksekusi otomatis sesuai waktu yang telah ditentukan.
+- Zona waktu utama Asia/Jakarta (WIB).
+- Tetap berjalan setelah server restart atau aplikasi mengalami pemuatan ulang.
+- Tidak bergantung pada timer frontend atau setTimeout sementara.
+- Mencegah proses yang sama berjalan dua kali.
+- Mencatat riwayat keberhasilan dan kegagalan.
+- Mempunyai mekanisme percobaan ulang dengan batas yang jelas.
+- Menampilkan antrean pekerjaan, pekerjaan gagal, pekerjaan berikutnya, dan status scheduler.
+- Memungkinkan Super Admin menjalankan ulang atau membatalkan pekerjaan dengan audit log.
+
+Audit semua fitur terjadwal, termasuk tetapi tidak terbatas pada:
+
+1. Publikasi berita, artikel, dan pengumuman terjadwal.
+2. Publikasi formulir dan penutupan formulir otomatis.
+3. Kampanye email terjadwal.
+4. Pengingat tenggat proposal dan LKL.
+5. Pengingat tugas dan agenda.
+6. Notifikasi jadwal kegiatan.
+7. Email digest dan rangkuman berkala.
+8. Masa berlaku dokumen, surat, MoU, dan sertifikat.
+9. Masa berlaku akun atau undangan.
+10. Masa berlaku dan evaluasi kemitraan.
+11. Pengarsipan otomatis.
+12. Penutupan periode pendaftaran.
+13. Pengingat rapat dan kegiatan.
+14. Seluruh fitur lain yang memiliki mekanisme tanggal atau waktu.
+
+Jika hosting menggunakan cPanel/Passenger dan memerlukan cron untuk menjalankan pekerjaan secara konsisten, siapkan mekanisme yang sesuai dengan lingkungan produksi. Sertakan konfigurasi deployment yang jelas dan dapat diverifikasi.
+
+Buat halaman **Pusat Otomatisasi** untuk Super Admin yang menampilkan seluruh pekerjaan terjadwal, waktu eksekusi, status, riwayat, error, dan tindakan pengelolaan.
+
+Setiap fitur terjadwal wajib diuji menggunakan simulasi waktu dan eksekusi nyata pada lingkungan pengujian.
+
+## 4. PENYEMPURNAAN SELURUH FORMULIR, PENDAFTARAN, DAN PENGAJUAN
+
+Semua formulir harus diperiksa dan disempurnakan secara mendalam.
+
+Masalah utama yang harus dihilangkan adalah formulir yang terlalu sederhana, kurang informasi, tidak memiliki validasi memadai, tidak menjelaskan persyaratan, serta membingungkan pengguna.
+
+Terapkan standar berikut untuk seluruh formulir:
+
+- Susunan informasi yang logis dan bertahap.
+- Pengelompokan berdasarkan bagian.
+- Label, petunjuk, contoh pengisian, dan keterangan yang jelas.
+- Penanda wajib dan opsional.
+- Validasi langsung saat pengguna mengisi.
+- Pesan kesalahan yang menjelaskan cara memperbaiki.
+- Validasi backend, bukan hanya frontend.
+- Upload dokumen dengan daftar format, ukuran maksimum, dan ketentuan file.
+- Preview dokumen sebelum dikirim.
+- Simpan sebagai draf.
+- Autosave otomatis.
+- Indikator status penyimpanan.
+- Ringkasan seluruh jawaban sebelum pengajuan.
+- Konfirmasi akhir sebelum pengiriman.
+- Nomor referensi atau kode pengajuan.
+- Halaman pelacakan status.
+- Riwayat revisi dan keputusan.
+- Notifikasi perubahan status.
+- Cetak atau unduh bukti pengajuan PDF.
+
+Untuk dokumen PDF, sediakan pemeriksaan berkas dan ekstraksi informasi yang memungkinkan. Jika sistem menemukan nama, nomor, tanggal, atau informasi penting dari PDF, tampilkan hasil ekstraksi untuk diperiksa pengguna sebelum digunakan.
+
+Jangan menganggap hasil ekstraksi PDF selalu benar. Pengguna harus dapat memperbaiki data yang salah.
+
+Buat standar kualitas yang konsisten untuk pengajuan proposal, LKL, pendaftaran akun, pendaftaran mitra, permohonan dokumen, laporan, permintaan perubahan profil, tiket bantuan, dan seluruh modul lain.
+
+Setiap jenis pengajuan harus memiliki kebutuhan data dan dokumennya sendiri. Jangan menggunakan satu formulir generik untuk semua urusan.
+
+## 5. PEMISAHAN FITUR DAN DASHBOARD BERDASARKAN ROLE
+
+Setiap role harus memiliki pengalaman penggunaan yang benar-benar berbeda berdasarkan tanggung jawab dan kewenangannya.
+
+Pemisahan ini wajib diterapkan pada:
+
+- Dashboard.
+- Sidebar dan navigasi.
+- Daftar fitur.
+- Data yang dapat dilihat.
+- Data yang dapat dibuat.
+- Tindakan yang diizinkan.
+- Antrean persetujuan.
+- Halaman pengelolaan.
+- Notifikasi.
+- Laporan dan analitik.
+- API dan backend authorization.
+
+Jangan hanya menyembunyikan menu di frontend. Backend harus tetap memeriksa hak akses untuk setiap endpoint dan setiap objek data.
+
+Gunakan role resmi yang sudah terdapat di proyek dan jangan menciptakan role duplikat tanpa alasan arsitektural.
+
+### Super Admin
+
+Super Admin harus memiliki dashboard dan pusat kendali khusus yang jauh lebih lengkap dari role lain.
+
+Fitur khususnya mencakup:
+
+- Ikhtisar seluruh organisasi dan seluruh wilayah.
+- Pusat persetujuan global.
+- Pengelolaan seluruh akun dan personalia.
+- Pengelolaan role, izin, dan cakupan akses.
+- Pengelolaan data seluruh modul.
+- Pengelolaan seluruh mitra.
+- Pengelolaan CMS dan publikasi.
+- Pengelolaan formulir.
+- Pengelolaan dokumen, surat, dan arsip.
+- Pengelolaan kalender dan kegiatan.
+- Pengelolaan email, template, dan kampanye.
+- Pusat notifikasi dan otomatisasi.
+- Pengaturan sistem.
+- Audit log dan keamanan.
+- Backup, pemulihan, dan pengelolaan data.
+- Monitoring kesehatan aplikasi.
+- Pengelolaan seluruh antrean dan pekerjaan gagal.
+
+Super Admin dapat mengelola proses organisasi secara langsung tanpa harus terjebak pada alur persetujuan yang seharusnya ditujukan bagi role lain. Setiap tindakan tetap harus tercatat.
+
+Jangan membuat halaman Super Admin hanya berisi seluruh menu role lain yang digabungkan. Buat pusat kendali yang memiliki informasi, statistik, tabel, tindakan, filter, dan pengaturan khusus.
+
+### Wakil Super Admin
+
+Memiliki akses pengawasan dan tindakan sesuai delegasi. Tidak otomatis memperoleh seluruh kewenangan Super Admin.
+
+### Penanggung Jawab Organisasi
+
+Berfokus pada pengawasan organisasi, laporan strategis, perkembangan program, evaluasi, dan keputusan sesuai kewenangannya.
+
+### Pengurus Nasional
+
+Memiliki dashboard sesuai bidang, pekerjaan, program, administrasi, dan koordinasi nasional. Data serta fitur harus relevan dengan tanggung jawab bidang masing-masing.
+
+### Sekretariat Nasional
+
+Berfokus pada tata kelola administrasi, pemeriksaan berkas, persuratan, data personalia, arsip, antrean pengajuan, dan pelaksanaan keputusan administrasi.
+
+### Koordinator Wilayah
+
+Memiliki dashboard koordinasi wilayah dengan cakupan data wilayah yang benar.
+
+Tampilkan anggota, aktivitas, proposal, LKL, laporan, agenda, tugas, tenggat, perkembangan program, dan antrean pemeriksaan wilayah.
+
+### Duta
+
+Memiliki ruang kerja personal yang sederhana tetapi lengkap untuk mengelola profil, pengajuan, proposal, LKL, tugas, agenda, dokumen, pemberitahuan, dan riwayat aktivitas.
+
+Duta tidak boleh melihat atau mengelola data pribadi pengguna lain tanpa kewenangan.
+
+### Alumni
+
+Memiliki fitur yang relevan dengan status alumni, informasi organisasi, kegiatan, publikasi, dan kontribusi yang memang diizinkan.
+
+### Mitra
+
+Portal mitra harus benar-benar menjadi area kerja tersendiri dengan dashboard yang dirancang untuk kebutuhan organisasi mitra.
+
+Jangan menjadikan dashboard mitra sebagai dashboard Duta yang hanya diganti namanya.
+
+## 6. DASHBOARD DAN PORTAL MITRA
+
+Sempurnakan seluruh alur pendaftaran mitra dan pengelolaan akun mitra.
+
+Pendaftaran mencakup identitas lembaga, jenis organisasi, bidang kerja sama, alamat, wilayah, logo, profil lembaga, penanggung jawab, jabatan, email, nomor kontak, dokumen legalitas, surat tugas atau penunjukan, dan dokumen pendukung.
+
+Sediakan proses:
+
+Draf → Diajukan → Verifikasi → Ditinjau → Perlu Revisi → Diajukan Kembali → Disetujui/Ditolak → Aktif.
+
+Setiap tahapan mempunyai catatan, waktu, petugas, dan notifikasi.
+
+Dashboard mitra wajib mempunyai:
+
+- Ringkasan kerja sama.
+- Profil lembaga.
+- Dokumen legalitas.
+- Proposal kerja sama.
+- MoU dan perjanjian.
+- Program bersama.
+- Kalender kegiatan.
+- Tugas dan tenggat.
+- Laporan kegiatan.
+- Pesan dan komunikasi.
+- Notifikasi.
+- Riwayat aktivitas.
+- Status masa berlaku dokumen dan kerja sama.
+- Pengaturan akun.
+
+Setiap mitra hanya dapat mengakses data miliknya. Pastikan pemisahan data antarorganisasi benar-benar diuji pada backend.
+
+Pertahankan integrasi portal mitra dengan autentikasi utama sesuai desain arsitektur yang sudah ada, tanpa menghilangkan isolasi sesi dan otorisasi mitra.
+
+## 7. AUTOSAVE, PENYIMPANAN, DAN PEMULIHAN DATA
+
+Selesaikan masalah data yang terlihat berhasil disimpan tetapi ternyata tidak tersimpan di database.
+
+Terapkan:
+
+- Autosave untuk formulir dan editor.
+- Penyimpanan draf otomatis menggunakan mekanisme debounce yang wajar.
+- Indikator "Menyimpan", "Tersimpan", dan "Gagal menyimpan".
+- Waktu penyimpanan terakhir.
+- Retry ketika koneksi terputus.
+- Pemulihan draf ketika halaman dibuka ulang.
+- Penanganan konflik ketika data diedit dari dua tempat.
+- Versioning untuk dokumen dan konten penting.
+- Penyimpanan server sebagai sumber data utama.
+- Antrean sinkronisasi offline jika memang didukung modul terkait.
+
+Jangan menganggap perubahan berhasil hanya karena state di frontend berubah.
+
+Setelah server gagal menyimpan, tampilkan kegagalan dan pertahankan input pengguna agar tidak hilang.
+
+Autosave tidak boleh otomatis mengeksekusi tindakan final seperti mengajukan, menyetujui, menerbitkan, menolak, atau menghapus data. Tindakan tersebut memerlukan konfirmasi yang jelas.
+
+## 8. PENGHAPUSAN DATA, ARSIP, DAN PEMULIHAN
+
+Tambahkan pengelolaan penghapusan data yang matang.
+
+Sediakan:
+
+- Hapus satu data.
+- Hapus beberapa data yang dipilih.
+- Hapus berdasarkan filter dengan preview daftar terdampak.
+- Arsipkan data.
+- Pulihkan data dari arsip atau tempat sampah.
+- Penghapusan permanen dengan pembatasan kewenangan.
+
+Sebelum penghapusan massal, tampilkan jumlah data, kategori, relasi yang terdampak, dan konsekuensinya.
+
+Penghapusan seluruh data harus menjadi tindakan khusus Super Admin dengan pemeriksaan ulang, konfirmasi eksplisit, backup, dan audit log.
+
+Jangan menghapus histori persetujuan, catatan audit, atau relasi penting secara sembarangan. Gunakan soft delete, retensi, dan pemulihan sesuai kebutuhan.
+
+Lakukan perlindungan agar satu penghapusan tidak menyebabkan data modul lain rusak.
+
+## 9. KALENDER DAN PENGELOLAAN KEGIATAN
+
+Sempurnakan kalender menjadi pusat agenda organisasi.
+
+Bedakan dua jenis sumber agenda:
+
+1. Agenda yang dibuat langsung oleh pengurus dengan hak yang sesuai.
+2. Agenda yang berasal dari proposal Duta atau Korwil dan baru masuk ke kalender resmi setelah disetujui.
+
+Proposal yang disetujui harus membuat atau memperbarui agenda kalender secara otomatis dan idempoten.
+
+Jika proposal berubah jadwal atau lokasi, agenda yang terhubung juga harus ikut diperbarui.
+
+Jika proposal dibatalkan atau ditolak setelah agenda dibuat, tangani status agenda secara konsisten dan catat histori.
+
+Data agenda minimal mencakup:
+
+- Nama kegiatan.
+- Kategori dan subkategori.
+- Deskripsi.
+- Penanggung jawab.
+- Penyelenggara.
+- Wilayah.
+- Tanggal dan waktu mulai.
+- Tanggal dan waktu selesai.
+- Lokasi atau tautan kegiatan daring.
+- Peserta sasaran.
+- Lampiran dan dokumen.
+- Status kegiatan.
+- Pengingat.
+- Sumber agenda.
+- Tautan proposal bila berasal dari proposal.
+
+Sediakan tampilan bulanan, mingguan, harian, dan daftar agenda. Sediakan filter kategori, wilayah, status, serta penanggung jawab.
+
+Duta dan Korwil dapat mengusulkan kegiatan melalui proposal sesuai alur persetujuan. Jangan memberikan hak publikasi agenda resmi tanpa pemeriksaan yang semestinya.
+
+## 10. CMS, BERITA, ARTIKEL, DAN BLOG EDITOR
+
+Satukan pengalaman penulisan berita, artikel, opini, dan publikasi lain dalam satu pusat editor konten dengan jenis konten yang jelas.
+
+Pengalaman pengelolaan harus mendekati kemudahan Blogger atau CMS modern, dengan identitas SATU DPBI sendiri.
+
+Sediakan:
+
+- Judul dan subjudul.
+- Slug atau URL khusus.
+- Editor rich text.
+- Heading, paragraf, kutipan, daftar, tabel, tautan, dan pemformatan.
+- Upload dan pengelolaan gambar.
+- Cover dan caption.
+- Pengaturan posisi gambar.
+- Preview tampilan publik.
+- Simpan draf otomatis.
+- Kategori dan tag.
+- Penulis dan kontributor.
+- Ringkasan konten.
+- SEO title dan description.
+- Jadwal publikasi.
+- Publikasi langsung.
+- Revisi dan riwayat versi.
+- Moderasi komentar.
+- Status publikasi dan arsip.
+
+Alur persetujuan tetap mengikuti role dan kewenangan. Super Admin dapat menerbitkan langsung sesuai kebijakan sistem.
+
+Perbaiki seluruh proses dari pembuatan sampai konten benar-benar tampil di website publik. Jangan hanya menyimpan data CMS tetapi tidak memperbarui halaman publik.
+
+## 11. FORM BUILDER SEPERTI GOOGLE FORMS
+
+Sempurnakan pembuat formulir supaya interaktif, nyaman, dan mudah digunakan dengan pola pengalaman yang familier seperti Google Forms, tetapi tetap menggunakan identitas SATU DPBI.
+
+Fitur yang dibutuhkan:
+
+- Judul, deskripsi, tema, dan gambar header.
+- Pertanyaan teks pendek dan panjang.
+- Pilihan ganda.
+- Kotak centang.
+- Dropdown.
+- Tanggal dan waktu.
+- Skala penilaian.
+- Upload file sesuai kebijakan.
+- Bagian atau halaman.
+- Pertanyaan wajib.
+- Validasi jawaban.
+- Logika percabangan.
+- Preview langsung.
+- Pengaturan akses publik atau terbatas.
+- Batas waktu.
+- Batas jumlah respons.
+- Penjadwalan buka dan tutup.
+- Simpan draf.
+- Autosave.
+- Ringkasan jawaban.
+- Statistik respons.
+- Ekspor data.
+- Penutupan respons.
+- Riwayat perubahan.
+
+Formulir harus bisa diisi secara nyaman dari HP maupun desktop.
+
+Buat halaman pengisian yang terpisah dari halaman editor. Tampilan editor dan tampilan responden harus sama-sama matang.
+
+## 12. RUANG OBROLAN DAN KOMUNIKASI
+
+Sempurnakan ruang obrolan menjadi ruang komunikasi organisasi dengan pola penggunaan yang familier seperti WhatsApp, tetapi tetap memakai identitas SATU DPBI.
+
+Fitur:
+
+- Daftar ruang obrolan.
+- Ruang berdasarkan organisasi, wilayah, bidang, program, atau kegiatan.
+- Pengiriman pesan.
+- Balasan pesan.
+- Lampiran.
+- Preview file.
+- Reaksi pesan.
+- Indikator pesan terbaca.
+- Jumlah pesan belum dibaca.
+- Pencarian percakapan.
+- Pin pesan penting.
+- Pengumuman khusus admin ruang.
+- Pengelolaan anggota.
+- Notifikasi pesan.
+- Riwayat percakapan.
+- Moderasi dan pelaporan konten.
+- Hak akses berdasarkan keanggotaan ruang.
+
+Gunakan mekanisme komunikasi real-time atau pembaruan yang andal. Jangan membuat ruang obrolan yang hanya menampilkan contoh pesan.
+
+Perhatikan keamanan lampiran, pembatasan akses, dan pengelolaan konten.
+
+## 13. WATERMARK DAN DOKUMEN RESMI
+
+Perbaiki watermark yang saat ini belum terlihat rapi.
+
+Gunakan logo resmi DPBI yang tersedia di proyek, bukan membuat logo baru atau menambahkan tulisan yang tidak diminta.
+
+Sediakan pengaturan posisi dan preview sebelum dokumen dibuat.
+
+Untuk watermark PDF, dukung:
+
+- Posisi berdasarkan koordinat atau persentase.
+- Ukuran.
+- Transparansi.
+- Rotasi bila diperlukan.
+- Posisi horizontal dan vertikal.
+- Preview pada ukuran halaman sebenarnya.
+- Konsistensi posisi pada seluruh halaman yang dipilih.
+
+Watermark harus terlihat profesional, tidak mengganggu isi dokumen, dan tidak menutupi tanda tangan atau informasi penting.
+
+Pertahankan dokumen asli. Gunakan hasil turunan untuk dokumen yang telah diberi watermark.
+
+Untuk dokumen resmi, pastikan proses nomor dokumen, PDF, QR, URL verifikasi, histori, dan status pencabutan saling terhubung.
+
+## 14. URL, AUTENTIKASI, DAN KEAMANAN SESI
+
+Sempurnakan URL seluruh pengajuan, pendaftaran, formulir, dokumen, dan portal.
+
+Gunakan URL yang rapi, mudah dipahami, serta memiliki identitas dan kode pelacakan yang memadai.
+
+Untuk data sensitif, akses wajib diverifikasi melalui autentikasi dan otorisasi server.
+
+Jangan mengandalkan URL yang sulit ditebak sebagai satu-satunya perlindungan.
+
+Terapkan:
+
+- ID atau token acak yang aman.
+- Session cookie HttpOnly, Secure, dan SameSite sesuai kebutuhan.
+- Rotasi sesi setelah login dan perubahan kredensial.
+- Kedaluwarsa sesi.
+- Pengelolaan perangkat atau sesi aktif.
+- Pencabutan sesi dari jarak jauh.
+- Perlindungan CSRF.
+- Pembatasan percobaan login.
+- Token undangan dan reset sekali pakai.
+- Masa berlaku token yang jelas.
+- Penyimpanan token dalam bentuk hash bila sesuai.
+- Pengujian akses lintas akun dan lintas perangkat.
+
+Untuk pengajuan yang bersifat privat, perangkat lain tidak boleh dapat membuka atau melanjutkan pengajuan hanya dengan menyalin URL.
+
+Namun, jangan merusak tautan publik yang memang sengaja dibagikan, seperti halaman berita, formulir publik, atau verifikasi dokumen. Terapkan pemisahan dengan jelas.
+
+## 15. DESAIN, KOMPONEN, TRANSISI, DAN LOADING
+
+Pertahankan identitas desain SATU DPBI:
+
+- Card glassmorphism.
+- Floating Card.
+- Warna utama navy, putih, dan aksen emas.
+- Navbar floating pill dengan blur.
+- Sidebar internal.
+- Navigasi bawah pada perangkat seluler.
+- Nuansa profesional, modern, institusional, dan ramah pengguna.
+
+Jangan mengubah semuanya menjadi desain baru yang tidak memiliki hubungan dengan versi sebelumnya.
+
+Sempurnakan:
+
+- Konsistensi jarak.
+- Tipografi.
+- Hierarki informasi.
+- Ukuran tombol.
+- Tampilan tabel.
+- Kartu statistik.
+- Filter dan pencarian.
+- Empty state.
+- Error state.
+- Success state.
+- Tampilan mobile.
+- Aksesibilitas.
+- Fokus keyboard.
+- Kontras warna.
+- Responsivitas.
+
+### Transisi halaman
+
+Buat transisi antarhalaman terasa halus dan konsisten.
+
+Gunakan animasi seperlunya, dengan durasi singkat. Jangan membuat perpindahan halaman terasa lambat.
+
+Saat pengguna membuka fitur, panel, atau tab, gunakan transisi yang lembut dan tidak mengganggu.
+
+### Loading
+
+Buat skeleton loading yang profesional, sesuai bentuk konten sebenarnya.
+
+Jangan menggunakan skeleton generik yang buruk atau spinner terus-menerus.
+
+Sediakan skeleton untuk dashboard, kartu, tabel, daftar, dan detail halaman.
+
+Pastikan tidak terjadi layout shift yang mengganggu saat data selesai dimuat.
+
+Dukung prefers-reduced-motion dan ukuran area interaksi yang nyaman untuk layar sentuh.
+
+### Modal dan halaman
+
+Formulir besar, pendaftaran, pengajuan, editor, dan proses kompleks harus memakai halaman tersendiri.
+
+Modal tetap boleh digunakan untuk konfirmasi, detail singkat, atau tindakan cepat.
+
+Semua modal harus berada dalam viewport, dapat digeser jika diperlukan, memiliki batas tinggi, scroll internal, fokus keyboard yang benar, serta tidak terpotong di perangkat seluler.
+
+## 16. EMAIL DAN NOTIFIKASI
+
+Sempurnakan seluruh pusat email.
+
+Semua email resmi harus memiliki desain profesional dengan logo, identitas DPBI, footer resmi, informasi kontak, serta tata letak responsif.
+
+Sediakan:
+
+- Template email berdasarkan peristiwa.
+- Variabel dinamis.
+- Preview sebelum dikirim.
+- Pengiriman individual.
+- Pengiriman berdasarkan role.
+- Pengiriman berdasarkan wilayah.
+- Pengiriman berdasarkan bidang.
+- Pengiriman massal.
+- Kampanye informasi.
+- Kampanye publikasi.
+- Email terjadwal.
+- Riwayat pengiriman.
+- Status antrean.
+- Error dan retry.
+- Log penerima.
+- Pemisahan email transaksional dan promosi.
+
+Email promosi hanya boleh dikirim kepada penerima yang telah memberikan persetujuan, dengan mekanisme berhenti berlangganan.
+
+Pastikan pengiriman email terhubung dengan perubahan status sebenarnya, bukan sekadar tombol kirim tanpa proses backend.
+
+Notifikasi dalam aplikasi juga harus memiliki pusat pengelolaan, status terbaca, preferensi, dan riwayat.
+
+## 17. INTEGRASI ANTARMODUL
+
+Pastikan seluruh modul tidak berjalan sendiri-sendiri.
+
+Jika sebuah tindakan terjadi, sistem terkait harus menerima dampaknya dengan benar.
+
+Contoh:
+
+- Proposal disetujui → agenda kalender, tugas, dan notifikasi terbentuk.
+- Jadwal proposal berubah → agenda terkait ikut diperbarui.
+- LKL diterima → tugas pelaporan yang relevan diselesaikan.
+- Akun disetujui → undangan aktivasi dibuat dan dikirim.
+- Artikel dijadwalkan → mesin penjadwalan menerbitkannya.
+- MoU mendekati kedaluwarsa → pengingat berjalan.
+- Formulir ditutup → respons baru ditolak oleh backend.
+- Tugas melewati tenggat → status keterlambatan dan notifikasi diperbarui.
+- Perubahan data penting → audit log dan histori tercatat.
+
+Gunakan transaksi database dan mekanisme idempotensi untuk proses yang memerlukan konsistensi.
+
+Buat matriks integrasi yang benar-benar sesuai dengan kode dan hasil pengujian, bukan dokumentasi yang hanya berisi klaim.
+
+## 18. STANDAR TEKNIS DAN PERLINDUNGAN DATA
+
+Pertahankan fondasi aplikasi dan arsitektur yang sudah ada kecuali terdapat alasan teknis yang kuat untuk memperbaikinya.
+
+Ketentuan wajib:
+
+- Jangan merusak data produksi.
+- Jangan menghapus database.
+- Jangan mengganti struktur data tanpa migrasi.
+- Gunakan migrasi yang aman dan dapat diuji.
+- Pertahankan kompatibilitas data historis.
+- Pastikan SQLite WAL dan integritas database.
+- Periksa foreign key dan indeks.
+- Gunakan transaksi untuk perubahan yang saling terkait.
+- Pertahankan audit log.
+- Validasi input di frontend dan backend.
+- Validasi file berdasarkan tipe sebenarnya, ukuran, dan aturan akses.
+- Cegah akses lintas role dan lintas wilayah.
+- Pastikan data pribadi tidak bocor ke halaman publik.
+- Periksa keamanan upload dan download.
+- Jangan memasukkan kredensial ke repositori.
+- Periksa dependensi dan lockfile.
+- Pastikan proses instalasi bersih dapat berjalan.
+
+Untuk operasi penghapusan, migrasi, dan perubahan hak akses, wajib ada pengamanan serta pengujian khusus.
+
+Jangan melakukan deployment produksi atau mengubah data produksi tanpa instruksi eksplisit.
+
+## 19. PENGUJIAN MENYELURUH
+
+Jangan menyatakan proyek selesai hanya karena build berhasil.
+
+Lakukan pengujian:
+
+1. Build produksi.
+2. TypeScript dan lint.
+3. Seluruh unit test.
+4. Seluruh integration test.
+5. Seluruh endpoint API.
+6. Autentikasi setiap role.
+7. Pembatasan akses setiap role.
+8. Alur pengajuan dari awal hingga selesai.
+9. Pendaftaran mitra dari awal hingga akun aktif.
+10. Autosave dan pemulihan draf.
+11. Penghapusan dan pemulihan data.
+12. Mesin scheduler dan seluruh pekerjaan terjadwal.
+13. Email dan notifikasi.
+14. Sinkronisasi kalender.
+15. Editor konten dan publikasi website.
+16. Editor formulir dan pengiriman respons.
+17. Ruang obrolan.
+18. Watermark dan PDF.
+19. Pengujian lintas perangkat.
+20. Pengujian regresi fitur lama.
+
+Untuk setiap modul, pastikan tombol berfungsi, data benar-benar tersimpan, perubahan muncul kembali setelah halaman dimuat ulang, dan hasilnya sesuai hak akses pengguna.
+
+Gunakan data pengujian yang terpisah dari data produksi.
+
+Setiap fitur yang belum dapat diuji karena ketergantungan eksternal harus ditandai secara jujur. Jangan menyamakan fitur yang hanya berhasil secara lokal dengan fitur yang sudah siap produksi.
+
+## 20. HASIL AKHIR YANG WAJIB DILAPORKAN
+
+Setelah implementasi, berikan laporan nyata yang memuat:
+
+- Ringkasan hasil audit.
+- Masalah yang ditemukan.
+- Fitur yang telah diperbaiki.
+- Fitur yang disempurnakan.
+- File frontend yang berubah.
+- File backend yang berubah.
+- Endpoint yang ditambah atau diperbaiki.
+- Migrasi database yang dibuat.
+- Perubahan keamanan.
+- Perubahan scheduler.
+- Perubahan desain.
+- Hasil build dan lint.
+- Hasil unit dan integration test.
+- Hasil uji alur setiap role.
+- Fitur yang masih membutuhkan konfigurasi hosting atau layanan eksternal.
+- Risiko atau pekerjaan yang benar-benar belum selesai.
+
+Jangan menggunakan kalimat seperti "semua sudah sempurna" tanpa bukti pengujian yang mendukungnya.
+
+## 21. KRITERIA SELESAI
+
+SATU DPBI baru boleh dinyatakan siap apabila:
+
+- Tidak ada fitur utama yang hanya menjadi pajangan.
+- Seluruh tombol penting memiliki fungsi yang nyata.
+- Seluruh proses pengajuan dan pendaftaran selesai dari awal sampai akhir.
+- Penyimpanan dan autosave dapat dibuktikan.
+- Semua pekerjaan terjadwal berjalan otomatis.
+- Dashboard setiap role berbeda sesuai kewenangannya.
+- Dashboard mitra berfungsi dan datanya terisolasi.
+- Hak akses frontend dan backend konsisten.
+- Tidak ada kebocoran data antarrole atau antarwilayah.
+- Kalender dan proposal terintegrasi.
+- CMS dan formulir benar-benar dapat digunakan.
+- Email dan notifikasi berjalan.
+- Tampilan mobile dan desktop matang.
+- Loading, skeleton, modal, dan transisi konsisten.
+- Data historis aman.
+- Build dan seluruh pengujian yang relevan berhasil.
+
+**INSTRUKSI PENUTUP:**
+
+Kerjakan seluruh penyempurnaan ini dengan memanfaatkan kode dan struktur yang sudah tersedia. Analisis sendiri bagian lain yang masih kurang, bahkan apabila belum disebutkan dalam instruksi ini.
+
+Jangan merombak identitas SATU DPBI. Jangan menghapus fitur yang masih dibutuhkan hanya karena lebih mudah membangun ulang. Jangan membuat fitur baru yang tidak terhubung. Jangan memberikan hasil berupa mockup atau tampilan palsu.
+
+Utamakan fungsi nyata, integrasi backend, akurasi data, keamanan, kemudahan penggunaan, dan kualitas desain.
+
+Bekerjalah seperti menyelesaikan produk digital organisasi yang benar-benar akan digunakan, bukan sekadar menyiapkan demonstrasi.
+
+**SATU DPBI — Satu Sistem, Satu Data, Satu Koordinasi.**

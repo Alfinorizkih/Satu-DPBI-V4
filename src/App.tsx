@@ -65,6 +65,7 @@ const ContentAnalyticsPage = lazy(() => import('./components/cms/StudioV49Pages'
 const FormBuilderAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.FormBuilderAdminPage })));
 const GalleryAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.GalleryAdminPage })));
 const PartnerAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.PartnerAdminPage })));
+const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -150,6 +151,8 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <ProgramsPage initialSlug={route.slug} />;
     case 'correspondence':
       return <CorrespondencePage mode={route.mode} id={route.id} />;
+    case 'chat':
+      return <ChatPage initialRoomId={route.roomId} />;
     case 'system':
       return <SystemAdminPage initialTab={route.initialTab} />;
     case 'profile':

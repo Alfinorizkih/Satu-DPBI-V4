@@ -101,12 +101,18 @@ export function onProposalApproved(
   let eventId = existingEvent?.id;
   const { startAt, endAt } = buildEventTimestamps(eventDate, eventTime);
 
+  const picUser = db
+    .prepare('SELECT id, full_name FROM users WHERE personnel_id = ? LIMIT 1')
+    .get(String(propRow.applicant_personnel_id)) as { id: string; full_name: string } | undefined;
+  const picName = picUser?.full_name || String(propRow.applicant_name || approver.fullName);
+  const targetAudience = String(propRow.target_audience || `Peserta Kegiatan (${Number(propRow.estimated_participants || 0)} orang)`);
+
   if (!eventId) {
     eventId = crypto.randomUUID();
     db.prepare(
       `INSERT INTO calendar_events
-       (id, title, category, start_at, end_at, province_code, batch_id, related_ref, location, description, proposal_id)
-       VALUES (?, ?, 'Kegiatan Disetujui', ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, title, category, start_at, end_at, province_code, batch_id, related_ref, location, description, proposal_id, visibility, status, source_type, source_id, pic_user_id, pic_name, organizer, target_participants, updated_at)
+       VALUES (?, ?, 'Kegiatan Disetujui', ?, ?, ?, ?, ?, ?, ?, ?, 'internal', 'terjadwal', 'proposal', ?, ?, ?, 'Sekretariat & Bidang Terkait DPBI', ?, ?)`
     ).run(
       eventId,
       title,
@@ -117,18 +123,26 @@ export function onProposalApproved(
       refNo,
       location,
       `Agenda otomatis dari persetujuan proposal ${refNo} oleh ${approver.fullName}.`,
-      proposalId
+      proposalId,
+      proposalId,
+      picUser?.id || null,
+      picName,
+      targetAudience,
+      now
     );
   } else {
     db.prepare(
-      'UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, location = ? WHERE id = ?'
-    ).run(title, startAt, endAt, location, eventId);
+      `UPDATE calendar_events
+       SET title = ?, start_at = ?, end_at = ?, location = ?, status = 'terjadwal',
+           source_type = 'proposal', source_id = ?, pic_name = COALESCE(NULLIF(pic_name, ''), ?),
+           target_participants = COALESCE(NULLIF(target_participants, ''), ?),
+           cancelled_reason = NULL, cancelled_at = NULL, updated_at = ?
+       WHERE id = ?`
+    ).run(title, startAt, endAt, location, proposalId, picName, targetAudience, now, eventId);
   }
 
   // 2. Resolve assignee (applicant's user account, or Korwil, or approver fallback)
-  const applicantUser = db
-    .prepare('SELECT id, full_name FROM users WHERE personnel_id = ? LIMIT 1')
-    .get(String(propRow.applicant_personnel_id)) as { id: string; full_name: string } | undefined;
+  const applicantUser = picUser;
 
   const assigneeId = applicantUser?.id || approver.id;
   const assigneeName = applicantUser?.full_name || String(propRow.applicant_name || approver.fullName);
@@ -277,8 +291,56 @@ export function onProposalScheduleUpdated(db: DatabaseSync, propRow: Record<stri
     propRow.event_time ? String(propRow.event_time) : '09:00'
   );
   db.prepare(
-    'UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, location = ? WHERE proposal_id = ?'
-  ).run(String(propRow.title), startAt, endAt, String(propRow.location || ''), proposalId);
+    'UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, location = ?, updated_at = ? WHERE proposal_id = ?'
+  ).run(String(propRow.title), startAt, endAt, String(propRow.location || ''), new Date().toISOString(), proposalId);
+}
+
+/**
+ * Sinkronisasi saat proposal disetujui dibatalkan atau ditolak:
+ * Menandai agenda kalender bertaut sebagai 'dibatalkan' dan menghentikan tugas terbuka terkait.
+ */
+export function onProposalCancelledOrRejected(
+  db: DatabaseSync,
+  propRow: Record<string, unknown>,
+  actor: Pick<AuthUser, 'id' | 'fullName' | 'role'>,
+  nextStatus: 'dibatalkan' | 'ditolak',
+  reason: string
+): { cancelledEventCount: number; cancelledTaskCount: number } {
+  const proposalId = String(propRow.id);
+  const now = new Date().toISOString();
+  const cleanReason = (reason || `Proposal ${nextStatus}`).slice(0, 300);
+
+  const evRes = db
+    .prepare(
+      `UPDATE calendar_events
+       SET status = 'dibatalkan', cancelled_reason = ?, cancelled_at = ?, updated_at = ?
+       WHERE (proposal_id = ? OR (source_type = 'proposal' AND source_id = ?))
+         AND COALESCE(status, 'terjadwal') != 'dibatalkan'`
+    )
+    .run(cleanReason, now, now, proposalId, proposalId);
+  const cancelledEventCount = Number(evRes.changes ?? 0);
+
+  const tRes = db
+    .prepare(
+      `UPDATE tasks
+       SET status = 'dibatalkan'
+       WHERE proposal_id = ? AND status NOT IN ('selesai', 'diarsipkan', 'dibatalkan')`
+    )
+    .run(proposalId);
+  const cancelledTaskCount = Number(tRes.changes ?? 0);
+
+  if (cancelledEventCount > 0 || cancelledTaskCount > 0) {
+    writeAuditLog(
+      db,
+      actor as AuthUser,
+      'SYNC_PROPOSAL_CANCEL_TO_CALENDAR',
+      'proposal',
+      String(propRow.reference_number || proposalId),
+      'berhasil',
+      `${cancelledEventCount} agenda kalender & ${cancelledTaskCount} tugas terkait dibatalkan (${cleanReason}).`
+    );
+  }
+  return { cancelledEventCount, cancelledTaskCount };
 }
 
 /**

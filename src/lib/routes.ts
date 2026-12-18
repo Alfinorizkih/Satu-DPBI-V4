@@ -26,7 +26,8 @@ export type MatchedPrivateRoute =
   | { kind: 'email'; module: ModuleCode; title: string; subKind?: 'template' | 'kampanye'; subId?: string }
   | { kind: 'programs'; module: ModuleCode; title: string; slug?: string }
   | { kind: 'correspondence'; module: ModuleCode; title: string; mode?: 'list' | 'create' | 'detail'; id?: string }
-  | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'audit' | 'kesehatan' | 'kesiapan' }
+  | { kind: 'chat'; title: string; roomId?: string }
+  | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'sampah' | 'audit' | 'timeline' }
   | { kind: 'profile'; title: string }
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'notifikasi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms'; createUser?: boolean }
   | { kind: 'help'; title: string }
@@ -172,11 +173,19 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/privasi') return { kind: 'legal', section: 'privasi', title: 'Kebijakan Privasi & Data Pelajar' };
   if (p === '/ketentuan' || p === '/hak-cipta') return { kind: 'legal', section: 'ketentuan', title: 'Ketentuan Penggunaan & Tata Kelola' };
 
+  if (p === '/obrolan' || p === '/chat') return { kind: 'chat', title: 'Ruang Obrolan Organisasi' };
+  if (p.startsWith('/obrolan/')) {
+    const roomId = safeSegment(p.slice('/obrolan/'.length));
+    return roomId ? { kind: 'chat', title: 'Ruang Obrolan Organisasi', roomId } : null;
+  }
+
   // System & Governance sub-routes
   if (p === '/sistem') return { kind: 'system', module: 'sistem', title: 'Kontrol Sistem, Storage & Backup', initialTab: 'storage' };
   if (p === '/audit-log') return { kind: 'system', module: 'sistem', title: 'Audit Log Keamanan', initialTab: 'audit' };
   if (p === '/status-sistem') return { kind: 'system', module: 'sistem', title: 'Status & Kesehatan Sistem', initialTab: 'kesehatan' };
   if (p === '/kesiapan-peluncuran') return { kind: 'system', module: 'sistem', title: 'Audit Kesiapan Peluncuran', initialTab: 'kesiapan' };
+  if (p === '/otomatisasi' || p === '/pusat-otomatisasi') return { kind: 'system', module: 'sistem', title: 'Pusat Otomatisasi & Scheduler WIB', initialTab: 'otomatisasi' };
+  if (p === '/sampah' || p === '/pusat-sampah') return { kind: 'system', module: 'sistem', title: 'Sampah & Aksi Massal Terfilter', initialTab: 'sampah' };
 
   // Settings & Profile sub-routes
   if (p === '/profil') return { kind: 'profile', title: 'Profil Pribadi & Identitas' };
@@ -298,6 +307,9 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/alumni') return '/alumni';
   if (p === '/audit-log') return '/audit-log';
   if (p === '/status-sistem' || p === '/kesiapan-peluncuran') return '/status-sistem';
+  if (p === '/otomatisasi' || p === '/pusat-otomatisasi') return '/otomatisasi';
+  if (p === '/sampah' || p === '/pusat-sampah') return '/sampah';
+  if (p === '/obrolan' || p.startsWith('/obrolan/') || p === '/chat') return '/obrolan';
   if (p === '/kendala' || p.startsWith('/kendala/') || p === '/lapor-error') return '/kendala';
   if (p === '/profil') return '/profil';
   if (p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi' || p === '/pengaturan/notifikasi') return '/pengaturan';

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Bell,
   Building2,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   DatabaseBackup,
   Download,
   Edit3,
@@ -21,6 +23,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Shield,
@@ -44,6 +47,7 @@ import {
   LoadingSkeleton,
   StatusIndicator,
 } from '../components/ui/Primitives';
+import { Modal } from '../components/ui/Overlay';
 import { ErrorView } from '../components/ui/Feedback';
 import { BannerManager } from '../components/BannerManager';
 import {
@@ -147,14 +151,55 @@ function resolveAuditBadge(
 export function SystemAdminPage({
   initialTab = 'storage',
 }: {
-  initialTab?: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'audit' | 'timeline';
+  initialTab?: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'sampah' | 'audit' | 'timeline';
 }) {
   const { user, can, notify, navigate, refreshSystemMeta } = useAuth();
   const [tab, setTab] = useState<
-    'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'audit' | 'timeline'
+    'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'sampah' | 'audit' | 'timeline'
   >(initialTab);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [automationOverview, setAutomationOverview] = useState<any>(null);
+  const [automationBusy, setAutomationBusy] = useState(false);
+  const [trashData, setTrashData] = useState<{
+    items: Array<{
+      entityType: string;
+      entityLabel: string;
+      id: string;
+      reference: string;
+      title: string;
+      status: string;
+      softDeletedAt: string;
+      softDeletedBy: string;
+      softDeletedReason: string;
+    }>;
+    categories: { key: string; label: string }[];
+  }>({ items: [], categories: [] });
+  const [trashLoading, setTrashLoading] = useState(false);
+  const [trashCategoryFilter, setTrashCategoryFilter] = useState('');
+  const [trashQuery, setTrashQuery] = useState('');
+  const [purgeTarget, setPurgeTarget] = useState<{ entityType: string; id: string; title: string } | null>(null);
+  const [purgePhrase, setPurgePhrase] = useState('');
+  const [purgeReason, setPurgeReason] = useState('');
+  const [purgeBusy, setPurgeBusy] = useState(false);
+  const [bulkMode, setBulkMode] = useState<'soft_delete' | 'archive' | 'restore' | 'permanent_purge'>('soft_delete');
+  const [bulkEntities, setBulkEntities] = useState<string[]>(['proposal', 'lkl', 'tugas']);
+  const [bulkFilter, setBulkFilter] = useState({ status: '', provinceCode: '', olderThanDays: '', q: '' });
+  const [bulkPreview, setBulkPreview] = useState<{
+    mode: string;
+    totalCount: number;
+    breakdown: Array<{
+      entityType: string;
+      label: string;
+      count: number;
+      relationWarning: string | null;
+      samples: { id: string; reference: string; title: string; status: string }[];
+    }>;
+  } | null>(null);
+  const [bulkConfirmed, setBulkConfirmed] = useState(false);
+  const [bulkPhrase, setBulkPhrase] = useState('');
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [readinessData, setReadinessData] = useState<LaunchReadinessPayload | null>(null);
   const [readinessLoading, setReadinessLoading] = useState(false);
   const [riskFilter, setRiskFilter] = useState<'SEMUA' | 'BLOCKER' | 'HIGH' | 'MEDIUM' | 'LOW'>('SEMUA');
@@ -247,9 +292,34 @@ export function SystemAdminPage({
     }
   };
 
+  const loadAutomationOverview = async () => {
+    try {
+      const res = await apiGet<any>('/api/automation/overview');
+      setAutomationOverview(res);
+    } catch {
+      // fallback safely
+    }
+  };
+
+  const loadTrashData = async () => {
+    setTrashLoading(true);
+    try {
+      const res = await apiGet<typeof trashData>('/api/system/trash');
+      setTrashData({ items: res.items || [], categories: res.categories || [] });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat pusat sampah.', 'error');
+    } finally {
+      setTrashLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (tab === 'audit') {
       loadAuditLogs();
+    } else if (tab === 'otomatisasi') {
+      loadAutomationOverview();
+    } else if (tab === 'sampah') {
+      loadTrashData();
     }
   }, [tab]);
 
@@ -465,9 +535,24 @@ export function SystemAdminPage({
     }
   };
 
+  const handleRunCentralTick = async () => {
+    setAutomationBusy(true);
+    try {
+      const res = await apiPost<{ wibTime: string; executedCount: number; failedCount: number }>('/api/automation/tick', {});
+      notify(`Tick scheduler terpusat (${res.wibTime}) selesai: ${res.executedCount} job diproses, ${res.failedCount} gagal.`, 'success');
+      await loadAutomationOverview();
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan scheduler terpusat.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
   const toggleJob = async (id: string) => {
     try {
-      await apiPost(`/api/system/automation/${id}/toggle`);
+      await apiPost(`/api/automation/jobs/${encodeURIComponent(id)}/toggle`);
+      await loadAutomationOverview();
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mengubah status otomatisasi.', 'error');
@@ -475,12 +560,131 @@ export function SystemAdminPage({
   };
 
   const runJob = async (id: string) => {
+    setAutomationBusy(true);
     try {
-      const res = await apiPost<{ message: string }>(`/api/system/automation/${id}/run`);
-      notify(res.message, 'success');
+      const res = await apiPost<{ ok: boolean; result?: { message?: string } }>(`/api/automation/jobs/${encodeURIComponent(id)}/run`);
+      notify(res.result?.message || 'Job otomatisasi selesai dijalankan.', res.ok ? 'success' : 'warning');
+      await loadAutomationOverview();
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menjalankan otomatisasi.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const handleRetryScheduledJob = async (id: string) => {
+    setAutomationBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; result?: { message?: string } }>(`/api/automation/scheduled/${encodeURIComponent(id)}/retry`);
+      notify(res.result?.message || 'Job terjadwal dijalankan ulang.', res.ok ? 'success' : 'warning');
+      await loadAutomationOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencoba ulang job.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const handleCancelScheduledJob = async (id: string) => {
+    setAutomationBusy(true);
+    try {
+      await apiPost(`/api/automation/scheduled/${encodeURIComponent(id)}/cancel`);
+      notify('Antrean job terjadwal dibatalkan.', 'success');
+      await loadAutomationOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membatalkan job terjadwal.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const handleRestoreTrashItem = async (entityType: string, id: string) => {
+    try {
+      await apiPost(`/api/system/trash/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}/restore`);
+      notify('Data berhasil dipulihkan dari tempat sampah.', 'success');
+      await loadTrashData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memulihkan data.', 'error');
+    }
+  };
+
+  const handlePurgeTrashItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!purgeTarget) return;
+    setPurgeBusy(true);
+    try {
+      const res = await apiDelete<{ ok: boolean; backupName: string }>(
+        `/api/system/trash/${encodeURIComponent(purgeTarget.entityType)}/${encodeURIComponent(purgeTarget.id)}/purge`,
+        { confirmPhrase: purgePhrase, reason: purgeReason }
+      );
+      notify(`Data "${purgeTarget.title}" dihapus permanen. Backup pengaman: ${res.backupName}.`, 'success');
+      setPurgeTarget(null);
+      setPurgePhrase('');
+      setPurgeReason('');
+      await loadTrashData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus permanen.', 'error');
+    } finally {
+      setPurgeBusy(false);
+    }
+  };
+
+  const handleBulkPreview = async () => {
+    setBulkBusy(true);
+    try {
+      const res = await apiPost<typeof bulkPreview>('/api/system/trash/bulk-preview', {
+        mode: bulkMode,
+        entityTypes: bulkEntities,
+        filter: {
+          status: bulkFilter.status || undefined,
+          provinceCode: bulkFilter.provinceCode || undefined,
+          olderThanDays: bulkFilter.olderThanDays ? Number(bulkFilter.olderThanDays) : undefined,
+          q: bulkFilter.q || undefined,
+        },
+      });
+      setBulkPreview(res);
+      setBulkConfirmed(false);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat pratinjau aksi massal.', 'error');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkExecute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBulkBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; affectedTotal: number; backupName?: string | null }>(
+        '/api/system/trash/bulk-execute',
+        {
+          mode: bulkMode,
+          entityTypes: bulkEntities,
+          filter: {
+            status: bulkFilter.status || undefined,
+            provinceCode: bulkFilter.provinceCode || undefined,
+            olderThanDays: bulkFilter.olderThanDays ? Number(bulkFilter.olderThanDays) : undefined,
+            q: bulkFilter.q || undefined,
+          },
+          confirmed: bulkConfirmed,
+          confirmPhrase: bulkPhrase,
+          reason: bulkReason,
+        }
+      );
+      notify(
+        `Aksi massal selesai: ${res.affectedTotal} baris diproses.${res.backupName ? ` Backup pengaman: ${res.backupName}.` : ''}`,
+        'success'
+      );
+      setBulkPreview(null);
+      setBulkConfirmed(false);
+      setBulkPhrase('');
+      setBulkReason('');
+      await loadTrashData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengeksekusi aksi massal.', 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -548,7 +752,8 @@ export function SystemAdminPage({
           ['kualitas', `Data Quality (${data.findings?.length || 0})`],
           ['kesehatan', 'System Health & Pemeliharaan'],
           ['kesiapan', 'Audit Kesiapan Peluncuran'],
-          ['otomatisasi', 'Automation Center'],
+          ['otomatisasi', 'Pusat Otomatisasi'],
+          ['sampah', `Sampah & Hapus Massal (${trashData.items.length})`],
           ['audit', 'Audit Log'],
           ['timeline', 'Activity Timeline'],
         ].map(([k, lbl]) => (
@@ -1563,25 +1768,467 @@ export function SystemAdminPage({
       })()}
 
       {tab === 'otomatisasi' && (
-        <GlassCard className="p-5 divide-y divide-slate-200/60 dark:divide-slate-800 text-xs">
-          {data.automationJobs.map((j: any) => (
-            <div key={j.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-4">
+          <GlassCard className="p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="font-bold text-sm">{j.name}</p>
-                <p className="text-slate-500">Jadwal: {j.schedule_label} · Terakhir: {j.last_message}</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-[#0284C7]" /> Penjadwal Terpusat Persisten (Zona Waktu WIB / Asia/Jakarta)
+                </h2>
+                <p className="text-slate-500 mt-0.5 tabular-nums">
+                  Waktu Server WIB: <strong>{automationOverview?.nowWib || formatTanggalIndonesia(new Date().toISOString(), true)}</strong>
+                  {automationOverview?.lastTickAt ? ` · Tick terakhir: ${formatTanggalIndonesia(automationOverview.lastTickAt, true)} (${automationOverview.lastTickSource || 'sistem'})` : ''}
+                </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => toggleJob(j.id)} className={`px-3 py-1.5 rounded-lg font-semibold ${j.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-800'}`}>
-                  {j.enabled ? 'Aktif' : 'Nonaktif'}
-                </button>
-                <button type="button" onClick={() => runJob(j.id)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
-                  <Play className="w-3.5 h-3.5" /> Jalankan
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={automationOverview?.cronConfigured ? 'emerald' : 'amber'}>
+                  {automationOverview?.cronConfigured ? 'CRON_SECRET Aktif (/api/cron/tick)' : 'Mode Background Interval'}
+                </Badge>
+                <button
+                  type="button"
+                  disabled={automationBusy}
+                  onClick={handleRunCentralTick}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5" /> {automationBusy ? 'Menjalankan...' : 'Jalankan Tick Scheduler'}
                 </button>
               </div>
             </div>
-          ))}
-        </GlassCard>
+
+            {Array.isArray(automationOverview?.digestQueue) && automationOverview.digestQueue.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                {automationOverview.digestQueue.map((dq: any, idx: number) => (
+                  <div key={idx} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3">
+                    <p className="text-[11px] text-slate-500">Digest {dq.digest_mode} · {dq.status}</p>
+                    <p className="font-mono text-lg font-bold text-slate-900 dark:text-white tabular-nums">{dq.count}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
+          <GlassCard className="p-5 space-y-3 text-xs">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Daftar Domain Pekerjaan Otomatis ({(automationOverview?.jobs || data.automationJobs || []).length})
+            </h3>
+            <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+              {(automationOverview?.jobs || data.automationJobs || []).map((j: any) => (
+                <div key={j.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-slate-900 dark:text-white">{j.name}</p>
+                    <p className="text-slate-500 tabular-nums">
+                      Jadwal: {j.schedule_label} · Status terakhir: {j.last_message || 'Belum ada eksekusi'}
+                      {j.last_run_at ? ` (${formatTanggalIndonesia(j.last_run_at, true)})` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleJob(j.id)}
+                      className={`px-3 py-1.5 rounded-lg font-semibold ${j.enabled ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}
+                    >
+                      {j.enabled ? 'Aktif' : 'Nonaktif'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={automationBusy}
+                      onClick={() => runJob(j.job_key || j.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                    >
+                      <Play className="w-3.5 h-3.5 text-[#0284C7]" /> Jalankan
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <GlassCard className="p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Antrean Tugas Terjadwal</h3>
+              {(!automationOverview?.scheduledJobs || automationOverview.scheduledJobs.length === 0) ? (
+                <p className="text-slate-500 py-3">Belum ada antrean job terjadwal spesifik.</p>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                  {automationOverview.scheduledJobs.map((sj: any) => (
+                    <div key={sj.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">{sj.job_key} · {sj.target_id || sj.id}</p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          Status: {sj.status} · Eksekusi: {sj.next_run_at ? formatTanggalIndonesia(sj.next_run_at, true) : '-'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {['failed', 'pending'].includes(sj.status) && (
+                          <>
+                            <button type="button" onClick={() => handleRetryScheduledJob(sj.id)} className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold">
+                              Retry
+                            </button>
+                            <button type="button" onClick={() => handleCancelScheduledJob(sj.id)} className="px-2 py-1 rounded border border-rose-300 text-rose-600 font-semibold">
+                              Batal
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+
+            <GlassCard className="p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Riwayat Tick Scheduler Terbaru</h3>
+              {(!automationOverview?.recentRuns || automationOverview.recentRuns.length === 0) ? (
+                <p className="text-slate-500 py-3">Belum ada riwayat tick scheduler tercatat.</p>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                  {automationOverview.recentRuns.map((run: any) => (
+                    <div key={run.id} className="py-2.5 flex items-center justify-between gap-2 tabular-nums">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-white">{run.trigger_source}</p>
+                        <p className="text-[11px] text-slate-500">{formatTanggalIndonesia(run.started_at, true)}</p>
+                      </div>
+                      <Badge tone={Number(run.failed_count || 0) > 0 ? 'amber' : 'emerald'}>
+                        {run.executed_count} ok / {run.failed_count} gagal
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
+        </div>
       )}
+
+      {tab === 'sampah' && (() => {
+        const filteredTrash = trashData.items.filter((it) => {
+          if (trashCategoryFilter && it.entityType !== trashCategoryFilter) return false;
+          if (trashQuery.trim()) {
+            const q = trashQuery.trim().toLowerCase();
+            return (
+              it.title.toLowerCase().includes(q) ||
+              it.reference.toLowerCase().includes(q) ||
+              it.softDeletedBy.toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+        return (
+          <div className="space-y-5 text-xs">
+            <GlassCard className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Trash2 className="w-4 h-4 text-[#0284C7]" /> Pusat Sampah (Soft Delete &amp; Pemulihan Data)
+                  </h2>
+                  <p className="text-slate-500 mt-0.5">
+                    Data terhapus sementara masih terlindungi dan dapat dipulihkan. Hapus permanen hanya diizinkan bagi Super Admin dengan pencadangan otomatis WAL &amp; audit log tetap utuh.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadTrashData}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Muat Ulang Sampah
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  value={trashQuery}
+                  onChange={(e) => setTrashQuery(e.target.value)}
+                  placeholder="Cari judul, nomor referensi, atau aktor..."
+                  className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <select
+                  value={trashCategoryFilter}
+                  onChange={(e) => setTrashCategoryFilter(e.target.value)}
+                  aria-label="Filter kategori sampah"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">Semua Kategori ({trashData.items.length})</option>
+                  {trashData.categories.map((c) => (
+                    <option key={c.key} value={c.key}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {trashLoading ? (
+                <LoadingSkeleton rows={4} />
+              ) : filteredTrash.length === 0 ? (
+                <EmptyState
+                  title="Tempat sampah kosong"
+                  description="Tidak ada data terhapus sementara yang sesuai filter saat ini."
+                />
+              ) : (
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {filteredTrash.map((it) => (
+                    <div key={`${it.entityType}-${it.id}`} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone="neutral">{it.entityLabel}</Badge>
+                          <span className="font-mono text-[#0284C7]">{it.reference}</span>
+                          <Badge tone="amber">{it.status}</Badge>
+                        </div>
+                        <p className="font-bold text-slate-900 dark:text-white truncate">{it.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Dihapus oleh {it.softDeletedBy} pada {formatTanggalIndonesia(it.softDeletedAt, true)}
+                          {it.softDeletedReason ? ` · Alasan: ${it.softDeletedReason}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreTrashItem(it.entityType, it.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                        </button>
+                        {user?.role === 'super_admin' && (
+                          <button
+                            type="button"
+                            onClick={() => setPurgeTarget({ entityType: it.entityType, id: it.id, title: it.title })}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-semibold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Hapus Permanen
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+
+            {/* Aksi Massal Terfilter dengan Pratinjau Wajib */}
+            <GlassCard className="p-5 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Filter className="w-4 h-4 text-amber-500" /> Aksi Massal Terfilter (Pratinjau Dampak Wajib)
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  Terapkan pindah ke sampah, arsip massal, pemulihan massal, atau pembersihan permanen (khusus Super Admin) secara terkontrol.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <select
+                  value={bulkMode}
+                  onChange={(e) => {
+                    setBulkMode(e.target.value as any);
+                    setBulkPreview(null);
+                  }}
+                  aria-label="Mode aksi massal"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold"
+                >
+                  <option value="soft_delete">Pindah ke Sampah (Soft Delete)</option>
+                  <option value="archive">Arsipkan Massal</option>
+                  <option value="restore">Pulihkan Massal dari Sampah</option>
+                  {user?.role === 'super_admin' && (
+                    <option value="permanent_purge">Hapus Permanen Massal (Super Admin)</option>
+                  )}
+                </select>
+                <input
+                  value={bulkFilter.status}
+                  onChange={(e) => setBulkFilter((p) => ({ ...p, status: e.target.value }))}
+                  placeholder="Filter status (mis. draf)"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <select
+                  value={bulkFilter.provinceCode}
+                  onChange={(e) => setBulkFilter((p) => ({ ...p, provinceCode: e.target.value }))}
+                  aria-label="Filter provinsi"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">Semua Provinsi</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>{p.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  value={bulkFilter.olderThanDays}
+                  onChange={(e) => setBulkFilter((p) => ({ ...p, olderThanDays: e.target.value }))}
+                  placeholder="Lebih tua dari (hari)"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  value={bulkFilter.q}
+                  onChange={(e) => setBulkFilter((p) => ({ ...p, q: e.target.value }))}
+                  placeholder="Kata kunci judul/ref..."
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {trashData.categories.map((cat) => {
+                  const checked = bulkEntities.includes(cat.key);
+                  return (
+                    <label
+                      key={cat.key}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border cursor-pointer font-medium ${
+                        checked
+                          ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setBulkEntities((prev) =>
+                            e.target.checked ? [...prev, cat.key] : prev.filter((k) => k !== cat.key)
+                          )
+                        }
+                      />
+                      <span>{cat.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={bulkBusy || bulkEntities.length === 0}
+                  onClick={handleBulkPreview}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                >
+                  <Eye className="w-3.5 h-3.5" /> {bulkBusy ? 'Memindai...' : 'Pratinjau Dampak Massal'}
+                </button>
+              </div>
+
+              {bulkPreview && (
+                <form onSubmit={handleBulkExecute} className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-sm text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      Pratinjau Dampak: {bulkPreview.totalCount} data terdampak ({bulkPreview.mode})
+                    </p>
+                  </div>
+
+                  {bulkPreview.totalCount === 0 ? (
+                    <p className="text-slate-600 dark:text-slate-300">Tidak ada data yang cocok dengan filter aksi massal saat ini.</p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {bulkPreview.breakdown.map((b) => (
+                          <div key={b.entityType} className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold">{b.label}</span>
+                              <Badge tone="amber">{b.count} item</Badge>
+                            </div>
+                            {b.relationWarning && (
+                              <p className="text-[11px] text-amber-700 dark:text-amber-300">{b.relationWarning}</p>
+                            )}
+                            <ul className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                              {b.samples.map((s) => (
+                                <li key={s.id} className="truncate">• {s.reference} — {s.title} ({s.status})</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          required
+                          minLength={6}
+                          value={bulkReason}
+                          onChange={(e) => setBulkReason(e.target.value)}
+                          placeholder="Alasan aksi massal (minimal 6 karakter) *"
+                          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                        />
+                        {bulkMode === 'permanent_purge' && (
+                          <input
+                            required
+                            value={bulkPhrase}
+                            onChange={(e) => setBulkPhrase(e.target.value)}
+                            placeholder='Ketik persis "HAPUS PERMANEN" *'
+                            className="rounded-xl border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                          />
+                        )}
+                      </div>
+
+                      <label className="flex items-center gap-2 font-semibold text-amber-950 dark:text-amber-100 cursor-pointer">
+                        <input type="checkbox" checked={bulkConfirmed} onChange={(e) => setBulkConfirmed(e.target.checked)} />
+                        <span>Saya telah memeriksa pratinjau dampak dan menyetujui eksekusi aksi massal ini.</span>
+                      </label>
+
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setBulkPreview(null)} className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">
+                          Batalkan Pratinjau
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={bulkBusy || !bulkConfirmed}
+                          className={`px-4 py-2 rounded-xl text-white font-semibold disabled:opacity-50 ${
+                            bulkMode === 'permanent_purge' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#0284C7] hover:bg-[#0369A1]'
+                          }`}
+                        >
+                          {bulkBusy ? 'Memproses...' : 'Eksekusi Aksi Massal'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              )}
+            </GlassCard>
+
+            <Modal
+              open={Boolean(purgeTarget)}
+              onClose={() => {
+                setPurgeTarget(null);
+                setPurgePhrase('');
+                setPurgeReason('');
+              }}
+              title="Konfirmasi Hapus Permanen (Super Admin)"
+            >
+              {purgeTarget && (
+                <form onSubmit={handlePurgeTrashItem} className="space-y-3 text-xs">
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 p-3 text-rose-800 dark:text-rose-200 space-y-1">
+                    <p className="font-bold">Anda akan menghapus permanen: {purgeTarget.title}</p>
+                    <p>Sistem akan otomatis membuat arsip backup WAL SQLite sebelum penghapusan dan tetap mempertahankan catatan Audit Log serta Riwayat Persetujuan.</p>
+                  </div>
+                  <input
+                    required
+                    minLength={6}
+                    value={purgeReason}
+                    onChange={(e) => setPurgeReason(e.target.value)}
+                    placeholder="Alasan penghapusan permanen (min. 6 karakter) *"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                  <input
+                    required
+                    value={purgePhrase}
+                    onChange={(e) => setPurgePhrase(e.target.value)}
+                    placeholder='Ketik persis: HAPUS PERMANEN'
+                    className="w-full rounded-xl border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                  />
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setPurgeTarget(null)}
+                      className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={purgeBusy || purgePhrase !== 'HAPUS PERMANEN' || purgeReason.trim().length < 6}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      {purgeBusy ? 'Mencadangkan & Menghapus...' : 'Hapus Permanen Sekarang'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </Modal>
+          </div>
+        );
+      })()}
 
       {tab === 'audit' && (() => {
         const displayLogs: Array<{

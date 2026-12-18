@@ -1025,8 +1025,68 @@ export function EditorialStudioPanel({
           </div>
 
           <div>
-            <label className="block font-semibold mb-1">Isi Lengkap (Markdown) *</label>
-            <textarea required minLength={20} rows={7} value={form.bodyMarkdown} onChange={(e) => setForm({ ...form, bodyMarkdown: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs" />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="font-semibold">
+                Isi Lengkap (Markdown) *{' '}
+                <span className="text-[11px] font-normal text-slate-500 ml-1">
+                  ({(form.bodyMarkdown || '').trim().split(/\s+/).filter(Boolean).length} kata · {liveReadMin} menit baca)
+                </span>
+              </label>
+              <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                {[
+                  { lbl: 'H2', snippet: '\n## Subjudul Bagian\n' },
+                  { lbl: 'Tebal', snippet: ' **teks tebal** ' },
+                  { lbl: 'Miring', snippet: ' *teks miring* ' },
+                  { lbl: 'Daftar', snippet: '\n- Poin 1\n- Poin 2\n' },
+                  { lbl: 'Kutipan', snippet: '\n> Kutipan penting narasumber\n' },
+                  { lbl: 'Tautan', snippet: ' [teks tautan](https://satu.dutapelajarberbudaya.web.id) ' },
+                ].map((btn) => (
+                  <button
+                    key={btn.lbl}
+                    type="button"
+                    onClick={() =>
+                      setForm((prev: any) => ({
+                        ...prev,
+                        bodyMarkdown: `${prev.bodyMarkdown || ''}${btn.snippet}`,
+                      }))
+                    }
+                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold hover:border-[#0284C7]"
+                  >
+                    {btn.lbl}
+                  </button>
+                ))}
+                <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#0284C7]">
+                  <ImageIcon className="w-3 h-3 text-[#0284C7]" />
+                  <span>Sisipkan Foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      try {
+                        const fd = new FormData();
+                        fd.append('file', f);
+                        const res = await apiPostFormData<{ ok: boolean; viewUrl: string }>(
+                          '/api/v49/media-library/upload',
+                          fd
+                        );
+                        setForm((prev: any) => ({
+                          ...prev,
+                          bodyMarkdown: `${prev.bodyMarkdown || ''}\n\n![${f.name}](${res.viewUrl})\n`,
+                        }));
+                        notify('Foto disisipkan ke dalam naskah.', 'success');
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : 'Gagal mengunggah foto.', 'error');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+            <textarea required minLength={20} rows={8} value={form.bodyMarkdown} onChange={(e) => setForm({ ...form, bodyMarkdown: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1544,6 +1604,7 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const [selectedId, setSelectedId] = useState<string | null>(initialFormId || null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'desain' | 'visibilitas' | 'undangan' | 'tanggapan' | 'revisi' | 'analitik'>('desain');
+  const [designSubMode, setDesignSubMode] = useState<'builder' | 'preview'>('builder');
 
   const [editState, setEditState] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1827,6 +1888,100 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
                   <form onSubmit={handleSaveForm} className="space-y-4 text-xs">
                     {tab === 'desain' && (
                       <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 p-2">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 px-1">
+                            Tampilan Editor Formulir
+                          </span>
+                          <div className="inline-flex rounded-lg bg-white dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-700">
+                            <button
+                              type="button"
+                              onClick={() => setDesignSubMode('builder')}
+                              className={`px-3 py-1 rounded-md font-semibold ${
+                                designSubMode === 'builder' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Mode Pembangun
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDesignSubMode('preview')}
+                              className={`px-3 py-1 rounded-md font-semibold ${
+                                designSubMode === 'preview' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Pratinjau Responden
+                            </button>
+                          </div>
+                        </div>
+
+                        {designSubMode === 'preview' ? (
+                          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-5 space-y-4">
+                            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+                              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{editState.title || 'Judul Formulir'}</h3>
+                              {editState.description && (
+                                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{editState.description}</p>
+                              )}
+                            </div>
+                            {(editState.fields || []).length === 0 ? (
+                              <p className="text-slate-500 italic">Belum ada field pertanyaan pada formulir ini.</p>
+                            ) : (
+                              <div className="space-y-4">
+                                {(editState.fields || []).map((fld: ExtendedFormField, idx: number) => {
+                                  if (fld.type === 'section') {
+                                    return (
+                                      <div key={`${fld.key}-${idx}`} className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                                        <h4 className="font-bold text-sm text-[#0284C7]">{fld.label}</h4>
+                                        {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
+                                      </div>
+                                    );
+                                  }
+                                  if (fld.type === 'description') {
+                                    return (
+                                      <div key={`${fld.key}-${idx}`} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
+                                        <p className="font-semibold">{fld.label}</p>
+                                        {fld.description && <p className="text-[11px] mt-0.5">{fld.description}</p>}
+                                      </div>
+                                    );
+                                  }
+                                  return (
+                                    <div key={`${fld.key}-${idx}`} className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                                      <label className="block font-semibold text-slate-900 dark:text-white">
+                                        {fld.label} {fld.required && <span className="text-rose-500">*</span>}
+                                      </label>
+                                      {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
+                                      {fld.type === 'textarea' ? (
+                                        <textarea rows={2} disabled placeholder={fld.placeholder || 'Jawaban panjang responden...'} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950" />
+                                      ) : fld.type === 'select' ? (
+                                        <select disabled className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950">
+                                          <option>— Pilih salah satu —</option>
+                                          {(fld.options || []).map((o) => <option key={o}>{o}</option>)}
+                                        </select>
+                                      ) : fld.type === 'radio' || fld.type === 'checkbox' ? (
+                                        <div className="space-y-1">
+                                          {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => (
+                                            <label key={o} className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                                              <input type={fld.type === 'radio' ? 'radio' : 'checkbox'} disabled />
+                                              <span>{o}</span>
+                                            </label>
+                                          ))}
+                                        </div>
+                                      ) : fld.type === 'linear_scale' || fld.type === 'rating' ? (
+                                        <div className="flex items-center gap-2">
+                                          {Array.from({ length: Math.min(10, (fld.scaleMax || 5) - (fld.scaleMin || 1) + 1) }, (_, i) => (fld.scaleMin || 1) + i).map((n) => (
+                                            <span key={n} className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center font-mono font-semibold text-slate-500">{n}</span>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <input type={fld.type === 'date' ? 'date' : fld.type === 'time' ? 'time' : fld.type === 'number' ? 'number' : 'text'} disabled placeholder={fld.placeholder || `Input (${fld.type})`} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950" />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div className="sm:col-span-2">
                             <label className="block font-semibold mb-1">Judul Formulir</label>
@@ -1985,6 +2140,8 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
                             </div>
                           ))}
                         </div>
+                        </>
+                        )}
                       </>
                     )}
 

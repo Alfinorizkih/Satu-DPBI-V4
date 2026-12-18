@@ -31,6 +31,7 @@ import {
   Map as MapIcon,
   Megaphone,
   Menu,
+  MessageSquare,
   Moon,
   Search,
   ServerCog,
@@ -40,8 +41,10 @@ import {
   Sparkles,
   Star,
   Sun,
+  Trash2,
   UserCheck,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -68,6 +71,7 @@ const MOBILE_TAB_ICONS: Record<MobileTabIcon, React.ComponentType<{ className?: 
   correspondence: FileSpreadsheet,
   archive: Archive,
   documents: FolderOpen,
+  chat: MessageSquare,
   settings: Settings,
 };
 
@@ -204,6 +208,7 @@ const NAV_GROUPS: NavGroup[] = [
           ),
       },
       { label: 'Notifikasi', path: '/notifikasi', icon: Bell },
+      { label: 'Ruang Obrolan', path: '/obrolan', icon: MessageSquare },
       { label: 'Pusat Dokumen Resmi & TTE', path: '/pusat-dokumen', module: 'dokumen', icon: FileCheck2 },
       { label: 'Pustaka Dokumen & SOP', path: '/dokumen', module: 'dokumen', icon: FolderOpen },
       { label: 'Arsip', path: '/arsip', module: 'arsip', icon: Archive },
@@ -228,6 +233,8 @@ const NAV_GROUPS: NavGroup[] = [
           u?.role === 'sekretariat_nasional' ||
           (u?.role === 'pengurus_nasional' && (u.bidang || '').toLowerCase().includes('media')),
       },
+      { label: 'Pusat Otomatisasi', path: '/otomatisasi', module: 'sistem', icon: Workflow },
+      { label: 'Sampah & Hapus Massal', path: '/sampah', module: 'sistem', icon: Trash2 },
       { label: 'Audit Log', path: '/audit-log', module: 'sistem', icon: ShieldCheck },
       { label: 'Status Sistem', path: '/status-sistem', module: 'sistem', icon: ServerCog },
       { label: 'Perlindungan', path: '/perlindungan', module: 'perlindungan', icon: ShieldAlert },
@@ -268,6 +275,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
@@ -347,9 +355,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user) return;
-    apiGet<{ notifications: NotificationRecord[] }>('/api/notifications')
-      .then((d) => setNotifications(d.notifications))
-      .catch(() => {});
+    let active = true;
+    const fetchCounters = () => {
+      apiGet<{ notifications: NotificationRecord[] }>('/api/notifications')
+        .then((d) => {
+          if (active) setNotifications(d.notifications);
+        })
+        .catch(() => {});
+      apiGet<{ totalUnread: number }>('/api/chat/unread-summary')
+        .then((c) => {
+          if (active) setChatUnreadCount(Number(c?.totalUnread || 0));
+        })
+        .catch(() => {});
+    };
+    fetchCounters();
+    const timer = window.setInterval(fetchCounters, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [user, currentPath]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -560,6 +584,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         >
                           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                           {!collapsed && <span className="truncate">{item.label}</span>}
+                          {!collapsed && item.path === '/obrolan' && chatUnreadCount > 0 && (
+                            <span
+                              className={`ml-auto px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                                active ? 'bg-white text-[#0284C7]' : 'bg-[#0284C7] text-white'
+                              }`}
+                            >
+                              {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                            </span>
+                          )}
                         </button>
                         {!collapsed && (
                           <button

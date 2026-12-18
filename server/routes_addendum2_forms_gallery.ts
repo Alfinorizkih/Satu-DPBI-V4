@@ -77,7 +77,7 @@ function resolveFormBySlugOrRedirect(db: ReturnType<typeof getDb>, rawSlug: stri
   const cleaned = String(rawSlug || '').trim().replace(/^\/+|\/+$/g, '');
   if (!cleaned) return { form: null, redirectSlug: null };
   const direct = db
-    .prepare('SELECT * FROM dynamic_forms WHERE slug = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1')
+    .prepare('SELECT * FROM dynamic_forms WHERE slug = ? AND COALESCE(is_archived, 0) = 0 AND soft_deleted_at IS NULL LIMIT 1')
     .get(cleaned) as Record<string, unknown> | undefined;
   if (direct) return { form: direct, redirectSlug: null };
 
@@ -86,7 +86,7 @@ function resolveFormBySlugOrRedirect(db: ReturnType<typeof getDb>, rawSlug: stri
     .get(cleaned) as { new_slug: string } | undefined;
   if (redir) {
     const target = db
-      .prepare('SELECT * FROM dynamic_forms WHERE slug = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1')
+      .prepare('SELECT * FROM dynamic_forms WHERE slug = ? AND COALESCE(is_archived, 0) = 0 AND soft_deleted_at IS NULL LIMIT 1')
       .get(redir.new_slug) as Record<string, unknown> | undefined;
     if (target) return { form: target, redirectSlug: redir.new_slug };
   }
@@ -263,6 +263,7 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
            AND COALESCE(df.visibility_mode, 'publik') = 'publik'
            AND COALESCE(df.show_in_public_list, 1) = 1
            AND COALESCE(df.is_archived, 0) = 0
+           AND df.soft_deleted_at IS NULL
            AND COALESCE(df.approval_status, 'disetujui') = 'disetujui'
          ORDER BY df.created_at DESC LIMIT 120`
       )
@@ -340,8 +341,16 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
       return;
     }
     const optAuth = resolveOptionalAuth(req as AuthenticatedRequest, res);
-    const draftKey = String(req.query.draftKey || optAuth?.user?.id || '').trim();
-    if (!draftKey) {
+    const gate = checkFormAccessControl(db, form, req, optAuth?.user ?? null);
+    if (!gate.allowed) {
+      res.status(gate.statusCode).json({ error: gate.error, code: gate.statusCode });
+      return;
+    }
+    const requireAuthDraft = String(form.visibility_mode || 'publik') === 'terbatas' || Number(form.require_login || 0) === 1;
+    const draftKey = requireAuthDraft
+      ? `user:${optAuth?.user?.id || ''}`
+      : String(req.query.draftKey || optAuth?.user?.id || '').trim();
+    if (!draftKey || draftKey === 'user:' || (!requireAuthDraft && draftKey.length < 10)) {
       res.json({ draft: null });
       return;
     }
@@ -372,10 +381,18 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
       return;
     }
     const optAuth = resolveOptionalAuth(req as AuthenticatedRequest, res);
+    const gate = checkFormAccessControl(db, form, req, optAuth?.user ?? null);
+    if (!gate.allowed) {
+      res.status(gate.statusCode).json({ error: gate.error, code: gate.statusCode });
+      return;
+    }
     const b = req.body ?? {};
-    const draftKey = String(b.draftKey || optAuth?.user?.id || '').trim();
-    if (!draftKey || draftKey.length < 6) {
-      res.status(422).json({ error: 'Kunci draf tidak valid.' });
+    const requireAuthDraft = String(form.visibility_mode || 'publik') === 'terbatas' || Number(form.require_login || 0) === 1;
+    const draftKey = requireAuthDraft
+      ? `user:${optAuth?.user?.id || ''}`
+      : String(b.draftKey || optAuth?.user?.id || '').trim();
+    if (!draftKey || draftKey === 'user:' || (!requireAuthDraft && draftKey.length < 10)) {
+      res.status(422).json({ error: 'Kunci draf tidak valid atau minimal 10 karakter.' });
       return;
     }
     const now = new Date().toISOString();
@@ -628,14 +645,14 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
       rows = db
         .prepare(
           `SELECT df.*, (SELECT COUNT(*) FROM dynamic_form_submissions dfs WHERE dfs.form_id = df.id) AS submission_count
-           FROM dynamic_forms df ORDER BY COALESCE(df.is_archived, 0) ASC, df.updated_at DESC`
+           FROM dynamic_forms df WHERE df.soft_deleted_at IS NULL ORDER BY COALESCE(df.is_archived, 0) ASC, df.updated_at DESC`
         )
         .all() as Record<string, unknown>[];
     } else if (user.role === 'koordinator_wilayah') {
       rows = db
         .prepare(
           `SELECT df.*, (SELECT COUNT(*) FROM dynamic_form_submissions dfs WHERE dfs.form_id = df.id) AS submission_count
-           FROM dynamic_forms df WHERE df.province_code = ? OR df.created_by_id = ? OR df.province_code IS NULL
+           FROM dynamic_forms df WHERE df.soft_deleted_at IS NULL AND (df.province_code = ? OR df.created_by_id = ? OR df.province_code IS NULL)
            ORDER BY COALESCE(df.is_archived, 0) ASC, df.updated_at DESC`
         )
         .all(user.provinceCode || '', user.id) as Record<string, unknown>[];
@@ -643,7 +660,7 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
       rows = db
         .prepare(
           `SELECT df.*, (SELECT COUNT(*) FROM dynamic_form_submissions dfs WHERE dfs.form_id = df.id) AS submission_count
-           FROM dynamic_forms df WHERE df.created_by_id = ?
+           FROM dynamic_forms df WHERE df.soft_deleted_at IS NULL AND df.created_by_id = ?
            ORDER BY COALESCE(df.is_archived, 0) ASC, df.updated_at DESC`
         )
         .all(user.id) as Record<string, unknown>[];

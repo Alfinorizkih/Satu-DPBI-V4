@@ -46,6 +46,8 @@ import {
   Skeleton,
   StatusIndicator,
 } from '../components/ui';
+import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
 const CATEGORY_LABELS: Record<SupportTicketCategory, string> = {
   bug_fungsional: 'Gangguan Fitur / Error Sistem',
@@ -121,6 +123,43 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitIdempotencyKey, setSubmitIdempotencyKey] = useState(() => generateIdempotencyKey('tiket'));
+
+  const ticketDraftPayload = {
+    title,
+    category,
+    priority,
+    pagePath,
+    errorRefCode,
+    description,
+    screenshotFileId,
+    screenshotFileName,
+    videoFileId,
+    videoFileName,
+  };
+  const ticketDirty = Boolean(
+    title.trim() ||
+      description.trim() ||
+      errorRefCode.trim() ||
+      screenshotFileId ||
+      videoFileId
+  );
+  const ticketWorkDraft = useWorkDraft('support_ticket', 'new', ticketDraftPayload, {
+    enabled: Boolean(user),
+    dirty: ticketDirty,
+    onApplyServerDraft: (p) => {
+      if (p.title !== undefined) setTitle(p.title);
+      if (p.category) setCategory(p.category);
+      if (p.priority) setPriority(p.priority);
+      if (p.pagePath !== undefined) setPagePath(p.pagePath);
+      if (p.errorRefCode !== undefined) setErrorRefCode(p.errorRefCode);
+      if (p.description !== undefined) setDescription(p.description);
+      if (p.screenshotFileId !== undefined) setScreenshotFileId(p.screenshotFileId);
+      if (p.screenshotFileName !== undefined) setScreenshotFileName(p.screenshotFileName);
+      if (p.videoFileId !== undefined) setVideoFileId(p.videoFileId);
+      if (p.videoFileName !== undefined) setVideoFileName(p.videoFileName);
+      notify('Draf laporan kendala diterapkan.', 'info');
+    },
+  });
 
   // Dedicated Chat Room State
   const [selectedTicket, setSelectedTicket] = useState<SupportTicketRecord | null>(null);
@@ -313,6 +352,7 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
       setVideoFileId(null);
       setVideoFileName(null);
       setSubmitIdempotencyKey(generateIdempotencyKey('tiket'));
+      await ticketWorkDraft.clearServerDraft().catch(() => {});
       await loadTickets();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mengirim tiket kendala.', 'error');
@@ -1336,10 +1376,37 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Form Kirim Laporan Kendala */}
         <GlassCard className="lg:col-span-5 p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <LifeBuoy className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kirim Laporan Kendala</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <LifeBuoy className="w-4 h-4 text-[#0284C7]" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kirim Laporan Kendala</h2>
+            </div>
+            <AutosaveBadge
+              status={ticketWorkDraft.status}
+              lastSavedAt={ticketWorkDraft.lastSavedAt}
+            />
           </div>
+
+          <DraftRecoveryAndConflictBanner
+            serverDraft={ticketWorkDraft.serverDraft}
+            conflictInfo={ticketWorkDraft.conflictInfo}
+            onRecover={ticketWorkDraft.recoverServerDraft}
+            onDismiss={ticketWorkDraft.dismissServerDraft}
+            onReloadLatest={() => void ticketWorkDraft.reloadLatestAfterConflict()}
+            onForceOverwrite={() => void ticketWorkDraft.forceSaveDraft()}
+          />
+
+          <PdfExtractHelper
+            existingValues={{
+              title,
+              summary: description,
+            }}
+            onApplyFields={(fields) => {
+              if (fields.title) setTitle(fields.title);
+              if (fields.summary) setDescription(fields.summary);
+              notify('Uraian dari PDF diterapkan ke laporan kendala.', 'success');
+            }}
+          />
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
             <div>

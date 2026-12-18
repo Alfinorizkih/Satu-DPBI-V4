@@ -19,6 +19,10 @@ import { registerAddendum2EditorialRoutes } from './server/routes_addendum2_edit
 import { registerAddendum2FormsGalleryRoutes } from './server/routes_addendum2_forms_gallery';
 import { registerPartnerPortalRoutes } from './server/routes_partner_portal';
 import { registerV47Routes } from './server/routes_v47';
+import { registerSchedulerRoutes, startCentralScheduler, stopCentralScheduler } from './server/scheduler';
+import { registerPdfToolsRoutes } from './server/routes_pdf_tools';
+import { registerChatRoutes } from './server/routes_chat';
+import { registerTrashAndDraftRoutes } from './server/routes_trash_drafts';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
@@ -47,6 +51,7 @@ async function startServer() {
   ensureSeeded(db);
   if (process.env.NODE_ENV !== 'test') {
     startEmailScheduler(db, 30_000);
+    startCentralScheduler(db, 60_000);
   }
 
   // Legacy verification subdomain redirect (verify.dutapelajarberbudaya.web.id -> satu.dutapelajarberbudaya.web.id/verify)
@@ -239,6 +244,9 @@ async function startServer() {
         'Disallow: /mitra/dashboard',
         'Disallow: /personalia',
         'Disallow: /profil',
+        'Disallow: /obrolan',
+        'Disallow: /otomatisasi',
+        'Disallow: /sampah',
         `Sitemap: ${baseUrl}/sitemap.xml`,
         `Sitemap: ${baseUrl}/sitemap-news.xml`,
       ].join('\n')
@@ -486,6 +494,10 @@ async function startServer() {
   registerAddendum2FormsGalleryRoutes(app);
   registerPartnerPortalRoutes(app);
   registerV47Routes(app);
+  registerSchedulerRoutes(app);
+  registerPdfToolsRoutes(app);
+  registerChatRoutes(app);
+  registerTrashAndDraftRoutes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {
@@ -835,6 +847,7 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopEmailScheduler();
+    stopCentralScheduler();
     const forceExit = setTimeout(() => {
       resetDbConnection();
       process.exit(0);

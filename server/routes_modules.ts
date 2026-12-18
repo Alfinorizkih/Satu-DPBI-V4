@@ -1118,7 +1118,7 @@ export function registerModuleRoutes(app: Express): void {
     const db = getDb();
     await promoteDueAnnouncements(db);
     const allRows = db
-      .prepare('SELECT * FROM announcements ORDER BY COALESCE(is_pinned, 0) DESC, COALESCE(scheduled_at, published_at) DESC')
+      .prepare('SELECT * FROM announcements WHERE soft_deleted_at IS NULL ORDER BY COALESCE(is_pinned, 0) DESC, COALESCE(scheduled_at, published_at) DESC')
       .all() as Record<string, unknown>[];
     const nowIso = new Date().toISOString();
     const visible = allRows
@@ -1142,7 +1142,7 @@ export function registerModuleRoutes(app: Express): void {
     const db = getDb();
     await promoteDueAnnouncements(db);
     const id = String(req.params.id);
-    const row = db.prepare('SELECT * FROM announcements WHERE id = ? OR slug = ? LIMIT 1').get(id, id) as Record<string, unknown> | undefined;
+    const row = db.prepare('SELECT * FROM announcements WHERE soft_deleted_at IS NULL AND (id = ? OR slug = ?) LIMIT 1').get(id, id) as Record<string, unknown> | undefined;
     if (!row || !canUserSeeAnnouncement(row, req.authUser!)) {
       res.status(404).json({ error: 'Pengumuman tidak ditemukan atau tidak tersedia untuk peran Anda.' });
       return;
@@ -1505,6 +1505,11 @@ export function registerModuleRoutes(app: Express): void {
     const prov = req.query.provinceCode ? String(req.query.provinceCode) : '';
     const category = req.query.category ? String(req.query.category) : '';
     const visibility = req.query.visibility ? String(req.query.visibility) : '';
+    const statusFilter = req.query.status ? String(req.query.status) : '';
+    const picFilter = req.query.pic ? String(req.query.pic).trim().toLowerCase() : '';
+    const fromDate = req.query.from ? String(req.query.from) : '';
+    const toDate = req.query.to ? String(req.query.to) : '';
+
     const conds = ['1=1'];
     const params: string[] = [];
     if (prov) {
@@ -1519,6 +1524,23 @@ export function registerModuleRoutes(app: Express): void {
       conds.push("COALESCE(visibility, 'internal') = ?");
       params.push(visibility);
     }
+    if (statusFilter) {
+      conds.push("COALESCE(status, 'terjadwal') = ?");
+      params.push(statusFilter);
+    }
+    if (picFilter) {
+      conds.push("LOWER(COALESCE(pic_name, '') || ' ' || COALESCE(organizer, '')) LIKE ?");
+      params.push(`%${picFilter}%`);
+    }
+    if (fromDate) {
+      conds.push('start_at >= ?');
+      params.push(fromDate);
+    }
+    if (toDate) {
+      conds.push('start_at <= ?');
+      params.push(toDate);
+    }
+
     const events = db
       .prepare(`SELECT *, COALESCE(visibility, 'internal') AS visibility, COALESCE(status, 'terjadwal') AS status FROM calendar_events WHERE ${conds.join(' AND ')} ORDER BY start_at ASC`)
       .all(...params) as Record<string, unknown>[];
@@ -1557,7 +1579,22 @@ export function registerModuleRoutes(app: Express): void {
   });
 
   app.post('/api/calendar', requireAuth, requirePermission('kalender', 'create'), (req: AuthenticatedRequest, res: Response) => {
-    const { title, category, startAt, endAt, location, description, provinceCode, visibility } = req.body ?? {};
+    const {
+      title,
+      category,
+      startAt,
+      endAt,
+      location,
+      description,
+      provinceCode,
+      visibility,
+      picName,
+      picUserId,
+      organizer,
+      targetParticipants,
+      attachmentFileId,
+      reminderMinutes,
+    } = req.body ?? {};
     if (!title || !startAt) {
       res.status(422).json({ error: 'Judul agenda dan waktu mulai wajib diisi.' });
       return;
@@ -1565,10 +1602,29 @@ export function registerModuleRoutes(app: Express): void {
     const vis = visibility === 'publik' ? 'publik' : 'internal';
     const db = getDb();
     const id = crypto.randomUUID();
+    const now = new Date().toISOString();
     db.prepare(
-      `INSERT INTO calendar_events (id, title, category, start_at, end_at, province_code, batch_id, location, description, visibility, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'terjadwal')`
-    ).run(id, String(title), String(category || 'Agenda Organisasi'), String(startAt), String(endAt || startAt), provinceCode ? String(provinceCode) : null, String(location || 'Daring / Nasional'), String(description || ''), vis);
+      `INSERT INTO calendar_events
+       (id, title, category, start_at, end_at, province_code, batch_id, location, description, visibility, status, source_type, pic_user_id, pic_name, organizer, target_participants, attachment_file_id, reminder_minutes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'terjadwal', 'manual', ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      String(title),
+      String(category || 'Agenda Organisasi'),
+      String(startAt),
+      String(endAt || startAt),
+      provinceCode ? String(provinceCode) : null,
+      String(location || 'Daring / Nasional'),
+      String(description || ''),
+      vis,
+      picUserId ? String(picUserId) : req.authUser!.id,
+      String(picName || req.authUser!.fullName),
+      String(organizer || req.authUser!.bidang || 'Sekretariat DPBI'),
+      String(targetParticipants || ''),
+      attachmentFileId ? String(attachmentFileId) : null,
+      Math.max(5, Math.min(10080, Number(reminderMinutes || 60) || 60)),
+      now
+    );
     writeAuditLog(db, req.authUser!, 'CREATE_CALENDAR_EVENT', 'calendar_event', id, 'berhasil', `${title} (${vis})`);
     res.status(201).json({ ok: true, id, visibility: vis });
   });
@@ -1582,26 +1638,46 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
     const b = req.body ?? {};
+    const now = new Date().toISOString();
     db.prepare(
       `UPDATE calendar_events
        SET title = COALESCE(?, title),
            category = COALESCE(?, category),
            start_at = COALESCE(?, start_at),
            end_at = COALESCE(?, end_at),
+           province_code = COALESCE(?, province_code),
            location = COALESCE(?, location),
            description = COALESCE(?, description),
            visibility = COALESCE(?, visibility),
-           status = COALESCE(?, status)
+           status = COALESCE(?, status),
+           pic_name = COALESCE(?, pic_name),
+           organizer = COALESCE(?, organizer),
+           target_participants = COALESCE(?, target_participants),
+           attachment_file_id = COALESCE(?, attachment_file_id),
+           reminder_minutes = COALESCE(?, reminder_minutes),
+           cancelled_reason = COALESCE(?, cancelled_reason),
+           cancelled_at = CASE WHEN ? = 'dibatalkan' THEN COALESCE(cancelled_at, ?) ELSE cancelled_at END,
+           updated_at = ?
        WHERE id = ?`
     ).run(
       b.title !== undefined ? String(b.title) : null,
       b.category !== undefined ? String(b.category) : null,
       b.startAt !== undefined ? String(b.startAt) : null,
       b.endAt !== undefined ? String(b.endAt) : null,
+      b.provinceCode !== undefined ? (b.provinceCode ? String(b.provinceCode) : null) : null,
       b.location !== undefined ? String(b.location) : null,
       b.description !== undefined ? String(b.description) : null,
       b.visibility !== undefined ? (b.visibility === 'publik' ? 'publik' : 'internal') : null,
       b.status !== undefined ? String(b.status) : null,
+      b.picName !== undefined ? String(b.picName) : null,
+      b.organizer !== undefined ? String(b.organizer) : null,
+      b.targetParticipants !== undefined ? String(b.targetParticipants) : null,
+      b.attachmentFileId !== undefined ? (b.attachmentFileId ? String(b.attachmentFileId) : null) : null,
+      b.reminderMinutes !== undefined ? Math.max(5, Math.min(10080, Number(b.reminderMinutes) || 60)) : null,
+      b.cancelledReason !== undefined ? String(b.cancelledReason) : null,
+      b.status !== undefined ? String(b.status) : null,
+      now,
+      now,
       id
     );
     writeAuditLog(db, req.authUser!, 'UPDATE_CALENDAR_EVENT', 'calendar_event', id);
@@ -2940,18 +3016,20 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ ok: true, enabled: Boolean(nextEnabled) });
   });
 
-  app.post('/api/system/automation/:id/run', requireAuth, requirePermission('sistem', 'manage'), (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/system/automation/:id/run', requireAuth, requirePermission('sistem', 'manage'), async (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
-    const job = db.prepare('SELECT * FROM automation_jobs WHERE id = ?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    const job = db.prepare('SELECT * FROM automation_jobs WHERE id = ? OR job_key = ? LIMIT 1').get(String(req.params.id), String(req.params.id)) as Record<string, unknown> | undefined;
     if (!job) {
       res.status(404).json({ error: 'Job otomatisasi tidak ditemukan.' });
       return;
     }
-    const now = new Date().toISOString();
-    const msg = `Eksekusi manual aman dijalankan pada ${now} oleh ${req.authUser!.fullName}.`;
-    db.prepare("UPDATE automation_jobs SET last_run_at = ?, last_status = 'berhasil', last_message = ? WHERE id = ?").run(now, msg, String(job.id));
-    writeAuditLog(db, req.authUser!, 'RUN_AUTOMATION', 'automation_job', String(job.job_key));
-    res.json({ ok: true, message: msg });
+    const { runSingleAutomationJob } = await import('./scheduler');
+    const result = await runSingleAutomationJob(db, String(job.job_key), {
+      actorId: req.authUser!.id,
+      actorName: req.authUser!.fullName,
+    });
+    writeAuditLog(db, req.authUser!, 'RUN_AUTOMATION', 'automation_job', String(job.job_key), result.ok ? 'berhasil' : 'gagal', result.message);
+    res.json({ ok: result.ok, message: result.message, result });
   });
 
   // Public timeline endpoint for non-super-admin roles who have dashboard access

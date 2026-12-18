@@ -65,8 +65,8 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       kem: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 31);
-    assert.equal(parsed.migs2.maxVer, 31);
+    assert.equal(parsed.migs1.maxVer, 32);
+    assert.equal(parsed.migs2.maxVer, 32);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
@@ -114,8 +114,14 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'portfolio_history',
       'gallery_history',
       'partner_messages',
+      'chat_rooms',
+      'chat_messages',
+      'chat_message_reactions',
+      'chat_reports',
+      'pdf_watermarked_files',
+      'work_drafts',
     ]) {
-      assert.ok(tblNames.has(reqTbl), `Expected Migration 19-28 table '${reqTbl}'`);
+      assert.ok(tblNames.has(reqTbl), `Expected Migration 19-32 table '${reqTbl}'`);
     }
     const certTypeCodes = (
       directDb.prepare('SELECT code FROM document_certificate_types WHERE is_active = 1 ORDER BY code ASC').all() as {

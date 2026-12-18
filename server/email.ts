@@ -726,7 +726,7 @@ export function appendNoReplyFooterText(bodyText: string): string {
   return `${clean}\n\n---\n${NO_REPLY_TEXT_NOTICE}\nWebsite: https://satu.dutapelajarberbudaya.web.id | Pusat Bantuan: https://satu.dutapelajarberbudaya.web.id/bantuan\n© ${new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia`;
 }
 
-async function dispatchSingleEmail(
+export async function dispatchSingleEmail(
   recipientEmail: string,
   subject: string,
   bodyText: string,
@@ -2152,7 +2152,41 @@ export async function sendTransactionalEmail(
     }
     if (!isSecurityCritical && prefRow) {
       const digestMode = String(prefRow.digest_mode || 'instant');
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
       if (digestMode === 'daily_wib' || digestMode === 'weekly_wib') {
+        const wibDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(nowMs));
+        const nextDailyUtc = Date.parse(`${wibDate}T07:00:00+07:00`);
+        const targetMs =
+          digestMode === 'daily_wib'
+            ? nextDailyUtc > nowMs
+              ? nextDailyUtc
+              : nextDailyUtc + 86_400_000
+            : nextDailyUtc + 7 * 86_400_000;
+        const scheduledFor = new Date(targetMs).toISOString();
+        try {
+          db.prepare(
+            `INSERT INTO email_digest_queue
+             (id, user_id, recipient_email, recipient_name, digest_mode, template_code, subject, body_text, category, reference_code, target_url, status, scheduled_for, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            input.userId,
+            email,
+            input.toName,
+            digestMode,
+            input.templateCode,
+            input.fallbackSubject,
+            input.fallbackBody,
+            input.templateCode,
+            input.referenceCode || input.nomorSurat || input.nomorPengajuan || '',
+            input.tautan || input.tautanDokumen || '',
+            scheduledFor,
+            nowIso
+          );
+        } catch {
+          // non-fatal if test fixture lacks email_digest_queue
+        }
         return { ok: true, campaignId: '', status: 'dijadwalkan_digest', mode: runtime.deliveryMode };
       }
       if (Number(prefRow.quiet_hours_enabled ?? 0) === 1) {
@@ -2161,11 +2195,36 @@ export async function sendTransactionalEmail(
           hour: '2-digit',
           minute: '2-digit',
           hour12: false,
-        }).format(new Date());
+        }).format(new Date(nowMs));
         const start = String(prefRow.quiet_start_wib || '22:00');
         const end = String(prefRow.quiet_end_wib || '06:00');
         const inQuiet = start <= end ? wibTime >= start && wibTime <= end : wibTime >= start || wibTime <= end;
         if (inQuiet) {
+          const wibDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(nowMs));
+          let releaseMs = Date.parse(`${wibDate}T${end}:00+07:00`);
+          if (Number.isNaN(releaseMs) || releaseMs <= nowMs) releaseMs = nowMs + 8 * 3600_000;
+          try {
+            db.prepare(
+              `INSERT INTO email_digest_queue
+               (id, user_id, recipient_email, recipient_name, digest_mode, template_code, subject, body_text, category, reference_code, target_url, status, scheduled_for, created_at)
+               VALUES (?, ?, ?, ?, 'quiet_release', ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+            ).run(
+              crypto.randomUUID(),
+              input.userId,
+              email,
+              input.toName,
+              input.templateCode,
+              input.fallbackSubject,
+              input.fallbackBody,
+              input.templateCode,
+              input.referenceCode || '',
+              input.tautan || '',
+              new Date(releaseMs).toISOString(),
+              nowIso
+            );
+          } catch {
+            // non-fatal if test fixture lacks email_digest_queue
+          }
           return { ok: true, campaignId: '', status: 'ditunda_quiet_hours', mode: runtime.deliveryMode };
         }
       }

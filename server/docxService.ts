@@ -171,10 +171,7 @@ function makeTableRowXml(label: string, value: string): string {
   </w:tr>`;
 }
 
-import {
-  getOfficialDpbiLogoBytes,
-  getOfficialWatermarkPatternBytes,
-} from './docPdfService';
+import { getOfficialDpbiLogoBytes } from './docPdfService';
 
 export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Promise<Buffer> {
   const zip = new JSZip();
@@ -327,12 +324,7 @@ export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Prom
   );
 
   const watermarkEnabled = lh.watermarkEnabled !== false;
-  const watermarkSource = lh.watermarkSource === 'logo' ? 'logo' : 'pattern';
-  const wmBytes = watermarkEnabled
-    ? watermarkSource === 'logo'
-      ? getOfficialDpbiLogoBytes()
-      : getOfficialWatermarkPatternBytes()
-    : null;
+  const wmBytes = watermarkEnabled ? getOfficialDpbiLogoBytes() : null;
   const wmOpacityPct = Math.max(5, Math.min(35, Number(lh.watermarkOpacity ?? 15)));
   const wmSizePt = Math.max(140, Math.min(340, Math.round((Number(lh.watermarkSize ?? 36) / 36) * 240)));
 
@@ -374,7 +366,7 @@ export async function generateBeritaAcaraDocx(payload: BeritaAcaraPayload): Prom
                  type="#_x0000_t75"
                  style="position:absolute;margin-left:0;margin-top:0;width:${wmSizePt}pt;height:${wmSizePt}pt;z-index:-251658240;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin"
                  o:allowincell="f">
-          <v:imagedata r:id="rIdWm" o:title="${escapeXml(lh.watermarkText || 'RESMI SATU DPBI')}" gain="${Math.round(wmOpacityPct * 2000)}f" blacklevel="22000f"/>
+          <v:imagedata r:id="rIdWm" o:title="Logo Resmi DPBI" gain="${Math.round(wmOpacityPct * 2000)}f" blacklevel="22000f"/>
         </v:shape>
       </w:pict>
     </w:r>

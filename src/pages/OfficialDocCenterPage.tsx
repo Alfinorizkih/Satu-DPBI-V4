@@ -43,6 +43,13 @@ import type {
 } from '../lib/types';
 import { SuperAdminReviewTab } from '../components/doc-center/SuperAdminReviewTab';
 import { BulkCertificatesTab } from '../components/doc-center/BulkCertificatesTab';
+import { WatermarkStudioTab } from '../components/doc-center/WatermarkStudioTab';
+import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import {
+  AutosaveBadge,
+  DraftRecoveryAndConflictBanner,
+  useWorkDraft,
+} from '../components/AutosaveStatus';
 import {
   Button,
   Card,
@@ -108,6 +115,7 @@ function normalizeDocTab(tab?: string): string {
   if (!tab || tab === 'dokumen') return 'ringkasan';
   if (tab === 'koreksi-massal') return 'koreksi_massal';
   if (tab === 'inventaris-sertifikat' || tab === 'inventaris') return 'inventaris_sertifikat';
+  if (tab === 'watermark-pdf' || tab === 'studio-watermark') return 'watermark_pdf';
   return tab;
 }
 
@@ -175,6 +183,33 @@ export function OfficialDocCenterPage({
   });
   const [savingBa, setSavingBa] = useState(false);
   const [exportingBaDocx, setExportingBaDocx] = useState(false);
+
+  const docDirty = Boolean(
+    createForm.title.trim() ||
+      createForm.subject.trim() ||
+      createForm.recipientName.trim() ||
+      createForm.description.trim()
+  );
+  const baDirty = Boolean(
+    baForm.hasilKeputusan.trim() || baForm.pesertaText.trim() || baForm.catatan.trim()
+  );
+
+  const docWorkDraft = useWorkDraft('official_doc_new', 'new', createForm, {
+    enabled: activeTab === 'buat',
+    dirty: docDirty,
+    onApplyServerDraft: (payload) => {
+      setCreateForm((prev) => ({ ...prev, ...payload }));
+      notify('Draf pengajuan dokumen dari server diterapkan.', 'info');
+    },
+  });
+  const baWorkDraft = useWorkDraft('berita_acara_new', 'new', baForm, {
+    enabled: activeTab === 'berita_acara',
+    dirty: baDirty,
+    onApplyServerDraft: (payload) => {
+      setBaForm((prev) => ({ ...prev, ...payload }));
+      notify('Draf Berita Acara dari server diterapkan.', 'info');
+    },
+  });
 
   // Letterhead / Kop Surat & Watermark state
   const [letterheads, setLetterheads] = useState<LetterheadConfigRecord[]>([]);
@@ -508,6 +543,7 @@ export function OfficialDocCenterPage({
       );
       setUploadPdfFile(null);
       setCreateForm((prev) => ({ ...prev, title: '', subject: '', recipientName: '', description: '' }));
+      await docWorkDraft.clearServerDraft().catch(() => {});
       await loadAll();
       setActiveTab(overview?.capabilities.canApproveDocs && createForm.submitImmediately ? 'antrean' : 'arsip');
     } catch (err) {
@@ -911,13 +947,13 @@ export function OfficialDocCenterPage({
       dividerThickness: 2,
       headerImageFileId: null,
       watermarkEnabled: true,
-      watermarkText: 'RESMI SATU DPBI',
+      watermarkText: '',
       watermarkOpacity: 15,
       watermarkSize: 36,
       watermarkPosition: 'diagonal',
       watermarkSpacing: 140,
       watermarkRepeat: true,
-      watermarkSource: 'pattern',
+      watermarkSource: 'logo',
       watermarkRotation: -32,
       isDefault: false,
       updatedBy: user?.fullName || 'system',
@@ -968,6 +1004,7 @@ export function OfficialDocCenterPage({
           : `Draf Berita Acara ${res.verificationId || ''} berhasil disimpan.`,
         'success'
       );
+      await baWorkDraft.clearServerDraft().catch(() => {});
       await loadAll();
       setActiveTab('arsip');
     } catch (err) {
@@ -1552,6 +1589,7 @@ export function OfficialDocCenterPage({
           { id: 'inventaris_sertifikat', label: 'Inventaris Sertifikat' },
           { id: 'koreksi_massal', label: 'Koreksi Massal' },
           { id: 'arsip', label: `Arsip & Pencarian (${documents.length})` },
+          { id: 'watermark_pdf', label: 'Studio Watermark PDF' },
           { id: 'template', label: `Templat & Kop (${templates.length})` },
           { id: 'penomoran', label: 'Penomoran & Collision' },
           { id: 'audit', label: 'Riwayat Audit' },
@@ -1666,15 +1704,50 @@ export function OfficialDocCenterPage({
       {/* TAB 3: BUAT DOKUMEN */}
       {activeTab === 'buat' && (
         <Card className="p-5 sm:p-6 space-y-5 max-w-4xl">
-          <div>
-            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <FilePlus2 className="w-5 h-5 text-[#0284C7]" /> Buat Pengajuan Dokumen Resmi Baru
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Anda dapat menghasilkan PDF otomatis dari templat resmi SATU DPBI atau mengunggah berkas PDF naskah Anda
-              sendiri untuk diperiksa dan disahkan Super Admin.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FilePlus2 className="w-5 h-5 text-[#0284C7]" /> Buat Pengajuan Dokumen Resmi Baru
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Anda dapat menghasilkan PDF otomatis dari templat resmi SATU DPBI atau mengunggah berkas PDF naskah Anda
+                sendiri untuk diperiksa dan disahkan Super Admin.
+              </p>
+            </div>
+            <AutosaveBadge status={docWorkDraft.status} lastSavedAt={docWorkDraft.lastSavedAt} />
           </div>
+
+          <DraftRecoveryAndConflictBanner
+            serverDraft={docWorkDraft.serverDraft}
+            conflictInfo={docWorkDraft.conflictInfo}
+            onRecover={docWorkDraft.recoverServerDraft}
+            onDismiss={docWorkDraft.dismissServerDraft}
+            onReloadLatest={() => void docWorkDraft.reloadLatestAfterConflict()}
+            onForceOverwrite={() => void docWorkDraft.forceSaveDraft()}
+          />
+
+          <PdfExtractHelper
+            existingValues={{
+              title: createForm.title,
+              subject: createForm.subject,
+              applicantName: createForm.recipientName,
+              eventDate: createForm.issuedDate,
+              location: createForm.unitOrRegion,
+              summary: createForm.description,
+            }}
+            onApplyFields={(fields) => {
+              setCreateForm((prev) => ({
+                ...prev,
+                title: fields.title ?? prev.title,
+                subject: fields.subject ?? prev.subject,
+                recipientName: fields.applicantName ?? prev.recipientName,
+                issuedDate: fields.eventDate ?? prev.issuedDate,
+                unitOrRegion: fields.location ?? prev.unitOrRegion,
+                description: fields.summary ?? prev.description,
+              }));
+              notify('Field terpilih dari PDF diterapkan ke formulir.', 'success');
+            }}
+          />
 
           <form onSubmit={handleCreateDocument} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1907,14 +1980,49 @@ export function OfficialDocCenterPage({
       {activeTab === 'berita_acara' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <Card className="xl:col-span-7 p-5 sm:p-6 space-y-4">
-            <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#0284C7]" /> Generator Berita Acara Resmi (PDF &amp; Word .docx)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Susun Berita Acara rapat, kegiatan lapangan, atau serah terima jabatan dengan Kop Surat terpilih, penomoran otomatis, serta ekspor langsung ke Word (.docx) dan PDF resmi.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-[#0284C7]" /> Generator Berita Acara Resmi (PDF &amp; Word .docx)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Susun Berita Acara rapat, kegiatan lapangan, atau serah terima jabatan dengan Kop Surat terpilih, penomoran otomatis, serta ekspor langsung ke Word (.docx) dan PDF resmi.
+                </p>
+              </div>
+              <AutosaveBadge status={baWorkDraft.status} lastSavedAt={baWorkDraft.lastSavedAt} />
             </div>
+
+            <DraftRecoveryAndConflictBanner
+              serverDraft={baWorkDraft.serverDraft}
+              conflictInfo={baWorkDraft.conflictInfo}
+              onRecover={baWorkDraft.recoverServerDraft}
+              onDismiss={baWorkDraft.dismissServerDraft}
+              onReloadLatest={() => void baWorkDraft.reloadLatestAfterConflict()}
+              onForceOverwrite={() => void baWorkDraft.forceSaveDraft()}
+            />
+
+            <PdfExtractHelper
+              existingValues={{
+                title: baForm.title,
+                subject: baForm.agenda,
+                location: baForm.tempat,
+                applicantName: baForm.pimpinan,
+                eventDate: baForm.issuedDate,
+                summary: baForm.hasilKeputusan,
+              }}
+              onApplyFields={(fields) => {
+                setBaForm((prev) => ({
+                  ...prev,
+                  title: fields.title ?? prev.title,
+                  agenda: fields.subject ?? prev.agenda,
+                  tempat: fields.location ?? prev.tempat,
+                  pimpinan: fields.applicantName ?? prev.pimpinan,
+                  issuedDate: fields.eventDate ?? prev.issuedDate,
+                  hasilKeputusan: fields.summary ?? prev.hasilKeputusan,
+                }));
+                notify('Field terpilih dari PDF diterapkan ke Berita Acara.', 'success');
+              }}
+            />
 
             <form onSubmit={handleSaveBeritaAcara} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2117,9 +2225,11 @@ export function OfficialDocCenterPage({
                       className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
                       style={{ opacity: Math.min(0.35, Math.max(0.05, (previewLh?.watermarkOpacity ?? 15) / 100)) }}
                     >
-                      <span className="-rotate-30 font-display text-2xl font-extrabold tracking-widest text-slate-500 uppercase">
-                        {previewLh?.watermarkText || 'RESMI SATU DPBI'}
-                      </span>
+                      <img
+                        src="/assets/aistudio/logotp_bf31c116.png"
+                        alt=""
+                        className="w-36 h-36 object-contain grayscale -rotate-12"
+                      />
                     </div>
                   )}
                   <div
@@ -2664,6 +2774,11 @@ export function OfficialDocCenterPage({
         </div>
       )}
 
+      {/* TAB 5B: STUDIO WATERMARK PDF */}
+      {activeTab === 'watermark_pdf' && (
+        <WatermarkStudioTab documents={documents} notify={notify} />
+      )}
+
       {/* TAB 6: TEMPLAT RESMI */}
       {activeTab === 'template' && (
         <div className="space-y-4">
@@ -2872,30 +2987,25 @@ export function OfficialDocCenterPage({
                   {/* Watermark Controls */}
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 dark:text-white">Pengaturan Watermark PDF</span>
+                      <span className="font-bold text-slate-900 dark:text-white">Pengaturan Watermark Logo Monokrom DPBI</span>
                       <label className="flex items-center gap-2 cursor-pointer font-medium">
                         <input
                           type="checkbox"
                           checked={letterhead.watermarkEnabled !== false}
                           onChange={(e) => setLetterhead({ ...letterhead, watermarkEnabled: e.target.checked })}
                         />
-                        <span>Aktifkan Watermark Resmi</span>
+                        <span>Aktifkan Watermark Logo Resmi</span>
                       </label>
                     </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Standar resmi SATU DPBI menggunakan logo resmi DPBI versi monokrom tanpa teks tambahan.
+                    </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      <Select
-                        label="Sumber Motif Watermark"
-                        value={letterhead.watermarkSource || 'pattern'}
-                        onChange={(e) =>
-                          setLetterhead({
-                            ...letterhead,
-                            watermarkSource: e.target.value === 'logo' ? 'logo' : 'pattern',
-                          })
-                        }
-                      >
-                        <option value="pattern">Teks / Motif Tipografi</option>
-                        <option value="logo">Logo DPBI Resmi</option>
-                      </Select>
+                      <Input
+                        label="Sumber Watermark"
+                        value="Logo Resmi DPBI (Monokrom)"
+                        disabled
+                      />
                       <Input
                         label="Sudut Rotasi (°)"
                         type="number"
@@ -2908,11 +3018,6 @@ export function OfficialDocCenterPage({
                             watermarkRotation: Math.max(-85, Math.min(85, Number(e.target.value) || 0)),
                           })
                         }
-                      />
-                      <Input
-                        label="Teks Watermark"
-                        value={letterhead.watermarkText}
-                        onChange={(e) => setLetterhead({ ...letterhead, watermarkText: e.target.value })}
                       />
                       <Input
                         label="Opasitas (%)"
@@ -2942,7 +3047,7 @@ export function OfficialDocCenterPage({
                         <option value="tile">Pola Ubin Berulang</option>
                       </Select>
                       <Input
-                        label="Ukuran Teks / Logo WM"
+                        label="Ukuran Logo WM"
                         type="number"
                         min={20}
                         max={64}
@@ -2973,7 +3078,7 @@ export function OfficialDocCenterPage({
                           checked={letterhead.watermarkRepeat !== false}
                           onChange={(e) => setLetterhead({ ...letterhead, watermarkRepeat: e.target.checked })}
                         />
-                        <span>Ulangi Motif Pattern</span>
+                        <span>Ulangi Motif Logo</span>
                       </label>
                     </div>
                   </div>
@@ -3026,26 +3131,14 @@ export function OfficialDocCenterPage({
                         className="pointer-events-none absolute inset-0 flex items-center justify-center select-none"
                         style={{ opacity: Math.min(0.35, Math.max(0.05, (letterhead.watermarkOpacity ?? 15) / 100)) }}
                       >
-                        {letterhead.watermarkSource === 'logo' ? (
-                          <img
-                            src="/assets/aistudio/logotp_bf31c116.png"
-                            alt=""
-                            className="w-28 h-28 object-contain"
-                            style={{
-                              transform: `rotate(${letterhead.watermarkPosition === 'center' ? 0 : letterhead.watermarkRotation ?? -32}deg)`,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            className="font-display font-extrabold tracking-widest text-slate-500 uppercase text-center"
-                            style={{
-                              fontSize: `${Math.min(28, Math.max(14, (letterhead.watermarkSize ?? 36) * 0.55))}px`,
-                              transform: `rotate(${letterhead.watermarkPosition === 'center' ? 0 : letterhead.watermarkRotation ?? -32}deg)`,
-                            }}
-                          >
-                            {letterhead.watermarkText || 'RESMI SATU DPBI'}
-                          </div>
-                        )}
+                        <img
+                          src="/assets/aistudio/logotp_bf31c116.png"
+                          alt=""
+                          className="w-28 h-28 object-contain grayscale"
+                          style={{
+                            transform: `rotate(${letterhead.watermarkPosition === 'center' ? 0 : letterhead.watermarkRotation ?? -32}deg)`,
+                          }}
+                        />
                       </div>
                     )}
                     {letterhead.borderStyle === 'custom_image' && letterhead.headerImageFileId ? (

@@ -1241,19 +1241,34 @@ interface UnifiedEvent {
   title: string;
   category: string;
   startAt: string;
+  endAt?: string | null;
   location: string;
   description: string;
   visibility?: 'internal' | 'publik';
   status?: string;
+  provinceCode?: string | null;
+  picName?: string | null;
+  organizer?: string | null;
+  targetParticipants?: string | null;
+  reminderMinutes?: number;
+  sourceType?: string | null;
+  sourceId?: string | null;
+  cancelledReason?: string | null;
   isDeadline?: boolean;
   isExpiry?: boolean;
 }
 
+const CALENDAR_CATEGORIES = ['Rapat Nasional', 'Pembekalan', 'Kegiatan Wilayah', 'Kegiatan Proposal', 'Tenggat Laporan', 'Evaluasi'];
+
 export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
   const { can, notify, navigate } = useAuth();
   const [events, setEvents] = useState<UnifiedEvent[]>([]);
-  const [viewMode, setViewMode] = useState<'bulanan' | 'mingguan' | 'agenda'>('bulanan');
+  const [viewMode, setViewMode] = useState<'bulanan' | 'mingguan' | 'harian' | 'agenda'>('bulanan');
   const [visibilityFilter, setVisibilityFilter] = useState<'' | 'internal' | 'publik'>('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [provinceFilter, setProvinceFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [picFilter, setPicFilter] = useState('');
   const [includeExpiries, setIncludeExpiries] = useState(true);
   const [cursorDate, setCursorDate] = useState(() => new Date());
   const [selectedEvent, setSelectedEvent] = useState<UnifiedEvent | null>(null);
@@ -1262,8 +1277,16 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
     title: '',
     category: 'Rapat Nasional',
     startAt: '',
+    endAt: '',
     location: '',
     description: '',
+    provinceCode: '',
+    picName: '',
+    organizer: '',
+    targetParticipants: '',
+    reminderMinutes: 60,
+    status: 'terjadwal',
+    cancelledReason: '',
     visibility: 'internal' as 'internal' | 'publik',
   });
   const [loading, setLoading] = useState(true);
@@ -1278,8 +1301,14 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
     title: '',
     category: 'Rapat Nasional',
     startAt: '2026-12-01T19:00',
+    endAt: '',
     location: 'Daring Nasional',
     description: '',
+    provinceCode: '',
+    picName: '',
+    organizer: 'Pengurus Nasional DPBI',
+    targetParticipants: '',
+    reminderMinutes: 60,
     visibility: 'internal' as 'internal' | 'publik',
   });
   const updateCalForm = (patch: Partial<typeof form>) => {
@@ -1287,12 +1316,16 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
-  const load = async (vis = visibilityFilter, exp = includeExpiries) => {
+  const load = async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
-      if (vis) qs.set('visibility', vis);
-      if (exp) qs.set('includeExpiries', '1');
+      if (visibilityFilter) qs.set('visibility', visibilityFilter);
+      if (categoryFilter) qs.set('category', categoryFilter);
+      if (provinceFilter) qs.set('provinceCode', provinceFilter);
+      if (statusFilter) qs.set('status', statusFilter);
+      if (picFilter.trim()) qs.set('pic', picFilter.trim());
+      if (includeExpiries) qs.set('includeExpiries', '1');
       const queryStr = qs.toString() ? `?${qs.toString()}` : '';
       const [evRes, taskRes] = await Promise.all([
         apiGet<{ events: Record<string, unknown>[]; expiryItems?: Record<string, unknown>[] }>(`/api/calendar${queryStr}`),
@@ -1303,10 +1336,19 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
         title: String(ev.title),
         category: String(ev.category),
         startAt: String(ev.start_at),
+        endAt: ev.end_at ? String(ev.end_at) : undefined,
         location: String(ev.location || 'Daring / Nasional'),
         description: String(ev.description || ''),
         visibility: ev.visibility === 'publik' ? 'publik' : 'internal',
         status: String(ev.status || 'terjadwal'),
+        provinceCode: ev.province_code ? String(ev.province_code) : null,
+        picName: ev.pic_name ? String(ev.pic_name) : null,
+        organizer: ev.organizer ? String(ev.organizer) : null,
+        targetParticipants: ev.target_participants ? String(ev.target_participants) : null,
+        reminderMinutes: typeof ev.reminder_minutes === 'number' ? ev.reminder_minutes : 60,
+        sourceType: ev.source_type ? String(ev.source_type) : null,
+        sourceId: ev.source_id ? String(ev.source_id) : null,
+        cancelledReason: ev.cancelled_reason ? String(ev.cancelled_reason) : null,
       }));
       const expiryEvents: UnifiedEvent[] = (evRes.expiryItems || []).map((ex) => ({
         id: String(ex.id),
@@ -1319,18 +1361,22 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
         status: String(ex.status || 'pengingat_kadaluwarsa'),
         isExpiry: true,
       }));
-      const taskDeadlines: UnifiedEvent[] = taskRes.tasks
-        .filter((t) => t.status !== 'selesai' && t.status !== 'diarsipkan' && t.status !== 'dibatalkan')
-        .map((t) => ({
-          id: `task-${t.id}`,
-          title: `Tenggat: ${t.title}`,
-          category: 'Tenggat Tugas',
-          startAt: `${t.deadline.slice(0, 10)}T23:59:00`,
-          location: t.provinceName || 'Nasional',
-          description: `${t.referenceNumber} · Penanggung jawab: ${t.assigneeName}`,
-          visibility: 'internal',
-          isDeadline: true,
-        }));
+      const taskDeadlines: UnifiedEvent[] =
+        statusFilter && statusFilter !== 'terjadwal'
+          ? []
+          : taskRes.tasks
+              .filter((t) => t.status !== 'selesai' && t.status !== 'diarsipkan' && t.status !== 'dibatalkan')
+              .map((t) => ({
+                id: `task-${t.id}`,
+                title: `Tenggat: ${t.title}`,
+                category: 'Tenggat Tugas',
+                startAt: `${t.deadline.slice(0, 10)}T23:59:00`,
+                location: t.provinceName || 'Nasional',
+                description: `${t.referenceNumber} · Penanggung jawab: ${t.assigneeName}`,
+                picName: t.assigneeName,
+                visibility: 'internal',
+                isDeadline: true,
+              }));
       const combined = [...orgEvents, ...expiryEvents, ...taskDeadlines].sort((a, b) => a.startAt.localeCompare(b.startAt));
       setEvents(combined);
     } catch (err) {
@@ -1342,12 +1388,16 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
 
   useEffect(() => {
     void load();
-  }, [visibilityFilter, includeExpiries]);
+  }, [visibilityFilter, categoryFilter, provinceFilter, statusFilter, picFilter, includeExpiries]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiPost('/api/calendar', form);
+      await apiPost('/api/calendar', {
+        ...form,
+        endAt: form.endAt || undefined,
+        provinceCode: form.provinceCode || null,
+      });
       notify('Agenda kalender ditambahkan.', 'success');
       setDirty(false);
       navigate('/kalender');
@@ -1362,8 +1412,16 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
       title: ev.title,
       category: ev.category,
       startAt: ev.startAt.slice(0, 16),
+      endAt: ev.endAt ? ev.endAt.slice(0, 16) : '',
       location: ev.location,
       description: ev.description,
+      provinceCode: ev.provinceCode || '',
+      picName: ev.picName || '',
+      organizer: ev.organizer || '',
+      targetParticipants: ev.targetParticipants || '',
+      reminderMinutes: ev.reminderMinutes ?? 60,
+      status: ev.status || 'terjadwal',
+      cancelledReason: ev.cancelledReason || '',
       visibility: ev.visibility === 'publik' ? 'publik' : 'internal',
     });
     setEditingEvent(true);
@@ -1373,7 +1431,11 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
     e.preventDefault();
     if (!selectedEvent) return;
     try {
-      await apiPatch(`/api/calendar/${selectedEvent.id}`, editForm);
+      await apiPatch(`/api/calendar/${selectedEvent.id}`, {
+        ...editForm,
+        endAt: editForm.endAt || undefined,
+        provinceCode: editForm.provinceCode || null,
+      });
       notify('Agenda kalender diperbarui.', 'success');
       setEditingEvent(false);
       setSelectedEvent(null);
@@ -1492,13 +1554,48 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
                 />
               </div>
             </div>
-            <div>
-              <label className="block font-semibold mb-1">Lokasi / Platform</label>
-              <input
-                value={form.location}
-                onChange={(e) => updateCalForm({ location: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Lokasi / Platform</label>
+                <input
+                  value={form.location}
+                  onChange={(e) => updateCalForm({ location: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Wilayah Provinsi (Opsional)</label>
+                <select
+                  value={form.provinceCode}
+                  onChange={(e) => updateCalForm({ provinceCode: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="">Nasional</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Penanggung Jawab (PIC)</label>
+                <input
+                  value={form.picName}
+                  onChange={(e) => updateCalForm({ picName: e.target.value })}
+                  placeholder="Nama PIC / Koordinator"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Penyelenggara &amp; Sasaran Peserta</label>
+                <input
+                  value={form.organizer}
+                  onChange={(e) => updateCalForm({ organizer: e.target.value })}
+                  placeholder="Penyelenggara kegiatan"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
             </div>
             <div>
               <label className="block font-semibold mb-1">Keterangan</label>
@@ -1541,83 +1638,140 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
       </div>
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
-            {[
-              ['bulanan', 'Bulanan'],
-              ['mingguan', 'Mingguan'],
-              ['agenda', 'Daftar Agenda'],
-            ].map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setViewMode(k as typeof viewMode)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                  viewMode === k ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+              {[
+                ['bulanan', 'Bulanan'],
+                ['mingguan', 'Mingguan'],
+                ['harian', 'Harian'],
+                ['agenda', 'Daftar Agenda'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setViewMode(k as typeof viewMode)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                    viewMode === k ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer px-2">
+              <input
+                type="checkbox"
+                checked={includeExpiries}
+                onChange={(e) => setIncludeExpiries(e.target.checked)}
+              />
+              <span>Sertakan Pengingat Kemitraan</span>
+            </label>
           </div>
 
+          {viewMode !== 'agenda' && (
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() =>
+                  setCursorDate((prev) =>
+                    viewMode === 'bulanan'
+                      ? new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                      : viewMode === 'mingguan'
+                      ? new Date(prev.getTime() - 7 * 86400000)
+                      : new Date(prev.getTime() - 86400000)
+                  )
+                }
+                aria-label="Periode sebelumnya"
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-semibold min-w-[160px] text-center capitalize text-slate-900 dark:text-white">
+                {viewMode === 'harian'
+                  ? new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(cursorDate)
+                  : monthTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setCursorDate((prev) =>
+                    viewMode === 'bulanan'
+                      ? new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                      : viewMode === 'mingguan'
+                      ? new Date(prev.getTime() + 7 * 86400000)
+                      : new Date(prev.getTime() + 86400000)
+                  )
+                }
+                aria-label="Periode berikutnya"
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Multi-Filter Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
           <select
             aria-label="Filter visibilitas kalender"
             value={visibilityFilter}
             onChange={(e) => setVisibilityFilter(e.target.value as '' | 'internal' | 'publik')}
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium"
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium"
           >
             <option value="">Semua Visibilitas</option>
             <option value="internal">Internal Organisasi</option>
             <option value="publik">Publik Portal</option>
           </select>
-
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer px-2">
-            <input
-              type="checkbox"
-              checked={includeExpiries}
-              onChange={(e) => setIncludeExpiries(e.target.checked)}
-            />
-            <span>Sertakan Pengingat Kemitraan</span>
-          </label>
+          <select
+            aria-label="Filter kategori kalender"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium"
+          >
+            <option value="">Semua Kategori</option>
+            {CALENDAR_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter wilayah provinsi kalender"
+            value={provinceFilter}
+            onChange={(e) => setProvinceFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium"
+          >
+            <option value="">Semua Wilayah</option>
+            {INDONESIA_PROVINCES.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter status agenda"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium"
+          >
+            <option value="">Semua Status</option>
+            <option value="terjadwal">Terjadwal</option>
+            <option value="selesai">Selesai</option>
+            <option value="dibatalkan">Dibatalkan</option>
+          </select>
+          <input
+            type="search"
+            aria-label="Filter penanggung jawab PIC"
+            value={picFilter}
+            onChange={(e) => setPicFilter(e.target.value)}
+            placeholder="Cari PIC / Penanggung jawab..."
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5"
+          />
         </div>
-
-        {viewMode !== 'agenda' && (
-          <div className="flex items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() =>
-                setCursorDate((prev) =>
-                  viewMode === 'bulanan'
-                    ? new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
-                    : new Date(prev.getTime() - 7 * 86400000)
-                )
-              }
-              aria-label="Periode sebelumnya"
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="font-semibold min-w-[140px] text-center capitalize text-slate-900 dark:text-white">
-              {monthTitle}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setCursorDate((prev) =>
-                  viewMode === 'bulanan'
-                    ? new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
-                    : new Date(prev.getTime() + 7 * 86400000)
-                )
-              }
-              aria-label="Periode berikutnya"
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
       </div>
 
       {viewMode === 'bulanan' && (
@@ -1720,6 +1874,68 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
           })}
         </div>
       )}
+
+      {viewMode === 'harian' && (() => {
+        const dayKey = toDateKey(cursorDate);
+        const dayEvents = events.filter((e) => e.startAt.slice(0, 10) === dayKey);
+        const hours = Array.from({ length: 17 }, (_, i) => i + 6); // 06:00 - 22:00 WIB
+        return (
+          <GlassCard className="p-4 sm:p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <p className="font-bold text-slate-900 dark:text-white">
+                Jadwal Harian WIB ({dayEvents.length} agenda pada {formatTanggalIndonesia(dayKey)})
+              </p>
+              <button
+                type="button"
+                onClick={() => setCursorDate(new Date())}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+              >
+                Hari Ini
+              </button>
+            </div>
+            <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+              {hours.map((hr) => {
+                const hrStr = String(hr).padStart(2, '0');
+                const slotEvents = dayEvents.filter((ev) => {
+                  const timePart = ev.startAt.slice(11, 13);
+                  if (hr === 6 && Number(timePart || '08') < 6) return true;
+                  if (hr === 22 && Number(timePart || '08') >= 22) return true;
+                  return timePart === hrStr;
+                });
+                return (
+                  <div key={hr} className="py-2 grid grid-cols-12 gap-3 items-start">
+                    <div className="col-span-3 sm:col-span-2 font-mono text-[11px] font-semibold text-slate-500 pt-1">
+                      {hrStr}:00 WIB
+                    </div>
+                    <div className="col-span-9 sm:col-span-10 space-y-1.5 min-h-[28px]">
+                      {slotEvents.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedEvent(ev);
+                            setEditingEvent(false);
+                          }}
+                          className="w-full text-left p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 hover:border-[#0284C7] flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="font-bold text-slate-900 dark:text-white">{ev.title}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {ev.category} · {ev.location}
+                              {ev.picName ? ` · PIC: ${ev.picName}` : ''}
+                            </p>
+                          </div>
+                          <StatusIndicator status={ev.status || 'terjadwal'} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </GlassCard>
+        );
+      })()}
 
       {viewMode === 'agenda' && (
         <GlassCard className="p-5 divide-y divide-slate-200/70 dark:divide-slate-800">
@@ -1845,6 +2061,53 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Status Agenda</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="terjadwal">Terjadwal</option>
+                    <option value="selesai">Selesai</option>
+                    <option value="dibatalkan">Dibatalkan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Penanggung Jawab (PIC)</label>
+                  <input
+                    value={editForm.picName}
+                    onChange={(e) => setEditForm({ ...editForm, picName: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Wilayah Provinsi</label>
+                  <select
+                    value={editForm.provinceCode}
+                    onChange={(e) => setEditForm({ ...editForm, provinceCode: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="">Nasional</option>
+                    {INDONESIA_PROVINCES.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {editForm.status === 'dibatalkan' && (
+                <div>
+                  <label className="block font-semibold mb-1">Alasan Pembatalan</label>
+                  <input
+                    value={editForm.cancelledReason}
+                    onChange={(e) => setEditForm({ ...editForm, cancelledReason: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block font-semibold mb-1">Keterangan</label>
                 <textarea
@@ -1869,11 +2132,24 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
             </form>
           ) : (
             <>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusIndicator status={selectedEvent.status || 'terjadwal'} />
+                {selectedEvent.provinceCode && (
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
+                    {PROVINCE_BY_CODE.get(selectedEvent.provinceCode)?.name || selectedEvent.provinceCode}
+                  </span>
+                )}
+              </div>
               <p className="tabular-nums"><strong>Waktu:</strong> {formatTanggalIndonesia(selectedEvent.startAt, !selectedEvent.isDeadline && !selectedEvent.isExpiry)}</p>
               <p><strong>Lokasi / Wilayah:</strong> {selectedEvent.location}</p>
+              {selectedEvent.picName && <p><strong>Penanggung Jawab (PIC):</strong> {selectedEvent.picName}</p>}
+              {selectedEvent.organizer && <p><strong>Penyelenggara:</strong> {selectedEvent.organizer}</p>}
+              {selectedEvent.cancelledReason && (
+                <p className="text-rose-700 dark:text-rose-300"><strong>Alasan Dibatalkan:</strong> {selectedEvent.cancelledReason}</p>
+              )}
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedEvent.description || 'Tidak ada catatan.'}</p>
-              {selectedEvent.isDeadline && (
-                <div className="pt-1">
+              <div className="flex flex-wrap gap-2 pt-1">
+                {selectedEvent.isDeadline && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1884,8 +2160,21 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
                   >
                     Buka Halaman Tugas
                   </button>
-                </div>
-              )}
+                )}
+                {selectedEvent.sourceType === 'proposal' && selectedEvent.sourceId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pid = selectedEvent.sourceId;
+                      setSelectedEvent(null);
+                      navigate(`/proposal/${pid}`);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+                  >
+                    Buka Proposal Kegiatan
+                  </button>
+                )}
+              </div>
             </>
           )}
         </GlassCard>

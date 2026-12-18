@@ -44,6 +44,7 @@ import {
   computeObjectDiff,
   onLklApproved,
   onProposalApproved,
+  onProposalCancelledOrRejected,
   onProposalScheduleUpdated,
   recordApprovalHistory,
 } from './workflow';
@@ -2539,7 +2540,7 @@ export function registerCoreRoutes(app: Express): void {
 
     // Proposals (RBAC scoped)
     if (hasPermission(user.permissions, 'proposal', 'view')) {
-      let pSql = 'SELECT id, reference_number, title, status FROM proposals WHERE (LOWER(title) LIKE ? OR LOWER(reference_number) LIKE ?)';
+      let pSql = 'SELECT id, reference_number, title, status FROM proposals WHERE soft_deleted_at IS NULL AND (LOWER(title) LIKE ? OR LOWER(reference_number) LIKE ?)';
       const pParams: string[] = [like, like];
       if (user.role === 'duta') {
         pSql += ' AND applicant_personnel_id = ?';
@@ -2557,7 +2558,7 @@ export function registerCoreRoutes(app: Express): void {
 
     // LKL (RBAC scoped)
     if (hasPermission(user.permissions, 'lkl', 'view')) {
-      let lSql = 'SELECT id, reference_number, activity_name, status FROM lkl_reports WHERE (LOWER(activity_name) LIKE ? OR LOWER(reference_number) LIKE ?)';
+      let lSql = 'SELECT id, reference_number, activity_name, status FROM lkl_reports WHERE soft_deleted_at IS NULL AND (LOWER(activity_name) LIKE ? OR LOWER(reference_number) LIKE ?)';
       const lParams: string[] = [like, like];
       if (user.role === 'duta') {
         lSql += ' AND submitter_personnel_id = ?';
@@ -2575,7 +2576,7 @@ export function registerCoreRoutes(app: Express): void {
 
     // Documents (RBAC scoped)
     if (hasPermission(user.permissions, 'dokumen', 'view')) {
-      let dSql = 'SELECT id, document_number, title, category FROM documents WHERE (LOWER(title) LIKE ? OR LOWER(document_number) LIKE ?)';
+      let dSql = 'SELECT id, document_number, title, category FROM documents WHERE soft_deleted_at IS NULL AND (LOWER(title) LIKE ? OR LOWER(document_number) LIKE ?)';
       if (user.role === 'duta' || user.role === 'alumni') {
         dSql += " AND access_level = 'internal_semua'";
       } else if (user.role === 'koordinator_wilayah') {
@@ -2618,7 +2619,7 @@ export function registerCoreRoutes(app: Express): void {
 
     // Correspondence (RBAC scoped)
     if (hasPermission(user.permissions, 'persuratan', 'view')) {
-      let cSql = 'SELECT id, reference_number, subject, direction, status FROM correspondence WHERE (LOWER(subject) LIKE ? OR LOWER(reference_number) LIKE ?)';
+      let cSql = 'SELECT id, reference_number, subject, direction, status FROM correspondence WHERE soft_deleted_at IS NULL AND (LOWER(subject) LIKE ? OR LOWER(reference_number) LIKE ?)';
       const cParams: string[] = [like, like];
       if (user.role === 'duta') {
         cSql += ' AND (created_by = ? OR province_code = ?)';
@@ -2652,8 +2653,8 @@ export function registerCoreRoutes(app: Express): void {
     if (hasPermission(user.permissions, 'pengumuman', 'view')) {
       const canManageAnn = hasPermission(user.permissions, 'pengumuman', 'create') || hasPermission(user.permissions, 'pengumuman', 'edit');
       const aSql = canManageAnn
-        ? 'SELECT id, title, category, status FROM announcements WHERE (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4'
-        : "SELECT id, title, category, status FROM announcements WHERE status = 'terbit' AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4";
+        ? 'SELECT id, title, category, status FROM announcements WHERE soft_deleted_at IS NULL AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4'
+        : "SELECT id, title, category, status FROM announcements WHERE soft_deleted_at IS NULL AND status = 'terbit' AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) LIMIT 4";
       const anns = db.prepare(aSql).all(like, like) as Record<string, unknown>[];
       for (const a of anns) {
         results.push({
@@ -2668,8 +2669,8 @@ export function registerCoreRoutes(app: Express): void {
     // Berita & Artikel
     const isEditorRole = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
     const blogSql = isEditorRole
-      ? 'SELECT id, slug, title, category, status FROM blog_posts WHERE (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4'
-      : "SELECT id, slug, title, category, status FROM blog_posts WHERE (status = 'diterbitkan' OR author_id = ?) AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4";
+      ? 'SELECT id, slug, title, category, status FROM blog_posts WHERE soft_deleted_at IS NULL AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4'
+      : "SELECT id, slug, title, category, status FROM blog_posts WHERE soft_deleted_at IS NULL AND (status = 'diterbitkan' OR author_id = ?) AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ?) LIMIT 4";
     const blogs = (
       isEditorRole ? db.prepare(blogSql).all(like, like) : db.prepare(blogSql).all(user.id, like, like)
     ) as Record<string, unknown>[];
@@ -2685,7 +2686,7 @@ export function registerCoreRoutes(app: Express): void {
     // Formulir Dinamis
     if (['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'koordinator_wilayah'].includes(user.role)) {
       const fRows = db
-        .prepare('SELECT id, slug, title, category, status FROM dynamic_forms WHERE LOWER(title) LIKE ? OR LOWER(slug) LIKE ? LIMIT 4')
+        .prepare('SELECT id, slug, title, category, status FROM dynamic_forms WHERE soft_deleted_at IS NULL AND (LOWER(title) LIKE ? OR LOWER(slug) LIKE ?) LIMIT 4')
         .all(like, like) as Record<string, unknown>[];
       for (const fr of fRows) {
         results.push({
@@ -3194,7 +3195,7 @@ export function registerCoreRoutes(app: Express): void {
     const db = getDb();
     const user = req.authUser!;
     const includeArchived = req.query.includeArchived === '1' && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role);
-    let sql = `SELECT p.*, b.name AS batch_name FROM personnel p LEFT JOIN batches b ON b.id = p.batch_id WHERE 1=1`;
+    let sql = `SELECT p.*, b.name AS batch_name FROM personnel p LEFT JOIN batches b ON b.id = p.batch_id WHERE p.soft_deleted_at IS NULL`;
     if (!includeArchived) {
       sql += ' AND p.archived_at IS NULL';
     }
@@ -5912,15 +5913,65 @@ export function registerCoreRoutes(app: Express): void {
       });
     }
 
-    let workflowEffects: { eventId: string; createdTaskIds: string[] } | null = null;
+    let workflowEffects: { eventId?: string; createdTaskIds?: string[]; cancelledEventCount?: number; cancelledTaskCount?: number } | null = null;
     if (decision === 'disetujui') {
       workflowEffects = onProposalApproved(db, prop, user);
+    } else if (decision === 'ditolak') {
+      workflowEffects = onProposalCancelledOrRejected(db, prop, user, 'ditolak', String(note || ''));
     }
 
     writeAuditLog(db, user, `DECIDE_PROPOSAL_${String(decision).toUpperCase()}`, 'proposal', String(prop.reference_number), 'berhasil', String(note || ''));
     writeActivityTimeline(db, 'Proposal', `Proposal ${prop.reference_number} ${String(decision).replace(/_/g, ' ')}`, `${prop.title} ditindaklanjuti oleh ${user.fullName}.`, user.fullName, String(prop.province_code), String(prop.batch_id), '/proposal');
 
     res.json({ ok: true, workflowEffects });
+  });
+
+  app.post('/api/proposals/:id/cancel', requireAuth, requirePermission('proposal', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const prop = db.prepare('SELECT * FROM proposals WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!prop) {
+      res.status(404).json({ error: 'Proposal tidak ditemukan.' });
+      return;
+    }
+    const user = req.authUser!;
+    const isOwner = prop.applicant_personnel_id === user.personnelId || prop.applicant_personnel_id === user.id;
+    const isElevated = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
+    const isKorwilScope = user.role === 'koordinator_wilayah' && user.provinceCode === prop.province_code;
+    if (!isOwner && !isElevated && !isKorwilScope) {
+      res.status(403).json({ error: 'Anda tidak berwenang membatalkan proposal ini.' });
+      return;
+    }
+    const reason = String((req.body ?? {}).reason || '').trim();
+    if (reason.length < 5) {
+      res.status(422).json({ error: 'Alasan pembatalan minimal 5 karakter wajib diisi.' });
+      return;
+    }
+    if (['ditolak', 'dibatalkan', 'diarsipkan'].includes(String(prop.status))) {
+      res.status(409).json({ error: 'Proposal sudah berada pada status akhir.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const prevStatus = String(prop.status);
+    db.prepare('UPDATE proposals SET status = ?, decision_note = ?, updated_at = ? WHERE id = ?').run(
+      'dibatalkan',
+      `Dibatalkan oleh ${user.fullName}: ${reason}`,
+      now,
+      id
+    );
+    recordApprovalHistory(db, {
+      entityType: 'proposal',
+      entityId: id,
+      action: 'dibatalkan',
+      fromStatus: prevStatus,
+      toStatus: 'dibatalkan',
+      stageLabel: 'Pembatalan Proposal',
+      actor: user,
+      note: reason,
+    });
+    const syncEffects = onProposalCancelledOrRejected(db, prop, user, 'dibatalkan', reason);
+    writeAuditLog(db, user, 'CANCEL_PROPOSAL', 'proposal', String(prop.reference_number), 'berhasil', reason);
+    res.json({ ok: true, status: 'dibatalkan', syncEffects });
   });
 
   app.post('/api/proposals/:id/revise', requireAuth, requirePermission('proposal', 'edit'), (req: AuthenticatedRequest, res: Response) => {

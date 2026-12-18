@@ -413,3 +413,136 @@ export async function generateWatermarkPreviewBuffer(
   const out = await applyWatermarkToImageBuffer(sampleBuffer, cfg, { db, outputFormat: 'png' });
   return { buffer: out.buffer, mimeType: out.mimeType, config: cfg };
 }
+
+export interface PdfWatermarkOptions {
+  enabled?: boolean;
+  horizontalAlign?: 'left' | 'center' | 'right' | 'custom';
+  verticalAlign?: 'top' | 'middle' | 'bottom' | 'custom';
+  xPercent?: number;
+  yPercent?: number;
+  scalePercent?: number;
+  opacity?: number;
+  rotationDeg?: number;
+  marginPt?: number;
+  pageSelection?: string;
+}
+
+export function parsePdfPageSelection(selection: string | undefined, pageCount: number): number[] {
+  if (pageCount <= 0) return [];
+  const raw = String(selection || 'all').trim().toLowerCase();
+  if (!raw || raw === 'all' || raw === 'semua') {
+    return Array.from({ length: pageCount }, (_, i) => i);
+  }
+  if (raw === 'first' || raw === 'pertama') return [0];
+  if (raw === 'last' || raw === 'terakhir') return [pageCount - 1];
+
+  const indices = new Set<number>();
+  for (const part of raw.split(',')) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const rangeMatch = clean.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (rangeMatch) {
+      const a = Math.max(1, Number(rangeMatch[1]));
+      const b = Math.min(pageCount, Number(rangeMatch[2]));
+      for (let p = Math.min(a, b); p <= Math.max(a, b); p += 1) {
+        if (p >= 1 && p <= pageCount) indices.add(p - 1);
+      }
+      continue;
+    }
+    const single = Number(clean);
+    if (Number.isInteger(single) && single >= 1 && single <= pageCount) {
+      indices.add(single - 1);
+    }
+  }
+  return indices.size > 0
+    ? Array.from(indices).sort((a, b) => a - b)
+    : Array.from({ length: pageCount }, (_, i) => i);
+}
+
+export async function applyLogoWatermarkToPdfBuffer(
+  sourcePdfBuffer: Buffer,
+  options: PdfWatermarkOptions = {},
+  db: DatabaseSync | null = null
+): Promise<{ buffer: Buffer; pageCount: number; watermarkedPages: number[]; config: Required<PdfWatermarkOptions> }> {
+  const { PDFDocument, degrees } = await import('pdf-lib');
+  const pdfDoc = await PDFDocument.load(sourcePdfBuffer, { ignoreEncryption: false });
+  const totalPages = pdfDoc.getPageCount();
+  const normalized: Required<PdfWatermarkOptions> = {
+    enabled: options.enabled !== false,
+    horizontalAlign: (['left', 'center', 'right', 'custom'].includes(String(options.horizontalAlign))
+      ? options.horizontalAlign
+      : 'center') as Required<PdfWatermarkOptions>['horizontalAlign'],
+    verticalAlign: (['top', 'middle', 'bottom', 'custom'].includes(String(options.verticalAlign))
+      ? options.verticalAlign
+      : 'middle') as Required<PdfWatermarkOptions>['verticalAlign'],
+    xPercent: clamp(Number(options.xPercent ?? 50), 0, 100, 50),
+    yPercent: clamp(Number(options.yPercent ?? 50), 0, 100, 50),
+    scalePercent: clamp(Number(options.scalePercent ?? 24), 4, 65, 24),
+    opacity: clamp(Number(options.opacity ?? 0.2), 0.05, 0.9, 0.2),
+    rotationDeg: clamp(Number(options.rotationDeg ?? 0), -90, 90, 0),
+    marginPt: clamp(Number(options.marginPt ?? 28), 8, 120, 28),
+    pageSelection: String(options.pageSelection || 'all').trim() || 'all',
+  };
+
+  const targetPages = parsePdfPageSelection(normalized.pageSelection, totalPages);
+  if (!normalized.enabled || targetPages.length === 0) {
+    return {
+      buffer: Buffer.from(await pdfDoc.save()),
+      pageCount: totalPages,
+      watermarkedPages: [],
+      config: normalized,
+    };
+  }
+
+  // Strictly monochrome official DPBI logo ONLY — no text watermark added
+  const logoSrc = resolveWatermarkLogoBuffer(db, DEFAULT_WATERMARK_CONFIG);
+  if (!logoSrc) {
+    throw new Error('Logo resmi DPBI tidak ditemukan untuk watermark PDF.');
+  }
+  const monoPng = await sharp(logoSrc).grayscale().ensureAlpha().png().toBuffer();
+  const embeddedLogo = await pdfDoc.embedPng(monoPng);
+  const rawDims = embeddedLogo.scale(1);
+  const aspectRatio = rawDims.height > 0 ? rawDims.width / rawDims.height : 1;
+
+  const pages = pdfDoc.getPages();
+  for (const pageIdx of targetPages) {
+    const page = pages[pageIdx];
+    if (!page) continue;
+    const { width, height } = page.getSize();
+    const drawW = (width * normalized.scalePercent) / 100;
+    const drawH = drawW / (aspectRatio || 1);
+
+    let x = (width - drawW) / 2;
+    if (normalized.horizontalAlign === 'left') x = normalized.marginPt;
+    else if (normalized.horizontalAlign === 'right') x = Math.max(0, width - drawW - normalized.marginPt);
+    else if (normalized.horizontalAlign === 'custom') {
+      x = Math.max(0, Math.min(width - drawW, (width * normalized.xPercent) / 100 - drawW / 2));
+    }
+
+    // PDF Y=0 is bottom edge; UI Y% is 0=top -> 100=bottom when verticalAlign==='custom'
+    let y = (height - drawH) / 2;
+    if (normalized.verticalAlign === 'bottom') y = normalized.marginPt;
+    else if (normalized.verticalAlign === 'top') y = Math.max(0, height - drawH - normalized.marginPt);
+    else if (normalized.verticalAlign === 'custom') {
+      const fromBottom = 100 - normalized.yPercent;
+      y = Math.max(0, Math.min(height - drawH, (height * fromBottom) / 100 - drawH / 2));
+    }
+
+    page.drawImage(embeddedLogo, {
+      x,
+      y,
+      width: drawW,
+      height: drawH,
+      opacity: normalized.opacity,
+      rotate: normalized.rotationDeg !== 0 ? degrees(normalized.rotationDeg) : undefined,
+    });
+  }
+
+  return {
+    buffer: Buffer.from(await pdfDoc.save()),
+    pageCount: totalPages,
+    watermarkedPages: targetPages.map((i) => i + 1),
+    config: normalized,
+  };
+}
+

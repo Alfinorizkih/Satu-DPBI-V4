@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
   ArrowRight,
   BarChart3,
   Bell,
@@ -12,6 +13,7 @@ import {
   FileCheck2,
   History,
   LifeBuoy,
+  MessageSquare,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -36,6 +38,7 @@ export function BerandaPage() {
   const [priorities, setPriorities] = useState<
     { id: string; priority: string; title: string; detail: string; count: number; targetPath: string; ctaLabel: string }[]
   >([]);
+  const [alumniWindow, setAlumniWindow] = useState<{ daysRemaining: number; expiresAtIso: string; expired: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,10 +48,14 @@ export function BerandaPage() {
     Promise.all([
       apiGet<PersonalWorkspacePayload>('/api/beranda'),
       apiGet<{ actions: typeof priorities }>('/api/v47/dashboard-actions').catch(() => ({ actions: [] })),
+      user?.role === 'alumni'
+        ? apiGet<{ alumniWindow?: { daysRemaining: number; expiresAtIso: string; expired: boolean } | null }>('/api/archive').catch(() => ({ alumniWindow: null }))
+        : Promise.resolve({ alumniWindow: null }),
     ])
-      .then(([res, actRes]) => {
+      .then(([res, actRes, archRes]) => {
         setData(res);
         setPriorities(actRes.actions || []);
+        setAlumniWindow(archRes?.alumniWindow || null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Gagal memuat Beranda Saya.'))
       .finally(() => setLoading(false));
@@ -56,7 +63,7 @@ export function BerandaPage() {
 
   useEffect(() => {
     loadWorkspace();
-  }, [user?.id]);
+  }, [user?.id, user?.role]);
 
   if (loading) {
     return (
@@ -111,6 +118,14 @@ export function BerandaPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => navigate('/obrolan')}
+              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" />
+              <span>Ruang Obrolan</span>
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('/analitik')}
               className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7]"
             >
@@ -136,6 +151,33 @@ export function BerandaPage() {
           </div>
         }
       />
+
+      {user?.role === 'alumni' && alumniWindow && (
+        <GlassCard className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-xs">
+          <div className="flex items-start gap-2.5">
+            <Archive className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-amber-900 dark:text-amber-200">
+                {alumniWindow.expired
+                  ? 'Masa Akses Arsip 30 Hari Alumni Telah Berakhir'
+                  : `Masa Akses Arsip Alumni: Sisa ${alumniWindow.daysRemaining} Hari`}
+              </p>
+              <p className="text-amber-800 dark:text-amber-300 mt-0.5">
+                {alumniWindow.expired
+                  ? 'Hubungi Sekretariat Nasional bila membutuhkan perpanjangan akses unduh dokumen purna tugas.'
+                  : `Unduh dokumen & riwayat kegiatan Anda sebelum ${formatTanggalIndonesia(alumniWindow.expiresAtIso, true)}.`}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/arsip')}
+            className="px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold shrink-0"
+          >
+            Buka Arsip &amp; Unduh
+          </button>
+        </GlassCard>
+      )}
 
       {/* Welcome Hero Banner with bottom-flush character composition */}
       <CharacterHeroCard

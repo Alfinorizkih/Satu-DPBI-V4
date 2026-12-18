@@ -849,10 +849,41 @@ export function canAccessStoredFile(
 
   if (mod === 'pengumuman') {
     const ann = db
-      .prepare("SELECT status, province_code FROM announcements WHERE attachment_file_id = ? LIMIT 1")
+      .prepare("SELECT status, province_code FROM announcements WHERE attachment_file_id = ? AND soft_deleted_at IS NULL LIMIT 1")
       .get(fileId) as { status: string; province_code: string | null } | undefined;
     if (ann && ann.status === 'terbit' && (!ann.province_code || ann.province_code === user.provinceCode)) {
       return { exists: true, allowed: true, file };
+    }
+  }
+
+  if (mod === 'obrolan_organisasi') {
+    const chatRoom = db
+      .prepare(
+        `SELECT cr.id, cr.room_type, cr.scope_province_code, cr.scope_bidang
+         FROM chat_messages cm
+         JOIN chat_rooms cr ON cr.id = cm.room_id
+         WHERE cm.attachment_file_id = ? AND cm.deleted_at IS NULL
+         LIMIT 1`
+      )
+      .get(fileId) as
+      | { id: string; room_type: string; scope_province_code: string | null; scope_bidang: string | null }
+      | undefined;
+    if (chatRoom) {
+      const isRoomMember = db
+        .prepare('SELECT 1 FROM chat_room_members WHERE room_id = ? AND user_id = ? LIMIT 1')
+        .get(chatRoom.id, user.id);
+      if (isRoomMember) {
+        return { exists: true, allowed: true, file };
+      }
+      if (['organisasi', 'pengumuman_resmi'].includes(chatRoom.room_type)) {
+        return { exists: true, allowed: true, file };
+      }
+      if (chatRoom.room_type === 'wilayah' && chatRoom.scope_province_code && user.provinceCode === chatRoom.scope_province_code && user.role !== 'alumni') {
+        return { exists: true, allowed: true, file };
+      }
+      if (['program', 'kegiatan'].includes(chatRoom.room_type) && user.role !== 'alumni') {
+        return { exists: true, allowed: true, file };
+      }
     }
   }
 
@@ -1223,19 +1254,25 @@ export function createNotificationIdempotent(
     targetPath: string;
     eventKey?: string | null;
   }
-): void {
+): boolean {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   if (params.eventKey) {
-    db.prepare(
-      `INSERT OR IGNORE INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
-    ).run(id, params.userId, params.title, params.message, params.category, params.targetPath, now, params.eventKey);
+    const res = db
+      .prepare(
+        `INSERT OR IGNORE INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      )
+      .run(id, params.userId, params.title, params.message, params.category, params.targetPath, now, params.eventKey);
+    return Number(res.changes ?? 0) > 0;
   } else {
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`
-    ).run(id, params.userId, params.title, params.message, params.category, params.targetPath, now);
+    const res = db
+      .prepare(
+        `INSERT INTO notifications (id, user_id, title, message, category, target_path, is_read, created_at, event_key)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`
+      )
+      .run(id, params.userId, params.title, params.message, params.category, params.targetPath, now);
+    return Number(res.changes ?? 0) > 0;
   }
 }
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { DatabaseSync } from 'node:sqlite';
+import sharp from 'sharp';
 import { PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import JSZip from 'jszip';
 import QRCode from 'qrcode';
@@ -48,6 +49,20 @@ export function getOfficialDpbiLogoBytes(): Buffer | null {
     // non-fatal fallback if logo file missing in test
   }
   return null;
+}
+
+let cachedMonoLogoBytes: Buffer | null = null;
+
+export async function getMonochromeDpbiLogoBytes(): Promise<Buffer | null> {
+  if (cachedMonoLogoBytes) return cachedMonoLogoBytes;
+  const raw = getOfficialDpbiLogoBytes();
+  if (!raw) return null;
+  try {
+    cachedMonoLogoBytes = await sharp(raw).grayscale().ensureAlpha().png().toBuffer();
+    return cachedMonoLogoBytes;
+  } catch {
+    return raw;
+  }
 }
 
 export function getOfficialWatermarkPatternBytes(): Buffer | null {
@@ -492,9 +507,9 @@ export function mapLetterheadRow(row: Record<string, unknown>): LetterheadConfig
     dividerThickness: Math.max(1, Math.min(4, Number(row.divider_thickness ?? 2) || 2)),
     headerImageFileId: row.header_image_file_id ? String(row.header_image_file_id) : null,
     watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
-    watermarkSource: row.watermark_source === 'logo' ? 'logo' : 'pattern',
-    watermarkText: String(row.watermark_text || 'RESMI SATU DPBI'),
-    watermarkOpacity: Math.max(5, Math.min(35, Number(row.watermark_opacity ?? 15))),
+    watermarkSource: 'logo',
+    watermarkText: '',
+    watermarkOpacity: Math.max(5, Math.min(45, Number(row.watermark_opacity ?? 15))),
     watermarkSize: Math.max(20, Math.min(64, Number(row.watermark_size ?? 36) || 36)),
     watermarkPosition: (wmPos === 'center' || wmPos === 'tile' ? wmPos : 'diagonal') as LetterheadConfigData['watermarkPosition'],
     watermarkSpacing: Math.max(80, Math.min(280, Number(row.watermark_spacing ?? 140) || 140)),
@@ -528,14 +543,14 @@ export function getStaticDefaultLetterhead(): LetterheadConfigData {
     dividerThickness: 2,
     headerImageFileId: null,
     watermarkEnabled: true,
-    watermarkSource: 'pattern',
-    watermarkText: 'RESMI SATU DPBI',
+    watermarkSource: 'logo',
+    watermarkText: '',
     watermarkOpacity: 15,
     watermarkSize: 36,
     watermarkPosition: 'diagonal',
     watermarkSpacing: 140,
     watermarkRotation: -32,
-    watermarkRepeat: true,
+    watermarkRepeat: false,
     isDefault: true,
     updatedBy: 'system',
     updatedAt: '',
@@ -663,97 +678,56 @@ export async function generateOfficialTemplatePdf(params: GenerateTemplatePdfPar
 
   const shouldDrawWatermark = params.watermarkEnabled !== false && lh.watermarkEnabled !== false;
   if (shouldDrawWatermark) {
-    const wmText = sanitizeWinAnsiText(lh.watermarkText || 'RESMI SATU DPBI').toUpperCase();
-    const wmOpacity = Math.max(0.05, Math.min(0.35, Number(lh.watermarkOpacity ?? 15) / 100));
-    const wmPos = lh.watermarkPosition || 'diagonal';
-    const wmSize = Math.max(18, Math.min(54, Number(lh.watermarkSize || (orientation === 'landscape' ? 42 : 34))));
-    const wmSource = lh.watermarkSource === 'logo' ? 'logo' : 'pattern';
+    const wmOpacity = Math.max(0.05, Math.min(0.45, Number(lh.watermarkOpacity ?? 15) / 100));
+    const wmPos = lh.watermarkPosition || 'center';
+    const wmSize = Math.max(18, Math.min(64, Number(lh.watermarkSize || (orientation === 'landscape' ? 42 : 34))));
     const wmRotationDeg = Number.isFinite(Number(lh.watermarkRotation))
       ? Math.max(-85, Math.min(85, Number(lh.watermarkRotation)))
-      : 32;
+      : 0;
 
-    // Draw official organizational watermark image (DPBI logo or verified pattern asset) preserving exact aspect ratio
-    const wmBytes = wmSource === 'logo' ? getOfficialDpbiLogoBytes() : getOfficialWatermarkPatternBytes();
-    if (wmBytes) {
+    // Strictly monochrome official DPBI logo watermark (no unrequested text overlays)
+    const monoLogoBytes = await getMonochromeDpbiLogoBytes();
+    if (monoLogoBytes) {
       try {
-        const embeddedAsset =
-          wmSource === 'logo' && embeddedLogo ? embeddedLogo : await pdfDoc.embedPng(wmBytes);
-        const rawDims = embeddedAsset.scale(1);
+        const embeddedMono = await pdfDoc.embedPng(monoLogoBytes);
+        const rawDims = embeddedMono.scale(1);
         const ratio = rawDims.height > 0 ? rawDims.width / rawDims.height : 1;
         const baseTargetSize =
           wmPos === 'center'
-            ? Math.min(width, height) * (wmSource === 'logo' ? 0.36 : 0.42) * (wmSize / 36)
-            : (wmSource === 'logo' ? 128 : 148) * (wmSize / 36);
+            ? Math.min(width, height) * 0.32 * (wmSize / 36)
+            : 140 * (wmSize / 36);
         const drawW = ratio >= 1 ? baseTargetSize : baseTargetSize * ratio;
         const drawH = ratio >= 1 ? baseTargetSize / ratio : baseTargetSize;
 
-        if (wmPos === 'tile' || (wmPos === 'diagonal' && lh.watermarkRepeat)) {
-          const step = Math.max(110, Math.min(260, Number(lh.watermarkSpacing || 160)));
-          const tileW = Math.min(drawW, 110);
+        if (wmPos === 'tile') {
+          const step = Math.max(120, Math.min(260, Number(lh.watermarkSpacing || 170)));
+          const tileW = Math.min(drawW, 96);
           const tileH = tileW / (ratio || 1);
           for (let py = 95; py < height - 130; py += step * 1.45) {
             for (let px = 55; px < width - 100; px += step * 1.45) {
-              page.drawImage(embeddedAsset, {
+              page.drawImage(embeddedMono, {
                 x: px,
                 y: py,
                 width: tileW,
                 height: tileH,
-                opacity: wmOpacity * 0.48,
-                rotate: wmPos === 'diagonal' ? degrees(wmRotationDeg * 0.35) : undefined,
+                opacity: wmOpacity * 0.45,
+                rotate: wmRotationDeg ? degrees(wmRotationDeg) : undefined,
               });
             }
           }
         } else {
-          page.drawImage(embeddedAsset, {
+          page.drawImage(embeddedMono, {
             x: (width - drawW) / 2,
             y: (height - drawH) / 2,
             width: drawW,
             height: drawH,
-            opacity: wmOpacity * 0.52,
-            rotate: wmPos === 'diagonal' ? degrees(wmRotationDeg * 0.25) : undefined,
+            opacity: wmOpacity * 0.55,
+            rotate: wmRotationDeg ? degrees(wmRotationDeg) : undefined,
           });
         }
       } catch {
-        // continue cleanly with institutional text watermark if image embed fails
+        // non-fatal if monochrome logo embedding fails
       }
-    }
-
-    const wmWidth = fontBold.widthOfTextAtSize(wmText, wmSize);
-    if (wmPos === 'center') {
-      page.drawText(wmText, {
-        x: Math.max(36, (width - wmWidth) / 2),
-        y: height / 2 - wmSize / 3,
-        size: wmSize,
-        font: fontBold,
-        color: rgb(0.45, 0.52, 0.62),
-        opacity: wmOpacity * 0.72,
-      });
-    } else if (wmPos === 'tile') {
-      const tileSize = Math.max(14, Math.min(24, wmSize * 0.58));
-      const tileStep = Math.max(130, Math.min(260, Number(lh.watermarkSpacing || 160)));
-      for (let ty = 125; ty < height - 140; ty += tileStep) {
-        for (let tx = 45; tx < width - 85; tx += tileStep * 1.3) {
-          page.drawText(wmText, {
-            x: tx,
-            y: ty,
-            size: tileSize,
-            font: fontBold,
-            color: rgb(0.45, 0.52, 0.62),
-            opacity: wmOpacity * 0.65,
-            rotate: degrees(Math.abs(wmRotationDeg) || 32),
-          });
-        }
-      }
-    } else {
-      page.drawText(wmText, {
-        x: width / 2 - wmWidth * 0.35,
-        y: height / 2 - wmWidth * 0.28,
-        size: wmSize,
-        font: fontBold,
-        color: rgb(0.45, 0.52, 0.62),
-        opacity: wmOpacity * 0.72,
-        rotate: degrees(Math.abs(wmRotationDeg) || 38),
-      });
     }
   }
 
@@ -1520,6 +1494,200 @@ export async function extractIdentifiersFromPdfBuffer(buffer: Buffer): Promise<{
     isScanned,
     detectedNumbers,
     detectedVerificationIds,
+  };
+}
+
+const MONTH_NAME_MAP: Record<string, string> = {
+  januari: '01',
+  jan: '01',
+  februari: '02',
+  feb: '02',
+  maret: '03',
+  mar: '03',
+  april: '04',
+  apr: '04',
+  mei: '05',
+  may: '05',
+  juni: '06',
+  jun: '06',
+  juli: '07',
+  jul: '07',
+  agustus: '08',
+  ags: '08',
+  aug: '08',
+  september: '09',
+  sep: '09',
+  oktober: '10',
+  okt: '10',
+  oct: '10',
+  november: '11',
+  nov: '11',
+  desember: '12',
+  des: '12',
+  dec: '12',
+};
+
+export interface StructuredPdfExtractResult {
+  validPdf: boolean;
+  textQuality: 'text_readable' | 'scanned_needs_manual' | 'corrupt';
+  isScanned: boolean;
+  pageCount: number;
+  title: string | null;
+  subject: string | null;
+  documentNumber: string | null;
+  detectedNumbers: string[];
+  verificationIds: string[];
+  detectedDates: string[];
+  applicantName: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  summarySnippet: string;
+  warnings: string[];
+}
+
+export async function extractPdfStructuredData(buffer: Buffer): Promise<StructuredPdfExtractResult> {
+  if (!buffer || buffer.length < 16 || buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    return {
+      validPdf: false,
+      textQuality: 'corrupt',
+      isScanned: false,
+      pageCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      warnings: ['Header berkas bukan PDF yang sah (%PDF-).'],
+    };
+  }
+
+  let pdfDoc: PDFDocument;
+  try {
+    pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+  } catch {
+    return {
+      validPdf: false,
+      textQuality: 'corrupt',
+      isScanned: false,
+      pageCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      warnings: ['Berkas PDF rusak atau dilindungi kata sandi sehingga teks tidak dapat dibaca.'],
+    };
+  }
+
+  const pageCount = pdfDoc.getPageCount();
+  if (pageCount < 1) {
+    return {
+      validPdf: false,
+      textQuality: 'corrupt',
+      isScanned: false,
+      pageCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      warnings: ['Berkas PDF tidak memiliki halaman.'],
+    };
+  }
+
+  const { combinedText, streamText } = extractReadableTextFromPdfDoc(pdfDoc);
+  const streamAlphaCount = streamText.replace(/[^a-zA-Z0-9]/g, '').length;
+  const isScanned = streamAlphaCount < 35;
+
+  const letterMatches = combinedText.match(/\b\d{1,4}\/[A-Z0-9-]+\/[A-Z0-9-]+\/[IVXLCDM]+\/\d{4}\b/gi) || [];
+  const certMatches = combinedText.match(/\bDPBI\/[A-Z]+\/[A-Z0-9-]+\/[A-Z0-9-]+\/\d{4}(?:\/\d{1,4})?\b/gi) || [];
+  const genericNoMatches = combinedText.match(/(?:Nomor|No\.?)\s*:\s*([A-Z0-9./-]{6,48})/gi) || [];
+  const detectedNumbers = Array.from(
+    new Set([
+      ...letterMatches,
+      ...certMatches,
+      ...genericNoMatches.map((m) => m.replace(/^(?:Nomor|No\.?)\s*:\s*/i, '').trim()),
+    ])
+  );
+
+  const verMatches = combinedText.match(/\b(?:dpbi-doc-[a-f0-9]{8,}|DPBI-VRF-[A-Z0-9-]+)\b/gi) || [];
+  const verificationIds = Array.from(new Set(verMatches));
+
+  const datesSet = new Set<string>();
+  const isoDates = combinedText.match(/\b20\d{2}-\d{2}-\d{2}\b/g) || [];
+  for (const d of isoDates) datesSet.add(d);
+
+  const slashDates = combinedText.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/g) || [];
+  for (const sd of slashDates) {
+    const m = sd.match(/^(\d{1,2})[/-](\d{1,2})[/-](20\d{2})$/);
+    if (m) datesSet.add(`${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`);
+  }
+
+  const indoDates =
+    combinedText.match(
+      /\b(\d{1,2})\s+(Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember|Jan|Feb|Mar|Apr|Jun|Jul|Ags|Sep|Okt|Nov|Des)\s+(20\d{2})\b/gi
+    ) || [];
+  for (const idate of indoDates) {
+    const m = idate.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})$/);
+    if (m) {
+      const mm = MONTH_NAME_MAP[m[2].toLowerCase()];
+      if (mm) datesSet.add(`${m[3]}-${mm}-${m[1].padStart(2, '0')}`);
+    }
+  }
+
+  const nameMatch =
+    combinedText.match(/(?:Nama\s*(?:Pemohon|Pengaju|Penanggung\s*Jawab|PIC|Lengkap|Penerima)|Pelapor)\s*:\s*([A-Za-z.'\s,-]{3,60})/i) ||
+    combinedText.match(/(?:Diberikan kepada|Kepada Yth\.?)\s+([A-Za-z.'\s,-]{3,60})/i);
+  const locMatch = combinedText.match(/(?:Lokasi|Tempat|Alamat|Wilayah)\s*:\s*([A-Za-z0-9.,'/\s-]{3,80})/i);
+  const perihalMatch = combinedText.match(/(?:Perihal|Judul|Kegiatan)\s*:\s*([A-Za-z0-9.,'/\s:-]{4,100})/i);
+  const emailMatch = combinedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const phoneMatch = combinedText.match(/(?:\+62|08)[0-9\s-]{8,14}/);
+
+  const metaTitle = pdfDoc.getTitle() ? String(pdfDoc.getTitle()).trim() : null;
+  const metaSubject = pdfDoc.getSubject() ? String(pdfDoc.getSubject()).trim() : null;
+  const warnings: string[] = [];
+  if (isScanned) {
+    warnings.push(
+      'PDF tampak berupa hasil pindaian (scan/gambar) dengan teks minimal; mohon periksa dan lengkapi kolom formulir secara manual.'
+    );
+  }
+
+  return {
+    validPdf: true,
+    textQuality: isScanned ? 'scanned_needs_manual' : 'text_readable',
+    isScanned,
+    pageCount,
+    title: metaTitle || (perihalMatch ? perihalMatch[1].trim() : null),
+    subject: perihalMatch ? perihalMatch[1].trim() : metaSubject,
+    documentNumber: detectedNumbers[0] || null,
+    detectedNumbers,
+    verificationIds,
+    detectedDates: Array.from(datesSet),
+    applicantName: nameMatch ? nameMatch[1].trim().replace(/\s+/g, ' ') : null,
+    location: locMatch ? locMatch[1].trim().replace(/\s+/g, ' ') : null,
+    email: emailMatch ? emailMatch[0].trim().toLowerCase() : null,
+    phone: phoneMatch ? phoneMatch[0].replace(/\s+/g, '').trim() : null,
+    summarySnippet: streamText.slice(0, 420),
+    warnings,
   };
 }
 

@@ -12,6 +12,7 @@ export type MobileTabIcon =
   | 'correspondence'
   | 'archive'
   | 'documents'
+  | 'chat'
   | 'settings';
 
 export interface MobileBottomTabItem {
