@@ -30,8 +30,8 @@ jobs:
           gs --version
           which pdftotext && pdftotext -v
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install dependencies (reproducible npm ci)
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript typecheck (lint)
         run: npm run lint
@@ -43,5 +43,4 @@ jobs:
         run: npm run build
 
       - name: Audit production dependencies (high/critical)
-        continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
