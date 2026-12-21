@@ -21,6 +21,15 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install system PDF utilities (Ghostscript & Poppler)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ghostscript poppler-utils
+          test -x /usr/bin/gs
+          /usr/bin/gs --version
+          gs --version
+          which pdftotext && pdftotext -v
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 

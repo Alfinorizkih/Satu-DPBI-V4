@@ -1121,4 +1121,24 @@ test('v4.11.0 Release Alignment: version 4.11.0 across overview/readiness/db & S
   assert.equal(fk.length, 0);
 });
 
+test('v4.11.0 PDF Runtime: safe Ghostscript executable resolution across standard & custom paths', async () => {
+  const { resolveGhostscriptExecutable } = await import('./docPdfService');
+  const prevGsPath = process.env.GHOSTSCRIPT_PATH;
+  try {
+    delete process.env.GHOSTSCRIPT_PATH;
+    const gsBin = resolveGhostscriptExecutable();
+    assert.ok(gsBin, 'Ghostscript executable must resolve cleanly on CI/server');
+    assert.ok(fs.existsSync(gsBin));
 
+    // Malformed or nonexistent override must safely fall back to known standard paths without injection
+    process.env.GHOSTSCRIPT_PATH = '/nonexistent/gs;rm -rf /';
+    const fallbackBin = resolveGhostscriptExecutable();
+    assert.equal(fallbackBin, gsBin);
+  } finally {
+    if (prevGsPath === undefined) {
+      delete process.env.GHOSTSCRIPT_PATH;
+    } else {
+      process.env.GHOSTSCRIPT_PATH = prevGsPath;
+    }
+  }
+});

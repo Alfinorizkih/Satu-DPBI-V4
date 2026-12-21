@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { generatePromoCopy, normalizePromoContentType } from '../src/lib/publicationPromo';
+import { resolveGhostscriptExecutable, resolvePdftotextExecutable } from './docPdfService';
 import { getDb, IS_DEMO_MODE } from './db';
 import { createNotificationIdempotent, writeAuditLog } from './security';
 
@@ -11,15 +11,6 @@ export interface AutomationEventResult {
   status: 'berhasil' | 'gagal' | 'dilewati';
   executionId?: string;
   summary: string;
-}
-
-function commandExists(cmd: string): boolean {
-  try {
-    const out = execFileSync('which', [cmd], { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8').trim();
-    return out.length > 0;
-  } catch {
-    return false;
-  }
 }
 
 export function getHostingReadinessSnapshot() {
@@ -36,8 +27,8 @@ export function getHostingReadinessSnapshot() {
       String(process.env.SERVER_SOFTWARE || '').toLowerCase().includes('passenger')
   );
 
-  const pdftotextAvailable = commandExists('pdftotext');
-  const ghostscriptAvailable = commandExists('gs');
+  const pdftotextAvailable = Boolean(resolvePdftotextExecutable());
+  const ghostscriptAvailable = Boolean(resolveGhostscriptExecutable());
 
   return {
     mode: IS_DEMO_MODE ? 'DEMO_SIMULASI' : 'PRODUKSI',

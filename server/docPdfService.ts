@@ -1176,6 +1176,84 @@ export interface StampSignatureOptions {
   footerText?: string | null;
 }
 
+function isSafeExecutableFile(candidatePath: string): boolean {
+  try {
+    if (!candidatePath || /[\0\r\n;|&$`<>]/.test(candidatePath)) return false;
+    const resolved = path.resolve(candidatePath);
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) return false;
+    if (process.platform !== 'win32') {
+      fs.accessSync(resolved, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveBinaryExecutable(
+  binaryNames: string[],
+  envOverride?: string | null,
+  knownPaths: string[] = []
+): string | null {
+  const override = String(envOverride || '').trim();
+  if (override) {
+    if (path.isAbsolute(override) && isSafeExecutableFile(override)) {
+      return path.resolve(override);
+    }
+    const baseOnly = /^[a-zA-Z0-9._-]+$/.test(override) ? [override] : [];
+    if (baseOnly.length > 0) {
+      const matched = resolveBinaryExecutable(baseOnly, null, []);
+      if (matched) return matched;
+    }
+  }
+
+  for (const candidate of knownPaths) {
+    if (isSafeExecutableFile(candidate)) {
+      return path.resolve(candidate);
+    }
+  }
+
+  const pathDirs = String(process.env.PATH || '')
+    .split(path.delimiter)
+    .map((dir) => dir.trim())
+    .filter(Boolean);
+
+  for (const dir of pathDirs) {
+    for (const name of binaryNames) {
+      const fullPath = path.join(dir, name);
+      if (isSafeExecutableFile(fullPath)) {
+        return fullPath;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function resolveGhostscriptExecutable(): string | null {
+  const envPath = process.env.GHOSTSCRIPT_PATH || process.env.GS_PATH || null;
+  const binaryNames =
+    process.platform === 'win32'
+      ? ['gswin64c.exe', 'gswin32c.exe', 'gs.exe', 'gs']
+      : ['gs', 'ghostscript'];
+  const knownPaths =
+    process.platform === 'win32'
+      ? []
+      : ['/usr/bin/gs', '/usr/local/bin/gs', '/opt/homebrew/bin/gs', '/bin/gs', '/usr/bin/ghostscript'];
+  return resolveBinaryExecutable(binaryNames, envPath, knownPaths);
+}
+
+export function resolvePdftotextExecutable(): string | null {
+  const envPath = process.env.PDFTOTEXT_PATH || null;
+  const binaryNames = process.platform === 'win32' ? ['pdftotext.exe', 'pdftotext'] : ['pdftotext'];
+  const knownPaths =
+    process.platform === 'win32'
+      ? []
+      : ['/usr/bin/pdftotext', '/usr/local/bin/pdftotext', '/opt/homebrew/bin/pdftotext', '/bin/pdftotext'];
+  return resolveBinaryExecutable(binaryNames, envPath, knownPaths);
+}
+
 export async function renderPdfPagePreviewPng(
   pdfBuffer: Buffer,
   pageNumber = 1,
@@ -1185,6 +1263,12 @@ export async function renderPdfPagePreviewPng(
   const pageCount = pdfDoc.getPageCount();
   if (pageCount < 1) {
     throw new Error('Berkas PDF tidak memiliki halaman untuk dipratinjau.');
+  }
+  const gsBin = resolveGhostscriptExecutable();
+  if (!gsBin) {
+    throw new Error(
+      "Ghostscript executable tidak ditemukan (periksa /usr/bin/gs, PATH, atau variabel GHOSTSCRIPT_PATH). Pastikan paket 'ghostscript' terpasang di server."
+    );
   }
   const currentPage = Math.max(1, Math.min(pageCount, Math.round(Number(pageNumber) || 1)));
   const page = pdfDoc.getPage(currentPage - 1);
@@ -1197,7 +1281,7 @@ export async function renderPdfPagePreviewPng(
     const outPng = path.join(tmpDir, 'page.png');
     fs.writeFileSync(inPdf, pdfBuffer);
     await execFileAsync(
-      '/usr/bin/gs',
+      gsBin,
       [
         '-dSAFER',
         '-dBATCH',
