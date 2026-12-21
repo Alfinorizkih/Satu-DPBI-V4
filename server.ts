@@ -23,6 +23,7 @@ import { registerSchedulerRoutes, startCentralScheduler, stopCentralScheduler } 
 import { registerPdfToolsRoutes } from './server/routes_pdf_tools';
 import { registerChatRoutes } from './server/routes_chat';
 import { registerTrashAndDraftRoutes } from './server/routes_trash_drafts';
+import { registerV411Routes } from './server/routes_v411';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
@@ -103,11 +104,11 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-XSS-Protection', '0');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'self';"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'self';"
       );
       if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -498,6 +499,7 @@ async function startServer() {
   registerPdfToolsRoutes(app);
   registerChatRoutes(app);
   registerTrashAndDraftRoutes(app);
+  registerV411Routes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {

@@ -34,9 +34,53 @@ export type OfficialDocumentKind =
   | 'surat_edaran'
   | 'proposal'
   | 'sertifikat'
-  | 'lainnya';
+  | 'lainnya'
+  | (string & {});
 
 export type OfficialNumberingKind = 'surat' | 'proposal' | 'sertifikat';
+
+export type OfficialDocFieldRuleMode = 'required' | 'optional' | 'hidden';
+
+export type OfficialDocFieldKey =
+  | 'documentKind'
+  | 'typeCode'
+  | 'title'
+  | 'subject'
+  | 'recipientName'
+  | 'scope'
+  | 'batchCode'
+  | 'unitOrRegion'
+  | 'issuerRegion'
+  | 'issuerIdentity'
+  | 'signerInfo'
+  | 'documentDate'
+  | 'draftFile'
+  | 'supportingAttachments'
+  | 'description';
+
+export type OfficialDocFieldRules = Record<OfficialDocFieldKey, OfficialDocFieldRuleMode>;
+
+export const OFFICIAL_DOC_FIELD_DEFINITIONS: Array<{
+  key: OfficialDocFieldKey;
+  label: string;
+  defaultRule: OfficialDocFieldRuleMode;
+}> = [
+  { key: 'documentKind', label: 'Jenis Dokumen', defaultRule: 'required' },
+  { key: 'typeCode', label: 'Kode Jenis Dokumen', defaultRule: 'required' },
+  { key: 'title', label: 'Nama / Judul Dokumen', defaultRule: 'required' },
+  { key: 'subject', label: 'Perihal Dokumen', defaultRule: 'optional' },
+  { key: 'recipientName', label: 'Tujuan / Penerima', defaultRule: 'optional' },
+  { key: 'scope', label: 'Cakupan Dokumen', defaultRule: 'required' },
+  { key: 'batchCode', label: 'Angkatan / Batch', defaultRule: 'optional' },
+  { key: 'unitOrRegion', label: 'Unit / Bidang', defaultRule: 'optional' },
+  { key: 'issuerRegion', label: 'Asal Daerah Penerbit', defaultRule: 'optional' },
+  { key: 'issuerIdentity', label: 'Identitas Penerbit', defaultRule: 'optional' },
+  { key: 'signerInfo', label: 'Nama & Jabatan Penandatangan', defaultRule: 'required' },
+  { key: 'documentDate', label: 'Tanggal Dokumen', defaultRule: 'required' },
+  { key: 'draftFile', label: 'Berkas PDF / Contoh Dokumen', defaultRule: 'optional' },
+  { key: 'supportingAttachments', label: 'Lampiran Pendukung', defaultRule: 'optional' },
+  { key: 'description', label: 'Catatan Tambahan', defaultRule: 'optional' },
+];
 
 export interface DocumentTypeDefinition {
   kind: OfficialDocumentKind;
@@ -50,6 +94,41 @@ export interface DocumentTypeDefinition {
   showsExpiry: boolean;
   showsSubject: boolean;
   defaultOrientation: 'portrait' | 'landscape';
+}
+
+export interface OfficialDocumentTypeRecord extends DocumentTypeDefinition {
+  category: string;
+  description: string;
+  numberFormat: string;
+  isActive: boolean;
+  signerRules: string[];
+  requiredDocs: string[];
+  scopeLevel: 'nasional' | 'wilayah' | 'semua';
+  fieldRules: OfficialDocFieldRules;
+  isSystem: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function buildDefaultFieldRulesForType(def: DocumentTypeDefinition): OfficialDocFieldRules {
+  return {
+    documentKind: 'required',
+    typeCode: 'required',
+    title: 'required',
+    subject: def.showsSubject ? 'optional' : 'hidden',
+    recipientName: def.kind === 'sertifikat' ? 'required' : def.showsRecipient ? 'optional' : 'hidden',
+    scope: 'required',
+    batchCode: def.showsBatch ? 'optional' : 'hidden',
+    unitOrRegion: def.showsUnitRegion ? 'optional' : 'hidden',
+    issuerRegion: 'optional',
+    issuerIdentity: 'optional',
+    signerInfo: 'required',
+    documentDate: 'required',
+    draftFile: 'optional',
+    supportingAttachments: 'optional',
+    description: 'optional',
+  };
 }
 
 export const OFFICIAL_DOCUMENT_TYPES: DocumentTypeDefinition[] = [
@@ -477,6 +556,7 @@ export function formatOfficialCertificateNumber(params: {
 
 export function getSequenceCategoryAndPeriod(params: {
   documentKind: OfficialDocumentKind;
+  numberingKindOverride?: OfficialNumberingKind | null;
   typeCode?: string | null;
   activityCode?: string | null;
   batchCode?: string | null;
@@ -487,7 +567,7 @@ export function getSequenceCategoryAndPeriod(params: {
   numberingKind: OfficialNumberingKind;
 } {
   const def = DOC_TYPE_MAP.get(params.documentKind);
-  const numberingKind: OfficialNumberingKind = def?.numberingKind ?? 'surat';
+  const numberingKind: OfficialNumberingKind = params.numberingKindOverride || def?.numberingKind || 'surat';
   const { year } = getJakartaDateParts(params.issuedAt);
 
   if (numberingKind === 'proposal') {
@@ -498,10 +578,8 @@ export function getSequenceCategoryAndPeriod(params: {
     };
   }
   if (numberingKind === 'sertifikat') {
-    const certCode = normalizeCodeToken(params.typeCode || 'PK', 'PK');
-    const batch = normalizeCodeToken(params.batchCode || 'A1', 'A1');
     return {
-      categoryKey: `SERT-${certCode}-${batch}`,
+      categoryKey: 'SERTIFIKAT',
       periodKey: String(year),
       numberingKind,
     };

@@ -18,6 +18,8 @@ import {
   writeAuditLog,
 } from './security';
 import { calculateAlumniWindow } from '../src/lib/rbac';
+import { processExpiredEphemeralMessages, publishDueScheduledChannelUpdates } from './routes_chat';
+import { dispatchAutomationEvent } from './automationEngine';
 
 const WIB_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jakarta',
@@ -201,6 +203,16 @@ async function execEmailDigestJob(db: DatabaseSync, nowMs: number): Promise<JobE
 // 3. Scheduled announcements auto-publish
 function execScheduledAnnouncementsJob(db: DatabaseSync, nowMs: number): JobExecutionResult {
   const nowIso = new Date(nowMs).toISOString();
+  const dueRows = db
+    .prepare(
+      `SELECT id, title, is_public
+       FROM announcements
+       WHERE status = 'terjadwal'
+         AND scheduled_at IS NOT NULL
+         AND scheduled_at <= ?
+         AND soft_deleted_at IS NULL`
+    )
+    .all(nowIso) as { id: string; title: string; is_public: number }[];
   const res = db
     .prepare(
       `UPDATE announcements
@@ -213,6 +225,12 @@ function execScheduledAnnouncementsJob(db: DatabaseSync, nowMs: number): JobExec
          AND soft_deleted_at IS NULL`
     )
     .run(nowIso, nowIso, nowIso);
+  for (const row of dueRows) {
+    dispatchAutomationEvent(db, 'announcement.published', row.id, { title: row.title, scheduled: true }, `ann:${row.id}:${nowIso.slice(0, 13)}`);
+    if (Number(row.is_public) === 1) {
+      dispatchAutomationEvent(db, 'publication.published', row.id, { title: row.title, contentType: 'pengumuman', scheduled: true }, `pub-ann:${row.id}:${nowIso.slice(0, 13)}`);
+    }
+  }
   const count = Number(res.changes ?? 0);
   return {
     jobKey: 'scheduled_announcements',
@@ -250,6 +268,13 @@ function execScheduledEditorialJob(db: DatabaseSync, nowMs: number): JobExecutio
   );
   for (const row of due) {
     upd.run(nowIso, nowIso, row.id);
+    dispatchAutomationEvent(
+      db,
+      'publication.published',
+      row.id,
+      { title: row.title, contentType: row.content_type, scheduled: true },
+      `sched:${row.id}:${nowIso.slice(0, 13)}`
+    );
   }
   return {
     jobKey: 'scheduled_editorial',
@@ -282,12 +307,16 @@ function execScheduledFormsWindowJob(db: DatabaseSync, nowMs: number): JobExecut
     )
     .run(nowIso, nowIso);
 
-  const count = Number(opened.changes ?? 0) + Number(closed.changes ?? 0);
+  const closedCount = Number(closed.changes ?? 0);
+  const count = Number(opened.changes ?? 0) + closedCount;
+  if (closedCount > 0) {
+    dispatchAutomationEvent(db, 'form.deadline_scan', 'scheduler', { closedCount, nowIso }, nowIso.slice(0, 13));
+  }
   return {
     jobKey: 'scheduled_forms_window',
     ok: true,
     affectedCount: count,
-    message: `Formulir dibuka otomatis: ${Number(opened.changes ?? 0)}, ditutup otomatis: ${Number(closed.changes ?? 0)}.`,
+    message: `Formulir dibuka otomatis: ${Number(opened.changes ?? 0)}, ditutup otomatis: ${closedCount}.`,
   };
 }
 
@@ -532,6 +561,11 @@ function execExpiryAlertsJob(db: DatabaseSync, nowMs: number): JobExecutionResul
     }
   }
 
+  dispatchAutomationEvent(db, 'document.expiry_scan', 'scheduler', { wibToday }, wibToday);
+  if (expiringPartnerDocs.length > 0) {
+    dispatchAutomationEvent(db, 'mou.expiry_scan', 'scheduler', { wibToday, count: expiringPartnerDocs.length }, wibToday);
+  }
+
   return {
     jobKey: 'document_partner_expiry_alerts',
     ok: true,
@@ -547,13 +581,14 @@ function execExpiredInvitationsJob(db: DatabaseSync, nowMs: number): JobExecutio
     .prepare(
       `UPDATE invitations
        SET status = 'kedaluwarsa'
-       WHERE status IN ('undangan_terkirim', 'aktivasi_dibuka', 'siap_diundang')
+       WHERE status IN ('undangan_terkirim', 'aktivasi_dibuka', 'siap_diundang', 'terkirim', 'dibuka')
          AND used_at IS NULL
          AND expires_at IS NOT NULL
          AND expires_at <= ?`
     )
     .run(nowIso);
   const count = Number(res.changes ?? 0);
+  dispatchAutomationEvent(db, 'invite.expiry_scan', 'scheduler', { nowIso, expiredCount: count }, nowIso.slice(0, 13));
   return {
     jobKey: 'expired_invitations_cleanup',
     ok: true,
@@ -676,6 +711,30 @@ export async function runSingleAutomationJob(
       case 'scheduled_editorial':
         res = execScheduledEditorialJob(db, nowMs);
         break;
+      case 'scheduled_channel_updates': {
+        const publishedCount = publishDueScheduledChannelUpdates(db, nowIso);
+        res = {
+          jobKey,
+          ok: true,
+          affectedCount: publishedCount,
+          message:
+            publishedCount > 0
+              ? `${publishedCount} pembaruan channel/grup terjadwal otomatis diterbitkan.`
+              : 'Tidak ada pesan terjadwal yang jatuh tempo.',
+        };
+        break;
+      }
+      case 'chat_ephemeral_retention': {
+        const retention = processExpiredEphemeralMessages(db, nowIso);
+        res = {
+          jobKey,
+          ok: true,
+          affectedCount: retention.expiredCount,
+          message: `Retensi pesan sementara: ${retention.expiredCount} pesan kedaluwarsa diarsipkan, ${retention.preservedEvidenceCount} bukti/laporan resmi tetap dipertahankan.`,
+          details: retention,
+        };
+        break;
+      }
       case 'scheduled_forms_window':
         res = execScheduledFormsWindowJob(db, nowMs);
         break;
@@ -794,6 +853,21 @@ export async function runSingleAutomationJob(
       case 'wal_backup_housekeeping':
         res = execBackupHousekeepingJob(db, nowMs);
         break;
+      case 'mou_expiry_scan': {
+        const mouRes = execExpiryAlertsJob(db, nowMs);
+        res = { ...mouRes, jobKey };
+        break;
+      }
+      case 'invite_expiry_scan': {
+        const invRes = execExpiredInvitationsJob(db, nowMs);
+        res = { ...invRes, jobKey };
+        break;
+      }
+      case 'form_deadline_scan': {
+        const formRes = execScheduledFormsWindowJob(db, nowMs);
+        res = { ...formRes, jobKey };
+        break;
+      }
       case 'inactive_login_reminder':
       case 'auto_inactive_reminder': {
         const sweep = await runInactiveLoginReminderSweep(db, {

@@ -321,6 +321,7 @@ test('Clean parameterized router resolves public paths, CMS route, deep links, a
   assert.equal(isPublicWebsitePath('/wilayah/32'), true);
   assert.equal(isPublicWebsitePath('/bantuan'), true);
   assert.equal(isPublicWebsitePath('/login'), true);
+  assert.equal(isPublicWebsitePath('/masuk'), true);
   assert.equal(isPublicWebsitePath('/dashboard'), false);
 
   const cmsRoute = matchPrivateRoute('/pengaturan/cms');

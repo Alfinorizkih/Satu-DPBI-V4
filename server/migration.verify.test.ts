@@ -31,9 +31,10 @@ const integ = db2.prepare('PRAGMA integrity_check').get();
 const fk = db2.prepare('PRAGMA foreign_key_check').all();
 const eta = db2.prepare("SELECT value FROM system_settings WHERE key = 'maintenance_eta'").get();
 const kem = db2.prepare("SELECT value FROM system_settings WHERE key = 'kemendikdasmen_status'").get();
+const appVer = db2.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get();
 resetDbConnection();
 
-console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.length, eta, kem }));
+console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.length, eta, kem, appVer }));
 `,
       'utf8'
     );
@@ -63,14 +64,16 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       fkLen: number;
       eta: { value: string } | undefined;
       kem: { value: string } | undefined;
+      appVer: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 32);
-    assert.equal(parsed.migs2.maxVer, 32);
+    assert.equal(parsed.migs1.maxVer, 37);
+    assert.equal(parsed.migs2.maxVer, 37);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
     assert.equal(parsed.kem, undefined);
+    assert.equal(parsed.appVer?.value, '4.11.0');
 
     const directDb = new DatabaseSync(parsed.dbPath);
     const campCols = directDb.prepare('PRAGMA table_info(email_campaigns)').all() as { name: string }[];
@@ -118,10 +121,30 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'chat_messages',
       'chat_message_reactions',
       'chat_reports',
+      'chat_communities',
+      'chat_starred_messages',
+      'chat_group_invites',
+      'chat_join_requests',
+      'chat_poll_votes',
+      'chat_room_audit_logs',
+      'chat_user_privacy',
+      'partner_tasks',
+      'partner_evaluations',
       'pdf_watermarked_files',
       'work_drafts',
+      'personnel_batch_history',
+      'personnel_document_versions',
+      'bulk_doc_import_batches',
+      'chat_message_edits',
+      'publication_distributions',
+      'automation_rules',
+      'automation_executions',
+      'chat_statuses',
+      'chat_status_views',
+      'chat_call_sessions',
+      'official_document_types',
     ]) {
-      assert.ok(tblNames.has(reqTbl), `Expected Migration 19-32 table '${reqTbl}'`);
+      assert.ok(tblNames.has(reqTbl), `Expected Migration 19-37 table '${reqTbl}'`);
     }
     const certTypeCodes = (
       directDb.prepare('SELECT code FROM document_certificate_types WHERE is_active = 1 ORDER BY code ASC').all() as {
@@ -147,6 +170,7 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'idx_doc_verifications_num',
       'idx_doc_batches_status',
       'idx_inactive_rem_user',
+      'idx_chat_rooms_kind_upd',
     ]) {
       assert.ok(idxNames.has(reqIdx), `Expected Migration index '${reqIdx}'`);
     }

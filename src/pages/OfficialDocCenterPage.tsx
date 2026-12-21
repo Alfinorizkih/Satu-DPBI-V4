@@ -29,10 +29,15 @@ import { INDONESIA_PROVINCES } from '../lib/provinces';
 import {
   CERTIFICATE_TYPE_CODES,
   LETTER_TYPE_CODES,
+  OFFICIAL_DOC_FIELD_DEFINITIONS,
   OFFICIAL_DOCUMENT_TYPES,
   OFFICIAL_VERIFICATION_FOOTER_TEXT,
   PROPOSAL_ACTIVITY_CODES,
+  buildDefaultFieldRulesForType,
+  type OfficialDocFieldKey,
+  type OfficialDocFieldRuleMode,
   type OfficialDocumentKind,
+  type OfficialDocumentTypeRecord,
 } from '../lib/documentVerify';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type {
@@ -133,6 +138,7 @@ export function OfficialDocCenterPage({
   const [documents, setDocuments] = useState<OfficialDocumentRecord[]>([]);
   const [templates, setTemplates] = useState<DocumentTemplateRecord[]>([]);
   const [numbering, setNumbering] = useState<NumberingResponse | null>(null);
+  const [docTypes, setDocTypes] = useState<OfficialDocumentTypeRecord[]>([]);
 
   // Create Doc state
   const [createForm, setCreateForm] = useState({
@@ -314,6 +320,33 @@ export function OfficialDocCenterPage({
   const [busyCertCode, setBusyCertCode] = useState<string | null>(null);
   const [editingCertType, setEditingCertType] = useState<DocumentCertificateTypeRecord | null>(null);
 
+  // Configurable Master Official Document Types & 15-field rules (Super Admin)
+  const [newDocTypeForm, setNewDocTypeForm] = useState({
+    kind: '',
+    label: '',
+    category: 'surat',
+    numberingKind: 'surat' as 'surat' | 'proposal' | 'sertifikat',
+    defaultLetterCode: 'INT',
+    numberFormat: '[000]/DPBI/[KODE]/[ROMAWI]/[TAHUN]',
+    description: '',
+    fieldRules: buildDefaultFieldRulesForType({
+      kind: 'surat_resmi',
+      label: 'Kustom',
+      defaultLetterCode: 'INT',
+      numberingKind: 'surat',
+      requiresActivityCode: false,
+      showsRecipient: false,
+      showsUnitRegion: true,
+      showsBatch: false,
+      showsExpiry: false,
+      showsSubject: true,
+      defaultOrientation: 'portrait',
+    }),
+  });
+  const [savingDocType, setSavingDocType] = useState(false);
+  const [busyDocTypeKind, setBusyDocTypeKind] = useState<string | null>(null);
+  const [editingDocType, setEditingDocType] = useState<OfficialDocumentTypeRecord | null>(null);
+
   // v4.7: AI Writing Assistant (Berita Acara), Version Diff, Restore Status, Cert Inventory, Bulk Correction
   const [aiDrafting, setAiDrafting] = useState(false);
   const [aiDisclaimer, setAiDisclaimer] = useState('');
@@ -349,7 +382,7 @@ export function OfficialDocCenterPage({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, docsRes, tplsRes, numRes, lhRes] = await Promise.all([
+      const [ov, docsRes, tplsRes, numRes, lhRes, bootRes] = await Promise.all([
         apiGet<OverviewResponse>('/api/doc-center/overview'),
         apiGet<{ documents: OfficialDocumentRecord[] }>('/api/doc-center/documents'),
         apiGet<{ templates: DocumentTemplateRecord[] }>('/api/doc-center/templates'),
@@ -360,8 +393,14 @@ export function OfficialDocCenterPage({
           defaultLetterhead: undefined,
           letterheads: [],
         })),
+        apiGet<{ documentTypes?: OfficialDocumentTypeRecord[] }>('/api/doc-center/bootstrap').catch(() => ({
+          documentTypes: [],
+        })),
       ]);
       setOverview(ov);
+      if (bootRes?.documentTypes && bootRes.documentTypes.length > 0) {
+        setDocTypes(bootRes.documentTypes);
+      }
       const lhList = lhRes?.letterheads || (lhRes?.defaultLetterhead ? [lhRes.defaultLetterhead] : []);
       setLetterheads(lhList);
       if (lhRes?.defaultLetterhead || lhList.length > 0) {
@@ -462,7 +501,40 @@ export function OfficialDocCenterPage({
     }
   }, [activeTab, loadCertInventory]);
 
-  const selectedTypeDef = OFFICIAL_DOCUMENT_TYPES.find((t) => t.kind === createForm.documentKind);
+  const allDocumentTypes = useMemo<OfficialDocumentTypeRecord[]>(
+    () =>
+      docTypes.length > 0
+        ? docTypes
+        : OFFICIAL_DOCUMENT_TYPES.map((t, idx) => ({
+            ...t,
+            category: t.numberingKind === 'sertifikat' ? 'sertifikat' : t.numberingKind === 'proposal' ? 'proposal' : 'surat',
+            numberFormat:
+              t.numberingKind === 'sertifikat'
+                ? '[000]/DPBI-SERT/[KODE]/[ANGKATAN]/[TAHUN]'
+                : '[000]/DPBI/[KODE]/[ROMAWI]/[TAHUN]',
+            description: '',
+            scopeLevel: 'semua' as const,
+            isSystem: true,
+            isActive: true,
+            sortOrder: (idx + 1) * 10,
+            fieldRules: buildDefaultFieldRulesForType(t),
+            signerRules: [],
+            requiredDocs: [],
+          })),
+    [docTypes]
+  );
+
+  const activeDocumentTypes = useMemo(
+    () => allDocumentTypes.filter((t) => t.isActive),
+    [allDocumentTypes]
+  );
+
+  const selectedTypeDef =
+    allDocumentTypes.find((t) => t.kind === createForm.documentKind) || activeDocumentTypes[0];
+
+  const getFieldRule = (key: OfficialDocFieldKey): OfficialDocFieldRuleMode => {
+    return selectedTypeDef?.fieldRules?.[key] || 'optional';
+  };
 
   const allCertificateTypes = useMemo<DocumentCertificateTypeRecord[]>(
     () =>
@@ -488,7 +560,7 @@ export function OfficialDocCenterPage({
   );
 
   const handleKindChange = (kind: OfficialDocumentKind) => {
-    const def = OFFICIAL_DOCUMENT_TYPES.find((t) => t.kind === kind);
+    const def = allDocumentTypes.find((t) => t.kind === kind);
     const matchingTpl = templates.find((t) => t.documentKind === kind);
     const fallbackCode =
       def?.numberingKind === 'sertifikat'
@@ -507,6 +579,20 @@ export function OfficialDocCenterPage({
     if (!createForm.title.trim()) {
       notify('Judul dokumen wajib diisi.', 'error');
       return;
+    }
+    const checkRequired: Array<[OfficialDocFieldKey, string, string]> = [
+      ['subject', 'Perihal / Subjek', createForm.subject],
+      ['recipientName', 'Nama Penerima / Tujuan', createForm.recipientName],
+      ['unitOrRegion', 'Unit / Wilayah Penerbit', createForm.unitOrRegion],
+      ['batchCode', 'Kode Angkatan / Batch', createForm.batchCode],
+      ['description', 'Isi / Deskripsi Naskah', createForm.description],
+      ['documentDate', 'Tanggal Rencana Terbit', createForm.issuedDate],
+    ];
+    for (const [fKey, fLabel, fVal] of checkRequired) {
+      if (getFieldRule(fKey) === 'required' && !String(fVal || '').trim()) {
+        notify(`${fLabel} wajib diisi untuk jenis dokumen ini.`, 'error');
+        return;
+      }
     }
     setCreatingDoc(true);
     try {
@@ -1195,6 +1281,98 @@ export function OfficialDocCenterPage({
     }
   };
 
+  const handleCreateDocType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDocType(true);
+    try {
+      await apiPost('/api/doc-center/doc-types', {
+        ...newDocTypeForm,
+        kind: newDocTypeForm.kind.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+        label: newDocTypeForm.label.trim(),
+        defaultLetterCode: newDocTypeForm.defaultLetterCode.trim().toUpperCase() || 'INT',
+      });
+      notify(`Jenis dokumen resmi "${newDocTypeForm.label}" berhasil ditambahkan.`, 'success');
+      setNewDocTypeForm({
+        kind: '',
+        label: '',
+        category: 'surat',
+        numberingKind: 'surat',
+        defaultLetterCode: 'INT',
+        numberFormat: '[000]/DPBI/[KODE]/[ROMAWI]/[TAHUN]',
+        description: '',
+        fieldRules: buildDefaultFieldRulesForType({
+          kind: 'surat_resmi',
+          label: 'Kustom',
+          defaultLetterCode: 'INT',
+          numberingKind: 'surat',
+          requiresActivityCode: false,
+          showsRecipient: false,
+          showsUnitRegion: true,
+          showsBatch: false,
+          showsExpiry: false,
+          showsSubject: true,
+          defaultOrientation: 'portrait',
+        }),
+      });
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menambahkan jenis dokumen.', 'error');
+    } finally {
+      setSavingDocType(false);
+    }
+  };
+
+  const handleSaveEditedDocType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDocType) return;
+    setBusyDocTypeKind(editingDocType.kind);
+    try {
+      await apiPatch(`/api/doc-center/doc-types/${encodeURIComponent(editingDocType.kind)}`, {
+        label: editingDocType.label.trim(),
+        description: editingDocType.description,
+        defaultLetterCode: editingDocType.defaultLetterCode,
+        numberFormat: editingDocType.numberFormat,
+        isActive: editingDocType.isActive,
+        fieldRules: editingDocType.fieldRules,
+      });
+      notify(`Aturan jenis dokumen "${editingDocType.label}" disimpan.`, 'success');
+      setEditingDocType(null);
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui aturan jenis dokumen.', 'error');
+    } finally {
+      setBusyDocTypeKind(null);
+    }
+  };
+
+  const handleToggleDocTypeActive = async (dt: OfficialDocumentTypeRecord) => {
+    setBusyDocTypeKind(dt.kind);
+    try {
+      await apiPatch(`/api/doc-center/doc-types/${encodeURIComponent(dt.kind)}`, {
+        isActive: !dt.isActive,
+      });
+      notify(`Jenis dokumen "${dt.label}" ${!dt.isActive ? 'diaktifkan' : 'dinonaktifkan'}.`, 'success');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah status jenis dokumen.', 'error');
+    } finally {
+      setBusyDocTypeKind(null);
+    }
+  };
+
+  const handleDeleteDocType = async (dt: OfficialDocumentTypeRecord) => {
+    setBusyDocTypeKind(dt.kind);
+    try {
+      await apiDelete(`/api/doc-center/doc-types/${encodeURIComponent(dt.kind)}`);
+      notify(`Jenis dokumen kustom "${dt.label}" dihapus.`, 'info');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus jenis dokumen.', 'error');
+    } finally {
+      setBusyDocTypeKind(null);
+    }
+  };
+
   const filteredArchiveDocs = useMemo(() => {
     const q = archiveSearch.trim().toLowerCase();
     return documents.filter((d) => {
@@ -1756,7 +1934,7 @@ export function OfficialDocCenterPage({
                 value={createForm.documentKind}
                 onChange={(e) => handleKindChange(e.target.value as OfficialDocumentKind)}
               >
-                {OFFICIAL_DOCUMENT_TYPES.map((t) => (
+                {activeDocumentTypes.map((t) => (
                   <option key={t.kind} value={t.kind}>
                     {t.label} ({t.numberingKind})
                   </option>
@@ -1814,48 +1992,62 @@ export function OfficialDocCenterPage({
                 onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
                 placeholder="Mis. Surat Keputusan Pengurus Nasional Periode 2026"
               />
-              <Input
-                label="Perihal / Subjek"
-                value={createForm.subject}
-                onChange={(e) => setCreateForm({ ...createForm, subject: e.target.value })}
-                placeholder="Ringkasan perihal naskah"
-              />
-              <Input
-                label="Nama Penerima / Tujuan (Opsional)"
-                value={createForm.recipientName}
-                onChange={(e) => setCreateForm({ ...createForm, recipientName: e.target.value })}
-              />
-              <Select
-                label="Cakupan Wilayah Dokumen"
-                disabled={user?.role === 'koordinator_wilayah'}
-                value={createForm.provinceCode}
-                onChange={(e) => {
-                  const pCode = e.target.value;
-                  const prov = INDONESIA_PROVINCES.find((p) => p.code === pCode);
-                  setCreateForm({
-                    ...createForm,
-                    provinceCode: pCode,
-                    unitOrRegion: prov ? prov.name : 'Nasional',
-                  });
-                }}
-              >
-                <option value="">Tingkat Nasional (Persetujuan Super Admin)</option>
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    Wilayah: {p.name}
-                  </option>
-                ))}
-              </Select>
-              <Input
-                label="Unit / Wilayah Penerbit"
-                value={createForm.unitOrRegion}
-                onChange={(e) => setCreateForm({ ...createForm, unitOrRegion: e.target.value })}
-              />
-              <Input
-                label="Kode Angkatan / Batch"
-                value={createForm.batchCode}
-                onChange={(e) => setCreateForm({ ...createForm, batchCode: e.target.value })}
-              />
+              {getFieldRule('subject') !== 'hidden' && (
+                <Input
+                  label={getFieldRule('subject') === 'required' ? 'Perihal / Subjek *' : 'Perihal / Subjek'}
+                  required={getFieldRule('subject') === 'required'}
+                  value={createForm.subject}
+                  onChange={(e) => setCreateForm({ ...createForm, subject: e.target.value })}
+                  placeholder="Ringkasan perihal naskah"
+                />
+              )}
+              {getFieldRule('recipientName') !== 'hidden' && (
+                <Input
+                  label={getFieldRule('recipientName') === 'required' ? 'Nama Penerima / Tujuan *' : 'Nama Penerima / Tujuan (Opsional)'}
+                  required={getFieldRule('recipientName') === 'required'}
+                  value={createForm.recipientName}
+                  onChange={(e) => setCreateForm({ ...createForm, recipientName: e.target.value })}
+                />
+              )}
+              {getFieldRule('scope') !== 'hidden' && (
+                <Select
+                  label={getFieldRule('scope') === 'required' ? 'Cakupan Wilayah Dokumen *' : 'Cakupan Wilayah Dokumen'}
+                  disabled={user?.role === 'koordinator_wilayah'}
+                  value={createForm.provinceCode}
+                  onChange={(e) => {
+                    const pCode = e.target.value;
+                    const prov = INDONESIA_PROVINCES.find((p) => p.code === pCode);
+                    setCreateForm({
+                      ...createForm,
+                      provinceCode: pCode,
+                      unitOrRegion: prov ? prov.name : 'Nasional',
+                    });
+                  }}
+                >
+                  <option value="">Tingkat Nasional (Persetujuan Super Admin)</option>
+                  {INDONESIA_PROVINCES.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      Wilayah: {p.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {getFieldRule('unitOrRegion') !== 'hidden' && (
+                <Input
+                  label={getFieldRule('unitOrRegion') === 'required' ? 'Unit / Wilayah Penerbit *' : 'Unit / Wilayah Penerbit'}
+                  required={getFieldRule('unitOrRegion') === 'required'}
+                  value={createForm.unitOrRegion}
+                  onChange={(e) => setCreateForm({ ...createForm, unitOrRegion: e.target.value })}
+                />
+              )}
+              {getFieldRule('batchCode') !== 'hidden' && (
+                <Input
+                  label={getFieldRule('batchCode') === 'required' ? 'Kode Angkatan / Batch *' : 'Kode Angkatan / Batch'}
+                  required={getFieldRule('batchCode') === 'required'}
+                  value={createForm.batchCode}
+                  onChange={(e) => setCreateForm({ ...createForm, batchCode: e.target.value })}
+                />
+              )}
               <Select
                 label="Templat Tata Letak Resmi"
                 value={createForm.templateId}
@@ -1867,25 +2059,27 @@ export function OfficialDocCenterPage({
                   </option>
                 ))}
               </Select>
-              <Select
-                label="Penandatangan Resmi"
-                value={createForm.signerUserId}
-                onChange={(e) => {
-                  const found = overview.signerCandidates.find((s) => s.userId === e.target.value);
-                  setCreateForm({
-                    ...createForm,
-                    signerUserId: e.target.value,
-                    signerName: found?.fullName || createForm.signerName,
-                    signerTitle: found?.positionTitle || createForm.signerTitle,
-                  });
-                }}
-              >
-                {overview.signerCandidates.map((s) => (
-                  <option key={s.userId} value={s.userId}>
-                    {s.fullName} — {s.positionTitle}
-                  </option>
-                ))}
-              </Select>
+              {getFieldRule('signerInfo') !== 'hidden' && (
+                <Select
+                  label={getFieldRule('signerInfo') === 'required' ? 'Penandatangan Resmi *' : 'Penandatangan Resmi'}
+                  value={createForm.signerUserId}
+                  onChange={(e) => {
+                    const found = overview.signerCandidates.find((s) => s.userId === e.target.value);
+                    setCreateForm({
+                      ...createForm,
+                      signerUserId: e.target.value,
+                      signerName: found?.fullName || createForm.signerName,
+                      signerTitle: found?.positionTitle || createForm.signerTitle,
+                    });
+                  }}
+                >
+                  {overview.signerCandidates.map((s) => (
+                    <option key={s.userId} value={s.userId}>
+                      {s.fullName} — {s.positionTitle}
+                    </option>
+                  ))}
+                </Select>
+              )}
               <Select
                 label="Kop Surat yang Digunakan"
                 value={createForm.letterheadId}
@@ -1897,49 +2091,69 @@ export function OfficialDocCenterPage({
                   </option>
                 ))}
               </Select>
-              <Input
-                label="Tanggal Rencana Terbit"
-                type="date"
-                value={createForm.issuedDate}
-                onChange={(e) => setCreateForm({ ...createForm, issuedDate: e.target.value })}
-              />
-            </div>
-
-            <Textarea
-              label="Isi / Deskripsi Naskah Resmi (untuk pembuatan PDF otomatis dari templat)"
-              rows={4}
-              value={createForm.description}
-              onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-              placeholder="Tuliskan isi pokok surat, ketetapan, atau catatan pengesahan dokumen..."
-            />
-
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 space-y-2 text-xs">
-              <p className="font-semibold text-slate-700 dark:text-slate-200">
-                Atau Unggah Berkas Naskah Sendiri — PDF atau DOCX (Opsional)
-              </p>
-              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-[#0284C7] font-semibold">
-                <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-                {uploadPdfFile ? `Berkas Dipilih: ${uploadPdfFile.name}` : 'Pilih Berkas PDF / DOCX (.pdf, .docx)'}
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
-                  onChange={(e) => setUploadPdfFile(e.target.files?.[0] || null)}
-                  className="hidden"
+              {getFieldRule('documentDate') !== 'hidden' && (
+                <Input
+                  label={getFieldRule('documentDate') === 'required' ? 'Tanggal Rencana Terbit *' : 'Tanggal Rencana Terbit'}
+                  type="date"
+                  required={getFieldRule('documentDate') === 'required'}
+                  value={createForm.issuedDate}
+                  onChange={(e) => setCreateForm({ ...createForm, issuedDate: e.target.value })}
                 />
-              </label>
-              {uploadPdfFile && (
-                <button
-                  type="button"
-                  onClick={() => setUploadPdfFile(null)}
-                  className="ml-3 text-rose-600 font-semibold hover:underline"
-                >
-                  Batalkan unggahan file (pakai templat)
-                </button>
               )}
-              <p className="text-[11px] text-slate-500">
-                Untuk unggahan DOCX, sistem otomatis memvalidasi keutuhan struktur OpenXML bebas makro dan menghasilkan salinan pratinjau PDF untuk penempatan QR pengesahan.
-              </p>
+              {selectedTypeDef?.showsExpiry && (
+                <Input
+                  label="Masa Berlaku / Berakhir (Opsional)"
+                  type="date"
+                  value={createForm.expiresAt}
+                  onChange={(e) => setCreateForm({ ...createForm, expiresAt: e.target.value })}
+                />
+              )}
             </div>
+
+            {getFieldRule('description') !== 'hidden' && (
+              <Textarea
+                label={
+                  getFieldRule('description') === 'required'
+                    ? 'Isi / Deskripsi Naskah Resmi (Wajib) *'
+                    : 'Isi / Deskripsi Naskah Resmi (untuk pembuatan PDF otomatis dari templat)'
+                }
+                required={getFieldRule('description') === 'required'}
+                rows={4}
+                value={createForm.description}
+                onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                placeholder="Tuliskan isi pokok surat, ketetapan, atau catatan pengesahan dokumen..."
+              />
+            )}
+
+            {getFieldRule('draftFile') !== 'hidden' && (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 space-y-2 text-xs">
+                <p className="font-semibold text-slate-700 dark:text-slate-200">
+                  Atau Unggah Berkas Naskah Sendiri — PDF atau DOCX ({getFieldRule('draftFile') === 'required' ? 'Wajib' : 'Opsional'})
+                </p>
+                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer hover:border-[#0284C7] font-semibold">
+                  <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                  {uploadPdfFile ? `Berkas Dipilih: ${uploadPdfFile.name}` : 'Pilih Berkas PDF / DOCX (.pdf, .docx)'}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
+                    onChange={(e) => setUploadPdfFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+                {uploadPdfFile && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadPdfFile(null)}
+                    className="ml-3 text-rose-600 font-semibold hover:underline"
+                  >
+                    Batalkan unggahan file (pakai templat)
+                  </button>
+                )}
+                <p className="text-[11px] text-slate-500">
+                  Untuk unggahan DOCX, sistem otomatis memvalidasi keutuhan struktur OpenXML bebas makro dan menghasilkan salinan pratinjau PDF untuk penempatan QR pengesahan.
+                </p>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="space-y-1.5 text-xs">
@@ -3375,6 +3589,7 @@ export function OfficialDocCenterPage({
               <p className="text-xs text-slate-500 mt-0.5">
                 Waktu acuan server: Asia/Jakarta ({numbering.jakartaNow.dateIso}, Bulan Romawi{' '}
                 {numbering.jakartaNow.romanMonth} {numbering.jakartaNow.year}). Simulasi tidak mengonsumsi nomor urut.
+                Seluruh surat resmi berbagi urutan tahunan terpadu (<span className="font-mono">SURAT:{numbering.jakartaNow.year}</span>) dan seluruh sertifikat berbagi urutan tahunan terpadu (<span className="font-mono">SERTIFIKAT:{numbering.jakartaNow.year}</span>).
               </p>
             </div>
             <form onSubmit={handleTestCollision} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
@@ -3385,7 +3600,7 @@ export function OfficialDocCenterPage({
                   setCollisionForm({ ...collisionForm, documentKind: e.target.value as OfficialDocumentKind })
                 }
               >
-                {OFFICIAL_DOCUMENT_TYPES.map((t) => (
+                {allDocumentTypes.map((t) => (
                   <option key={t.kind} value={t.kind}>
                     {t.label}
                   </option>
@@ -3641,6 +3856,206 @@ export function OfficialDocCenterPage({
                               variant="outline"
                               loading={busyCertCode === ct.code}
                               onClick={() => handleDeleteCertType(ct)}
+                            >
+                              <Trash2 className="w-3 h-3 text-rose-600" /> Hapus
+                            </Button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[#0284C7]" /> Master Jenis Dokumen Resmi &amp; Aturan 15 Field ({allDocumentTypes.length})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Mengatur jenis dokumen yang tersedia pada Pusat Dokumen Resmi, format nomor, status aktif, serta aturan wajib / opsional / disembunyikan untuk setiap field pengajuan.
+              </p>
+            </div>
+
+            {user?.role === 'super_admin' && (
+              <form
+                onSubmit={handleCreateDocType}
+                className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/40 p-3.5"
+              >
+                <Input
+                  label="Kode Jenis (snake_case) *"
+                  required
+                  value={newDocTypeForm.kind}
+                  onChange={(e) =>
+                    setNewDocTypeForm({
+                      ...newDocTypeForm,
+                      kind: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+                    })
+                  }
+                  placeholder="mis. piagam_penghargaan"
+                />
+                <Input
+                  label="Nama Jenis Dokumen *"
+                  required
+                  value={newDocTypeForm.label}
+                  onChange={(e) => setNewDocTypeForm({ ...newDocTypeForm, label: e.target.value })}
+                  placeholder="Mis. Piagam Penghargaan"
+                />
+                <Select
+                  label="Rumpun Penomoran"
+                  value={newDocTypeForm.numberingKind}
+                  onChange={(e) =>
+                    setNewDocTypeForm({
+                      ...newDocTypeForm,
+                      numberingKind: e.target.value as 'surat' | 'proposal' | 'sertifikat',
+                    })
+                  }
+                >
+                  <option value="surat">Surat (SURAT:Tahun)</option>
+                  <option value="sertifikat">Sertifikat (SERTIFIKAT:Tahun)</option>
+                  <option value="proposal">Proposal</option>
+                </Select>
+                <Input
+                  label="Kode Default (KODE)"
+                  value={newDocTypeForm.defaultLetterCode}
+                  onChange={(e) =>
+                    setNewDocTypeForm({ ...newDocTypeForm, defaultLetterCode: e.target.value.toUpperCase().slice(0, 8) })
+                  }
+                />
+                <Button type="submit" loading={savingDocType}>
+                  <Plus className="w-3.5 h-3.5" /> Tambah Jenis Dokumen
+                </Button>
+              </form>
+            )}
+
+            {editingDocType && (
+              <form
+                onSubmit={handleSaveEditedDocType}
+                className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 p-4 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    Konfigurasi Jenis Dokumen &amp; Aturan 15 Field — {editingDocType.kind}
+                  </p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setEditingDocType(null)}>
+                    Tutup
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    label="Nama Jenis Dokumen *"
+                    required
+                    value={editingDocType.label}
+                    onChange={(e) => setEditingDocType({ ...editingDocType, label: e.target.value })}
+                  />
+                  <Input
+                    label="Kode Default"
+                    value={editingDocType.defaultLetterCode}
+                    onChange={(e) =>
+                      setEditingDocType({ ...editingDocType, defaultLetterCode: e.target.value.toUpperCase().slice(0, 8) })
+                    }
+                  />
+                  <Input
+                    label="Pola Nomor"
+                    value={editingDocType.numberFormat}
+                    onChange={(e) => setEditingDocType({ ...editingDocType, numberFormat: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2 pt-1">
+                  <p className="font-bold text-slate-700 dark:text-slate-200">Aturan 15 Field Formulir Pengajuan:</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {OFFICIAL_DOC_FIELD_DEFINITIONS.map((fd) => (
+                      <label key={fd.key} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                        <span className="truncate font-medium">{fd.label}</span>
+                        <select
+                          value={editingDocType.fieldRules?.[fd.key] || 'optional'}
+                          onChange={(e) =>
+                            setEditingDocType({
+                              ...editingDocType,
+                              fieldRules: {
+                                ...editingDocType.fieldRules,
+                                [fd.key]: e.target.value as OfficialDocFieldRuleMode,
+                              },
+                            })
+                          }
+                          className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-[11px]"
+                        >
+                          <option value="required">Wajib</option>
+                          <option value="optional">Opsional</option>
+                          <option value="hidden">Sembunyikan</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditingDocType(null)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" loading={busyDocTypeKind === editingDocType.kind}>
+                    Simpan Aturan Jenis Dokumen
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Kode</th>
+                    <th className="py-2 pr-4">Nama Jenis &amp; Format Nomor</th>
+                    <th className="py-2 pr-4">Rumpun Urutan</th>
+                    <th className="py-2 pr-4">Status</th>
+                    {user?.role === 'super_admin' && <th className="py-2 text-right">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {allDocumentTypes.map((dt) => (
+                    <tr key={dt.kind}>
+                      <td className="py-2.5 pr-4 font-mono font-bold text-[#0284C7]">{dt.kind}</td>
+                      <td className="py-2.5 pr-4">
+                        <p className="font-semibold text-slate-900 dark:text-white">{dt.label}</p>
+                        <p className="text-[11px] font-mono text-slate-500">{dt.numberFormat}</p>
+                      </td>
+                      <td className="py-2.5 pr-4 uppercase font-mono text-[11px]">{dt.numberingKind}</td>
+                      <td className="py-2.5 pr-4">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                            dt.isActive
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {dt.isActive ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      {user?.role === 'super_admin' && (
+                        <td className="py-2.5 text-right whitespace-nowrap space-x-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setEditingDocType(dt)}
+                            disabled={busyDocTypeKind === dt.kind}
+                          >
+                            <Pencil className="w-3 h-3" /> Atur Field
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            loading={busyDocTypeKind === dt.kind}
+                            onClick={() => handleToggleDocTypeActive(dt)}
+                          >
+                            {dt.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                          </Button>
+                          {!dt.isSystem && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              loading={busyDocTypeKind === dt.kind}
+                              onClick={() => handleDeleteDocType(dt)}
                             >
                               <Trash2 className="w-3 h-3 text-rose-600" /> Hapus
                             </Button>

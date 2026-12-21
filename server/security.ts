@@ -692,6 +692,42 @@ export function canAccessStoredFile(
     return { exists: true, allowed: true, file };
   }
 
+  if (mod === 'obrolan_organisasi') {
+    const msgs = db
+      .prepare(
+        `SELECT r.id AS room_id, r.room_kind, r.is_private, r.scope_province_code
+         FROM chat_messages m
+         JOIN chat_rooms r ON r.id = m.room_id
+         WHERE m.attachment_file_id = ? AND m.deleted_at IS NULL AND COALESCE(m.publish_status, 'published') = 'published'`
+      )
+      .all(fileId) as { room_id: string; room_kind: string; is_private: number; scope_province_code: string | null }[];
+
+    for (const r of msgs) {
+      const member = db
+        .prepare("SELECT 1 FROM chat_room_members WHERE room_id = ? AND user_id = ? AND status = 'active' LIMIT 1")
+        .get(r.room_id, user.id);
+      if (member) {
+        return { exists: true, allowed: true, file };
+      }
+      // For DM or private rooms, ONLY active participants (or uploader checked above) may access — never admins
+      if (r.room_kind === 'dm' || Number(r.is_private || 0) === 1) {
+        continue;
+      }
+      if (r.room_kind === 'channel') {
+        return { exists: true, allowed: true, file };
+      }
+      if (r.room_kind === 'group') {
+        if (['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+          return { exists: true, allowed: true, file };
+        }
+        if (!r.scope_province_code || (user.provinceCode && user.provinceCode === r.scope_province_code)) {
+          return { exists: true, allowed: true, file };
+        }
+      }
+    }
+    return { exists: true, allowed: false, file };
+  }
+
   if (['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
     return { exists: true, allowed: true, file };
   }
@@ -856,37 +892,6 @@ export function canAccessStoredFile(
     }
   }
 
-  if (mod === 'obrolan_organisasi') {
-    const chatRoom = db
-      .prepare(
-        `SELECT cr.id, cr.room_type, cr.scope_province_code, cr.scope_bidang
-         FROM chat_messages cm
-         JOIN chat_rooms cr ON cr.id = cm.room_id
-         WHERE cm.attachment_file_id = ? AND cm.deleted_at IS NULL
-         LIMIT 1`
-      )
-      .get(fileId) as
-      | { id: string; room_type: string; scope_province_code: string | null; scope_bidang: string | null }
-      | undefined;
-    if (chatRoom) {
-      const isRoomMember = db
-        .prepare('SELECT 1 FROM chat_room_members WHERE room_id = ? AND user_id = ? LIMIT 1')
-        .get(chatRoom.id, user.id);
-      if (isRoomMember) {
-        return { exists: true, allowed: true, file };
-      }
-      if (['organisasi', 'pengumuman_resmi'].includes(chatRoom.room_type)) {
-        return { exists: true, allowed: true, file };
-      }
-      if (chatRoom.room_type === 'wilayah' && chatRoom.scope_province_code && user.provinceCode === chatRoom.scope_province_code && user.role !== 'alumni') {
-        return { exists: true, allowed: true, file };
-      }
-      if (['program', 'kegiatan'].includes(chatRoom.room_type) && user.role !== 'alumni') {
-        return { exists: true, allowed: true, file };
-      }
-    }
-  }
-
   return { exists: true, allowed: false, file };
 }
 
@@ -894,13 +899,14 @@ export function inspectFileMagicBytes(
   buffer: Buffer,
   declaredMime: string,
   originalName: string,
-  options?: { allowVideo?: boolean; allowRichDocumentMedia?: boolean; allowOfficeDocs?: boolean }
+  options?: { allowVideo?: boolean; allowAudio?: boolean; allowRichDocumentMedia?: boolean; allowOfficeDocs?: boolean }
 ): { valid: boolean; detectedMime: string; reason?: string } {
   if (buffer.length < 4) {
     return { valid: false, detectedMime: 'application/octet-stream', reason: 'Berkas terlalu kecil atau rusak.' };
   }
   const ext = originalName.split('.').pop()?.toLowerCase() ?? '';
   const allowVideo = Boolean(options?.allowVideo || options?.allowRichDocumentMedia);
+  const allowAudio = Boolean(options?.allowAudio || options?.allowRichDocumentMedia);
 
   // PDF: %PDF-
   if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
@@ -938,30 +944,69 @@ export function inspectFileMagicBytes(
     return { valid: true, detectedMime: 'image/webp' };
   }
 
-  // MP4: ISO Base Media File Format (ftyp at offset 4)
+  // WAV Audio: RIFF....WAVE
   if (
-    allowVideo &&
+    allowAudio &&
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WAVE'
+  ) {
+    if (ext !== 'wav') {
+      return { valid: false, detectedMime: 'audio/wav', reason: 'Ekstensi berkas audio WAV harus .wav.' };
+    }
+    return { valid: true, detectedMime: 'audio/wav' };
+  }
+
+  // OGG/Opus Audio: OggS
+  if (allowAudio && buffer.subarray(0, 4).toString('ascii') === 'OggS') {
+    if (!['ogg', 'opus', 'oga'].includes(ext)) {
+      return { valid: false, detectedMime: 'audio/ogg', reason: 'Ekstensi berkas audio OGG harus .ogg atau .opus.' };
+    }
+    return { valid: true, detectedMime: 'audio/ogg' };
+  }
+
+  // MP4 / M4A: ISO Base Media File Format (ftyp at offset 4)
+  if (
+    (allowVideo || allowAudio) &&
     buffer.length >= 12 &&
     buffer.subarray(4, 8).toString('ascii') === 'ftyp'
   ) {
-    if (ext !== 'mp4') {
-      return { valid: false, detectedMime: 'video/mp4', reason: 'Ekstensi tidak cocok dengan video MP4.' };
+    if (allowAudio && ext === 'm4a') {
+      return { valid: true, detectedMime: 'audio/mp4' };
     }
-    return { valid: true, detectedMime: 'video/mp4' };
+    if (allowVideo && ext === 'mp4') {
+      return { valid: true, detectedMime: 'video/mp4' };
+    }
+    return { valid: false, detectedMime: 'video/mp4', reason: 'Ekstensi tidak cocok dengan berkas MP4/M4A.' };
   }
 
-  // WebM: EBML header 1A 45 DF A3
+  // WebM (Video or Audio Voice Note): EBML header 1A 45 DF A3
   if (
-    allowVideo &&
+    (allowVideo || allowAudio) &&
     buffer[0] === 0x1a &&
     buffer[1] === 0x45 &&
     buffer[2] === 0xdf &&
     buffer[3] === 0xa3
   ) {
-    if (ext !== 'webm') {
-      return { valid: false, detectedMime: 'video/webm', reason: 'Ekstensi tidak cocok dengan video WebM.' };
+    if (allowAudio && (ext === 'weba' || (ext === 'webm' && declaredMime.startsWith('audio/')))) {
+      return { valid: true, detectedMime: 'audio/webm' };
     }
-    return { valid: true, detectedMime: 'video/webm' };
+    if (ext === 'webm') {
+      return { valid: true, detectedMime: allowVideo ? 'video/webm' : 'audio/webm' };
+    }
+    return { valid: false, detectedMime: 'video/webm', reason: 'Ekstensi tidak cocok dengan berkas WebM.' };
+  }
+
+  // MP3 Audio when allowAudio is explicitly enabled
+  if (
+    allowAudio &&
+    (buffer.subarray(0, 3).toString('ascii') === 'ID3' ||
+      (buffer[0] === 0xff && (buffer[1] === 0xfb || buffer[1] === 0xf3 || buffer[1] === 0xf2)))
+  ) {
+    if (ext !== 'mp3') {
+      return { valid: false, detectedMime: 'audio/mpeg', reason: 'Ekstensi berkas audio harus .mp3.' };
+    }
+    return { valid: true, detectedMime: 'audio/mpeg' };
   }
 
   if (options?.allowRichDocumentMedia || options?.allowOfficeDocs) {
@@ -978,6 +1023,7 @@ export function inspectFileMagicBytes(
         : {
             docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           };
       if (zipMimeMap[ext]) {
         return { valid: true, detectedMime: zipMimeMap[ext] };
@@ -987,7 +1033,7 @@ export function inspectFileMagicBytes(
         detectedMime: 'application/zip',
         reason: options?.allowRichDocumentMedia
           ? 'Ekstensi arsip/dokumen OOXML tidak dikenali (gunakan DOCX, XLSX, PPTX, ZIP, atau APK).'
-          : 'Lampiran dukungan hanya mendukung dokumen Office DOCX atau XLSX yang valid.',
+          : 'Lampiran dukungan hanya mendukung dokumen Office DOCX, XLSX, atau PPTX yang valid.',
       };
     }
 
@@ -1029,9 +1075,9 @@ export function inspectFileMagicBytes(
     valid: false,
     detectedMime: 'unknown',
     reason: options?.allowRichDocumentMedia
-      ? 'Format berkas ditolak. Hanya PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/JPEG/PNG/WebP, MP4/MP3, ZIP, APK, atau CSV yang lolos validasi keamanan.'
-      : options?.allowVideo
-      ? 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, MP4, atau WebM yang lolos validasi keamanan.'
+      ? 'Format berkas ditolak. Hanya PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/JPEG/PNG/WebP, MP4/MP3/OGG/WAV, ZIP, APK, atau CSV yang lolos validasi keamanan.'
+      : options?.allowVideo || options?.allowAudio
+      ? 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, MP4, WebM, OGG, WAV, M4A, atau MP3 yang lolos validasi keamanan.'
       : 'Format berkas ditolak. Hanya PDF, JPG, JPEG, PNG, WebP, atau CSV yang lolos validasi signature MIME.',
   };
 }
@@ -1041,7 +1087,7 @@ export function persistUploadedFile(
   file: Express.Multer.File,
   moduleName: string,
   uploadedBy: string,
-  options?: { allowImagesOnly?: boolean; allowVideo?: boolean; maxBytes?: number; allowOfficeDocs?: boolean }
+  options?: { allowImagesOnly?: boolean; allowVideo?: boolean; allowAudio?: boolean; maxBytes?: number; allowOfficeDocs?: boolean }
 ): { fileId: string; originalName: string; mimeType: string; sizeBytes: number } {
   const maxBytes = options?.maxBytes ?? 8 * 1024 * 1024;
   if (file.size > maxBytes) {
@@ -1050,6 +1096,7 @@ export function persistUploadedFile(
   const magic = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
     allowOfficeDocs: options?.allowOfficeDocs ?? true,
     allowVideo: Boolean(options?.allowVideo),
+    allowAudio: Boolean(options?.allowAudio),
   });
   if (!magic.valid) {
     throw new Error(magic.reason || 'Format berkas tidak valid atau tidak cocok dengan tanda tangan isi file.');
@@ -1059,11 +1106,15 @@ export function persistUploadedFile(
     allowedMimes.push(
       'application/pdf',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation'
     );
   }
   if (options?.allowVideo) {
     allowedMimes.push('video/mp4', 'video/webm');
+  }
+  if (options?.allowAudio) {
+    allowedMimes.push('audio/webm', 'audio/ogg', 'audio/wav', 'audio/mpeg', 'audio/mp4');
   }
   if (
     options?.allowImagesOnly &&
@@ -1283,9 +1334,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.9.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.11.0';
   } catch {
-    cachedAppVersion = '4.9.0';
+    cachedAppVersion = '4.11.0';
   }
   return cachedAppVersion;
 }

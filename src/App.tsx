@@ -66,6 +66,7 @@ const FormBuilderAdminPage = lazy(() => import('./components/cms/StudioV49Pages'
 const GalleryAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.GalleryAdminPage })));
 const PartnerAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.PartnerAdminPage })));
 const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
+const ChatInviteJoinPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatInviteJoinPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -152,7 +153,9 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'correspondence':
       return <CorrespondencePage mode={route.mode} id={route.id} />;
     case 'chat':
-      return <ChatPage initialRoomId={route.roomId} />;
+      return <ChatPage initialRoomId={route.roomId} initialChannelSlug={route.channelSlug} />;
+    case 'chat_invite':
+      return <ChatInviteJoinPage token={route.token} />;
     case 'system':
       return <SystemAdminPage initialTab={route.initialTab} />;
     case 'profile':
@@ -345,7 +348,9 @@ function AppRouter() {
     if (
       !loading &&
       user &&
-      (normalizedPath === '/login' || (isAdminAccessPath && user.role === 'super_admin'))
+      (normalizedPath === '/login' ||
+        normalizedPath === '/masuk' ||
+        (isAdminAccessPath && user.role === 'super_admin'))
     ) {
       if (pendingRedirectPath) {
         const dest = pendingRedirectPath;
@@ -422,6 +427,7 @@ function AppRouter() {
   const isPublicInfoRoute =
     isPublicWebsitePath(normalizedPath) &&
     normalizedPath !== '/login' &&
+    normalizedPath !== '/masuk' &&
     !normalizedPath.startsWith('/aktivasi') &&
     normalizedPath !== '/forgot-password' &&
     normalizedPath !== '/lupa-password' &&
@@ -581,7 +587,7 @@ function AppRouter() {
     if (verifyUnauthView) {
       return verifyUnauthView;
     }
-    if (normalizedPath === '/login') {
+    if (normalizedPath === '/login' || normalizedPath === '/masuk') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
     }
     if (isAdminAccessPath) {
@@ -650,7 +656,9 @@ function AppRouter() {
   }
 
   const effectivePath =
-    normalizedPath === '/' || normalizedPath === '/login' || isAdminAccessPath ? homePath : normalizedPath;
+    normalizedPath === '/' || normalizedPath === '/login' || normalizedPath === '/masuk' || isAdminAccessPath
+      ? homePath
+      : normalizedPath;
   const route = matchPrivateRoute(effectivePath);
 
   if (!route) {

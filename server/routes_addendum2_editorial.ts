@@ -26,6 +26,7 @@ import {
   type EditorialContentType,
   type EditorialStatus,
 } from '../src/lib/editorial';
+import { dispatchAutomationEvent } from './automationEngine';
 import type { RoleCode } from '../src/lib/types';
 
 const mediaUpload = multer({
@@ -1289,7 +1290,13 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       return;
     }
     const b = req.body ?? {};
-    const contentType: EditorialContentType = normalizeContentType(b.contentType);
+    const rawCT = String(b.contentType || '').trim().toLowerCase();
+    const isExtendedArtikelKind = ['analisis', 'edukasi', 'ulasan'].includes(rawCT);
+    const contentType: EditorialContentType = isExtendedArtikelKind ? 'artikel' : normalizeContentType(b.contentType);
+    const resolvedArticleKind = String(
+      b.articleKind || (isExtendedArtikelKind ? rawCT : contentType === 'opini' ? 'opini' : 'edukasi')
+    );
+    const promoContentType = isExtendedArtikelKind ? rawCT : contentType;
     const title = String(b.title || '').trim();
     const body = String(b.bodyMarkdown || b.content || '').trim();
     if (!title || body.length < 20) {
@@ -1416,7 +1423,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       String(b.whyText || ''),
       String(b.howText || ''),
       String(b.bibliography || ''),
-      String(b.articleKind || (contentType === 'opini' ? 'opini' : 'edukasi')),
+      resolvedArticleKind,
       String(b.authorBio || ''),
       isNational && b.isFeatured ? 1 : 0,
       b.commentsEnabled === false ? 0 : 1,
@@ -1478,8 +1485,18 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       }
     }
 
-    writeAuditLog(db, user, 'CREATE_EDITORIAL', 'blog_posts', id, 'berhasil', `${contentType}:${finalStatus}`);
-    res.status(201).json({ ok: true, id, slug, contentType, status: finalStatus, approvalStage });
+    if (finalStatus === 'diterbitkan') {
+      dispatchAutomationEvent(
+        db,
+        'publication.published',
+        id,
+        { title, contentType: promoContentType, authorName: user.fullName },
+        `pub:${id}:${now.slice(0, 16)}`
+      );
+    }
+
+    writeAuditLog(db, user, 'CREATE_EDITORIAL', 'blog_posts', id, 'berhasil', `${promoContentType}:${finalStatus}`);
+    res.status(201).json({ ok: true, id, slug, contentType: promoContentType, articleKind: resolvedArticleKind, status: finalStatus, approvalStage });
   });
 
   app.patch('/api/v49/editorial/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -1746,6 +1763,16 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       }
     }
 
+    if (nextStatus === 'diterbitkan' && curStatus !== 'diterbitkan') {
+      dispatchAutomationEvent(
+        db,
+        'publication.published',
+        id,
+        { title: String(b.title || existing.title), contentType, authorName: String(existing.author_name || user.fullName) },
+        `pub:${id}:${now.slice(0, 16)}`
+      );
+    }
+
     writeAuditLog(db, user, 'UPDATE_EDITORIAL', 'blog_posts', id, 'berhasil', `${contentType}:${nextStatus}`);
     res.json({ ok: true, slug: nextSlug, status: nextStatus, approvalStage: nextStage });
   });
@@ -1916,6 +1943,19 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
           targetPath: '/studio-konten',
           eventKey: `ed-pub:${id}:${now.slice(0, 16)}`,
         });
+      }
+      if (finalStatus === 'diterbitkan') {
+        dispatchAutomationEvent(
+          db,
+          'publication.published',
+          id,
+          {
+            title: String(existing.title),
+            contentType: String(existing.content_type || 'berita'),
+            authorName: String(existing.author_name || ''),
+          },
+          `pub:${id}:${now.slice(0, 16)}`
+        );
       }
       writeAuditLog(db, user, 'PUBLISH_APPROVED_EDITORIAL', 'blog_posts', id, 'berhasil', finalStatus);
       res.json({ ok: true, status: finalStatus, approvalStage: finalStage, superAdminApproved: true, sekretariatApproved: true });

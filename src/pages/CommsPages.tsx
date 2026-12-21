@@ -34,6 +34,7 @@ import { ConfirmDialog, Modal } from '../components/ui/Overlay';
 import { EmptyState, GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
 import { INDONESIA_PROVINCES, PROVINCE_BY_CODE } from '../lib/provinces';
 import { formatTanggalIndonesia, ROLE_LABELS } from '../lib/rbac';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 import type { NotificationRecord, RoleCode, TaskRecord } from '../lib/types';
 
 const TARGETABLE_ROLES: RoleCode[] = [
@@ -117,6 +118,14 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
     setDirty(true);
     setForm((prev) => ({ ...prev, ...patch }));
   };
+  const annDraft = useWorkDraft('pengumuman', id || 'baru', form, {
+    enabled: isFormMode,
+    dirty,
+    onApplyServerDraft: (d) => {
+      setForm((prev) => ({ ...prev, ...d }));
+      setDirty(true);
+    },
+  });
   const canPublishPublic = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(
     user?.role || ''
   );
@@ -243,6 +252,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
       };
       if (mode === 'edit' && id) {
         const res = await apiPatch<{ ok: boolean; notifiedCount?: number }>(`/api/announcements/${encodeURIComponent(id)}`, payload);
+        await annDraft.clearServerDraft();
         notify(
           res.notifiedCount
             ? `Perubahan pengumuman disimpan & notifikasi dikirim ke ${res.notifiedCount} pengguna.`
@@ -253,6 +263,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
         navigate(`/pengumuman/detail/${encodeURIComponent(id)}`);
       } else {
         const res = await apiPost<{ ok: boolean; id?: string; notifiedCount?: number }>('/api/announcements', payload);
+        await annDraft.clearServerDraft();
         notify(
           form.status === 'terjadwal'
             ? 'Pengumuman dijadwalkan untuk terbit otomatis sesuai waktu WIB.'
@@ -535,14 +546,25 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
           onBack={() => guardAnnLeave(() => navigate(cancelDest))}
           hasUnsavedChanges={dirty}
           actions={
-            <button
-              type="button"
-              onClick={() => setPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
-            >
-              <Eye className="w-3.5 h-3.5" /> Pratinjau
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <AutosaveBadge status={annDraft.status} lastSavedAt={annDraft.lastSavedAt} />
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              >
+                <Eye className="w-3.5 h-3.5" /> Pratinjau
+              </button>
+            </div>
           }
+        />
+        <DraftRecoveryAndConflictBanner
+          serverDraft={annDraft.serverDraft}
+          conflictInfo={annDraft.conflictInfo}
+          onRecover={annDraft.recoverServerDraft}
+          onDismiss={annDraft.dismissServerDraft}
+          onReloadLatest={annDraft.reloadLatestAfterConflict}
+          onForceOverwrite={annDraft.forceSaveDraft}
         />
         <InlineLeaveGuardBanner
           open={annLeaveOpen}

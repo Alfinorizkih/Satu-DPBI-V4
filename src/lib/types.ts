@@ -277,6 +277,19 @@ export interface PersonnelRecord {
   archivedReason?: string | null;
   completenessScore: number;
   restrictedFieldsMasked?: boolean;
+  hasAccount?: boolean;
+  accountStatus?: string | null;
+  invitationStatus?: string | null;
+  acceptedAt?: string | null;
+  documentCompletenessStatus?: 'belum_lengkap' | 'lengkap' | 'terverifikasi' | 'perlu_perbaikan' | null;
+  uploadedDocsCount?: number;
+  requiredDocsCount?: number;
+  verifiedDocsCount?: number;
+  staffCode?: string;
+  displayCode?: string;
+  codeKind?: 'duta' | 'staff';
+  codeKindLabel?: string;
+  codeIsLegacy?: boolean;
 }
 
 export interface RoleDocumentRequirement {
@@ -285,8 +298,13 @@ export interface RoleDocumentRequirement {
   docKey: string;
   label: string;
   description: string;
+  category?: string;
   isRequired: boolean;
   allowedFormats: string;
+  allowedExtensions?: string;
+  maxSizeMb?: number;
+  hasExpiry?: boolean;
+  expiresDays?: number | null;
   allowDriveLink: boolean;
   sortOrder: number;
 }
@@ -294,9 +312,17 @@ export interface RoleDocumentRequirement {
 export interface PersonnelDocumentRecord {
   id: string;
   personnelId: string;
+  personnelName?: string;
+  memberNumber?: string;
+  displayCode?: string;
+  provinceCode?: string | null;
+  provinceName?: string | null;
+  batchId?: string | null;
+  batchName?: string | null;
   roleCode: RoleCode;
   docKey: string;
   label: string;
+  category?: string;
   sourceType: 'file' | 'drive';
   fileId: string | null;
   fileName: string | null;
@@ -307,6 +333,8 @@ export interface PersonnelDocumentRecord {
   verificationNote: string | null;
   verifiedBy: string | null;
   verifiedAt: string | null;
+  expiresAt?: string | null;
+  currentVersion?: number;
   uploadedBy: string;
   createdAt: string;
   updatedAt: string;

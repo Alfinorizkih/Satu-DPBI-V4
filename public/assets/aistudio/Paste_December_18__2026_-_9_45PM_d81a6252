@@ -1,0 +1,1229 @@
+# MASTER PROMPT LANJUTAN — PENYEMPURNAAN PARIPURNA SATU DPBI v4.10.0
+## Final Product Completion, Role Experience, Application Workflows, and WhatsApp-Inspired Communication System
+
+**Repository:** `Alfinorizkih/Satu-DPBI-V4`  
+**Branch utama:** `main`  
+**Versi dasar:** SATU DPBI v4.10.0
+
+---
+
+# A. INSTRUKSI UTAMA
+
+Saya ingin melanjutkan penyempurnaan SATU DPBI berdasarkan hasil audit dan pengujian sebelumnya.
+
+Pekerjaan sebelumnya telah mencakup penyempurnaan beberapa fitur, termasuk scheduler, tempat sampah, ruang obrolan, watermark, ekstraksi PDF, autosave draf, kalender, CMS, pengelolaan sesi, keamanan, serta sejumlah perbaikan antarmuka.
+
+Laporan pengujian sebelumnya menyatakan:
+
+- Build produksi berhasil.
+- TypeScript lint berhasil.
+- 128 automated tests lulus.
+- Pemeriksaan Chromium headless berhasil untuk sejumlah alur desktop dan mobile.
+- Scheduler berhasil menjalankan 20 pekerjaan dalam pengujian.
+- Sejumlah perbaikan telah dilakukan pada backend, frontend, dan database.
+
+**JANGAN MENGULANG PEKERJAAN YANG SUDAH SELESAI DAN TERBUKTI BERFUNGSI.**
+
+Tugas Anda sekarang adalah mengaudit kembali keseluruhan proyek untuk menemukan kekurangan yang masih tersisa, menyempurnakan bagian yang belum matang, memperbaiki integrasi yang belum lengkap, dan menyelesaikan fitur sampai benar-benar layak digunakan.
+
+Jangan menganggap seluruh fitur sudah selesai hanya karena terdapat komponen, route, endpoint, atau test dengan nama fitur tersebut.
+
+Periksa apakah fitur tersebut benar-benar berfungsi dari sisi pengguna sampai database.
+
+## Prinsip pengerjaan
+
+1. Penyempurnaan, bukan redesain.
+2. Pertahankan identitas dan fondasi desain SATU DPBI.
+3. Jangan menghapus fitur lama yang masih dibutuhkan.
+4. Jangan membuat fitur duplikat apabila sudah tersedia.
+5. Jangan membuat tombol atau menu yang hanya menjadi pajangan.
+6. Jangan menggunakan data dummy untuk menggantikan data sebenarnya.
+7. Jangan menganggap penyimpanan berhasil sebelum backend mengonfirmasikannya.
+8. Jangan mengubah data produksi selama proses pengembangan dan pengujian.
+9. Jangan mengklaim fitur selesai tanpa bukti pengujian.
+10. Jangan berhenti pada analisis atau dokumentasi; implementasikan perbaikannya.
+
+Kerjakan langsung menggunakan arsitektur yang tersedia. Jika menemukan kekurangan lain yang belum tertulis dalam prompt, perbaiki juga selama masih relevan dan aman.
+
+# B. AUDIT ULANG DAN PEMETAAN PEKERJAAN TERSISA
+
+Sebelum melakukan perubahan, lakukan audit keseluruhan proyek.
+
+Periksa:
+
+- Semua halaman dan route.
+- Seluruh navigasi setiap role.
+- Semua dashboard.
+- Semua halaman pengajuan dan pendaftaran.
+- Semua form dan editor.
+- API dan backend.
+- Skema database serta relasi.
+- Sistem autentikasi dan sesi.
+- Scheduler dan cron.
+- Email dan notifikasi.
+- Portal mitra.
+- CMS dan website publik.
+- Chat pribadi, grup, dan channel.
+- Kalender.
+- Pengelolaan dokumen.
+- Desain desktop dan mobile.
+- Seluruh komponen loading, modal, dan transisi.
+
+Buat matriks audit dengan kategori:
+
+| Kategori | Tindakan |
+|---|---|
+| Sudah selesai | Pertahankan, jangan dibuat ulang |
+| Sudah berfungsi tetapi kurang matang | Sempurnakan |
+| Hanya sebagian berfungsi | Lengkapi backend dan frontend |
+| Gagal menyimpan atau memproses | Perbaiki |
+| Belum memiliki integrasi | Hubungkan |
+| Belum memiliki pengujian | Tambahkan pengujian |
+| Membutuhkan layanan eksternal | Dokumentasikan konfigurasi dan uji integrasinya |
+
+Prioritaskan pekerjaan berdasarkan dampak terhadap penggunaan nyata, keamanan, integritas data, dan pengalaman pengguna.
+
+# C. DASHBOARD KHUSUS SETIAP ROLE
+
+Sempurnakan pengalaman setiap role agar benar-benar mempunyai ruang kerja sendiri.
+
+Jangan hanya menyembunyikan menu. Pemisahan harus diterapkan pada tampilan, API, data, tindakan, dan hak akses backend.
+
+## 1. Super Admin — Command Center
+
+Buat Super Admin menjadi pusat pengendalian utama SATU DPBI.
+
+Dashboard wajib mempunyai informasi dan tindakan khusus:
+
+- Statistik keseluruhan organisasi.
+- Aktivitas seluruh wilayah.
+- Ringkasan pengguna dan personalia.
+- Proposal masuk, disetujui, ditolak, dan direvisi.
+- LKL yang menunggu pemeriksaan.
+- Pendaftaran akun dan mitra.
+- Persuratan serta dokumen.
+- Tugas terlambat.
+- Kalender dan agenda organisasi.
+- Aktivitas publikasi.
+- Statistik formulir dan respons.
+- Statistik channel dan grup organisasi.
+- Email keluar dan antrean gagal.
+- Notifikasi sistem.
+- Pekerjaan otomatis dan scheduler.
+- Audit log.
+- Backup, restore, dan status database.
+- Pemantauan kesehatan aplikasi.
+
+Sediakan tindakan langsung untuk mengelola data yang menjadi kewenangannya.
+
+Buat pula pusat kendali khusus untuk:
+
+1. Pengelolaan role dan izin.
+2. Pengelolaan akun.
+3. Pusat persetujuan.
+4. Pengelolaan mitra.
+5. Pengelolaan publikasi.
+6. Pengelolaan formulir.
+7. Pengelolaan komunikasi.
+8. Pengelolaan dokumen.
+9. Pengelolaan kalender.
+10. Pengelolaan email.
+11. Otomatisasi dan jadwal.
+12. Pengelolaan data dan arsip.
+13. Audit keamanan.
+14. Backup dan pemulihan.
+
+Super Admin dapat mengelola proses organisasi secara langsung sesuai kewenangan khususnya tanpa terhambat alur persetujuan yang diperuntukkan bagi role lain. Seluruh tindakan harus tercatat.
+
+## 2. Wakil Super Admin
+
+Tampilkan dashboard pengawasan, delegasi, pemeriksaan, dan tindakan sesuai kewenangannya.
+
+Jangan otomatis memberikan seluruh hak Super Admin.
+
+## 3. Penanggung Jawab Organisasi
+
+Fokus pada:
+
+- Perkembangan organisasi.
+- Pencapaian program.
+- Evaluasi nasional.
+- Kinerja wilayah.
+- Agenda strategis.
+- Laporan organisasi.
+- Tugas dan tindak lanjut.
+- Persetujuan yang menjadi kewenangannya.
+
+## 4. Pengurus Nasional
+
+Dashboard disesuaikan dengan bidang masing-masing.
+
+Setiap bidang mempunyai ruang kerja, statistik, pengajuan, dokumen, agenda, dan tugas yang relevan.
+
+Enam bidang tetap mengikuti definisi resmi yang sudah terdapat dalam proyek.
+
+## 5. Sekretariat Nasional
+
+Prioritaskan:
+
+- Administrasi organisasi.
+- Pemeriksaan dokumen.
+- Pusat pengajuan.
+- Pusat persetujuan.
+- Personalia.
+- Persuratan.
+- Penomoran.
+- Arsip.
+- Laporan.
+- Data organisasi.
+- Verifikasi kelengkapan.
+
+## 6. Koordinator Wilayah
+
+Buat dashboard koordinasi wilayah yang benar-benar fungsional.
+
+Sediakan:
+
+- Statistik anggota wilayah.
+- Aktivitas Duta.
+- Proposal wilayah.
+- LKL wilayah.
+- Laporan koordinator.
+- Agenda wilayah.
+- Tugas anggota.
+- Pengumuman wilayah.
+- Pusat pemeriksaan regional.
+- Riwayat persetujuan.
+- Tenggat dan keterlambatan.
+- Rekap kontribusi wilayah.
+
+Seluruh data harus mengikuti provinsi yang menjadi cakupan akun tersebut.
+
+## 7. Duta
+
+Buat dashboard sebagai ruang kerja pribadi.
+
+Prioritaskan:
+
+- Ringkasan kegiatan.
+- Pengajuan proposal.
+- LKL.
+- Tugas.
+- Kalender.
+- Dokumen.
+- Pengumuman.
+- Chat dan grup.
+- Channel informasi.
+- Riwayat pengajuan.
+- Notifikasi.
+- Profil dan preferensi.
+
+Jangan tampilkan fitur administrasi nasional yang tidak menjadi kewenangannya.
+
+## 8. Alumni
+
+Sediakan akses sesuai kebutuhan alumni, termasuk informasi organisasi, kegiatan, publikasi, dan ruang komunikasi yang memang diizinkan.
+
+## 9. Mitra
+
+Dashboard Mitra harus menjadi ruang kerja tersendiri, bukan dashboard internal yang diganti nama.
+
+Sediakan:
+
+- Ringkasan kerja sama.
+- Profil organisasi.
+- Dokumen legalitas.
+- Proposal kerja sama.
+- MoU.
+- Program bersama.
+- Agenda.
+- Tugas dan tenggat.
+- Laporan.
+- Komunikasi.
+- Notifikasi.
+- Histori.
+- Masa berlaku dan evaluasi kerja sama.
+
+Pastikan tenant isolation benar-benar berjalan di backend.
+
+# D. PENYEMPURNAAN PENDAFTARAN DAN SELURUH FORMULIR PENGAJUAN
+
+Ini merupakan prioritas utama.
+
+Audit seluruh proses pendaftaran dan pengajuan yang sudah ada.
+
+Jangan menggunakan satu formulir pendek untuk seluruh jenis permohonan.
+
+Setiap proses harus mempunyai formulir yang disesuaikan dengan kebutuhan datanya.
+
+## Standar formulir
+
+Setiap halaman formulir wajib mempunyai:
+
+1. Petunjuk pengisian.
+2. Persyaratan sebelum memulai.
+3. Identitas pemohon.
+4. Pengelompokan pertanyaan.
+5. Label wajib dan opsional.
+6. Validasi langsung.
+7. Contoh pengisian.
+8. Upload dokumen.
+9. Preview file.
+10. Autosave.
+11. Pemeriksaan kelengkapan.
+12. Ringkasan sebelum pengiriman.
+13. Konfirmasi akhir.
+14. Nomor pengajuan.
+15. Bukti pengajuan.
+16. Pelacakan status.
+17. Riwayat pemeriksaan.
+18. Catatan revisi.
+19. Pengajuan ulang.
+20. Notifikasi perubahan status.
+
+Buat formulir bertahap dengan indikator progres dan navigasi antarbagian.
+
+Untuk jenis dokumen PDF yang relevan, sediakan ekstraksi informasi otomatis. Informasi hasil ekstraksi harus ditampilkan agar pengguna dapat memeriksa dan memperbaikinya.
+
+Jangan pernah mengganti jawaban pengguna secara otomatis tanpa persetujuan.
+
+## Modul yang harus diaudit dan disempurnakan
+
+- Pendaftaran akun.
+- Pendaftaran mitra.
+- Pengajuan proposal.
+- Laporan Kegiatan Lapangan.
+- Laporan Koordinator.
+- Pengajuan surat.
+- Permohonan dokumen.
+- Pengajuan program.
+- Pendaftaran formulir.
+- Pengajuan agenda.
+- Perubahan profil.
+- Pengajuan perubahan email.
+- Tiket bantuan.
+- Pengaduan.
+- Pengajuan kemitraan.
+- Pengajuan dokumen pendukung.
+- Pengajuan lainnya yang tersedia dalam sistem.
+
+Masing-masing harus memiliki informasi, dokumen, validasi, dan alur persetujuan tersendiri.
+
+# E. AUTOSAVE DAN KONSISTENSI DATA
+
+Autosave yang sudah dibuat pada Work Drafts harus diperluas ke seluruh editor dan formulir yang memang membutuhkan penyimpanan draf.
+
+Audit:
+
+- Proposal.
+- LKL.
+- Laporan Koordinator.
+- Form Builder.
+- CMS.
+- Artikel dan berita.
+- Pendaftaran mitra.
+- Profil.
+- Dokumen.
+- Surat.
+- Pengaturan yang dapat diedit.
+- Seluruh editor lain.
+
+Ketentuan:
+
+- Autosave berkala dan saat perubahan.
+- Indikator menyimpan dan tersimpan.
+- Waktu penyimpanan terakhir.
+- Retry saat koneksi kembali.
+- Pemulihan draf.
+- Perlindungan terhadap konflik versi.
+- Penguncian atau optimistic locking.
+- Penanganan kegagalan penyimpanan.
+- Pemulihan input yang belum terkirim.
+
+Perubahan draf tidak boleh otomatis berarti pengajuan final.
+
+Tindakan seperti mengajukan, menerbitkan, menyetujui, menolak, atau menghapus harus memerlukan tindakan eksplisit pengguna.
+
+# F. CMS DAN EDITOR PUBLIKASI
+
+Sempurnakan pusat publikasi.
+
+Buat pengalaman editor yang familier seperti Blogger atau CMS modern, tetapi tidak menyalin identitas visual maupun merek platform tersebut.
+
+Fitur wajib:
+
+- Rich text editor.
+- Judul dan subjudul.
+- Slug.
+- Cover.
+- Upload gambar.
+- Pengaturan ukuran dan posisi gambar.
+- Caption.
+- Heading.
+- Paragraf.
+- Kutipan.
+- Daftar.
+- Tabel.
+- Hyperlink.
+- Video embed yang aman.
+- Preview langsung.
+- Kategori dan tag.
+- Penulis.
+- SEO.
+- Ringkasan artikel.
+- Autosave.
+- Riwayat revisi.
+- Jadwal publikasi.
+- Pengaturan publikasi.
+- Arsip.
+- Moderasi komentar.
+
+Berita, Artikel, dan Opini harus memiliki struktur editorial sesuai jenisnya.
+
+Pastikan seluruh proses benar-benar terhubung sampai konten tampil di website publik.
+
+# G. FORM BUILDER SEPERTI GOOGLE FORMS
+
+Sempurnakan editor formulir menjadi sangat interaktif.
+
+Pertahankan identitas SATU DPBI, tetapi gunakan pola pengalaman yang familier seperti Google Forms.
+
+Fitur:
+
+- Judul dan deskripsi.
+- Gambar header.
+- Tema.
+- Pertanyaan pendek.
+- Pertanyaan paragraf.
+- Pilihan ganda.
+- Checkbox.
+- Dropdown.
+- Tanggal dan waktu.
+- Skala.
+- Upload file.
+- Pemisahan bagian.
+- Logika percabangan.
+- Pertanyaan wajib.
+- Validasi.
+- Preview.
+- Respons publik dan privat.
+- Tautan khusus.
+- Batas jumlah respons.
+- Jadwal buka dan tutup.
+- Autosave.
+- Statistik.
+- Ekspor Excel.
+- Ekspor CSV.
+- Pengaturan respons.
+- Pengaturan penutupan.
+
+Pisahkan editor formulir dan halaman pengisian responden.
+
+Jangan sampai fitur percabangan hanya tampak tersedia tetapi tidak mengubah alur pertanyaan yang benar-benar dilihat responden.
+
+# H. KOMUNIKASI SATU DPBI — PENGEMBANGAN BESAR CHAT, GRUP, DAN CHANNEL
+
+**Ini merupakan prioritas khusus. Jangan hanya memperbaiki tampilan halaman obrolan saat ini. Kembangkan menjadi sistem komunikasi organisasi yang lengkap dengan pola pengalaman penggunaan seperti WhatsApp.**
+
+Jangan membangun satu daftar ruang yang mencampurkan semua jenis percakapan.
+
+Pisahkan pengalaman menjadi tiga bagian utama:
+
+1. Chat pribadi.
+2. Grup.
+3. Channel.
+
+Tambahkan halaman pengelolaan dan pusat administrasi komunikasi.
+
+Gunakan identitas desain SATU DPBI, bukan menyalin logo, aset, kode, atau tampilan persis WhatsApp. Yang diadaptasi adalah pola interaksi dan kemampuan fungsionalnya.
+
+## H.1. Halaman utama Komunikasi
+
+Buat pusat komunikasi dengan navigasi:
+
+- Semua.
+- Chat.
+- Grup.
+- Channel.
+- Belum dibaca.
+- Disematkan.
+- Arsip.
+
+Sediakan pencarian global percakapan, filter, daftar aktivitas, notifikasi, serta tombol membuat chat, grup, atau channel.
+
+Desktop dapat menggunakan pola tiga area:
+
+1. Sidebar daftar percakapan.
+2. Area pesan.
+3. Panel informasi percakapan.
+
+Pada perangkat mobile, tampilkan daftar dan detail sebagai halaman terpisah dengan navigasi yang mudah.
+
+Gunakan desain card glassmorphism yang sudah menjadi identitas SATU DPBI.
+
+## H.2. CHAT PRIBADI
+
+Buat pengalaman percakapan pribadi yang lengkap.
+
+Fitur:
+
+- Daftar percakapan.
+- Cari pengguna.
+- Mulai percakapan.
+- Pesan teks.
+- Emoji.
+- Balasan pesan.
+- Reaksi pesan.
+- Edit pesan.
+- Hapus pesan.
+- Forward pesan.
+- Copy pesan.
+- Pin pesan.
+- Simpan pesan penting.
+- Tandai belum dibaca.
+- Pencarian dalam percakapan.
+- Lampiran gambar.
+- Lampiran PDF.
+- Dokumen.
+- Video.
+- Audio.
+- Voice note.
+- Preview media.
+- Galeri media.
+- Riwayat file dan tautan.
+- Status terkirim.
+- Status diterima.
+- Status dibaca.
+- Indikator sedang mengetik.
+- Waktu pesan.
+- Notifikasi.
+- Pengaturan privasi komunikasi.
+
+Sediakan penanganan pesan gagal, antrean pengiriman, dan pengiriman ulang.
+
+Status pesan harus berasal dari kondisi backend yang sebenarnya.
+
+## H.3. SISTEM GRUP
+
+Grup harus menjadi ruang koordinasi banyak anggota dengan kemampuan pengelolaan lengkap.
+
+### Pembuatan grup
+
+Pengguna yang memiliki izin dapat membuat grup dengan:
+
+- Nama grup.
+- Foto atau ikon grup.
+- Deskripsi grup.
+- Kategori.
+- Tujuan grup.
+- Wilayah.
+- Bidang atau divisi.
+- Privasi grup.
+- Aturan grup.
+- Daftar anggota awal.
+- Pengurus grup.
+- Pengaturan izin anggota.
+
+Sediakan wizard pembuatan grup yang mudah digunakan.
+
+### Pengaturan informasi grup
+
+Admin grup dapat:
+
+- Mengubah nama grup.
+- Mengubah deskripsi.
+- Mengganti foto grup.
+- Mengganti kategori.
+- Mengatur privasi.
+- Mengubah aturan grup.
+- Mengatur siapa yang boleh mengirim pesan.
+- Mengatur siapa yang boleh mengubah informasi grup.
+- Mengatur siapa yang boleh menambahkan anggota.
+- Menetapkan admin tambahan.
+- Menghapus status admin.
+- Menyetujui atau menolak permintaan bergabung.
+- Mengeluarkan anggota.
+- Memblokir anggota dari grup.
+- Membatasi aktivitas anggota sesuai kebijakan.
+- Menyematkan pengumuman penting.
+- Melihat riwayat perubahan pengaturan.
+
+Semua perubahan harus tercatat pada riwayat grup.
+
+### Undangan dan tautan bergabung grup
+
+Buat sistem undangan grup seperti pengalaman WhatsApp.
+
+Setiap grup dapat memiliki tautan undangan yang dapat dibagikan.
+
+Sediakan:
+
+- Buat tautan undangan.
+- Salin tautan.
+- Bagikan tautan melalui chat.
+- Bagikan tautan ke grup lain.
+- Bagikan sebagai kode QR.
+- Preview informasi grup sebelum bergabung.
+- Atur masa berlaku tautan.
+- Atur batas jumlah penggunaan.
+- Cabut tautan.
+- Buat ulang tautan.
+- Daftar undangan yang aktif.
+- Riwayat penggunaan tautan.
+- Persetujuan admin sebelum anggota masuk.
+- Permintaan bergabung yang menunggu keputusan.
+
+Admin grup dapat membuat lebih dari satu tautan undangan apabila dibutuhkan untuk kegiatan atau periode tertentu.
+
+Ketentuan keamanan:
+
+- Gunakan token acak yang kuat dan tidak berurutan.
+- Simpan token dalam bentuk hash di database apabila memungkinkan.
+- Tautan memiliki masa berlaku dan kebijakan penggunaan.
+- Tautan yang dicabut harus langsung tidak berlaku.
+- Jangan menampilkan data pribadi anggota kepada pengunjung sebelum bergabung.
+- Jangan menjadikan tautan sebagai pengganti autentikasi.
+- Jangan mengizinkan akses ke seluruh riwayat grup sebelum pengguna menjadi anggota.
+- Pengguna yang bergabung harus mempunyai akun dan sesi yang valid.
+- Periksa batas anggota dan status grup pada backend.
+
+Pengguna yang mendapatkan tautan dapat melihat informasi dasar grup, kemudian memilih bergabung atau meminta persetujuan sesuai pengaturan grup.
+
+### Pengelolaan anggota grup
+
+Sediakan halaman informasi anggota:
+
+- Daftar anggota.
+- Admin grup.
+- Peran anggota.
+- Waktu bergabung.
+- Status anggota.
+- Permintaan bergabung.
+- Anggota yang dikeluarkan.
+- Riwayat undangan.
+
+Sediakan pengelolaan anggota secara individual dan massal sesuai kewenangan.
+
+Pemilik grup dapat memindahkan kepemilikan kepada admin lain sesuai kebijakan sistem.
+
+### Fitur percakapan grup
+
+Grup mempunyai:
+
+- Chat teks.
+- Balasan berutas.
+- Reaksi emoji.
+- Mention pengguna.
+- Mention seluruh anggota dengan pembatasan.
+- Edit dan hapus pesan.
+- Forward pesan.
+- Pesan suara.
+- Lampiran gambar.
+- Video.
+- Dokumen.
+- Polling.
+- Pesan tersemat.
+- Pengumuman grup.
+- Pencarian pesan.
+- Media bersama.
+- File bersama.
+- Link bersama.
+- Riwayat percakapan.
+- Status pesan.
+- Notifikasi grup.
+- Pengaturan notifikasi per grup.
+- Arsip grup.
+- Keluar grup.
+- Laporkan grup atau pesan.
+
+Sediakan pengaturan agar hanya admin yang dapat mengirim pesan pada grup pengumuman.
+
+## H.4. SISTEM CHANNEL
+
+Channel harus menjadi ruang publikasi satu arah yang berbeda dari grup.
+
+Pengelola channel menyebarkan informasi kepada pengikut. Pengikut tidak langsung mengirim pesan bebas ke channel.
+
+### Pembuatan channel
+
+Sediakan fitur membuat channel dengan:
+
+- Nama channel.
+- Foto profil.
+- Deskripsi.
+- Kategori.
+- Identitas organisasi.
+- Pemilik channel.
+- Admin channel.
+- Status publikasi.
+- Pengaturan visibilitas.
+- Informasi kontak resmi jika diperlukan.
+
+### Pengelolaan channel
+
+Admin yang berwenang dapat:
+
+- Mengubah nama channel.
+- Mengubah deskripsi.
+- Mengganti foto profil.
+- Mengubah kategori.
+- Mengatur informasi channel.
+- Menambahkan admin.
+- Menghapus admin.
+- Mengubah hak akses admin.
+- Mengelola pengikut.
+- Menonaktifkan channel.
+- Mengarsipkan channel.
+- Menghapus channel sesuai kebijakan.
+- Memulihkan channel apabila memungkinkan.
+- Melihat riwayat perubahan.
+
+Nama dan deskripsi harus benar-benar diperbarui di seluruh bagian aplikasi setelah disimpan.
+
+### URL dan undangan channel
+
+Setiap channel mempunyai URL khusus yang rapi.
+
+Sediakan:
+
+- Link channel.
+- Salin link.
+- Bagikan channel.
+- QR code channel.
+- Preview channel.
+- Pencarian channel.
+- Follow channel.
+- Unfollow channel.
+- Bagikan channel ke chat pribadi.
+- Bagikan channel ke grup.
+- Bagikan update channel.
+- Notifikasi pengikut.
+
+Channel publik dapat ditemukan sesuai kebijakan visibilitasnya.
+
+Channel privat hanya dapat diikuti melalui undangan yang sah.
+
+### Konten channel
+
+Admin dapat membuat update berupa:
+
+- Pesan teks.
+- Gambar.
+- Album foto.
+- Video.
+- Audio.
+- Voice note.
+- Dokumen.
+- Tautan.
+- Polling.
+- Pengumuman resmi.
+
+Dukung format dan ukuran file sesuai batas sistem.
+
+Sediakan:
+
+- Preview sebelum diterbitkan.
+- Draf otomatis.
+- Edit konten.
+- Hapus atau tarik kembali update.
+- Pin update penting.
+- Jadwal publikasi.
+- Histori publikasi.
+- Statistik tayangan.
+- Statistik interaksi.
+- Daftar pengikut sesuai izin pengelolaan.
+- Reaksi emoji pengikut.
+- Pencarian update.
+- Pengaturan notifikasi channel.
+
+Pengikut dapat memberikan reaksi yang diizinkan, tetapi tidak boleh mengirim pesan biasa yang mengganggu sifat satu arah channel.
+
+Apabila dibutuhkan ruang diskusi, channel dapat mempunyai tautan ke grup diskusi terpisah.
+
+### Berbagi konten channel
+
+Buat kemampuan berbagi seperti pengalaman WhatsApp:
+
+- Bagikan link channel ke chat pribadi.
+- Bagikan link channel ke grup.
+- Bagikan satu update channel ke chat.
+- Bagikan satu update channel ke grup.
+- Salin tautan update.
+- Bagikan gambar atau dokumen sesuai izin.
+- Preview konten sebelum dibagikan.
+
+Pastikan hak akses konten privat tetap diperiksa ketika tautan dibagikan.
+
+### Channel resmi DPBI
+
+Sediakan mekanisme verifikasi channel resmi oleh Super Admin.
+
+Tanda verifikasi hanya dapat diberikan setelah pemeriksaan identitas resmi organisasi.
+
+Jangan membuat tanda verifikasi palsu atau memberikan status resmi otomatis kepada channel yang baru dibuat.
+
+## H.5. KOMUNITAS DAN PENGELOMPOKAN GRUP
+
+Tambahkan konsep komunitas apabila sesuai dengan arsitektur saat ini.
+
+Komunitas menjadi wadah untuk mengelompokkan beberapa grup berdasarkan tujuan.
+
+Contoh:
+
+- Komunitas DPBI Nasional.
+- Komunitas Koordinasi Wilayah.
+- Komunitas Pengurus Nasional.
+- Komunitas Program Kerja.
+- Komunitas Kegiatan.
+- Komunitas Angkatan.
+
+Fitur:
+
+- Nama komunitas.
+- Foto komunitas.
+- Deskripsi.
+- Admin komunitas.
+- Daftar grup terkait.
+- Pengumuman komunitas.
+- Tautan undangan komunitas.
+- Pengaturan anggota.
+- Pengaturan akses grup.
+- Riwayat perubahan.
+
+Jangan mencampurkan hak akses komunitas dengan hak akses setiap grup. Setiap grup tetap mempunyai pengaturan serta anggota yang jelas.
+
+## H.6. SISTEM NOTIFIKASI CHAT
+
+Sempurnakan notifikasi komunikasi:
+
+- Pesan masuk.
+- Pesan dibalas.
+- Mention.
+- Reaksi.
+- Undangan grup.
+- Permintaan bergabung.
+- Persetujuan bergabung.
+- Admin baru.
+- Update channel.
+- Pengumuman channel.
+- Perubahan informasi grup.
+- Perubahan peran.
+- Pesan yang ditandai.
+- Pengumuman penting.
+
+Sediakan:
+
+- Pengaturan notifikasi per chat.
+- Mute sementara.
+- Mute permanen.
+- Pengaturan prioritas.
+- Quiet hours.
+- Notifikasi desktop atau browser jika didukung.
+- Ringkasan pesan.
+- Jumlah pesan belum dibaca.
+
+Jangan mengirim notifikasi berlebihan.
+
+## H.7. PEMBARUAN REAL-TIME DAN KINERJA
+
+Percakapan harus terasa responsif.
+
+Gunakan mekanisme real-time seperti WebSocket atau SSE apabila sesuai dengan kondisi hosting.
+
+Jika koneksi real-time tidak tersedia, gunakan strategi fallback yang efisien.
+
+Pastikan:
+
+- Pesan tidak muncul ganda.
+- Urutan pesan konsisten.
+- Pesan gagal dapat dikirim ulang.
+- Reconnect otomatis.
+- Sinkronisasi lintas perangkat.
+- Pagination pesan lama.
+- Tidak memuat seluruh riwayat sekaligus.
+- Optimistic UI ditangani dengan benar.
+- Perubahan tetap tersimpan di database.
+- Status pesan diperbarui secara akurat.
+
+Jangan menampilkan indikator terkirim, diterima, atau dibaca hanya berdasarkan perubahan frontend.
+
+## H.8. KEAMANAN DAN MODERASI KOMUNIKASI
+
+Terapkan:
+
+- Isolasi chat antar pengguna.
+- Isolasi anggota grup.
+- Isolasi pengikut channel privat.
+- RBAC dan cakupan wilayah.
+- Proteksi IDOR.
+- Validasi lampiran.
+- Pemeriksaan magic bytes.
+- Pembatasan ukuran file.
+- Rate limiting.
+- Pelaporan konten.
+- Moderasi admin.
+- Pencatatan perubahan pengaturan.
+- Audit pengeluaran anggota.
+- Proteksi tautan undangan.
+- Proteksi spam.
+- Proteksi penyebaran tautan berbahaya.
+
+Privasi percakapan pribadi harus dijaga. Pengelola sistem tidak boleh memperoleh akses bebas terhadap isi percakapan pribadi tanpa dasar dan mekanisme yang sah. Penanganan laporan dan moderasi harus dibatasi pada proses yang memang diperlukan.
+
+## H.9. PUSAT ADMINISTRASI KOMUNIKASI SUPER ADMIN
+
+Super Admin mempunyai pusat pengelolaan tersendiri untuk:
+
+- Semua grup organisasi.
+- Semua channel.
+- Semua komunitas.
+- Status aktif.
+- Pemilik grup dan channel.
+- Jumlah anggota dan pengikut secara agregat.
+- Permintaan verifikasi channel.
+- Laporan penyalahgunaan.
+- Grup bermasalah.
+- Channel bermasalah.
+- Pengelolaan akses.
+- Audit aktivitas administratif.
+- Pengaturan retensi dan kebijakan komunikasi.
+
+Pengawasan harus tetap menghormati privasi pesan pribadi.
+
+# I. KALENDER DAN KEGIATAN
+
+Sempurnakan kalender organisasi.
+
+Pisahkan:
+
+1. Agenda resmi yang dibuat pengurus.
+2. Agenda yang berasal dari proposal yang telah disetujui.
+3. Agenda internal.
+4. Agenda publik.
+5. Agenda rapat dan koordinasi.
+6. Agenda pelatihan dan kegiatan organisasi.
+
+Setiap agenda mempunyai:
+
+- Nama kegiatan.
+- Deskripsi.
+- Kategori.
+- Subkategori.
+- Penanggung jawab.
+- Penyelenggara.
+- Wilayah.
+- Tanggal dan waktu.
+- Lokasi.
+- Peserta sasaran.
+- Lampiran.
+- Status.
+- Sumber agenda.
+- Pengingat.
+
+Sediakan tampilan harian, mingguan, bulanan, dan daftar kegiatan.
+
+Pastikan setiap perubahan pada proposal yang terhubung memperbarui agenda secara otomatis dan idempoten.
+
+# J. EMAIL DAN KOMUNIKASI RESMI
+
+Sempurnakan Email Center.
+
+Audit seluruh template, layout, penerima, antrean, retry, log, dan jadwal.
+
+Wajib mempunyai:
+
+- Desain email profesional.
+- Logo resmi.
+- Header dan footer.
+- Template berdasarkan peristiwa.
+- Editor template.
+- Preview.
+- Placeholder.
+- Validasi penerima.
+- Pengiriman individual.
+- Pengiriman massal.
+- Filter role dan wilayah.
+- Kampanye publikasi.
+- Kampanye informasi.
+- Pengiriman terjadwal.
+- Riwayat pengiriman.
+- Status gagal.
+- Retry.
+- Pembatasan pengiriman.
+- Unsubscribe untuk pesan promosi.
+
+Uji menggunakan SMTP produksi yang sah, tanpa menampilkan kredensial.
+
+Pastikan email transaksional dan promosi tetap dipisahkan.
+
+# K. PENYEMPURNAAN DESAIN DAN UX
+
+Identitas desain SATU DPBI harus dipertahankan.
+
+Gunakan:
+
+- Glassmorphism.
+- Floating Cards.
+- Navy, White, Gold, dan Sky.
+- Navbar floating pill.
+- Sidebar internal.
+- Mobile bottom navigation.
+- Tampilan profesional dan institusional.
+
+Jangan melakukan redesain total.
+
+## Transisi
+
+Sempurnakan perpindahan antarhalaman, panel, tab, serta modal.
+
+Transisi harus:
+
+- Smooth.
+- Cepat.
+- Konsisten.
+- Tidak menghambat interaksi.
+- Mendukung prefers-reduced-motion.
+
+## Skeleton loading
+
+Sediakan skeleton yang sesuai bentuk konten sebenarnya untuk:
+
+- Dashboard.
+- Tabel.
+- Formulir.
+- Daftar percakapan.
+- Pesan.
+- Channel.
+- Grup.
+- Detail dokumen.
+- CMS.
+- Kalender.
+
+Jangan memakai spinner generik untuk seluruh aplikasi.
+
+## Modal dan halaman
+
+Formulir panjang, pendaftaran, editor, serta pengajuan kompleks wajib memiliki halaman tersendiri.
+
+Modal hanya digunakan untuk tindakan singkat, konfirmasi, atau informasi tambahan.
+
+Pastikan modal:
+
+- Tidak keluar dari viewport.
+- Dapat di-scroll.
+- Memiliki batas tinggi.
+- Tetap nyaman di mobile.
+- Memiliki focus management.
+- Tidak terpotong ketika keyboard virtual terbuka.
+
+# L. URL, SESSION, DAN KEAMANAN PERANGKAT
+
+Sempurnakan tautan dan akses privat.
+
+Gunakan:
+
+- URL rapi.
+- Kode referensi unik.
+- Token acak.
+- Sesi pengguna.
+- Session cookie aman.
+- Rotasi sesi.
+- Pengelolaan perangkat aktif.
+- Logout semua perangkat.
+- Pencabutan sesi.
+- Kedaluwarsa tautan.
+- Pembatasan akses.
+- Validasi hak akses backend.
+
+Tautan privat tidak boleh menjadi jalan pintas untuk membuka data dari perangkat atau akun lain.
+
+Tautan channel dan undangan grup harus mempunyai aturan berbeda dengan tautan pengajuan privat.
+
+Jangan merusak tautan publik yang memang dimaksudkan untuk dapat dibagikan.
+
+# M. PENGHAPUSAN, ARSIP, DAN DATA
+
+Pertahankan fitur tempat sampah yang telah ada dan pastikan semua modul yang relevan sudah terintegrasi.
+
+Sediakan:
+
+- Hapus data tunggal.
+- Hapus beberapa data.
+- Hapus berdasarkan filter.
+- Preview dampak.
+- Soft delete.
+- Restore.
+- Permanent purge.
+- Backup sebelum penghapusan permanen.
+- Audit log.
+
+Jangan menghapus histori, audit, atau relasi penting secara tidak sengaja.
+
+Operasi massal harus aman dan dapat dipertanggungjawabkan.
+
+# N. PENYELESAIAN KONFIGURASI PRODUKSI
+
+Audit ketergantungan eksternal yang belum selesai.
+
+Prioritaskan:
+
+1. Konfigurasi `CRON_SECRET` pada environment produksi.
+2. Cron cPanel yang memanggil endpoint scheduler.
+3. Uji eksekusi scheduler di produksi.
+4. Konfigurasi SMTP asli.
+5. Uji email keluar sungguhan ke penerima pengujian yang sah.
+6. Pemeriksaan Ghostscript.
+7. Pemeriksaan Poppler atau `pdftotext`.
+8. Pemeriksaan hak akses storage.
+9. Pemeriksaan backup dan restore.
+10. Pemeriksaan kesehatan database.
+
+Jangan menampilkan secret atau password dalam log, laporan, atau hasil pengujian.
+
+Jangan menganggap adanya scheduler internal otomatis berarti cron eksternal sudah berjalan.
+
+# O. PENGUJIAN WAJIB
+
+Semua fitur yang diubah harus mempunyai pengujian.
+
+## Pengujian komunikasi
+
+Uji setidaknya:
+
+- Buat chat pribadi.
+- Kirim dan terima pesan.
+- Edit dan hapus pesan.
+- Balas dan beri reaksi.
+- Upload dokumen dan media.
+- Status pesan.
+- Buat grup.
+- Ubah nama dan deskripsi grup.
+- Ubah foto grup.
+- Tambah dan keluarkan anggota.
+- Jadikan anggota sebagai admin.
+- Buat tautan undangan.
+- Bagikan tautan.
+- Bergabung melalui tautan.
+- Persetujuan permintaan bergabung.
+- Cabut tautan.
+- Buat channel.
+- Ubah nama channel.
+- Ubah deskripsi channel.
+- Buat update.
+- Edit dan hapus update.
+- Follow dan unfollow.
+- Bagikan channel ke chat.
+- Bagikan channel ke grup.
+- Bagikan update ke chat dan grup.
+- Reaksi terhadap update.
+- Jadwalkan publikasi channel.
+- Notifikasi channel.
+- Privasi dan isolasi data.
+- Moderasi pesan.
+
+Uji seluruhnya dengan beberapa akun dan beberapa role.
+
+## Pengujian antarmuka
+
+Lakukan pengujian pada:
+
+- Desktop.
+- Tablet.
+- Mobile.
+- Mode gelap.
+- Jaringan lambat.
+- Koneksi terputus.
+- Halaman kosong.
+- Banyak data.
+- Nama sangat panjang.
+- Pesan yang sangat panjang.
+- Lampiran besar sesuai batas.
+
+Pastikan tidak ada horizontal overflow, tombol terpotong, dialog keluar dari layar, atau area pesan tertutup keyboard.
+
+## Pengujian seluruh sistem
+
+Jalankan:
+
+- TypeScript lint.
+- Build.
+- Unit tests.
+- Integration tests.
+- API security tests.
+- RBAC tests.
+- Scheduler tests.
+- Storage tests.
+- Migration tests.
+- End-to-end browser tests.
+
+Pada hosting yang memiliki batas proses rendah, jalankan test serial atau gunakan pengaturan concurrency yang aman.
+
+Jangan mengurangi atau menghapus pengujian hanya supaya hasil terlihat lulus.
+
+# P. KRITERIA PENYELESAIAN
+
+Pekerjaan dinyatakan selesai hanya apabila:
+
+1. Semua fitur lama yang baik tetap berfungsi.
+2. Tidak ada tombol utama yang hanya menjadi pajangan.
+3. Dashboard setiap role benar-benar berbeda dan relevan.
+4. Super Admin memiliki pusat kendali khusus.
+5. Dashboard Mitra benar-benar operasional.
+6. Semua formulir utama matang dan detail.
+7. Autosave bekerja pada seluruh area yang membutuhkannya.
+8. CMS dan editor formulir dapat digunakan dari awal sampai akhir.
+9. Kalender terintegrasi dengan pengajuan.
+10. Chat pribadi, grup, dan channel berfungsi lengkap.
+11. Pengelolaan grup dan channel benar-benar bekerja.
+12. Link undangan grup aman dan dapat dicabut.
+13. Channel dapat dibagikan melalui chat dan grup.
+14. Sistem email dan notifikasi berjalan.
+15. Semua jadwal mempunyai mesin eksekusi nyata.
+16. URL privat dan sesi aman.
+17. Desain konsisten pada seluruh halaman.
+18. Loading dan transisi matang.
+19. Database tetap utuh.
+20. Pengujian relevan berhasil.
+
+# Q. LAPORAN AKHIR WAJIB
+
+Setelah selesai, berikan laporan berdasarkan bukti nyata:
+
+- Temuan audit.
+- Perbaikan yang dikerjakan.
+- Fitur yang dipertahankan karena telah benar.
+- Fitur yang baru disempurnakan.
+- Fitur yang masih belum dapat diselesaikan.
+- File frontend yang berubah.
+- File backend yang berubah.
+- Endpoint baru dan diperbaiki.
+- Migrasi database.
+- Hak akses dan role yang berubah.
+- Perubahan scheduler.
+- Perubahan email.
+- Perubahan sistem komunikasi.
+- Hasil pengujian.
+- Hasil browser desktop dan mobile.
+- Dependensi eksternal yang masih dibutuhkan.
+- Commit SHA hasil pengerjaan.
+- Status sinkronisasi GitHub dan Google AI Studio.
+
+Jangan membuat laporan seolah-olah seluruh pekerjaan sudah selesai apabila belum diuji.
+
+## INSTRUKSI PENUTUP
+
+Saya tidak meminta Anda membuat ulang SATU DPBI dari nol.
+
+Saya meminta Anda menyelesaikan dan menyempurnakan fondasi yang sudah ada agar menjadi produk digital organisasi yang benar-benar matang.
+
+Jangan hanya memperbagus tampilan. Jangan hanya menambahkan menu. Jangan membuat demo. Jangan mengganti fungsi nyata dengan data contoh.
+
+Setiap fitur harus mempunyai proses, data, hak akses, validasi, penyimpanan, notifikasi, dan hasil yang jelas.
+
+Khusus komunikasi, buat sistem yang benar-benar nyaman dan lengkap dengan pengalaman seperti WhatsApp, dengan pemisahan tegas antara chat pribadi, grup, dan channel.
+
+Pertahankan desain card glassmorphism, floating card, identitas Navy/White/Gold/Sky, dan karakter SATU DPBI.
+
+**Sempurnakan, bukan rombak. Bangun yang benar-benar berfungsi, bukan sekadar terlihat selesai.**
+
+SATU DPBI — Satu Sistem, Satu Data, Satu Koordinasi.

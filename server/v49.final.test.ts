@@ -159,8 +159,8 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.9.0 S1: Version 4.10.0, Portofolio Duta cleanly removed (404 & omitted from search)', async () => {
-  assert.equal(readAppVersion(), '4.10.0');
+test('v4.9.0 S1: Version 4.11.0, Portofolio Duta cleanly removed (404 & omitted from search)', async () => {
+  assert.equal(readAppVersion(), '4.11.0');
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
 
   const pubPortfolios = await requestApi('/api/public/portfolios');

@@ -23,6 +23,7 @@ import {
   OFFICIAL_ORG_NAME,
   OFFICIAL_VERIFICATION_FOOTER_TEXT,
   type OfficialDocumentKind,
+  type OfficialNumberingKind,
   type PdfInspectionStatus,
   type SignaturePlacementConfig,
   type SignatureTrustLevel,
@@ -352,6 +353,132 @@ export interface OfficialNumberAllocationResult {
   seq: number;
   categoryKey: string;
   periodKey: string;
+  numberingKind?: OfficialNumberingKind;
+}
+
+const numberingMutexQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serializes async PDF build + DB number commitment per numbering scope (e.g. SURAT:2026)
+ * so concurrent approvals never collide or burn sequence numbers on failure.
+ */
+export async function withOfficialNumberingLock<T>(
+  lockKey: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = numberingMutexQueues.get(lockKey) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  numberingMutexQueues.set(lockKey, prev.then(() => current, () => current));
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (numberingMutexQueues.get(lockKey) === current) {
+      numberingMutexQueues.delete(lockKey);
+    }
+  }
+}
+
+/**
+ * Reads the next available official document number WITHOUT advancing the stored sequence.
+ * Call commitOfficialNumberSequence inside the final BEGIN IMMEDIATE transaction once PDF build succeeds.
+ */
+export function previewNextOfficialNumber(
+  db: DatabaseSync,
+  params: {
+    documentKind: OfficialDocumentKind;
+    numberingKindOverride?: OfficialNumberingKind | null;
+    typeCode?: string | null;
+    activityCode?: string | null;
+    batchCode?: string | null;
+    issuedAt?: string | Date | null;
+  }
+): OfficialNumberAllocationResult {
+  const scope = getSequenceCategoryAndPeriod({
+    documentKind: params.documentKind,
+    numberingKindOverride: params.numberingKindOverride,
+    typeCode: params.typeCode,
+    activityCode: params.activityCode,
+    batchCode: params.batchCode,
+    issuedAt: params.issuedAt,
+  });
+
+  const existingRow = db
+    .prepare('SELECT last_seq FROM document_number_sequences WHERE category_key = ? AND period_key = ?')
+    .get(scope.categoryKey, scope.periodKey) as { last_seq: number } | undefined;
+
+  let candidateSeq = existingRow ? Number(existingRow.last_seq) + 1 : 1;
+  let formatted = '';
+
+  for (let guard = 0; guard < 1000; guard += 1) {
+    if (scope.numberingKind === 'proposal') {
+      formatted = formatOfficialProposalNumber({
+        seq: candidateSeq,
+        activityCode: params.activityCode || params.typeCode || 'PRO-SOS',
+        issuedAt: params.issuedAt,
+      });
+    } else if (scope.numberingKind === 'sertifikat') {
+      formatted = formatOfficialCertificateNumber({
+        seq: candidateSeq,
+        certTypeCode: params.typeCode || 'PK',
+        batchCode: params.batchCode || 'A1',
+        year: Number(scope.periodKey),
+        issuedAt: params.issuedAt,
+      });
+    } else {
+      formatted = formatOfficialLetterNumber({
+        seq: candidateSeq,
+        typeCode: params.typeCode || 'INT',
+        activityCode: params.activityCode,
+        issuedAt: params.issuedAt,
+      });
+    }
+
+    const collision = db
+      .prepare(
+        `SELECT 1 FROM official_documents WHERE document_number = ?
+         UNION
+         SELECT 1 FROM documents WHERE document_number = ?
+         LIMIT 1`
+      )
+      .get(formatted, formatted);
+
+    if (!collision) {
+      break;
+    }
+    candidateSeq += 1;
+  }
+
+  return {
+    documentNumber: formatted,
+    seq: candidateSeq,
+    categoryKey: scope.categoryKey,
+    periodKey: scope.periodKey,
+    numberingKind: scope.numberingKind,
+  };
+}
+
+/**
+ * Advances the stored sequence atomically inside the caller's final transaction.
+ */
+export function commitOfficialNumberSequence(
+  db: DatabaseSync,
+  categoryKey: string,
+  periodKey: string,
+  seq: number
+): void {
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO document_number_sequences (category_key, period_key, last_seq, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(category_key, period_key) DO UPDATE SET
+       last_seq = MAX(document_number_sequences.last_seq, excluded.last_seq),
+       updated_at = excluded.updated_at`
+  ).run(categoryKey, periodKey, seq, nowIso);
 }
 
 /**
@@ -361,82 +488,19 @@ export function allocateNextOfficialNumber(
   db: DatabaseSync,
   params: {
     documentKind: OfficialDocumentKind;
+    numberingKindOverride?: OfficialNumberingKind | null;
     typeCode?: string | null;
     activityCode?: string | null;
     batchCode?: string | null;
     issuedAt?: string | Date | null;
   }
 ): OfficialNumberAllocationResult {
-  const scope = getSequenceCategoryAndPeriod({
-    documentKind: params.documentKind,
-    typeCode: params.typeCode,
-    activityCode: params.activityCode,
-    batchCode: params.batchCode,
-    issuedAt: params.issuedAt,
-  });
-
   db.exec('SAVEPOINT alloc_official_num;');
   try {
-    const existingRow = db
-      .prepare('SELECT last_seq FROM document_number_sequences WHERE category_key = ? AND period_key = ?')
-      .get(scope.categoryKey, scope.periodKey) as { last_seq: number } | undefined;
-
-    let candidateSeq = existingRow ? Number(existingRow.last_seq) + 1 : 1;
-    let formatted = '';
-
-    for (let guard = 0; guard < 500; guard += 1) {
-      if (scope.numberingKind === 'proposal') {
-        formatted = formatOfficialProposalNumber({
-          seq: candidateSeq,
-          activityCode: params.activityCode || params.typeCode || 'PRO-SOS',
-          issuedAt: params.issuedAt,
-        });
-      } else if (scope.numberingKind === 'sertifikat') {
-        formatted = formatOfficialCertificateNumber({
-          seq: candidateSeq,
-          certTypeCode: params.typeCode || 'PK',
-          batchCode: params.batchCode || 'A1',
-          year: Number(scope.periodKey),
-          issuedAt: params.issuedAt,
-        });
-      } else {
-        formatted = formatOfficialLetterNumber({
-          seq: candidateSeq,
-          typeCode: params.typeCode || 'INT',
-          activityCode: params.activityCode,
-          issuedAt: params.issuedAt,
-        });
-      }
-
-      const collision = db
-        .prepare(
-          `SELECT 1 FROM official_documents WHERE document_number = ?
-           UNION
-           SELECT 1 FROM documents WHERE document_number = ?
-           LIMIT 1`
-        )
-        .get(formatted, formatted);
-
-      if (!collision) {
-        break;
-      }
-      candidateSeq += 1;
-    }
-
-    const nowIso = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO document_number_sequences (category_key, period_key, last_seq, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(category_key, period_key) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at`
-    ).run(scope.categoryKey, scope.periodKey, candidateSeq, nowIso);
-
+    const alloc = previewNextOfficialNumber(db, params);
+    commitOfficialNumberSequence(db, alloc.categoryKey, alloc.periodKey, alloc.seq);
     db.exec('RELEASE SAVEPOINT alloc_official_num;');
-    return {
-      documentNumber: formatted,
-      seq: candidateSeq,
-      categoryKey: scope.categoryKey,
-      periodKey: scope.periodKey,
-    };
+    return alloc;
   } catch (err) {
     db.exec('ROLLBACK TO SAVEPOINT alloc_official_num;');
     db.exec('RELEASE SAVEPOINT alloc_official_num;');

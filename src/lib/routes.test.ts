@@ -23,6 +23,9 @@ test('isPublicWebsitePath recognizes all v4.8.0 public community, nested form, a
   assert.equal(isPublicWebsitePath('/pengumuman/pendaftaran-nasional'), true);
   assert.equal(isPublicWebsitePath('/pengumuman/detail/ann-01'), false);
   assert.equal(isPublicWebsitePath('/pengumuman/ann-01/ubah'), false);
+  assert.equal(isPublicWebsitePath('/login'), true);
+  assert.equal(isPublicWebsitePath('/masuk'), true);
+  assert.equal(normalizePathname('/masuk/'), '/masuk');
   assert.equal(isPublicWebsitePath('/studio-konten'), false);
 });
 

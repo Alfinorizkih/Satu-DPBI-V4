@@ -169,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const p = normalizePathname(window.location.pathname || '/');
     return matchPrivateRoute(p) ? p : null;
   });
-  const [appVersion, setAppVersion] = useState('4.10.0');
+  const [appVersion, setAppVersion] = useState('4.11.0');
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceTitle, setMaintenanceTitle] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -471,7 +471,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) return;
     const matched = matchPrivateRoute(currentPath);
-    if (!matched || currentPath === '/' || currentPath === '/login') return;
+    if (!matched || currentPath === '/' || currentPath === '/login' || currentPath === '/masuk') return;
     if ('module' in matched && matched.module && !hasPermission(user.permissions, matched.module, 'view')) return;
     const title = getRouteTitle(currentPath);
     setRecentlyViewed((prev) => {

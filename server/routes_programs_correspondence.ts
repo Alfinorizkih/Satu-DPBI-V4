@@ -18,7 +18,7 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
   app.get('/api/public/programs', (_req, res: Response) => {
     const db = getDb();
     const rows = db
-      .prepare('SELECT * FROM flagship_programs WHERE is_public = 1 ORDER BY id ASC')
+      .prepare('SELECT * FROM flagship_programs WHERE is_public = 1 AND soft_deleted_at IS NULL ORDER BY id ASC')
       .all() as Record<string, unknown>[];
 
     const programs = rows.map((p) => {
@@ -94,7 +94,7 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     const batchId = req.query.batchId ? String(req.query.batchId) : '';
     const regency = req.query.regency ? String(req.query.regency).trim() : '';
 
-    const rows = db.prepare('SELECT * FROM flagship_programs ORDER BY id ASC').all() as Record<string, unknown>[];
+    const rows = db.prepare('SELECT * FROM flagship_programs WHERE soft_deleted_at IS NULL ORDER BY id ASC').all() as Record<string, unknown>[];
     const programs = rows.map((p) => {
       const pid = String(p.id);
       const pConds = ['program_id = ?'];
@@ -203,7 +203,7 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
   app.get('/api/programs/:slug', requireAuth, requirePermission('program', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const slug = String(req.params.slug);
-    const p = db.prepare('SELECT * FROM flagship_programs WHERE slug = ? OR id = ?').get(slug, slug) as Record<string, unknown> | undefined;
+    const p = db.prepare('SELECT * FROM flagship_programs WHERE (slug = ? OR id = ?) AND soft_deleted_at IS NULL').get(slug, slug) as Record<string, unknown> | undefined;
     if (!p) {
       res.status(404).json({ error: 'Program unggulan tidak ditemukan.', code: 404 });
       return;
@@ -391,6 +391,30 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
 
     writeAuditLog(db, user, 'UPDATE_PROGRAM_EVALUATION', 'flagship_program', String(existing.id), 'berhasil', `Progress: ${nextProgress ?? existing.progress_percent}% · Status: ${nextStatus || existing.status}`);
     res.json({ ok: true, id: String(existing.id), status: nextStatus || String(existing.status), progressPercent: nextProgress ?? Number(existing.progress_percent || 0) });
+  });
+
+  app.delete('/api/programs/:id', requireAuth, requirePermission('program', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus program kerja.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const id = String(req.params.id);
+    const existing = db
+      .prepare('SELECT id, name, soft_deleted_at FROM flagship_programs WHERE (id = ? OR slug = ?) LIMIT 1')
+      .get(id, id) as { id: string; name: string; soft_deleted_at: string | null } | undefined;
+    if (!existing || existing.soft_deleted_at) {
+      res.status(404).json({ error: 'Program kerja tidak ditemukan.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const reason = String((req.body ?? {}).reason || 'Dipindahkan ke Pusat Sampah oleh pengelola program.').trim();
+    db.prepare(
+      'UPDATE flagship_programs SET soft_deleted_at = ?, soft_deleted_by = ?, soft_deleted_reason = ?, updated_at = ? WHERE id = ?'
+    ).run(now, user.fullName, reason.slice(0, 240), now, existing.id);
+    writeAuditLog(db, user, 'SOFT_DELETE_PROGRAM', 'program_kerja', existing.id, 'berhasil', `${existing.name} (${reason})`);
+    res.json({ ok: true, softDeletedAt: now });
   });
 
   // ==================== PERSURATAN & DISPOSISI DIGITAL ====================

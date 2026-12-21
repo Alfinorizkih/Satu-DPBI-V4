@@ -49,6 +49,7 @@ import { formatTanggalIndonesia } from '../../lib/rbac';
 import { Badge, ConfirmDialog, EmptyState, GlassCard, LoadingSkeleton, Modal, Tabs } from '../ui/Primitives';
 import { SafeMarkdownView } from './MarkdownRenderer';
 import { EditorialStudioPanel } from './StudioV49Pages';
+import { PublicationPromoHubPanel } from './PublicationPromoHubPanel';
 
 // ==================== SHARED TYPES ====================
 export interface DynamicFormField {
@@ -1800,7 +1801,7 @@ export function FormulirPanel({
   const [previewModal, setPreviewModal] = useState<{ title: string; description: string; fields: DynamicFormField[]; mode: 'desktop' | 'mobile' } | null>(null);
   const [submissionsModal, setSubmissionsModal] = useState<{ formId: string; title: string; items: any[] } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string; submissionCount?: number; softDeleteNote?: string } | null>(null);
 
   useEffect(() => {
     if (externalForms) {
@@ -1994,11 +1995,22 @@ export function FormulirPanel({
     }
   };
 
+  const requestDeleteForm = async (df: { id: string; title: string }) => {
+    try {
+      const impact = await apiGet<{ submissionCount: number; softDeleteNote: string }>(
+        `/api/v49/forms/${encodeURIComponent(df.id)}/delete-impact`
+      );
+      setDeleteTarget({ id: df.id, title: df.title, submissionCount: impact.submissionCount, softDeleteNote: impact.softDeleteNote });
+    } catch {
+      setDeleteTarget({ id: df.id, title: df.title });
+    }
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await apiDelete(`/api/v47/forms/${deleteTarget.id}`);
-      notify('Formulir dihapus.', 'success');
+      await apiDelete(`/api/v49/forms/${deleteTarget.id}`);
+      notify('Formulir dipindahkan ke Pusat Sampah (riwayat kiriman tetap terlindungi).', 'success');
       setDeleteTarget(null);
       await fetchForms();
     } catch (err) {
@@ -2311,7 +2323,7 @@ export function FormulirPanel({
                       Pendaftar ({df.submissionCount || 0})
                     </button>
                     {isNational && (
-                      <button type="button" onClick={() => setDeleteTarget({ id: df.id, title: df.title })} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 text-rose-600 font-semibold ml-auto">
+                      <button type="button" onClick={() => requestDeleteForm({ id: df.id, title: df.title })} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 text-rose-600 font-semibold ml-auto">
                         <Trash2 className="w-3 h-3" />
                       </button>
                     )}
@@ -2475,10 +2487,14 @@ export function FormulirPanel({
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Hapus Formulir Dinamis?"
-        message={deleteTarget ? `Formulir "${deleteTarget.title}" beserta seluruh data pendaftarnya akan dihapus.` : ''}
+        title="Pindahkan Formulir ke Pusat Sampah?"
+        message={
+          deleteTarget
+            ? deleteTarget.softDeleteNote || `Formulir "${deleteTarget.title}" akan dipindahkan ke Pusat Sampah. Data kiriman responden tetap tersimpan aman.`
+            : ''
+        }
         danger
-        confirmLabel="Ya, Hapus"
+        confirmLabel="Ya, Pindahkan ke Sampah"
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
@@ -3082,12 +3098,19 @@ export function ContentStudioPage({ initialTab }: { initialTab?: string } = {}) 
   const { user, navigate } = useAuth();
   const isKorwilOrAbove = ['koordinator_wilayah', ...NATIONAL_EDIT_ROLES].includes(user?.role || '');
   const isNational = NATIONAL_EDIT_ROLES.includes(user?.role || '');
-  const [activeTab, setActiveTab] = useState<'editorial' | 'galeri' | 'formulir'>(
-    initialTab === 'galeri' ? 'galeri' : initialTab === 'formulir' ? 'formulir' : 'editorial'
+  const [activeTab, setActiveTab] = useState<'editorial' | 'promosi' | 'galeri' | 'formulir'>(
+    initialTab === 'promosi'
+      ? 'promosi'
+      : initialTab === 'galeri'
+      ? 'galeri'
+      : initialTab === 'formulir'
+      ? 'formulir'
+      : 'editorial'
   );
 
   const tabs = [
     { id: 'editorial', label: 'Berita, Artikel & Opini (Terpisah)' },
+    { id: 'promosi', label: 'Pusat Publikasi & Promosi' },
     ...(isKorwilOrAbove
       ? [
           { id: 'galeri', label: 'Galeri Nusantara' },
@@ -3104,7 +3127,7 @@ export function ContentStudioPage({ initialTab }: { initialTab?: string } = {}) 
             Studio Konten &amp; Publikasi DPBI
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Ruang redaksi terpisah untuk Berita Faktual (5W+1H), Artikel Mendalam, dan Opini Publik, Pustaka Media, Kalender Editorial, Galeri Nusantara, serta Form Builder Digital.
+            Ruang redaksi terpisah untuk Berita Faktual (5W+1H), Artikel Mendalam, dan Opini Publik, Pusat Publikasi &amp; Promosi Terpadu, Pustaka Media, Kalender Editorial, Galeri Nusantara, serta Form Builder Digital.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -3171,10 +3194,11 @@ export function ContentStudioPage({ initialTab }: { initialTab?: string } = {}) 
       <Tabs
         tabs={tabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as 'editorial' | 'galeri' | 'formulir')}
+        onChange={(id) => setActiveTab(id as 'editorial' | 'promosi' | 'galeri' | 'formulir')}
       />
 
       {activeTab === 'editorial' && <EditorialStudioPanel />}
+      {activeTab === 'promosi' && <PublicationPromoHubPanel />}
       {activeTab === 'galeri' && isKorwilOrAbove && <GaleriPanel />}
       {activeTab === 'formulir' && isKorwilOrAbove && <FormulirPanel />}
     </div>

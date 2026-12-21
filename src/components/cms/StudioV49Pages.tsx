@@ -36,10 +36,12 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Table,
   Tag,
   Trash2,
   Upload,
   Users,
+  Video,
   XCircle,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiPut, apiUrl } from '../../lib/api';
@@ -57,6 +59,7 @@ import {
   calculateReadingMinutes,
   computeSimpleTextDiff,
   formatEditorialWib,
+  isFieldVisibleByBranching,
   validateNewsFiveWOneH,
   type ArticleKind,
   type EditorialContentType,
@@ -104,8 +107,18 @@ export function EditorialStudioPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [photoTool, setPhotoTool] = useState<{ url: string; caption: string; align: 'left' | 'center' | 'right'; width: '25' | '50' | '75' | '100' }>({
+    url: '',
+    caption: '',
+    align: 'center',
+    width: '75',
+  });
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [videoTool, setVideoTool] = useState<{ url: string; title: string }>({ url: '', title: '' });
   const [form, setForm] = useState<any>({
     contentType: 'berita' as EditorialContentType,
+    slug: '',
     title: '',
     subtitle: '',
     category: NEWS_CATEGORIES[0],
@@ -192,6 +205,7 @@ export function EditorialStudioPanel({
     setEditingId(null);
     setForm({
       contentType: type,
+      slug: '',
       title: '',
       subtitle: '',
       category: defaultCat,
@@ -243,6 +257,7 @@ export function EditorialStudioPanel({
       setEditingId(d.id);
       setForm({
         contentType: d.contentType || 'berita',
+        slug: d.slug || '',
         title: d.title || '',
         subtitle: d.subtitle || '',
         category: d.category || '',
@@ -1040,6 +1055,7 @@ export function EditorialStudioPanel({
                   { lbl: 'Daftar', snippet: '\n- Poin 1\n- Poin 2\n' },
                   { lbl: 'Kutipan', snippet: '\n> Kutipan penting narasumber\n' },
                   { lbl: 'Tautan', snippet: ' [teks tautan](https://satu.dutapelajarberbudaya.web.id) ' },
+                  { lbl: 'Tabel', snippet: '\n\n| Kolom 1 | Kolom 2 |\n| --- | --- |\n| Data 1 | Data 2 |\n\n' },
                 ].map((btn) => (
                   <button
                     key={btn.lbl}
@@ -1050,40 +1066,34 @@ export function EditorialStudioPanel({
                         bodyMarkdown: `${prev.bodyMarkdown || ''}${btn.snippet}`,
                       }))
                     }
-                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold hover:border-[#0284C7]"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold hover:border-[#0284C7]"
                   >
+                    {btn.lbl === 'Tabel' && <Table className="w-3 h-3 text-[#0284C7]" />}
                     {btn.lbl}
                   </button>
                 ))}
-                <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#0284C7]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoTool({ url: '', caption: '', align: 'center', width: '75' });
+                    setPhotoModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold hover:border-[#0284C7]"
+                >
                   <ImageIcon className="w-3 h-3 text-[#0284C7]" />
-                  <span>Sisipkan Foto</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!f) return;
-                      try {
-                        const fd = new FormData();
-                        fd.append('file', f);
-                        const res = await apiPostFormData<{ ok: boolean; viewUrl: string }>(
-                          '/api/v49/media-library/upload',
-                          fd
-                        );
-                        setForm((prev: any) => ({
-                          ...prev,
-                          bodyMarkdown: `${prev.bodyMarkdown || ''}\n\n![${f.name}](${res.viewUrl})\n`,
-                        }));
-                        notify('Foto disisipkan ke dalam naskah.', 'success');
-                      } catch (err) {
-                        notify(err instanceof Error ? err.message : 'Gagal mengunggah foto.', 'error');
-                      }
-                    }}
-                  />
-                </label>
+                  <span>Sisipkan Foto (Opsi)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoTool({ url: '', title: '' });
+                    setVideoModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold hover:border-[#0284C7]"
+                >
+                  <Video className="w-3 h-3 text-[#0284C7]" />
+                  <span>Sematkan Video</span>
+                </button>
               </div>
             </div>
             <textarea required minLength={20} rows={8} value={form.bodyMarkdown} onChange={(e) => setForm({ ...form, bodyMarkdown: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs" />
@@ -1091,8 +1101,7 @@ export function EditorialStudioPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <input placeholder="Tag (pisahkan koma)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            <input placeholder="Judul SEO (opsional)" value={form.seoTitle} onChange={(e) => setForm({ ...form, seoTitle: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
+            <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
               <option value="draft">Simpan sebagai Draft</option>
               {!isNational && <option value="diajukan">Ajukan Persetujuan Redaksi</option>}
               {isNational && (
@@ -1103,6 +1112,65 @@ export function EditorialStudioPanel({
                 </>
               )}
             </select>
+          </div>
+
+          {/* SEO & URL Slug + Google Snippet Preview */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#0284C7]" /> Pengaturan SEO, Slug URL &amp; Pratinjau Google
+              </span>
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                Deskripsi: {(form.seoDescription || '').length}/160
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Slug URL (otomatis jika dikosongkan)</label>
+                <input
+                  placeholder="contoh: deklarasi-literasi-budaya-2026"
+                  value={form.slug}
+                  onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Judul SEO (opsional)</label>
+                <input
+                  placeholder="Judul tampil di hasil pencarian Google..."
+                  value={form.seoTitle}
+                  onChange={(e) => setForm({ ...form, seoTitle: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Deskripsi SEO / Meta Description</label>
+              <textarea
+                rows={2}
+                maxLength={220}
+                placeholder="Ringkasan ringkas 120–160 karakter untuk mesin pencari & media sosial..."
+                value={form.seoDescription}
+                onChange={(e) => setForm({ ...form, seoDescription: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Pratinjau Hasil Pencarian</p>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono truncate">
+                https://satu.dutapelajarberbudaya.web.id/{form.contentType === 'artikel' ? 'artikel' : form.contentType === 'opini' ? 'opini' : 'berita'}/
+                {(form.slug || form.title || 'judul-konten')
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '-')
+                  .replace(/^-|-$/g, '')}
+              </p>
+              <p className="text-sm font-semibold text-[#1a0dab] dark:text-sky-400 line-clamp-1">
+                {form.seoTitle || form.title || 'Judul Konten Redaksi SATU DPBI'}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                {form.seoDescription || form.excerpt || 'Ringkasan konten berita atau artikel resmi SATU DPBI akan muncul di sini.'}
+              </p>
+            </div>
           </div>
 
           {form.status === 'terjadwal' && (
@@ -1140,6 +1208,191 @@ export function EditorialStudioPanel({
         </form>
         </GlassCard>
       )}
+
+      {/* Insert Photo with Align / Width / Caption Modal */}
+      <Modal open={photoModalOpen} onClose={() => setPhotoModalOpen(false)} title="Sisipkan Foto ke Naskah (Ukuran & Posisi)" maxWidth="max-w-md">
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">Unggah Foto Baru ke Pustaka Media</label>
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#0284C7]">
+              <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+              <span>{uploadingMedia ? 'Mengunggah...' : 'Pilih Berkas Gambar'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  setUploadingMedia(true);
+                  try {
+                    const fd = new FormData();
+                    fd.append('file', f);
+                    const res = await apiPostFormData<{ ok: boolean; viewUrl: string }>('/api/v49/media-library/upload', fd);
+                    setPhotoTool((prev) => ({
+                      ...prev,
+                      url: res.viewUrl,
+                      caption: prev.caption || f.name.replace(/\.[^.]+$/, ''),
+                    }));
+                    notify('Foto berhasil diunggah, lengkapi opsi tampilan lalu sisipkan.', 'success');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Gagal mengunggah foto.', 'error');
+                  } finally {
+                    setUploadingMedia(false);
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Atau Masukkan URL Foto *</label>
+            <input
+              value={photoTool.url}
+              onChange={(e) => setPhotoTool({ ...photoTool, url: e.target.value })}
+              placeholder="/api/v49/media-library/file/... atau https://..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Keterangan / Caption Foto</label>
+            <input
+              value={photoTool.caption}
+              onChange={(e) => setPhotoTool({ ...photoTool, caption: e.target.value })}
+              placeholder="Dokumentasi kegiatan DPBI..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block font-semibold mb-1">Posisi</label>
+              <select
+                value={photoTool.align}
+                onChange={(e) => setPhotoTool({ ...photoTool, align: e.target.value as any })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="left">Rata Kiri</option>
+                <option value="center">Tengah</option>
+                <option value="right">Rata Kanan</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Lebar Tampilan</label>
+              <select
+                value={photoTool.width}
+                onChange={(e) => setPhotoTool({ ...photoTool, width: e.target.value as any })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="25">25% (Kecil)</option>
+                <option value="50">50% (Sedang)</option>
+                <option value="75">75% (Besar)</option>
+                <option value="100">100% (Penuh)</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPhotoModalOpen(false)} className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!photoTool.url.trim()) {
+                  notify('Unggah atau isi URL foto terlebih dahulu.', 'error');
+                  return;
+                }
+                const cap = photoTool.caption.trim() || 'Dokumentasi';
+                const md = `\n\n![${cap}|align=${photoTool.align};width=${photoTool.width}](${photoTool.url.trim()})\n\n`;
+                setForm((prev: any) => ({ ...prev, bodyMarkdown: `${prev.bodyMarkdown || ''}${md}` }));
+                setPhotoModalOpen(false);
+                notify('Foto beserta ukuran & posisi disisipkan.', 'success');
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+            >
+              Sisipkan ke Naskah
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Embed Video Modal */}
+      <Modal open={videoModalOpen} onClose={() => setVideoModalOpen(false)} title="Sematkan Video (MP4 / WebM / YouTube / Vimeo)" maxWidth="max-w-md">
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">Unggah Berkas Video (MP4 / WebM)</label>
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#0284C7]">
+              <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+              <span>{uploadingMedia ? 'Mengunggah...' : 'Pilih Berkas Video'}</span>
+              <input
+                type="file"
+                accept="video/mp4,video/webm"
+                className="sr-only"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  setUploadingMedia(true);
+                  try {
+                    const fd = new FormData();
+                    fd.append('file', f);
+                    const res = await apiPostFormData<{ ok: boolean; viewUrl: string }>('/api/v49/media-library/upload', fd);
+                    setVideoTool((prev) => ({
+                      ...prev,
+                      url: res.viewUrl,
+                      title: prev.title || f.name.replace(/\.[^.]+$/, ''),
+                    }));
+                    notify('Video berhasil diunggah ke Pustaka Media.', 'success');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Gagal mengunggah video.', 'error');
+                  } finally {
+                    setUploadingMedia(false);
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Atau Tautan Video (YouTube / Vimeo / MP4) *</label>
+            <input
+              value={videoTool.url}
+              onChange={(e) => setVideoTool({ ...videoTool, url: e.target.value })}
+              placeholder="https://www.youtube.com/watch?v=... atau https://vimeo.com/..."
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Judul / Keterangan Video</label>
+            <input
+              value={videoTool.title}
+              onChange={(e) => setVideoTool({ ...videoTool, title: e.target.value })}
+              placeholder="Cuplikan Kegiatan Duta Pelajar"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setVideoModalOpen(false)} className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!videoTool.url.trim()) {
+                  notify('Unggah video atau masukkan tautan video terlebih dahulu.', 'error');
+                  return;
+                }
+                const title = videoTool.title.trim() || 'Video Kegiatan';
+                const md = `\n\n[video: ${title}](${videoTool.url.trim()})\n\n`;
+                setForm((prev: any) => ({ ...prev, bodyMarkdown: `${prev.bodyMarkdown || ''}${md}` }));
+                setVideoModalOpen(false);
+                notify('Embed video disisipkan ke dalam naskah.', 'success');
+              }}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+            >
+              Sisipkan Video
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Comment History Modal */}
       <Modal open={Boolean(commentHistoryModal)} onClose={() => setCommentHistoryModal(null)} title="Riwayat Audit Komentar" maxWidth="max-w-xl">
@@ -1621,6 +1874,15 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const [newFormTitle, setNewFormTitle] = useState('');
   const [newFormCategory, setNewFormCategory] = useState('kegiatan');
   const [newFormVisibility, setNewFormVisibility] = useState<'publik' | 'privat_tautan' | 'privat_email' | 'terbatas'>('publik');
+  const [previewAnswers, setPreviewAnswers] = useState<Record<string, any>>({});
+  const [deleteImpact, setDeleteImpact] = useState<{
+    id: string;
+    title: string;
+    submissionCount: number;
+    softDeleteNote: string;
+  } | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deletingForm, setDeletingForm] = useState(false);
 
   const loadForms = async () => {
     setLoading(true);
@@ -1679,6 +1941,7 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const handleSelectForm = (f: any) => {
     setSelectedId(f.id);
     setLastPrivateToken(null);
+    setPreviewAnswers({});
     setEditState({
       ...f,
       notifyEmailsText: Array.isArray(f.notifyEmails) ? f.notifyEmails.join(', ') : '',
@@ -1778,6 +2041,38 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
     }
   };
 
+  const handleOpenDeleteImpact = async () => {
+    if (!editState) return;
+    try {
+      const impact = await apiGet<{ id: string; title: string; submissionCount: number; softDeleteNote: string }>(
+        `/api/v49/forms/${encodeURIComponent(editState.id)}/delete-impact`
+      );
+      setDeleteReason('');
+      setDeleteImpact(impact);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memeriksa dampak penghapusan formulir.', 'error');
+    }
+  };
+
+  const handleSoftDeleteForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteImpact) return;
+    setDeletingForm(true);
+    try {
+      await apiDelete(`/api/v49/forms/${encodeURIComponent(deleteImpact.id)}`, {
+        reason: deleteReason.trim() || 'Dihapus melalui Form Builder (soft-delete).',
+      });
+      notify(`Formulir "${deleteImpact.title}" dipindahkan ke Pusat Sampah secara aman.`, 'success');
+      setDeleteImpact(null);
+      setSelectedId(null);
+      await loadForms();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memindahkan formulir ke Pusat Sampah.', 'error');
+    } finally {
+      setDeletingForm(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1859,6 +2154,15 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan
                     </a>
+                    {(isNational || editState.createdById === user?.id || (user?.role === 'koordinator_wilayah' && editState.provinceCode === user?.provinceCode)) && (
+                      <button
+                        type="button"
+                        onClick={handleOpenDeleteImpact}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus (Sampah)
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1916,67 +2220,168 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
 
                         {designSubMode === 'preview' ? (
                           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-5 space-y-4">
-                            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
-                              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{editState.title || 'Judul Formulir'}</h3>
-                              {editState.description && (
-                                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{editState.description}</p>
-                              )}
+                            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                              <div>
+                                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{editState.title || 'Judul Formulir'}</h3>
+                                {editState.description && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{editState.description}</p>
+                                )}
+                                <p className="text-[11px] text-[#0284C7] mt-1 font-medium">
+                                  Simulasi interaktif aktif — ubah jawaban untuk menguji aturan percabangan bersyarat secara langsung.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAnswers({})}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
+                              >
+                                <RotateCcw className="w-3 h-3" /> Reset Jawaban Pratinjau
+                              </button>
                             </div>
                             {(editState.fields || []).length === 0 ? (
                               <p className="text-slate-500 italic">Belum ada field pertanyaan pada formulir ini.</p>
                             ) : (
                               <div className="space-y-4">
-                                {(editState.fields || []).map((fld: ExtendedFormField, idx: number) => {
-                                  if (fld.type === 'section') {
+                                {(editState.fields || [])
+                                  .filter((fld: ExtendedFormField) => isFieldVisibleByBranching(fld, previewAnswers))
+                                  .map((fld: ExtendedFormField, idx: number) => {
+                                    const val = previewAnswers[fld.key];
+                                    if (fld.type === 'section') {
+                                      return (
+                                        <div key={`${fld.key}-${idx}`} className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                                          <h4 className="font-bold text-sm text-[#0284C7]">{fld.label}</h4>
+                                          {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
+                                        </div>
+                                      );
+                                    }
+                                    if (fld.type === 'description') {
+                                      return (
+                                        <div key={`${fld.key}-${idx}`} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
+                                          <p className="font-semibold">{fld.label}</p>
+                                          {fld.description && <p className="text-[11px] mt-0.5">{fld.description}</p>}
+                                        </div>
+                                      );
+                                    }
                                     return (
-                                      <div key={`${fld.key}-${idx}`} className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                                        <h4 className="font-bold text-sm text-[#0284C7]">{fld.label}</h4>
+                                      <div key={`${fld.key}-${idx}`} className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-1">
+                                          <label className="block font-semibold text-slate-900 dark:text-white">
+                                            {fld.label} {fld.required && <span className="text-rose-500">*</span>}
+                                          </label>
+                                          {fld.showIf?.fieldKey && (
+                                            <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                              Muncul bersyarat ({fld.showIf.fieldKey})
+                                            </span>
+                                          )}
+                                        </div>
                                         {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
+                                        {fld.type === 'textarea' ? (
+                                          <textarea
+                                            rows={2}
+                                            value={typeof val === 'string' ? val : ''}
+                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                            placeholder={fld.placeholder || 'Jawaban panjang responden...'}
+                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                          />
+                                        ) : fld.type === 'select' ? (
+                                          <select
+                                            value={typeof val === 'string' ? val : ''}
+                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                          >
+                                            <option value="">— Pilih salah satu —</option>
+                                            {(fld.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
+                                          </select>
+                                        ) : fld.type === 'radio' ? (
+                                          <div className="space-y-1">
+                                            {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => (
+                                              <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                <input
+                                                  type="radio"
+                                                  name={`preview-${fld.key}`}
+                                                  checked={val === o}
+                                                  onChange={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: o }))}
+                                                />
+                                                <span>{o}</span>
+                                              </label>
+                                            ))}
+                                          </div>
+                                        ) : fld.type === 'checkbox' ? (
+                                          <div className="space-y-1">
+                                            {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => {
+                                              const arr: string[] = Array.isArray(val) ? val : [];
+                                              const checked = arr.includes(o);
+                                              return (
+                                                <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                  <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={(e) => {
+                                                      const nextArr = e.target.checked ? [...arr, o] : arr.filter((x) => x !== o);
+                                                      setPreviewAnswers((prev) => ({ ...prev, [fld.key]: nextArr }));
+                                                    }}
+                                                  />
+                                                  <span>{o}</span>
+                                                </label>
+                                              );
+                                            })}
+                                          </div>
+                                        ) : fld.type === 'linear_scale' || fld.type === 'rating' ? (
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            {Array.from({ length: Math.min(10, (fld.scaleMax || 5) - (fld.scaleMin || 1) + 1) }, (_, i) => (fld.scaleMin || 1) + i).map((n) => (
+                                              <button
+                                                key={n}
+                                                type="button"
+                                                onClick={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: n }))}
+                                                className={`w-8 h-8 rounded-lg border flex items-center justify-center font-mono font-semibold transition-colors ${
+                                                  Number(val) === n
+                                                    ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                                                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0284C7]'
+                                                }`}
+                                              >
+                                                {n}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        ) : fld.type === 'consent' ? (
+                                          <label className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                            <input
+                                              type="checkbox"
+                                              checked={Boolean(val)}
+                                              onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.checked }))}
+                                            />
+                                            <span>Saya menyetujui pernyataan di atas</span>
+                                          </label>
+                                        ) : fld.type === 'file' ? (
+                                          <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2.5 text-[11px] text-slate-500">
+                                            Unggah berkas aktif pada halaman pengisian resmi (<code className="text-[#0284C7]">/formulir/{editState.slug}</code>).
+                                          </div>
+                                        ) : (
+                                          <input
+                                            type={
+                                              fld.type === 'date'
+                                                ? 'date'
+                                                : fld.type === 'time'
+                                                ? 'time'
+                                                : fld.type === 'number'
+                                                ? 'number'
+                                                : fld.type === 'email'
+                                                ? 'email'
+                                                : fld.type === 'tel'
+                                                ? 'tel'
+                                                : fld.type === 'url'
+                                                ? 'url'
+                                                : 'text'
+                                            }
+                                            value={typeof val === 'string' || typeof val === 'number' ? String(val) : ''}
+                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                            placeholder={fld.placeholder || (fld.type === 'signature' ? 'Ketik nama lengkap sebagai tanda tangan digital...' : `Input (${fld.type})`)}
+                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                          />
+                                        )}
                                       </div>
                                     );
-                                  }
-                                  if (fld.type === 'description') {
-                                    return (
-                                      <div key={`${fld.key}-${idx}`} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
-                                        <p className="font-semibold">{fld.label}</p>
-                                        {fld.description && <p className="text-[11px] mt-0.5">{fld.description}</p>}
-                                      </div>
-                                    );
-                                  }
-                                  return (
-                                    <div key={`${fld.key}-${idx}`} className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
-                                      <label className="block font-semibold text-slate-900 dark:text-white">
-                                        {fld.label} {fld.required && <span className="text-rose-500">*</span>}
-                                      </label>
-                                      {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
-                                      {fld.type === 'textarea' ? (
-                                        <textarea rows={2} disabled placeholder={fld.placeholder || 'Jawaban panjang responden...'} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950" />
-                                      ) : fld.type === 'select' ? (
-                                        <select disabled className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950">
-                                          <option>— Pilih salah satu —</option>
-                                          {(fld.options || []).map((o) => <option key={o}>{o}</option>)}
-                                        </select>
-                                      ) : fld.type === 'radio' || fld.type === 'checkbox' ? (
-                                        <div className="space-y-1">
-                                          {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => (
-                                            <label key={o} className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                                              <input type={fld.type === 'radio' ? 'radio' : 'checkbox'} disabled />
-                                              <span>{o}</span>
-                                            </label>
-                                          ))}
-                                        </div>
-                                      ) : fld.type === 'linear_scale' || fld.type === 'rating' ? (
-                                        <div className="flex items-center gap-2">
-                                          {Array.from({ length: Math.min(10, (fld.scaleMax || 5) - (fld.scaleMin || 1) + 1) }, (_, i) => (fld.scaleMin || 1) + i).map((n) => (
-                                            <span key={n} className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center font-mono font-semibold text-slate-500">{n}</span>
-                                          ))}
-                                        </div>
-                                      ) : (
-                                        <input type={fld.type === 'date' ? 'date' : fld.type === 'time' ? 'time' : fld.type === 'number' ? 'number' : 'text'} disabled placeholder={fld.placeholder || `Input (${fld.type})`} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 bg-slate-50 dark:bg-slate-950" />
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                                  })}
                               </div>
                             )}
                           </div>
@@ -2467,6 +2872,40 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
             <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Buat Formulir</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteImpact)}
+        onClose={() => setDeleteImpact(null)}
+        title="Konfirmasi Hapus Formulir (Non-Destruktif)"
+        maxWidth="max-w-md"
+      >
+        {deleteImpact && (
+          <form onSubmit={handleSoftDeleteForm} className="space-y-3 text-xs">
+            <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 text-amber-900 dark:text-amber-200 space-y-1">
+              <p className="font-bold">{deleteImpact.title}</p>
+              <p>{deleteImpact.softDeleteNote}</p>
+              <p className="font-semibold">Total kiriman responden tersimpan aman: {deleteImpact.submissionCount}</p>
+            </div>
+            <label className="block font-semibold">
+              Alasan Penghapusan (Opsional)
+              <input
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                placeholder="Misal: Formulir periode lama digantikan versi baru"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteImpact(null)} className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">
+                Batal
+              </button>
+              <button type="submit" disabled={deletingForm} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold disabled:opacity-50">
+                {deletingForm ? 'Memindahkan...' : 'Pindahkan ke Pusat Sampah'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

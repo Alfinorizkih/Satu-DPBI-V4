@@ -35,6 +35,7 @@ import {
 } from '../src/lib/banners';
 import type { RoleCode } from '../src/lib/types';
 import { sendTransactionalEmail } from './email';
+import { dispatchAutomationEvent } from './automationEngine';
 
 const bannerImageUpload = multer({
   storage: multer.memoryStorage(),
@@ -1299,6 +1300,10 @@ export function registerModuleRoutes(app: Express): void {
         },
         user
       );
+      dispatchAutomationEvent(db, 'announcement.published', id, { title: String(title), notifiedCount, scope: resolvedScope }, `ann:${id}:${now.slice(0, 16)}`);
+      if (allowPublic) {
+        dispatchAutomationEvent(db, 'publication.published', id, { title: String(title), contentType: 'pengumuman', authorName: user.fullName }, `pub-ann:${id}:${now.slice(0, 16)}`);
+      }
     }
 
     writeAuditLog(db, req.authUser!, 'PUBLISH_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${desiredStatus} · Slug: ${uniqueSlug} · Target: ${notifiedCount} akun`);
@@ -1446,6 +1451,10 @@ export function registerModuleRoutes(app: Express): void {
         },
         req.authUser!
       );
+      dispatchAutomationEvent(db, 'announcement.published', id, { title: String(updated.title), notifiedCount, scope: String(updated.scope || 'nasional') }, `ann:${id}:${now.slice(0, 16)}`);
+      if (Number(updated.is_public) === 1) {
+        dispatchAutomationEvent(db, 'publication.published', id, { title: String(updated.title), contentType: 'pengumuman', authorName: String(updated.author_name || req.authUser!.fullName) }, `pub-ann:${id}:${now.slice(0, 16)}`);
+      }
     }
 
     writeAuditLog(db, req.authUser!, 'UPDATE_ANNOUNCEMENT', 'announcement', id, 'berhasil', `Status: ${String(updated.status)}`);
@@ -1461,15 +1470,20 @@ export function registerModuleRoutes(app: Express): void {
     }
     const db = getDb();
     const id = String(req.params.id);
-    const existing = db.prepare('SELECT id, title FROM announcements WHERE id = ?').get(id) as { id: string; title: string } | undefined;
-    if (!existing) {
+    const existing = db
+      .prepare('SELECT id, title, soft_deleted_at FROM announcements WHERE id = ?')
+      .get(id) as { id: string; title: string; soft_deleted_at: string | null } | undefined;
+    if (!existing || existing.soft_deleted_at) {
       res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
       return;
     }
-    db.prepare('DELETE FROM announcement_history WHERE announcement_id = ?').run(id);
-    db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
-    writeAuditLog(db, req.authUser!, 'DELETE_ANNOUNCEMENT', 'announcement', id, 'berhasil', existing.title);
-    res.json({ ok: true });
+    const now = new Date().toISOString();
+    const reason = String((req.body ?? {}).reason || 'Dipindahkan ke Pusat Sampah oleh pengelola pengumuman.').trim();
+    db.prepare(
+      'UPDATE announcements SET soft_deleted_at = ?, soft_deleted_by = ?, soft_deleted_reason = ? WHERE id = ?'
+    ).run(now, req.authUser!.fullName, reason.slice(0, 240), id);
+    writeAuditLog(db, req.authUser!, 'SOFT_DELETE_ANNOUNCEMENT', 'pengumuman', id, 'berhasil', `${existing.title} (${reason})`);
+    res.json({ ok: true, softDeletedAt: now });
   });
 
   app.get('/api/public/calendar', (_req, res: Response) => {

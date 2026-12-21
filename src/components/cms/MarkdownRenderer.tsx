@@ -1,5 +1,105 @@
 import React from 'react';
 
+type ImageAlign = 'left' | 'center' | 'right';
+type ImageWidth = '25' | '50' | '75' | '100';
+
+function parseImageMeta(rawAlt: string): { alt: string; align: ImageAlign; width: ImageWidth } {
+  const text = String(rawAlt || '');
+  const pipeIdx = text.lastIndexOf('|');
+  if (pipeIdx === -1) {
+    return { alt: text.trim(), align: 'center', width: '100' };
+  }
+  const suffix = text.slice(pipeIdx + 1).trim();
+  if (!/(^|;)\s*(align|width)\s*=/.test(suffix)) {
+    return { alt: text.trim(), align: 'center', width: '100' };
+  }
+  let align: ImageAlign = 'center';
+  let width: ImageWidth = '100';
+  for (const part of suffix.split(';')) {
+    const [k, v] = part.split('=').map((s) => s.trim().toLowerCase());
+    if (k === 'align' && (v === 'left' || v === 'center' || v === 'right')) {
+      align = v;
+    } else if (k === 'width' && (v === '25' || v === '50' || v === '75' || v === '100')) {
+      width = v;
+    }
+  }
+  return { alt: text.slice(0, pipeIdx).trim(), align, width };
+}
+
+const IMAGE_WIDTH_CLASS: Record<ImageWidth, string> = {
+  '25': 'w-full md:w-1/4',
+  '50': 'w-full md:w-1/2',
+  '75': 'w-full md:w-3/4',
+  '100': 'w-full',
+};
+
+const IMAGE_ALIGN_CLASS: Record<ImageAlign, string> = {
+  left: 'mr-auto',
+  center: 'mx-auto',
+  right: 'ml-auto',
+};
+
+function resolveVideoEmbed(
+  rawUrl: string
+): { kind: 'video'; src: string } | { kind: 'iframe'; src: string; provider: string } | { kind: 'link'; src: string } | null {
+  const trimmed = String(rawUrl || '').trim();
+  const isSafeScheme = trimmed.startsWith('/') || /^https?:\/\//i.test(trimmed);
+  if (!isSafeScheme) return null;
+
+  const cleanPath = trimmed.split('?')[0].split('#')[0].toLowerCase();
+  if (
+    trimmed.startsWith('/api/') ||
+    trimmed.startsWith('/assets/') ||
+    cleanPath.endsWith('.mp4') ||
+    cleanPath.endsWith('.webm')
+  ) {
+    return { kind: 'video', src: trimmed };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      let vid = parsed.searchParams.get('v') || '';
+      if (!vid && parsed.pathname.startsWith('/shorts/')) {
+        vid = parsed.pathname.split('/')[2] || '';
+      } else if (!vid && parsed.pathname.startsWith('/embed/')) {
+        vid = parsed.pathname.split('/')[2] || '';
+      }
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
+        return {
+          kind: 'iframe',
+          src: `https://www.youtube-nocookie.com/embed/${vid}`,
+          provider: 'YouTube',
+        };
+      }
+    } else if (host === 'youtu.be') {
+      const vid = parsed.pathname.replace(/^\//, '').split('/')[0] || '';
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
+        return {
+          kind: 'iframe',
+          src: `https://www.youtube-nocookie.com/embed/${vid}`,
+          provider: 'YouTube',
+        };
+      }
+    } else if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const vid = parts[parts.length - 1] || '';
+      if (/^\d{4,15}$/.test(vid)) {
+        return {
+          kind: 'iframe',
+          src: `https://player.vimeo.com/video/${vid}`,
+          provider: 'Vimeo',
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return { kind: 'link', src: trimmed };
+}
+
 function renderInlineMarkdown(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   // Matches: ![alt](url), [label](url), **bold**, *italic*, `code`
@@ -15,12 +115,14 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
     if (match[2] !== undefined && match[3] !== undefined) {
       const safeSrc = match[3].startsWith('/') || /^https?:\/\//i.test(match[3]) ? match[3] : '';
       if (safeSrc) {
+        const meta = parseImageMeta(match[2]);
+        const widthCls = meta.width === '100' ? 'w-auto' : IMAGE_WIDTH_CLASS[meta.width];
         nodes.push(
           <img
             key={`img-${keyIdx++}`}
             src={safeSrc}
-            alt={match[2] || 'Dokumentasi artikel'}
-            className="my-3 rounded-xl max-h-96 w-auto border border-slate-200 dark:border-slate-800 object-cover"
+            alt={meta.alt || 'Dokumentasi artikel'}
+            className={`my-3 rounded-xl max-h-96 ${widthCls} ${IMAGE_ALIGN_CLASS[meta.align]} border border-slate-200 dark:border-slate-800 object-cover`}
           />
         );
       }
@@ -87,24 +189,85 @@ export function SafeMarkdownView({ content, className = '' }: { content: string;
       continue;
     }
 
-    // Standalone image line ![alt](url)
+    // Standalone image line ![alt](url) or ![caption|align=center;width=75](url)
     const standaloneImg = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (standaloneImg) {
       const safeSrc = standaloneImg[2].startsWith('/') || /^https?:\/\//i.test(standaloneImg[2]) ? standaloneImg[2] : '';
       if (safeSrc) {
+        const meta = parseImageMeta(standaloneImg[1]);
         blocks.push(
-          <figure key={`fig-${i}`} className="my-4 space-y-1.5">
+          <figure key={`fig-${i}`} className={`my-4 space-y-1.5 ${IMAGE_WIDTH_CLASS[meta.width]} ${IMAGE_ALIGN_CLASS[meta.align]}`}>
             <img
               src={safeSrc}
-              alt={standaloneImg[1] || 'Dokumentasi kegiatan'}
+              alt={meta.alt || 'Dokumentasi kegiatan'}
               className="w-full max-h-[460px] object-cover rounded-2xl border border-slate-200 dark:border-slate-800"
             />
-            {standaloneImg[1] && (
+            {meta.alt && (
               <figcaption className="text-xs text-slate-500 dark:text-slate-400 italic text-center">
-                {standaloneImg[1]}
+                {meta.alt}
               </figcaption>
             )}
           </figure>
+        );
+      }
+      i += 1;
+      continue;
+    }
+
+    // Standalone safe video embed line [video: Title](url)
+    const standaloneVid = trimmed.match(/^\[video:\s*([^\]]*)\]\(([^)\s]+)\)$/i);
+    if (standaloneVid) {
+      const vidTitle = standaloneVid[1].trim();
+      const embed = resolveVideoEmbed(standaloneVid[2]);
+      if (embed?.kind === 'video') {
+        blocks.push(
+          <figure key={`vid-${i}`} className="my-4 space-y-1.5">
+            <video
+              controls
+              preload="metadata"
+              src={embed.src}
+              className="w-full max-h-[460px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-black"
+            />
+            {vidTitle && (
+              <figcaption className="text-xs text-slate-500 dark:text-slate-400 italic text-center">
+                {vidTitle}
+              </figcaption>
+            )}
+          </figure>
+        );
+      } else if (embed?.kind === 'iframe') {
+        blocks.push(
+          <figure key={`vid-${i}`} className="my-4 space-y-1.5">
+            <div className="aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950">
+              <iframe
+                src={embed.src}
+                title={vidTitle || `Video ${embed.provider}`}
+                className="w-full h-full border-0"
+                sandbox="allow-scripts allow-same-origin allow-presentation"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                loading="lazy"
+              />
+            </div>
+            {vidTitle && (
+              <figcaption className="text-xs text-slate-500 dark:text-slate-400 italic text-center">
+                {vidTitle}
+              </figcaption>
+            )}
+          </figure>
+        );
+      } else if (embed?.kind === 'link') {
+        blocks.push(
+          <div key={`vid-${i}`} className="my-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3.5 py-2.5 text-xs">
+            <a
+              href={embed.src}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#0284C7] dark:text-sky-400 underline underline-offset-2"
+            >
+              {vidTitle || 'Tonton Tautan Video'}
+            </a>
+          </div>
         );
       }
       i += 1;
@@ -248,7 +411,8 @@ export function SafeMarkdownView({ content, className = '' }: { content: string;
       !lines[i].trim().startsWith('|') &&
       !/^[-*]\s+/.test(lines[i].trim()) &&
       !/^\d+\.\s+/.test(lines[i].trim()) &&
-      !/^!\[([^\]]*)\]\(([^)\s]+)\)$/.test(lines[i].trim())
+      !/^!\[([^\]]*)\]\(([^)\s]+)\)$/.test(lines[i].trim()) &&
+      !/^\[video:\s*([^\]]*)\]\(([^)\s]+)\)$/i.test(lines[i].trim())
     ) {
       paraLines.push(lines[i].trim());
       i += 1;

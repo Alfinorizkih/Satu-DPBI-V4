@@ -298,8 +298,68 @@ test('validateVerifyQrContent allows DPBI domains/tokens and blocks untrusted UR
   assert.equal(validateVerifyQrContent('').allowed, false);
 });
 
+import {
+  buildDefaultFieldRulesForType,
+  getSequenceCategoryAndPeriod,
+  OFFICIAL_DOC_FIELD_DEFINITIONS,
+} from './documentVerify';
+
 test('formatSubmissionNumber creates distinct PGJ submission code separate from official document number', () => {
   const subNo = formatSubmissionNumber('dpbi-doc-98ab76cd54ef', '2026-11-20T09:00:00.000Z');
   assert.equal(subNo, 'PGJ-2026-76CD54EF');
   assert.equal(subNo.includes('/DPBI/'), false);
+});
+
+test('Shared yearly SERTIFIKAT & SURAT monotonic sequence keys reset cleanly by year and share across subtypes/batches', () => {
+  const sk2026 = getSequenceCategoryAndPeriod({
+    documentKind: 'surat_keputusan',
+    typeCode: 'SK',
+    issuedAt: '2026-08-17',
+  });
+  const und2026 = getSequenceCategoryAndPeriod({
+    documentKind: 'surat_undangan',
+    typeCode: 'UND',
+    issuedAt: '2026-09-01',
+  });
+  assert.deepEqual(sk2026, { categoryKey: 'SURAT', periodKey: '2026', numberingKind: 'surat' });
+  assert.deepEqual(und2026, { categoryKey: 'SURAT', periodKey: '2026', numberingKind: 'surat' });
+
+  const certPkA1 = getSequenceCategoryAndPeriod({
+    documentKind: 'sertifikat',
+    typeCode: 'PK',
+    batchCode: 'A1',
+    issuedAt: '2026-08-17',
+  });
+  const certPtA2 = getSequenceCategoryAndPeriod({
+    documentKind: 'sertifikat',
+    typeCode: 'PT',
+    batchCode: 'A2',
+    issuedAt: '2026-11-10',
+  });
+  const cert2027 = getSequenceCategoryAndPeriod({
+    documentKind: 'sertifikat',
+    typeCode: 'PK',
+    batchCode: 'A3',
+    issuedAt: '2027-01-02',
+  });
+  assert.deepEqual(certPkA1, { categoryKey: 'SERTIFIKAT', periodKey: '2026', numberingKind: 'sertifikat' });
+  assert.deepEqual(certPtA2, { categoryKey: 'SERTIFIKAT', periodKey: '2026', numberingKind: 'sertifikat' });
+  assert.deepEqual(cert2027, { categoryKey: 'SERTIFIKAT', periodKey: '2027', numberingKind: 'sertifikat' });
+
+  assert.equal(OFFICIAL_DOC_FIELD_DEFINITIONS.length, 15);
+  const rules = buildDefaultFieldRulesForType({
+    kind: 'sertifikat',
+    label: 'Sertifikat',
+    defaultLetterCode: 'SERT',
+    numberingKind: 'sertifikat',
+    requiresActivityCode: false,
+    showsRecipient: true,
+    showsUnitRegion: false,
+    showsBatch: true,
+    showsExpiry: true,
+    showsSubject: false,
+    defaultOrientation: 'landscape',
+  });
+  assert.equal(rules.recipientName, 'required');
+  assert.equal(rules.unitOrRegion, 'hidden');
 });

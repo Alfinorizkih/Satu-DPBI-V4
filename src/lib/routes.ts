@@ -26,7 +26,8 @@ export type MatchedPrivateRoute =
   | { kind: 'email'; module: ModuleCode; title: string; subKind?: 'template' | 'kampanye'; subId?: string }
   | { kind: 'programs'; module: ModuleCode; title: string; slug?: string }
   | { kind: 'correspondence'; module: ModuleCode; title: string; mode?: 'list' | 'create' | 'detail'; id?: string }
-  | { kind: 'chat'; title: string; roomId?: string }
+  | { kind: 'chat'; title: string; roomId?: string; channelSlug?: string }
+  | { kind: 'chat_invite'; title: string; token: string }
   | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'sampah' | 'audit' | 'timeline' }
   | { kind: 'profile'; title: string }
   | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'notifikasi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms'; createUser?: boolean }
@@ -81,6 +82,7 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p === '/hak-cipta' ||
     p === '/pemeliharaan' ||
     p === '/login' ||
+    p === '/masuk' ||
     p === '/forgot-password' ||
     p === '/lupa-password' ||
     p === '/reset-password' ||
@@ -173,10 +175,18 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/privasi') return { kind: 'legal', section: 'privasi', title: 'Kebijakan Privasi & Data Pelajar' };
   if (p === '/ketentuan' || p === '/hak-cipta') return { kind: 'legal', section: 'ketentuan', title: 'Ketentuan Penggunaan & Tata Kelola' };
 
-  if (p === '/obrolan' || p === '/chat') return { kind: 'chat', title: 'Ruang Obrolan Organisasi' };
+  if (p === '/obrolan' || p === '/chat') return { kind: 'chat', title: 'Pusat Komunikasi & Obrolan' };
   if (p.startsWith('/obrolan/')) {
     const roomId = safeSegment(p.slice('/obrolan/'.length));
-    return roomId ? { kind: 'chat', title: 'Ruang Obrolan Organisasi', roomId } : null;
+    return roomId ? { kind: 'chat', title: 'Pusat Komunikasi & Obrolan', roomId } : null;
+  }
+  if (p.startsWith('/saluran/')) {
+    const channelSlug = safeSegment(p.slice('/saluran/'.length));
+    return channelSlug ? { kind: 'chat', title: 'Saluran Resmi Organisasi', channelSlug } : null;
+  }
+  if (p.startsWith('/gabung/')) {
+    const token = safeSegment(p.slice('/gabung/'.length));
+    return token ? { kind: 'chat_invite', title: 'Undangan Gabung Grup / Saluran', token } : null;
   }
 
   // System & Governance sub-routes
@@ -309,7 +319,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/status-sistem' || p === '/kesiapan-peluncuran') return '/status-sistem';
   if (p === '/otomatisasi' || p === '/pusat-otomatisasi') return '/otomatisasi';
   if (p === '/sampah' || p === '/pusat-sampah') return '/sampah';
-  if (p === '/obrolan' || p.startsWith('/obrolan/') || p === '/chat') return '/obrolan';
+  if (p === '/obrolan' || p.startsWith('/obrolan/') || p === '/chat' || p.startsWith('/saluran/') || p.startsWith('/gabung/')) return '/obrolan';
   if (p === '/kendala' || p.startsWith('/kendala/') || p === '/lapor-error') return '/kendala';
   if (p === '/profil') return '/profil';
   if (p === '/pengaturan' || p === '/pengaturan/profil' || p === '/pengaturan/keamanan' || p === '/pengaturan/sesi' || p === '/pengaturan/notifikasi') return '/pengaturan';

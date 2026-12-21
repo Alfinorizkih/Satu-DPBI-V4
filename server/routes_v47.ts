@@ -1320,6 +1320,7 @@ export function registerV47Routes(app: Express): void {
     );
     const seenEmails = new Set<string>();
 
+    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || 'batch-2026-a1').trim() || 'batch-2026-a1';
     const previewRows = parsedRows.slice(0, 500).map((raw, idx) => {
       const fullName = raw.fullname || raw.nama_lengkap || raw.nama || raw['nama lengkap'] || '';
       const email = (raw.email || raw.surel || '').toLowerCase();
@@ -1334,6 +1335,7 @@ export function registerV47Routes(app: Express): void {
       const phone = raw.phone || raw.telepon || raw.hp || '';
       const schoolName = raw.schoolname || raw.sekolah || raw.instansi || '';
       const regency = raw.regency || raw.kabupaten || raw.kota || '';
+      const rowBatchId = String(raw.batchid || raw.angkatan || defaultBatchId).trim() || defaultBatchId;
 
       const errors: string[] = [];
       if (fullName.trim().length < 3) errors.push('Nama lengkap minimal 3 karakter');
@@ -1362,18 +1364,34 @@ export function registerV47Routes(app: Express): void {
           phone,
           schoolName,
           regency,
+          batchId: rowBatchId,
         },
       };
     });
+
+    const issueRows = previewRows
+      .filter((r) => r.status !== 'valid')
+      .map((r) => ({
+        rowNumber: r.rowIndex + 1,
+        fullName: r.normalized.fullName,
+        email: r.normalized.email,
+        code: (r.status === 'duplicate' ? 'duplicate_in_db' : 'missing_required') as 'duplicate_in_db' | 'missing_required',
+        message: r.errors.join('; '),
+      }));
 
     res.json({
       ok: true,
       importType,
       fileName: req.file?.originalname || 'input-tabel.xlsx',
+      defaultBatchId,
       totalRows: previewRows.length,
       validCount: previewRows.filter((r) => r.status === 'valid').length,
       duplicateCount: previewRows.filter((r) => r.status === 'duplicate').length,
       errorCount: previewRows.filter((r) => r.status === 'error').length,
+      errorCsv:
+        issueRows.length > 0
+          ? ['Baris,Nama,Email,Keterangan', ...issueRows.map((i) => `${i.rowNumber},"${i.fullName.replace(/"/g, '""')}","${i.email}","${i.message.replace(/"/g, '""')}"`)].join('\n')
+          : '',
       rows: previewRows,
     });
   });
@@ -1386,6 +1404,7 @@ export function registerV47Routes(app: Express): void {
     }
     const importType = String(req.body?.importType || 'personnel');
     const fileName = String(req.body?.fileName || 'impor-excel.xlsx');
+    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || 'batch-2026-a1').trim() || 'batch-2026-a1';
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const totalRows = Number(req.body?.totalRows || rows.length);
     const duplicateRows = Number(req.body?.duplicateRows || 0);
@@ -1416,13 +1435,14 @@ export function registerV47Routes(app: Express): void {
         const persId = crypto.randomUUID();
         const refNo = nextReferenceNumber(db, 'PERS');
         const roleCode = String(norm.roleCode || 'duta');
+        const targetBatchId = String(norm.batchId || defaultBatchId || 'batch-2026-a1').trim() || defaultBatchId;
         const memberNo = assignPersonnelMemberCode(db, roleCode, refNo);
         db.prepare(
           `INSERT INTO personnel (
             id, member_number, reference_number, full_name, email, phone, province_code, regency,
             school_name, batch_id, position_title, bidang, role_code, personnel_status, verification_status,
             docs_checklist_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'aktif', 'menunggu_verifikasi', '{}', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'menunggu_verifikasi', '{}', ?, ?)`
         ).run(
           persId,
           memberNo,
@@ -1433,9 +1453,24 @@ export function registerV47Routes(app: Express): void {
           provinceCode,
           String(norm.regency || ''),
           String(norm.schoolName || ''),
+          targetBatchId,
           ROLE_LABELS[roleCode as RoleCode] || 'Duta Pelajar',
           String(norm.bidang || 'Bidang Pendidikan & Kebudayaan'),
           roleCode,
+          now,
+          now
+        );
+        db.prepare(
+          `INSERT INTO personnel_batch_history
+           (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+           VALUES (?, ?, NULL, ?, ?, 'IMPOR_EXCEL', ?, ?, ?, ?)`
+        ).run(
+          `bh-${crypto.randomUUID().slice(0, 10)}`,
+          persId,
+          targetBatchId,
+          roleCode,
+          `Impor massal dari ${fileName}`,
+          user.fullName,
           now,
           now
         );
@@ -1455,7 +1490,7 @@ export function registerV47Routes(app: Express): void {
         duplicateRows,
         errorRows,
         committed,
-        `Impor atomik ${committed} data ${importType} selesai.`,
+        `Impor atomik ${committed} data ${importType} (angkatan target ${defaultBatchId}) selesai.`,
         user.id,
         user.fullName,
         now
@@ -1467,7 +1502,7 @@ export function registerV47Routes(app: Express): void {
     }
 
     writeAuditLog(db, user, 'COMMIT_EXCEL_IMPORT', 'personnel', batchId, 'berhasil', `${committed} baris disimpan dari ${fileName}`, {
-      after: { batchId, committed, fileName },
+      after: { batchId, committed, fileName, defaultBatchId },
       riskLevel: 'medium',
     });
     res.status(201).json({ ok: true, batchId, committedRows: committed });
@@ -1864,13 +1899,13 @@ export function registerV47Routes(app: Express): void {
         ? db
             .prepare(
               `SELECT df.*, (SELECT COUNT(*) FROM dynamic_form_submissions dfs WHERE dfs.form_id = df.id) AS submission_count
-               FROM dynamic_forms df WHERE df.province_code = ? OR df.province_code IS NULL ORDER BY df.created_at DESC`
+               FROM dynamic_forms df WHERE df.soft_deleted_at IS NULL AND (df.province_code = ? OR df.province_code IS NULL) ORDER BY df.created_at DESC`
             )
             .all(user.provinceCode)
         : db
             .prepare(
               `SELECT df.*, (SELECT COUNT(*) FROM dynamic_form_submissions dfs WHERE dfs.form_id = df.id) AS submission_count
-               FROM dynamic_forms df ORDER BY df.created_at DESC`
+               FROM dynamic_forms df WHERE df.soft_deleted_at IS NULL ORDER BY df.created_at DESC`
             )
             .all()
     ) as Record<string, unknown>[];
@@ -2185,16 +2220,20 @@ export function registerV47Routes(app: Express): void {
     }
     const db = getDb();
     const id = String(req.params.id);
-    const existing = db.prepare('SELECT id, title FROM dynamic_forms WHERE id = ?').get(id) as { id: string; title: string } | undefined;
-    if (!existing) {
+    const existing = db
+      .prepare('SELECT id, title, soft_deleted_at FROM dynamic_forms WHERE id = ?')
+      .get(id) as { id: string; title: string; soft_deleted_at: string | null } | undefined;
+    if (!existing || existing.soft_deleted_at) {
       res.status(404).json({ error: 'Formulir tidak ditemukan.' });
       return;
     }
-    db.prepare('DELETE FROM form_slug_redirects WHERE form_id = ?').run(id);
-    db.prepare('DELETE FROM dynamic_form_submissions WHERE form_id = ?').run(id);
-    db.prepare('DELETE FROM dynamic_forms WHERE id = ?').run(id);
-    writeAuditLog(db, user, 'DELETE_DYNAMIC_FORM', 'dynamic_forms', id, 'berhasil', existing.title);
-    res.json({ ok: true });
+    const now = new Date().toISOString();
+    const reason = String((req.body ?? {}).reason || 'Dipindahkan ke Pusat Sampah oleh pengelola formulir.').trim();
+    db.prepare(
+      'UPDATE dynamic_forms SET soft_deleted_at = ?, soft_deleted_by = ?, soft_deleted_reason = ?, updated_at = ? WHERE id = ?'
+    ).run(now, user.fullName, reason.slice(0, 240), now, id);
+    writeAuditLog(db, user, 'SOFT_DELETE_DYNAMIC_FORM', 'formulir', id, 'berhasil', `${existing.title} (${reason})`);
+    res.json({ ok: true, softDeletedAt: now });
   });
 
   app.get('/api/v47/forms/:id/submissions', requireAuth, (req: AuthenticatedRequest, res: Response) => {

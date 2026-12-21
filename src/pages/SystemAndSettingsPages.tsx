@@ -160,6 +160,60 @@ export function SystemAdminPage({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [automationOverview, setAutomationOverview] = useState<any>(null);
+  const [automationRules, setAutomationRules] = useState<
+    Array<{
+      id: string;
+      ruleKey: string;
+      name: string;
+      description: string;
+      triggerEvent: string;
+      actionType: string;
+      isEnabled: boolean;
+      maxRetries: number;
+      lastTriggeredAt: string | null;
+      totalExecutions: number;
+      failedExecutions: number;
+      updatedAt: string;
+    }>
+  >([]);
+  const [automationExecutions, setAutomationExecutions] = useState<
+    Array<{
+      id: string;
+      ruleKey: string;
+      triggerEvent: string;
+      targetId: string;
+      status: string;
+      attemptCount: number;
+      summary: string;
+      errorMessage: string | null;
+      createdAt: string;
+      finishedAt: string;
+    }>
+  >([]);
+  const [hostingReadiness, setHostingReadiness] = useState<{
+    mode: string;
+    cronSecretConfigured: boolean;
+    smtpConfigured: boolean;
+    smtpDetails?: {
+      hostSet: boolean;
+      portSet: boolean;
+      userSet: boolean;
+      passSet: boolean;
+      mode: string;
+    };
+    passengerDetected: boolean;
+    binaries?: {
+      pdftotext: boolean;
+      ghostscript: boolean;
+    };
+    callInfrastructure?: {
+      turnConfigured: boolean;
+      sfuConfigured: boolean;
+      p2pAudioVideoLabel: string;
+      groupCallLabel: string;
+    };
+    timezone: string;
+  } | null>(null);
   const [automationBusy, setAutomationBusy] = useState(false);
   const [trashData, setTrashData] = useState<{
     items: Array<{
@@ -178,6 +232,23 @@ export function SystemAdminPage({
   const [trashLoading, setTrashLoading] = useState(false);
   const [trashCategoryFilter, setTrashCategoryFilter] = useState('');
   const [trashQuery, setTrashQuery] = useState('');
+  const [trashDateFrom, setTrashDateFrom] = useState('');
+  const [trashDateTo, setTrashDateTo] = useState('');
+  const [trashPreviewBusy, setTrashPreviewBusy] = useState(false);
+  const [trashPreviewItem, setTrashPreviewItem] = useState<{
+    entityType: string;
+    entityLabel: string;
+    id: string;
+    reference: string;
+    title: string;
+    status: string;
+    softDeletedAt: string | null;
+    softDeletedBy: string;
+    softDeletedReason: string;
+    relationWarning: string | null;
+    relatedCounts: Record<string, number>;
+    auditLogsPreserved: boolean;
+  } | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<{ entityType: string; id: string; title: string } | null>(null);
   const [purgePhrase, setPurgePhrase] = useState('');
   const [purgeReason, setPurgeReason] = useState('');
@@ -294,17 +365,39 @@ export function SystemAdminPage({
 
   const loadAutomationOverview = async () => {
     try {
-      const res = await apiGet<any>('/api/automation/overview');
-      setAutomationOverview(res);
+      const [res, rulesRes, execRes, hostingRes] = await Promise.all([
+        apiGet<any>('/api/automation/overview').catch(() => null),
+        apiGet<{ rules: typeof automationRules }>('/api/system/automation/rules').catch(() => null),
+        apiGet<{ executions: typeof automationExecutions }>('/api/system/automation/executions?limit=60').catch(() => null),
+        apiGet<{ ok: boolean; readiness: typeof hostingReadiness }>('/api/system/hosting-readiness').catch(() => null),
+      ]);
+      if (res) setAutomationOverview(res);
+      if (rulesRes?.rules) setAutomationRules(rulesRes.rules);
+      if (execRes?.executions) setAutomationExecutions(execRes.executions);
+      if (hostingRes?.readiness) setHostingReadiness(hostingRes.readiness);
     } catch {
       // fallback safely
     }
   };
 
-  const loadTrashData = async () => {
+  const loadTrashData = async (overrides?: {
+    entityType?: string;
+    q?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  }) => {
     setTrashLoading(true);
     try {
-      const res = await apiGet<typeof trashData>('/api/system/trash');
+      const entityType = overrides?.entityType !== undefined ? overrides.entityType : trashCategoryFilter;
+      const q = overrides?.q !== undefined ? overrides.q : trashQuery;
+      const dateFrom = overrides?.dateFrom !== undefined ? overrides.dateFrom : trashDateFrom;
+      const dateTo = overrides?.dateTo !== undefined ? overrides.dateTo : trashDateTo;
+      const qs = new URLSearchParams();
+      if (entityType) qs.set('entityType', entityType);
+      if (q.trim()) qs.set('q', q.trim());
+      if (dateFrom) qs.set('dateFrom', dateFrom);
+      if (dateTo) qs.set('dateTo', dateTo);
+      const res = await apiGet<typeof trashData>(`/api/system/trash${qs.toString() ? `?${qs.toString()}` : ''}`);
       setTrashData({ items: res.items || [], categories: res.categories || [] });
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat pusat sampah.', 'error');
@@ -599,10 +692,60 @@ export function SystemAdminPage({
     }
   };
 
+  const handleToggleAutomationRule = async (ruleKey: string, currentEnabled: boolean) => {
+    setAutomationBusy(true);
+    try {
+      const res = await apiPatch<{ ok: boolean; isEnabled: boolean }>(
+        `/api/system/automation/rules/${encodeURIComponent(ruleKey)}/toggle`,
+        { isEnabled: !currentEnabled }
+      );
+      notify(`Aturan "${ruleKey}" diubah menjadi ${res.isEnabled ? 'Aktif' : 'Nonaktif'}.`, 'success');
+      await loadAutomationOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah status aturan otomatis.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const handleTriggerAutomationRule = async (ruleKey: string) => {
+    setAutomationBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; results?: Array<{ status: string; summary?: string }> }>(
+        `/api/system/automation/rules/${encodeURIComponent(ruleKey)}/trigger`,
+        {}
+      );
+      const count = Array.isArray(res.results) ? res.results.length : 0;
+      notify(`Uji aturan "${ruleKey}" selesai (${count} eksekusi diproses).`, 'success');
+      await loadAutomationOverview();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan uji aturan otomatis.', 'error');
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const handlePreviewTrashItem = async (entityType: string, id: string) => {
+    setTrashPreviewBusy(true);
+    try {
+      const res = await apiGet<NonNullable<typeof trashPreviewItem>>(
+        `/api/system/trash/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}/preview`
+      );
+      setTrashPreviewItem(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat pratinjau dampak.', 'error');
+    } finally {
+      setTrashPreviewBusy(false);
+    }
+  };
+
   const handleRestoreTrashItem = async (entityType: string, id: string) => {
     try {
       await apiPost(`/api/system/trash/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}/restore`);
       notify('Data berhasil dipulihkan dari tempat sampah.', 'success');
+      if (trashPreviewItem?.id === id && trashPreviewItem?.entityType === entityType) {
+        setTrashPreviewItem(null);
+      }
       await loadTrashData();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memulihkan data.', 'error');
@@ -702,7 +845,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.10.0'}
+              v{data.version || '4.11.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -1087,7 +1230,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.10.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.11.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -1897,6 +2040,169 @@ export function SystemAdminPage({
               )}
             </GlassCard>
           </div>
+
+          <GlassCard className="p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Aturan Event Lintas Modul ({automationRules.length})
+                </h3>
+                <p className="text-slate-500">
+                  Otomatisasi berbasis peristiwa nyata (onboarding personalia, verifikasi dokumen, disetujuinya proposal, publikasi konten).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadAutomationOverview}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Segarkan Aturan
+              </button>
+            </div>
+            {automationRules.length === 0 ? (
+              <p className="text-slate-500 py-3">Belum ada aturan event terdaftar.</p>
+            ) : (
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                {automationRules.map((rule) => (
+                  <div key={rule.ruleKey} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 max-w-2xl space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm text-slate-900 dark:text-white">{rule.name}</span>
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-[#0284C7]">
+                          {rule.triggerEvent}
+                        </span>
+                        <Badge tone={rule.failedExecutions > 0 ? 'amber' : 'neutral'}>
+                          {rule.totalExecutions} eksekusi{rule.failedExecutions > 0 ? ` · ${rule.failedExecutions} gagal` : ''}
+                        </Badge>
+                      </div>
+                      <p className="text-slate-500">{rule.description}</p>
+                      <p className="text-[11px] text-slate-400 tabular-nums">
+                        Aksi: {rule.actionType} · Terakhir dipicu:{' '}
+                        {rule.lastTriggeredAt ? formatTanggalIndonesia(rule.lastTriggeredAt, true) : 'Belum pernah'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={automationBusy}
+                        onClick={() => handleToggleAutomationRule(rule.ruleKey, rule.isEnabled)}
+                        className={`px-3 py-1.5 rounded-lg font-semibold ${
+                          rule.isEnabled
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {rule.isEnabled ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={automationBusy}
+                        onClick={() => handleTriggerAutomationRule(rule.ruleKey)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7] disabled:opacity-50"
+                      >
+                        <Play className="w-3.5 h-3.5 text-[#0284C7]" /> Jalankan Uji
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassCard>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <GlassCard className="p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Log Eksekusi Aturan Otomatis ({automationExecutions.length})
+              </h3>
+              {automationExecutions.length === 0 ? (
+                <p className="text-slate-500 py-3">Belum ada riwayat eksekusi aturan event.</p>
+              ) : (
+                <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                  {automationExecutions.map((ex) => (
+                    <div key={ex.id} className="py-2.5 space-y-0.5 tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-[#0284C7]">{ex.ruleKey}</span>
+                        <Badge tone={ex.status === 'berhasil' ? 'emerald' : 'rose'}>
+                          {ex.status} (#{ex.attemptCount})
+                        </Badge>
+                      </div>
+                      <p className="text-slate-700 dark:text-slate-300">{ex.summary || ex.errorMessage || ex.triggerEvent}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatTanggalIndonesia(ex.createdAt, true)} · Target: {ex.targetId || '-'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+
+            <GlassCard className="p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Diagnostik Kesiapan Hosting &amp; Lingkungan Nyata
+              </h3>
+              {!hostingReadiness ? (
+                <p className="text-slate-500 py-3">Memuat informasi lingkungan server...</p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
+                      <p className="text-[11px] text-slate-500">Mode Node</p>
+                      <p className="font-mono font-bold text-slate-900 dark:text-white">{hostingReadiness.mode}</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
+                      <p className="text-[11px] text-slate-500">Zona Waktu Proses</p>
+                      <p className="font-mono font-bold text-slate-900 dark:text-white">{hostingReadiness.timezone}</p>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                    <div className="py-2 flex items-center justify-between">
+                      <span>Phusion Passenger (cPanel)</span>
+                      <Badge tone={hostingReadiness.passengerDetected ? 'emerald' : 'neutral'}>
+                        {hostingReadiness.passengerDetected ? 'Terdeteksi' : 'Standalone Node'}
+                      </Badge>
+                    </div>
+                    <div className="py-2 flex items-center justify-between">
+                      <span>Secret Cron Eksternal (CRON_SECRET)</span>
+                      <Badge tone={hostingReadiness.cronSecretConfigured ? 'emerald' : 'amber'}>
+                        {hostingReadiness.cronSecretConfigured ? 'Terkonfigurasi' : 'Belum Diatur (Fallback Interval)'}
+                      </Badge>
+                    </div>
+                    <div className="py-2 flex items-center justify-between">
+                      <span>Relay SMTP Eksternal</span>
+                      <Badge tone={hostingReadiness.smtpConfigured ? 'emerald' : 'amber'}>
+                        {hostingReadiness.smtpConfigured
+                          ? 'SMTP Aktif'
+                          : 'Outbox Internal (SMTP Belum Diatur)'}
+                      </Badge>
+                    </div>
+                    <div className="py-2 flex items-center justify-between">
+                      <span>Utilitas Ekstraksi PDF (pdftotext / gs)</span>
+                      <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                        pdftotext: {hostingReadiness.binaries?.pdftotext ? 'ada' : 'tidak ada'} · gs:{' '}
+                        {hostingReadiness.binaries?.ghostscript ? 'ada' : 'tidak ada'}
+                      </span>
+                    </div>
+                    {hostingReadiness.callInfrastructure && (
+                      <>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span>WebRTC Relay TURN (P2P NAT)</span>
+                          <Badge tone={hostingReadiness.callInfrastructure.turnConfigured ? 'emerald' : 'amber'}>
+                            {hostingReadiness.callInfrastructure.p2pAudioVideoLabel}
+                          </Badge>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span>Server SFU Panggilan Grup</span>
+                          <Badge tone={hostingReadiness.callInfrastructure.sfuConfigured ? 'emerald' : 'rose'}>
+                            {hostingReadiness.callInfrastructure.groupCallLabel}
+                          </Badge>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </GlassCard>
+          </div>
         </div>
       )}
 
@@ -1905,12 +2211,16 @@ export function SystemAdminPage({
           if (trashCategoryFilter && it.entityType !== trashCategoryFilter) return false;
           if (trashQuery.trim()) {
             const q = trashQuery.trim().toLowerCase();
-            return (
-              it.title.toLowerCase().includes(q) ||
-              it.reference.toLowerCase().includes(q) ||
-              it.softDeletedBy.toLowerCase().includes(q)
-            );
+            if (
+              !it.title.toLowerCase().includes(q) &&
+              !it.reference.toLowerCase().includes(q) &&
+              !it.softDeletedBy.toLowerCase().includes(q)
+            ) {
+              return false;
+            }
           }
+          if (trashDateFrom && it.softDeletedAt.slice(0, 10) < trashDateFrom) return false;
+          if (trashDateTo && it.softDeletedAt.slice(0, 10) > trashDateTo) return false;
           return true;
         });
         return (
@@ -1927,23 +2237,27 @@ export function SystemAdminPage({
                 </div>
                 <button
                   type="button"
-                  onClick={loadTrashData}
+                  onClick={() => loadTrashData()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Muat Ulang Sampah
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <input
                   value={trashQuery}
                   onChange={(e) => setTrashQuery(e.target.value)}
                   placeholder="Cari judul, nomor referensi, atau aktor..."
-                  className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  className="lg:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
                 <select
                   value={trashCategoryFilter}
-                  onChange={(e) => setTrashCategoryFilter(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTrashCategoryFilter(val);
+                    loadTrashData({ entityType: val });
+                  }}
                   aria-label="Filter kategori sampah"
                   className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 >
@@ -1952,6 +2266,45 @@ export function SystemAdminPage({
                     <option key={c.key} value={c.key}>{c.label}</option>
                   ))}
                 </select>
+                <input
+                  type="date"
+                  aria-label="Tanggal hapus dari"
+                  value={trashDateFrom}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTrashDateFrom(val);
+                    loadTrashData({ dateFrom: val });
+                  }}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Tanggal hapus sampai"
+                    value={trashDateTo}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTrashDateTo(val);
+                      loadTrashData({ dateTo: val });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                  {(trashDateFrom || trashDateTo || trashCategoryFilter || trashQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrashQuery('');
+                        setTrashCategoryFilter('');
+                        setTrashDateFrom('');
+                        setTrashDateTo('');
+                        loadTrashData({ entityType: '', q: '', dateFrom: '', dateTo: '' });
+                      }}
+                      className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold shrink-0"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
 
               {trashLoading ? (
@@ -1977,7 +2330,15 @@ export function SystemAdminPage({
                           {it.softDeletedReason ? ` · Alasan: ${it.softDeletedReason}` : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={trashPreviewBusy}
+                          onClick={() => handlePreviewTrashItem(it.entityType, it.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Pratinjau
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleRestoreTrashItem(it.entityType, it.id)}
@@ -2176,6 +2537,84 @@ export function SystemAdminPage({
                 </form>
               )}
             </GlassCard>
+
+            <Modal
+              open={Boolean(trashPreviewItem)}
+              onClose={() => setTrashPreviewItem(null)}
+              title="Pratinjau Dampak & Relasi Data Sampah"
+            >
+              {trashPreviewItem && (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="neutral">{trashPreviewItem.entityLabel}</Badge>
+                      <span className="font-mono text-[#0284C7]">{trashPreviewItem.reference}</span>
+                      <Badge tone="amber">{trashPreviewItem.status}</Badge>
+                    </div>
+                    <p className="font-bold text-sm text-slate-900 dark:text-white">{trashPreviewItem.title}</p>
+                    <p className="text-[11px] text-slate-500">
+                      Dihapus oleh {trashPreviewItem.softDeletedBy}
+                      {trashPreviewItem.softDeletedAt ? ` pada ${formatTanggalIndonesia(trashPreviewItem.softDeletedAt, true)}` : ''}
+                      {trashPreviewItem.softDeletedReason ? ` · Alasan: ${trashPreviewItem.softDeletedReason}` : ''}
+                    </p>
+                  </div>
+
+                  {trashPreviewItem.relationWarning && (
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-amber-900 dark:text-amber-200">
+                      <p className="font-bold mb-0.5">Peringatan Relasi Data</p>
+                      <p>{trashPreviewItem.relationWarning}</p>
+                    </div>
+                  )}
+
+                  {Object.keys(trashPreviewItem.relatedCounts || {}).length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {Object.entries(trashPreviewItem.relatedCounts).map(([k, v]) => (
+                        <div key={k} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
+                          <p className="text-[11px] text-slate-500">
+                            {k === 'kirimanResponden' ? 'Kiriman Responden Terkait' : k === 'pesanObrolan' ? 'Pesan Obrolan Terkait' : k}
+                          </p>
+                          <p className="font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">{v}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-2.5 text-emerald-800 dark:text-emerald-200">
+                    Jejak Audit Log &amp; Riwayat Persetujuan: {trashPreviewItem.auditLogsPreserved ? 'Tetap Dipertahankan Permanen' : 'Terkelola'}
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setTrashPreviewItem(null)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreTrashItem(trashPreviewItem.entityType, trashPreviewItem.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Pulihkan Sekarang
+                    </button>
+                    {user?.role === 'super_admin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const t = trashPreviewItem;
+                          setTrashPreviewItem(null);
+                          setPurgeTarget({ entityType: t.entityType, id: t.id, title: t.title });
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 font-semibold"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus Permanen
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Modal>
 
             <Modal
               open={Boolean(purgeTarget)}

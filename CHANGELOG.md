@@ -4,6 +4,24 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.11.0] — Audit & Penyempurnaan Menyeluruh Pusat Komunikasi, Personalia, Dokumen Resmi, Otomatisasi & Rute `/masuk`
+
+**Tanggal Rilis:** 21 Desember 2026
+**Upgrade:** `4.10.0` → `4.11.0` (Minor release, kompatibel penuh ke belakang)
+
+### Perbaikan & Penyempurnaan Utama
+- **Rute Portal Masuk (`/masuk` & `/login`) (`routes.ts`, `App.tsx`, `AuthContext.tsx`)**:
+  - Memastikan akses langsung ke `/masuk` (dan `/masuk/`) di browser menyajikan halaman Login resmi (bukan `404`), mengarahkan pengguna yang sudah masuk ke halaman beranda, serta mengecualikan `/masuk` dari pelacakan rute internal dan kategori info publik mode pemeliharaan.
+- **Pusat Komunikasi & Obrolan (`/obrolan`, `ChatPage.tsx`, `routes_chat.ts`)**:
+  - Menambahkan penanganan antrean pesan gagal terkirim dengan tombol **Kirim Ulang** & **Batalkan** langsung di utas percakapan.
+  - Mempertegas isolasi DM (bahkan dari Super Admin), perlindungan pesan berstatus laporan/penahanan bukti (`evidence_hold`) dari penghapusan otomatis maupun manual (`HTTP 423`), riwayat baca-saja untuk anggota yang dikeluarkan, pesan terjadwal, jajak pendapat, catatan suara, berbagi lokasi berbatas waktu, serta kejujuran status WebRTC P2P (`STUN`/`TURN`) & grup (`SFU`).
+- **Personalia, Undangan, Unggah Massal & Penomoran Resmi (`routes_v411.ts`, `PersonnelDocumentCenterPanel.tsx`, `OfficialDocCenterPage.tsx`)**:
+  - Mendukung pengelola jenis dokumen personalia tanpa batas per peran, unggah multi-file & arsip `.zip` aman dengan pemeriksaan *magic-bytes* dan validasi *Zip-Slip*, ID CSPRNG (`DPBI-YYYY-XXXXXXXX` / `STAF-YYYY-XXXXXXXX`), rekonsiliasi akun-personel, serta penomoran surat & sertifikat resmi terpadu berbasis tahun kalender (`Migrasi 34–37`).
+- **Otomatisasi Lintas Modul & Sampah Aman (`automationEngine.ts`, `routes_v411.ts`)**:
+  - Menyatukan aturan otomatisasi agenda/proposal/notifikasi/formulir, distribusi promo konten yang menghormati opt-out, serta soft-delete yang menjaga relasi pengiriman formulir dan arsip sistem.
+
+---
+
 ## [4.8.0] — Pemulihan & Penuntasan Menyeluruh Portal Komunitas, Alur Persetujuan Bertingkat, Formulir Dinamis & Kesiapan Produksi
 
 **Tanggal Rilis:** 14 Desember 2026

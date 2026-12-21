@@ -7,9 +7,11 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import multer from 'multer';
 import { getDb, PRIVATE_STORAGE_DIR } from './db';
+import { dispatchAutomationEvent } from './automationEngine';
 import { sendTransactionalEmail } from './email';
 import {
   allocateNextOfficialNumber,
+  commitOfficialNumberSequence,
   generateOfficialTemplatePdf,
   generateQrPngBuffer,
   generateQrSvgWithCenterLogo,
@@ -20,7 +22,9 @@ import {
   loadDefaultLetterheadConfig,
   loadLetterheadConfigById,
   mapLetterheadRow,
+  previewNextOfficialNumber,
   renderPdfPagePreviewPng,
+  withOfficialNumberingLock,
   type PdfInspectionResult,
 } from './docPdfService';
 import {
@@ -41,6 +45,7 @@ import {
   writeAuditLog,
 } from './security';
 import {
+  buildDefaultFieldRulesForType,
   buildPublicVerificationResponse,
   buildVerificationUrl,
   DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE,
@@ -55,10 +60,14 @@ import {
   getJakartaDateParts,
   getSequenceCategoryAndPeriod,
   isValidVerifySlug,
+  OFFICIAL_DOC_FIELD_DEFINITIONS,
   OFFICIAL_DOCUMENT_TYPES,
   OFFICIAL_VERIFICATION_FOOTER_TEXT,
+  type OfficialDocFieldRules,
   type OfficialDocumentKind,
   type OfficialDocumentLifecycleStatus,
+  type OfficialDocumentTypeRecord,
+  type OfficialNumberingKind,
   type PublicVerifyRecordInput,
   type SignaturePlacementConfig,
   type SignatureTrustLevel,
@@ -182,6 +191,94 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function mapOfficialDocTypeRow(row: Record<string, unknown>): OfficialDocumentTypeRecord {
+  const numberingKindRaw = String(row.numbering_kind || 'surat');
+  const numberingKind: OfficialNumberingKind =
+    numberingKindRaw === 'proposal' || numberingKindRaw === 'sertifikat' ? numberingKindRaw : 'surat';
+  const baseDef = {
+    kind: String(row.kind) as OfficialDocumentKind,
+    label: String(row.label),
+    defaultLetterCode: String(row.default_letter_code || row.code || 'INT'),
+    numberingKind,
+    requiresActivityCode: Number(row.requires_activity_code || 0) === 1,
+    showsRecipient: Number(row.shows_recipient ?? 1) === 1,
+    showsUnitRegion: Number(row.shows_unit_region ?? 1) === 1,
+    showsBatch: Number(row.shows_batch || 0) === 1,
+    showsExpiry: Number(row.shows_expiry || 0) === 1,
+    showsSubject: Number(row.shows_subject ?? 1) === 1,
+    defaultOrientation: row.default_orientation === 'landscape' ? 'landscape' : 'portrait',
+  } as const;
+  const parsedRules = parseJsonSafe<Partial<OfficialDocFieldRules>>(row.field_rules_json, {});
+  const mergedRules = { ...buildDefaultFieldRulesForType(baseDef), ...parsedRules } as OfficialDocFieldRules;
+  const scopeRaw = String(row.scope_level || 'semua');
+  return {
+    ...baseDef,
+    category: String(row.category || (numberingKind === 'sertifikat' ? 'sertifikat' : numberingKind === 'proposal' ? 'proposal' : 'persuratan')),
+    description: String(row.description || ''),
+    numberFormat: String(row.number_format || '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}'),
+    isActive: Number(row.is_active ?? 1) === 1,
+    signerRules: parseJsonSafe<string[]>(row.signer_rules_json, ['super_admin', 'wakil_super_admin']),
+    requiredDocs: parseJsonSafe<string[]>(row.required_docs_json, ['Berkas Draf PDF']),
+    scopeLevel: scopeRaw === 'nasional' || scopeRaw === 'wilayah' ? scopeRaw : 'semua',
+    fieldRules: mergedRules,
+    isSystem: Number(row.is_system || 0) === 1,
+    sortOrder: Number(row.sort_order || 50),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
+function listOfficialDocumentTypes(db: DatabaseSync, includeInactive = false): OfficialDocumentTypeRecord[] {
+  const rows = (
+    includeInactive
+      ? db.prepare('SELECT * FROM official_document_types ORDER BY sort_order ASC, label ASC').all()
+      : db.prepare('SELECT * FROM official_document_types WHERE is_active = 1 ORDER BY sort_order ASC, label ASC').all()
+  ) as Record<string, unknown>[];
+  if (rows.length > 0) {
+    return rows.map(mapOfficialDocTypeRow);
+  }
+  return OFFICIAL_DOCUMENT_TYPES.map((def, i) => ({
+    ...def,
+    category: def.numberingKind === 'proposal' ? 'proposal' : def.numberingKind === 'sertifikat' ? 'sertifikat' : 'persuratan',
+    description: '',
+    numberFormat:
+      def.numberingKind === 'sertifikat'
+        ? 'DPBI/SERT/{KODE}/{BATCH}/{TAHUN}/{SEQ}'
+        : def.numberingKind === 'proposal'
+        ? '{SEQ}/DPBI/{KEGIATAN}/{BULAN_ROMAWI}/{TAHUN}'
+        : '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}',
+    isActive: true,
+    signerRules: ['super_admin', 'wakil_super_admin'],
+    requiredDocs: ['Berkas Draf PDF'],
+    scopeLevel: 'semua',
+    fieldRules: buildDefaultFieldRulesForType(def),
+    isSystem: true,
+    sortOrder: i + 1,
+  }));
+}
+
+function findOfficialDocumentType(db: DatabaseSync, kind: string): OfficialDocumentTypeRecord | null {
+  const row = db.prepare('SELECT * FROM official_document_types WHERE kind = ? LIMIT 1').get(kind) as
+    | Record<string, unknown>
+    | undefined;
+  if (row) return mapOfficialDocTypeRow(row);
+  const fallback = DOC_TYPE_MAP.get(kind as OfficialDocumentKind);
+  if (!fallback) return null;
+  return {
+    ...fallback,
+    category: fallback.numberingKind === 'proposal' ? 'proposal' : fallback.numberingKind === 'sertifikat' ? 'sertifikat' : 'persuratan',
+    description: '',
+    numberFormat: '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}',
+    isActive: true,
+    signerRules: ['super_admin', 'wakil_super_admin'],
+    requiredDocs: ['Berkas Draf PDF'],
+    scopeLevel: 'semua',
+    fieldRules: buildDefaultFieldRulesForType(fallback),
+    isSystem: true,
+    sortOrder: 99,
+  };
 }
 
 function getOfficialDocFooterText(db: DatabaseSync): string {
@@ -703,213 +800,220 @@ export async function processCertificateBatchAsync(
       const verificationId = generateVerificationId('sertifikat');
       const docId = crypto.randomUUID();
 
-      const alloc = allocateNextOfficialNumber(db, {
-        documentKind: 'sertifikat',
-        typeCode: certTypeCode,
-        batchCode,
-        issuedAt: issuedDate,
-      });
-
-      const bodyText = tpl?.body_template
-        ? renderTemplateBody(String(tpl.body_template), {
-            nama_penerima: recipientName,
-            nama_kegiatan: activityName,
-            angkatan: batchCode,
-            tanggal_terbit: issuedDate,
-            catatan: String(item.notes || ''),
-          })
-        : `Diberikan kepada ${recipientName} atas peran dan kontribusi aktif pada kegiatan ${activityName} Duta Pelajar Berbudaya Indonesia (${batchCode}).`;
-
-      const officialFooterText = getOfficialDocFooterText(db);
-      const draftBuffer = await generateOfficialTemplatePdf({
-        documentKind: 'sertifikat',
-        title: `Sertifikat ${activityName}`,
-        documentNumber: alloc.documentNumber,
-        verificationId,
-        recipientName,
-        unitOrRegion,
-        batchCode,
-        issuedDate,
-        signerName,
-        signerTitle: itemSignerTitle,
-        bodyText,
-        letterheadTitle: tpl?.letterhead_title ? String(tpl.letterhead_title) : 'SERTIFIKAT PENGHARGAAN',
-        footerText: officialFooterText,
-        orientation: 'landscape',
-        db,
-        watermarkEnabled: true,
-      });
-
-      const signed = await tteProvider.signDocumentPdf(draftBuffer, {
-        documentNumber: alloc.documentNumber,
-        verificationId,
-        signerName,
-        signerTitle: itemSignerTitle,
-        trustLevel: 'satu_dpbi_internal_tte',
-        signedAtIso: nowIso,
-        placement,
-        stampFooterIfMissing: true,
-        footerText: officialFooterText,
-      });
-
-      const pdfFileName = `${alloc.documentNumber.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${recipientName
-        .replace(/[^a-zA-Z0-9_-]+/g, '_')
-        .slice(0, 32)}.pdf`;
-
-      const stored = savePrivatePdfBuffer(db, {
-        buffer: signed.signedPdfBuffer,
-        originalName: pdfFileName,
-        mimeType: 'application/pdf',
-        moduleName: 'dokumen_resmi',
-        uploadedBy: signerUserId,
-        prefix: 'cert',
-      });
-
-      const insp = await inspectUploadedPdf(signed.signedPdfBuffer, {
-        documentKind: 'sertifikat',
-        expectedNumber: alloc.documentNumber,
-        expectedOrientation: 'landscape',
-        hasCollision: false,
-      });
-
-      db.exec('BEGIN IMMEDIATE;');
-      try {
-        // Double check idempotency inside TX
-        const curItem = db.prepare('SELECT status, assigned_document_id FROM document_batch_items WHERE id = ?').get(itemId) as
-          | { status: string; assigned_document_id: string | null }
-          | undefined;
-        if (curItem?.status === 'diterbitkan' && curItem.assigned_document_id) {
-          db.exec('ROLLBACK;');
-          issuedCount += 1;
-          continue;
-        }
-
-        db.prepare(
-          `INSERT INTO official_documents (
-            id, verification_id, document_number, document_kind, type_code, title, subject, description,
-            issued_date, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
-            unit_or_region, recipient_name, batch_code, template_id, template_version, batch_id,
-            status, current_version, active_file_id, active_file_name, active_file_sha256,
-            final_file_id, final_file_name, final_pdf_sha256, signature_trust_level, signature_placement_json,
-            inspection_status, inspection_report_json, public_preview_allowed, private_scope, owner_user_id,
-            submitted_at, approved_by_id, approved_by_name, approved_at, signed_at, issued_at, created_at, updated_at
-          ) VALUES (?, ?, ?, 'sertifikat', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'diterbitkan', 1, ?, ?, ?, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, 1, 'organisasi', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          docId,
-          verificationId,
-          alloc.documentNumber,
-          certTypeCode,
-          `Sertifikat ${activityName} — ${recipientName}`,
-          activityName,
-          bodyText,
-          issuedDate,
-          String(batch.created_by_id),
-          String(batch.created_by_name),
-          signerUserId,
-          signerName,
-          itemSignerTitle,
-          unitOrRegion,
-          recipientName,
+      const issuedYear = Number(String(issuedDate).slice(0, 4)) || getJakartaDateParts(issuedDate).year;
+      const certOutcome = await withOfficialNumberingLock(`SERTIFIKAT:${issuedYear}`, async () => {
+        const previewAlloc = previewNextOfficialNumber(db, {
+          documentKind: 'sertifikat',
+          typeCode: certTypeCode,
           batchCode,
-          String(batch.template_id),
-          Number(batch.template_version || 1),
-          batchId,
-          stored.fileId,
-          pdfFileName,
-          signed.documentHashSha256,
-          stored.fileId,
-          pdfFileName,
-          signed.documentHashSha256,
-          JSON.stringify(placement),
-          insp.status,
-          JSON.stringify(insp),
-          String(batch.created_by_id),
-          String(batch.created_at),
-          batch.approved_by_id ? String(batch.approved_by_id) : signerUserId,
-          batch.approved_by_name ? String(batch.approved_by_name) : signerName,
-          nowIso,
-          nowIso,
-          nowIso,
-          nowIso,
-          nowIso
-        );
-
-        db.prepare(
-          `INSERT INTO document_versions (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
-           VALUES (?, ?, 1, ?, ?, ?, 1, ?, ?, 'Diterbitkan via Generator Sertifikat Massal', ?, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          docId,
-          stored.fileId,
-          pdfFileName,
-          signed.documentHashSha256,
-          insp.status,
-          JSON.stringify(insp),
-          signerUserId,
-          signerName,
-          nowIso
-        );
-
-        db.prepare(
-          `INSERT INTO document_signatures (id, document_id, version_number, signer_user_id, signer_name, signer_title, trust_level, provider_code, provider_ref, placement_json, document_hash_sha256, reauth_verified, signed_at, created_at)
-           VALUES (?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, 0, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          docId,
-          signerUserId,
-          signerName,
-          itemSignerTitle,
-          tteProvider.providerCode,
-          signed.providerRef,
-          JSON.stringify(placement),
-          signed.documentHashSha256,
-          nowIso,
-          nowIso
-        );
-
-        db.prepare(
-          `INSERT INTO document_verifications (id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          docId,
-          verificationId,
-          alloc.documentNumber,
-          buildVerificationUrl(verificationId),
-          signed.documentHashSha256,
-          nowIso,
-          nowIso
-        );
-
-        db.prepare(
-          `UPDATE document_batch_items
-           SET status = 'diterbitkan', error_message = NULL, assigned_document_id = ?, assigned_document_number = ?, assigned_verification_id = ?, attempts = attempts + 1, updated_at = ?
-           WHERE id = ?`
-        ).run(docId, alloc.documentNumber, verificationId, nowIso, itemId);
-
-        writeDocumentAudit(db, {
-          documentId: docId,
-          batchId,
-          action: 'BATCH_CERTIFICATE_ISSUED',
-          toStatus: 'diterbitkan',
-          versionNumber: 1,
-          actorId: signerUserId,
-          actorName: signerName,
-          actorRole: 'super_admin',
-          note: `Nomor ${alloc.documentNumber} untuk ${recipientName}`,
+          issuedAt: issuedDate,
         });
 
-        db.exec('COMMIT;');
-        zip.file(pdfFileName, signed.signedPdfBuffer);
-        issuedCount += 1;
-      } catch (txErr) {
+        const bodyText = tpl?.body_template
+          ? renderTemplateBody(String(tpl.body_template), {
+              nama_penerima: recipientName,
+              nama_kegiatan: activityName,
+              angkatan: batchCode,
+              tanggal_terbit: issuedDate,
+              catatan: String(item.notes || ''),
+            })
+          : `Diberikan kepada ${recipientName} atas peran dan kontribusi aktif pada kegiatan ${activityName} Duta Pelajar Berbudaya Indonesia (${batchCode}).`;
+
+        const officialFooterText = getOfficialDocFooterText(db);
+        const draftBuffer = await generateOfficialTemplatePdf({
+          documentKind: 'sertifikat',
+          title: `Sertifikat ${activityName}`,
+          documentNumber: previewAlloc.documentNumber,
+          verificationId,
+          recipientName,
+          unitOrRegion,
+          batchCode,
+          issuedDate,
+          signerName,
+          signerTitle: itemSignerTitle,
+          bodyText,
+          letterheadTitle: tpl?.letterhead_title ? String(tpl.letterhead_title) : 'SERTIFIKAT PENGHARGAAN',
+          footerText: officialFooterText,
+          orientation: 'landscape',
+          db,
+          watermarkEnabled: true,
+        });
+
+        const signed = await tteProvider.signDocumentPdf(draftBuffer, {
+          documentNumber: previewAlloc.documentNumber,
+          verificationId,
+          signerName,
+          signerTitle: itemSignerTitle,
+          trustLevel: 'satu_dpbi_internal_tte',
+          signedAtIso: nowIso,
+          placement,
+          stampFooterIfMissing: true,
+          footerText: officialFooterText,
+        });
+
+        const pdfFileName = `${previewAlloc.documentNumber.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${recipientName
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .slice(0, 32)}.pdf`;
+
+        const stored = savePrivatePdfBuffer(db, {
+          buffer: signed.signedPdfBuffer,
+          originalName: pdfFileName,
+          mimeType: 'application/pdf',
+          moduleName: 'dokumen_resmi',
+          uploadedBy: signerUserId,
+          prefix: 'cert',
+        });
+
+        const insp = await inspectUploadedPdf(signed.signedPdfBuffer, {
+          documentKind: 'sertifikat',
+          expectedNumber: previewAlloc.documentNumber,
+          expectedOrientation: 'landscape',
+          hasCollision: false,
+        });
+
+        db.exec('BEGIN IMMEDIATE;');
         try {
-          db.exec('ROLLBACK;');
-        } catch {
-          // ignore
+          const curItem = db.prepare('SELECT status, assigned_document_id FROM document_batch_items WHERE id = ?').get(itemId) as
+            | { status: string; assigned_document_id: string | null }
+            | undefined;
+          if (curItem?.status === 'diterbitkan' && curItem.assigned_document_id) {
+            db.exec('ROLLBACK;');
+            return { skippedAlreadyIssued: true as const, pdfFileName: null, signedPdfBuffer: null };
+          }
+
+          commitOfficialNumberSequence(db, previewAlloc.categoryKey, previewAlloc.periodKey, previewAlloc.seq);
+
+          db.prepare(
+            `INSERT INTO official_documents (
+              id, verification_id, document_number, document_kind, type_code, title, subject, description,
+              issued_date, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
+              unit_or_region, recipient_name, batch_code, template_id, template_version, batch_id,
+              status, current_version, active_file_id, active_file_name, active_file_sha256,
+              final_file_id, final_file_name, final_pdf_sha256, signature_trust_level, signature_placement_json,
+              inspection_status, inspection_report_json, public_preview_allowed, private_scope, owner_user_id,
+              submitted_at, approved_by_id, approved_by_name, approved_at, signed_at, issued_at, created_at, updated_at
+            ) VALUES (?, ?, ?, 'sertifikat', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'diterbitkan', 1, ?, ?, ?, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, 1, 'organisasi', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            docId,
+            verificationId,
+            previewAlloc.documentNumber,
+            certTypeCode,
+            `Sertifikat ${activityName} — ${recipientName}`,
+            activityName,
+            bodyText,
+            issuedDate,
+            String(batch.created_by_id),
+            String(batch.created_by_name),
+            signerUserId,
+            signerName,
+            itemSignerTitle,
+            unitOrRegion,
+            recipientName,
+            batchCode,
+            String(batch.template_id),
+            Number(batch.template_version || 1),
+            batchId,
+            stored.fileId,
+            pdfFileName,
+            signed.documentHashSha256,
+            stored.fileId,
+            pdfFileName,
+            signed.documentHashSha256,
+            JSON.stringify(placement),
+            insp.status,
+            JSON.stringify(insp),
+            String(batch.created_by_id),
+            String(batch.created_at),
+            batch.approved_by_id ? String(batch.approved_by_id) : signerUserId,
+            batch.approved_by_name ? String(batch.approved_by_name) : signerName,
+            nowIso,
+            nowIso,
+            nowIso,
+            nowIso,
+            nowIso
+          );
+
+          db.prepare(
+            `INSERT INTO document_versions (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
+             VALUES (?, ?, 1, ?, ?, ?, 1, ?, ?, 'Diterbitkan via Generator Sertifikat Massal', ?, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            docId,
+            stored.fileId,
+            pdfFileName,
+            signed.documentHashSha256,
+            insp.status,
+            JSON.stringify(insp),
+            signerUserId,
+            signerName,
+            nowIso
+          );
+
+          db.prepare(
+            `INSERT INTO document_signatures (id, document_id, version_number, signer_user_id, signer_name, signer_title, trust_level, provider_code, provider_ref, placement_json, document_hash_sha256, reauth_verified, signed_at, created_at)
+             VALUES (?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, 0, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            docId,
+            signerUserId,
+            signerName,
+            itemSignerTitle,
+            tteProvider.providerCode,
+            signed.providerRef,
+            JSON.stringify(placement),
+            signed.documentHashSha256,
+            nowIso,
+            nowIso
+          );
+
+          db.prepare(
+            `INSERT INTO document_verifications (id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            docId,
+            verificationId,
+            previewAlloc.documentNumber,
+            buildVerificationUrl(verificationId),
+            signed.documentHashSha256,
+            nowIso,
+            nowIso
+          );
+
+          db.prepare(
+            `UPDATE document_batch_items
+             SET status = 'diterbitkan', error_message = NULL, assigned_document_id = ?, assigned_document_number = ?, assigned_verification_id = ?, attempts = attempts + 1, updated_at = ?
+             WHERE id = ?`
+          ).run(docId, previewAlloc.documentNumber, verificationId, nowIso, itemId);
+
+          writeDocumentAudit(db, {
+            documentId: docId,
+            batchId,
+            action: 'BATCH_CERTIFICATE_ISSUED',
+            toStatus: 'diterbitkan',
+            versionNumber: 1,
+            actorId: signerUserId,
+            actorName: signerName,
+            actorRole: 'super_admin',
+            note: `Nomor ${previewAlloc.documentNumber} untuk ${recipientName}`,
+          });
+
+          db.exec('COMMIT;');
+          return { skippedAlreadyIssued: false as const, pdfFileName, signedPdfBuffer: signed.signedPdfBuffer };
+        } catch (txErr) {
+          try {
+            db.exec('ROLLBACK;');
+          } catch {
+            // ignore
+          }
+          throw txErr;
         }
-        throw txErr;
+      });
+
+      if (!certOutcome.skippedAlreadyIssued && certOutcome.pdfFileName && certOutcome.signedPdfBuffer) {
+        zip.file(certOutcome.pdfFileName, certOutcome.signedPdfBuffer);
       }
+      issuedCount += 1;
     } catch (err) {
       failedCount += 1;
       const errMsg = err instanceof Error ? err.message.slice(0, 240) : 'Gagal memproses baris sertifikat.';
@@ -1516,7 +1620,8 @@ export function registerDocVerifyRoutes(app: Express): void {
         role: String(s.role),
         positionTitle: s.position_title ? String(s.position_title) : 'Pimpinan DPBI',
       })),
-      documentTypes: OFFICIAL_DOCUMENT_TYPES,
+      documentTypes: listOfficialDocumentTypes(db, user.role === 'super_admin'),
+      fieldDefinitions: OFFICIAL_DOC_FIELD_DEFINITIONS,
       certificateTypes: (
         db
           .prepare('SELECT * FROM document_certificate_types ORDER BY sort_order ASC, code ASC')
@@ -1552,6 +1657,255 @@ export function registerDocVerifyRoutes(app: Express): void {
           createdAt: String(a.created_at),
         })),
     });
+  });
+
+  app.get('/api/doc-center/bootstrap', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    res.json({
+      ok: true,
+      documentTypes: listOfficialDocumentTypes(db, user.role === 'super_admin'),
+      fieldDefinitions: OFFICIAL_DOC_FIELD_DEFINITIONS,
+      numberingKindOptions: ['surat', 'sertifikat', 'proposal'],
+      capabilities: {
+        canManageDocTypes: user.role === 'super_admin',
+      },
+    });
+  });
+
+  app.get('/api/doc-center/doc-types', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const includeInactive =
+      String(req.query.includeInactive || '') === '1' && req.authUser?.role === 'super_admin';
+    res.json({
+      documentTypes: listOfficialDocumentTypes(db, includeInactive),
+      fieldDefinitions: OFFICIAL_DOC_FIELD_DEFINITIONS,
+    });
+  });
+
+  app.post('/api/doc-center/doc-types', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang menambah master jenis dokumen resmi.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const b = req.body ?? {};
+    const label = String(b.label || '').trim();
+    const rawKind = String(b.kind || label)
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    const code = String(b.code || b.defaultLetterCode || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 12);
+
+    if (!rawKind || rawKind.length < 2) {
+      res.status(422).json({ error: 'Kode pengenal jenis dokumen tidak valid.', code: 422 });
+      return;
+    }
+    if (!code || code.length < 2) {
+      res.status(422).json({ error: 'Kode surat/dokumen minimal 2 karakter huruf kapital/angka.', code: 422 });
+      return;
+    }
+    if (label.length < 3 || label.length > 120) {
+      res.status(422).json({ error: 'Nama jenis dokumen harus 3–120 karakter.', code: 422 });
+      return;
+    }
+
+    const exists = db.prepare('SELECT kind FROM official_document_types WHERE kind = ?').get(rawKind);
+    if (exists) {
+      res.status(409).json({ error: `Jenis dokumen '${rawKind}' sudah ada.`, code: 409 });
+      return;
+    }
+
+    const numberingKind: OfficialNumberingKind =
+      b.numberingKind === 'proposal' || b.numberingKind === 'sertifikat' ? b.numberingKind : 'surat';
+    const category = String(b.category || (numberingKind === 'sertifikat' ? 'sertifikat' : numberingKind === 'proposal' ? 'proposal' : 'persuratan')).trim();
+    const description = String(b.description || '').trim().slice(0, 300);
+    const numberFormat = String(
+      b.numberFormat ||
+        (numberingKind === 'sertifikat'
+          ? 'DPBI/SERT/{KODE}/{BATCH}/{TAHUN}/{SEQ}'
+          : numberingKind === 'proposal'
+          ? '{SEQ}/DPBI/{KEGIATAN}/{BULAN_ROMAWI}/{TAHUN}'
+          : '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}')
+    ).trim();
+    const scopeLevel = b.scopeLevel === 'nasional' || b.scopeLevel === 'wilayah' ? b.scopeLevel : 'semua';
+    const defaultOrientation = b.defaultOrientation === 'landscape' ? 'landscape' : 'portrait';
+    const signerRules = Array.isArray(b.signerRules) && b.signerRules.length > 0
+      ? b.signerRules.map(String)
+      : ['super_admin', 'wakil_super_admin'];
+    const requiredDocs = Array.isArray(b.requiredDocs) && b.requiredDocs.length > 0
+      ? b.requiredDocs.map(String)
+      : ['Berkas Draf PDF'];
+    const defaultRules = buildDefaultFieldRulesForType({
+      kind: rawKind,
+      label,
+      defaultLetterCode: code,
+      numberingKind,
+      requiresActivityCode: Boolean(b.requiresActivityCode),
+      showsRecipient: b.showsRecipient !== false,
+      showsUnitRegion: b.showsUnitRegion !== false,
+      showsBatch: Boolean(b.showsBatch),
+      showsExpiry: Boolean(b.showsExpiry),
+      showsSubject: b.showsSubject !== false,
+      defaultOrientation,
+    });
+    const fieldRules = {
+      ...defaultRules,
+      ...(b.fieldRules && typeof b.fieldRules === 'object' ? b.fieldRules : {}),
+    };
+    const sortOrder = Number.isFinite(Number(b.sortOrder)) ? Math.max(1, Math.min(999, Math.round(Number(b.sortOrder)))) : 50;
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO official_document_types (
+        kind, code, label, category, numbering_kind, description, number_format, is_active,
+        signer_rules_json, required_docs_json, scope_level, field_rules_json, default_letter_code,
+        requires_activity_code, shows_recipient, shows_unit_region, shows_batch, shows_expiry,
+        shows_subject, default_orientation, is_system, sort_order, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
+    ).run(
+      rawKind,
+      code,
+      label,
+      category,
+      numberingKind,
+      description,
+      numberFormat,
+      b.isActive !== false ? 1 : 0,
+      JSON.stringify(signerRules),
+      JSON.stringify(requiredDocs),
+      scopeLevel,
+      JSON.stringify(fieldRules),
+      code,
+      b.requiresActivityCode ? 1 : 0,
+      fieldRules.recipientName !== 'hidden' ? 1 : 0,
+      fieldRules.unitOrRegion !== 'hidden' ? 1 : 0,
+      fieldRules.batchCode !== 'hidden' ? 1 : 0,
+      b.showsExpiry ? 1 : 0,
+      fieldRules.subject !== 'hidden' ? 1 : 0,
+      defaultOrientation,
+      sortOrder,
+      user.id,
+      nowIso,
+      nowIso
+    );
+
+    writeAuditLog(db, user, 'CREATE_OFFICIAL_DOC_TYPE', 'official_document_types', rawKind, 'berhasil', `${code} — ${label}`);
+    res.status(201).json({ ok: true, documentType: findOfficialDocumentType(db, rawKind) });
+  });
+
+  app.patch('/api/doc-center/doc-types/:kind', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang mengubah master jenis dokumen resmi.', code: 403 });
+      return;
+    }
+    const kind = String(req.params.kind || '').trim();
+    const db = getDb();
+    const existing = db.prepare('SELECT * FROM official_document_types WHERE kind = ?').get(kind) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: `Jenis dokumen '${kind}' tidak ditemukan.`, code: 404 });
+      return;
+    }
+
+    const b = req.body ?? {};
+    const curMapped = mapOfficialDocTypeRow(existing);
+    const nextLabel = b.label !== undefined ? String(b.label).trim() : curMapped.label;
+    const nextCode =
+      b.code !== undefined || b.defaultLetterCode !== undefined
+        ? String(b.code ?? b.defaultLetterCode).trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12)
+        : curMapped.defaultLetterCode;
+    if (nextLabel.length < 3 || nextLabel.length > 120) {
+      res.status(422).json({ error: 'Nama jenis dokumen harus 3–120 karakter.', code: 422 });
+      return;
+    }
+    const nextNumberingKind: OfficialNumberingKind =
+      b.numberingKind === 'proposal' || b.numberingKind === 'sertifikat' || b.numberingKind === 'surat'
+        ? b.numberingKind
+        : curMapped.numberingKind;
+    const nextFieldRules =
+      b.fieldRules && typeof b.fieldRules === 'object'
+        ? { ...curMapped.fieldRules, ...b.fieldRules }
+        : curMapped.fieldRules;
+    const nextSignerRules = Array.isArray(b.signerRules) ? b.signerRules.map(String) : curMapped.signerRules;
+    const nextRequiredDocs = Array.isArray(b.requiredDocs) ? b.requiredDocs.map(String) : curMapped.requiredDocs;
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE official_document_types
+       SET code = ?, default_letter_code = ?, label = ?, category = ?, numbering_kind = ?, description = ?,
+           number_format = ?, is_active = ?, signer_rules_json = ?, required_docs_json = ?, scope_level = ?,
+           field_rules_json = ?, shows_recipient = ?, shows_unit_region = ?, shows_batch = ?, shows_subject = ?,
+           shows_expiry = ?, requires_activity_code = ?, default_orientation = ?, sort_order = ?, updated_at = ?
+       WHERE kind = ?`
+    ).run(
+      nextCode || curMapped.defaultLetterCode,
+      nextCode || curMapped.defaultLetterCode,
+      nextLabel,
+      b.category !== undefined ? String(b.category).trim() : curMapped.category,
+      nextNumberingKind,
+      b.description !== undefined ? String(b.description).trim().slice(0, 300) : curMapped.description,
+      b.numberFormat !== undefined ? String(b.numberFormat).trim() : curMapped.numberFormat,
+      b.isActive !== undefined ? (b.isActive ? 1 : 0) : curMapped.isActive ? 1 : 0,
+      JSON.stringify(nextSignerRules),
+      JSON.stringify(nextRequiredDocs),
+      b.scopeLevel === 'nasional' || b.scopeLevel === 'wilayah' || b.scopeLevel === 'semua' ? b.scopeLevel : curMapped.scopeLevel,
+      JSON.stringify(nextFieldRules),
+      nextFieldRules.recipientName !== 'hidden' ? 1 : 0,
+      nextFieldRules.unitOrRegion !== 'hidden' ? 1 : 0,
+      nextFieldRules.batchCode !== 'hidden' ? 1 : 0,
+      nextFieldRules.subject !== 'hidden' ? 1 : 0,
+      b.showsExpiry !== undefined ? (b.showsExpiry ? 1 : 0) : curMapped.showsExpiry ? 1 : 0,
+      b.requiresActivityCode !== undefined ? (b.requiresActivityCode ? 1 : 0) : curMapped.requiresActivityCode ? 1 : 0,
+      b.defaultOrientation === 'landscape' || b.defaultOrientation === 'portrait' ? b.defaultOrientation : curMapped.defaultOrientation,
+      b.sortOrder !== undefined && Number.isFinite(Number(b.sortOrder))
+        ? Math.max(1, Math.min(999, Math.round(Number(b.sortOrder))))
+        : curMapped.sortOrder,
+      nowIso,
+      kind
+    );
+
+    writeAuditLog(db, user, 'UPDATE_OFFICIAL_DOC_TYPE', 'official_document_types', kind, 'berhasil', nextLabel);
+    res.json({ ok: true, documentType: findOfficialDocumentType(db, kind) });
+  });
+
+  app.delete('/api/doc-center/doc-types/:kind', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang menghapus jenis dokumen.', code: 403 });
+      return;
+    }
+    const kind = String(req.params.kind || '').trim();
+    const db = getDb();
+    const existing = db.prepare('SELECT kind, is_system FROM official_document_types WHERE kind = ?').get(kind) as
+      | { kind: string; is_system: number }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Jenis dokumen tidak ditemukan.', code: 404 });
+      return;
+    }
+    if (Number(existing.is_system || 0) === 1) {
+      res.status(422).json({ error: 'Jenis dokumen bawaan sistem tidak dapat dihapus, cukup nonaktifkan jika perlu.', code: 422 });
+      return;
+    }
+    const inUse = db.prepare('SELECT 1 FROM official_documents WHERE document_kind = ? LIMIT 1').get(kind);
+    if (inUse) {
+      res.status(409).json({ error: 'Jenis dokumen sudah dipakai oleh arsip dokumen resmi; nonaktifkan alih-alih menghapus.', code: 409 });
+      return;
+    }
+    db.prepare('DELETE FROM official_document_types WHERE kind = ?').run(kind);
+    writeAuditLog(db, user, 'DELETE_OFFICIAL_DOC_TYPE', 'official_document_types', kind, 'berhasil', kind);
+    res.json({ ok: true });
   });
 
   app.get('/api/doc-center/certificate-types', requireAuth, (_req, res: Response) => {
@@ -2477,9 +2831,13 @@ export function registerDocVerifyRoutes(app: Express): void {
       : (req.body ?? {});
 
     const documentKind = String(rawBody.documentKind || 'surat_resmi') as OfficialDocumentKind;
-    const def = DOC_TYPE_MAP.get(documentKind);
+    const def = findOfficialDocumentType(db, documentKind);
     if (!def) {
       res.status(400).json({ error: 'Jenis dokumen tidak dikenali.', code: 400 });
+      return;
+    }
+    if (!def.isActive) {
+      res.status(422).json({ error: `Jenis dokumen '${def.label}' sedang dinonaktifkan oleh Super Admin.`, code: 422 });
       return;
     }
 
@@ -2529,6 +2887,37 @@ export function registerDocVerifyRoutes(app: Express): void {
     if (!title) {
       res.status(400).json({ error: 'Judul dokumen wajib diisi.', code: 400 });
       return;
+    }
+    if (def.fieldRules) {
+      const rules = def.fieldRules;
+      if (rules.subject === 'required' && !subject) {
+        res.status(422).json({ error: `Field Perihal / Subjek wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (rules.recipientName === 'required' && !recipientName) {
+        res.status(422).json({ error: `Field Penerima / Tujuan wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (rules.unitOrRegion === 'required' && !unitOrRegion) {
+        res.status(422).json({ error: `Field Unit / Wilayah wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (rules.batchCode === 'required' && !batchCode) {
+        res.status(422).json({ error: `Field Angkatan/Batch wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (rules.documentDate === 'required' && !issuedDate) {
+        res.status(422).json({ error: `Field Tanggal Dokumen wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (rules.description === 'required' && !description) {
+        res.status(422).json({ error: `Field Keterangan / Ringkasan wajib diisi untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
+      if (submitImmediately && rules.draftFile === 'required' && !req.file) {
+        res.status(422).json({ error: `Unggahan draf PDF wajib dilampirkan untuk jenis dokumen ${def.label}.`, code: 422 });
+        return;
+      }
     }
 
     if (signerUserId) {
@@ -3493,7 +3882,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       }
 
       const kind = String(row.document_kind) as OfficialDocumentKind;
-      const def = DOC_TYPE_MAP.get(kind);
+      const def = findOfficialDocumentType(db, kind);
       const verificationId = String(row.verification_id);
       const nowIso = new Date().toISOString();
       const note = String(req.body?.note || 'Disetujui & disahkan dengan TTE Internal SATU DPBI.').trim().slice(0, 400);
@@ -3520,212 +3909,262 @@ export function registerDocVerifyRoutes(app: Express): void {
         stampMode,
       };
 
-      // Reserve/allocate document number safely before rendering final PDF
-      const allocatedNumber = row.document_number
-        ? String(row.document_number)
-        : allocateNextOfficialNumber(db, {
-            documentKind: kind,
-            typeCode: String(row.type_code || def?.defaultLetterCode || 'INT'),
-            activityCode: row.activity_code ? String(row.activity_code) : null,
-            batchCode: row.batch_code ? String(row.batch_code) : 'A1',
-            issuedAt: String(row.issued_date || nowIso),
-          }).documentNumber;
-
-      const officialFooterText = getOfficialDocFooterText(db);
-
-      // Determine source PDF buffer (if template-generated without final number, regenerate cleanly with official number)
-      let basePdfBuffer: Buffer;
-      const isTemplateGenerated = String(row.active_file_name || '').startsWith('generated-');
-      if (isTemplateGenerated || !row.active_file_id) {
-        const tplRow = row.template_id
-          ? (db.prepare('SELECT * FROM document_templates WHERE id = ?').get(String(row.template_id)) as Record<string, unknown> | undefined)
-          : undefined;
-        const matchedLh = loadLetterheadConfigById(
-          db,
-          row.letterhead_id ? String(row.letterhead_id) : null,
-          row.province_code ? String(row.province_code) : null
-        );
-        basePdfBuffer = await generateOfficialTemplatePdf({
-          documentKind: kind,
-          title: String(row.title),
-          documentNumber: allocatedNumber,
-          verificationId,
-          subject: String(row.subject || ''),
-          recipientName: String(row.recipient_name || ''),
-          unitOrRegion: String(row.unit_or_region || 'Nasional'),
-          batchCode: String(row.batch_code || ''),
-          issuedDate: String(row.issued_date || nowIso.slice(0, 10)),
-          expiresAt: row.expires_at ? String(row.expires_at) : null,
-          signerName: customSignerName,
-          signerTitle: customSignerTitle,
-          bodyText:
-            String(row.description || '').trim() ||
-            `Dokumen resmi "${String(row.title)}" telah ditetapkan dan disahkan secara elektronik melalui SATU DPBI.`,
-          letterheadTitle: tplRow?.letterhead_title ? String(tplRow.letterhead_title) : undefined,
-          footerText: officialFooterText,
-          orientation:
-            (tplRow?.orientation as 'portrait' | 'landscape' | undefined) || def?.defaultOrientation || 'portrait',
-          db,
-          letterhead: matchedLh,
-          watermarkEnabled: Number(row.watermark_enabled ?? 1) === 1,
-        });
-      } else {
-        const loaded = loadStoredFileBuffer(db, String(row.active_file_id));
-        if (!loaded) {
-          res.status(404).json({ error: 'Berkas PDF draf aktif tidak ditemukan di penyimpanan.', code: 404 });
-          return;
-        }
-        basePdfBuffer = loaded.buffer;
-      }
-
-      const tteProvider = new InternalSatuDpbiSignatureProvider();
-      const signed = await tteProvider.signDocumentPdf(basePdfBuffer, {
-        documentNumber: allocatedNumber,
-        verificationId,
-        signerName: customSignerName,
-        signerTitle: customSignerTitle,
-        trustLevel,
-        signedAtIso: nowIso,
-        placement: mergedPlacement,
-        stampMode,
-        stampFooterIfMissing: true,
-        footerText: officialFooterText,
-      });
-
-      const finalFileName = `${allocatedNumber.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${verificationId}.pdf`;
-      const savedFinal = savePrivatePdfBuffer(db, {
-        buffer: signed.signedPdfBuffer,
-        originalName: finalFileName,
-        mimeType: 'application/pdf',
-        moduleName: 'dokumen_resmi',
-        uploadedBy: user.id,
-        prefix: 'final',
-      });
-
-      const finalInsp = await inspectUploadedPdf(signed.signedPdfBuffer, {
+      const lockScope = getSequenceCategoryAndPeriod({
         documentKind: kind,
-        expectedNumber: allocatedNumber,
-        expectedOrientation: def?.defaultOrientation,
-        hasCollision: false,
+        numberingKindOverride: def?.numberingKind,
+        typeCode: String(row.type_code || def?.defaultLetterCode || 'INT'),
+        activityCode: row.activity_code ? String(row.activity_code) : null,
+        batchCode: row.batch_code ? String(row.batch_code) : 'A1',
+        issuedAt: String(row.issued_date || nowIso),
       });
 
-      const nextVer = Number(row.current_version || 1) + 1;
-      const idemHeader = req.header('x-idempotency-key')?.trim() || null;
+      const approveResult = await withOfficialNumberingLock(
+        `${lockScope.categoryKey}:${lockScope.periodKey}`,
+        async () => {
+          const freshRow = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(docId) as
+            | Record<string, unknown>
+            | undefined;
+          if (!freshRow) {
+            return { ok: false as const, statusCode: 404, error: 'Dokumen resmi tidak ditemukan.' };
+          }
+          const freshStatus = String(freshRow.status);
+          if (['diterbitkan', 'dicabut', 'ditolak', 'disetujui'].includes(freshStatus)) {
+            return {
+              ok: false as const,
+              statusCode: 409,
+              error: `Dokumen berstatus '${freshStatus}' sudah final dan tidak dapat disetujui ulang.`,
+            };
+          }
 
-      db.exec('BEGIN IMMEDIATE;');
-      try {
-        const latest = db.prepare('SELECT status FROM official_documents WHERE id = ?').get(docId) as
-          | { status: string }
-          | undefined;
-        if (!latest || ['diterbitkan', 'dicabut', 'ditolak', 'disetujui'].includes(latest.status)) {
-          db.exec('ROLLBACK;');
-          res.status(409).json({ error: 'Dokumen sudah diputuskan oleh proses lain.', code: 409 });
-          return;
+          // Preview next official number WITHOUT advancing document_number_sequences yet!
+          // If PDF build, disk load, or transaction fails, ZERO sequence numbers are burned.
+          const previewAlloc = freshRow.document_number
+            ? null
+            : previewNextOfficialNumber(db, {
+                documentKind: kind,
+                numberingKindOverride: def?.numberingKind,
+                typeCode: String(freshRow.type_code || def?.defaultLetterCode || 'INT'),
+                activityCode: freshRow.activity_code ? String(freshRow.activity_code) : null,
+                batchCode: freshRow.batch_code ? String(freshRow.batch_code) : 'A1',
+                issuedAt: String(freshRow.issued_date || nowIso),
+              });
+          const allocatedNumber = freshRow.document_number
+            ? String(freshRow.document_number)
+            : previewAlloc!.documentNumber;
+
+          const officialFooterText = getOfficialDocFooterText(db);
+
+          let basePdfBuffer: Buffer;
+          const isTemplateGenerated = String(freshRow.active_file_name || '').startsWith('generated-');
+          if (isTemplateGenerated || !freshRow.active_file_id) {
+            const tplRow = freshRow.template_id
+              ? (db.prepare('SELECT * FROM document_templates WHERE id = ?').get(String(freshRow.template_id)) as Record<string, unknown> | undefined)
+              : undefined;
+            const matchedLh = loadLetterheadConfigById(
+              db,
+              freshRow.letterhead_id ? String(freshRow.letterhead_id) : null,
+              freshRow.province_code ? String(freshRow.province_code) : null
+            );
+            basePdfBuffer = await generateOfficialTemplatePdf({
+              documentKind: kind,
+              title: String(freshRow.title),
+              documentNumber: allocatedNumber,
+              verificationId,
+              subject: String(freshRow.subject || ''),
+              recipientName: String(freshRow.recipient_name || ''),
+              unitOrRegion: String(freshRow.unit_or_region || 'Nasional'),
+              batchCode: String(freshRow.batch_code || ''),
+              issuedDate: String(freshRow.issued_date || nowIso.slice(0, 10)),
+              expiresAt: freshRow.expires_at ? String(freshRow.expires_at) : null,
+              signerName: customSignerName,
+              signerTitle: customSignerTitle,
+              bodyText:
+                String(freshRow.description || '').trim() ||
+                `Dokumen resmi "${String(freshRow.title)}" telah ditetapkan dan disahkan secara elektronik melalui SATU DPBI.`,
+              letterheadTitle: tplRow?.letterhead_title ? String(tplRow.letterhead_title) : undefined,
+              footerText: officialFooterText,
+              orientation:
+                (tplRow?.orientation as 'portrait' | 'landscape' | undefined) || def?.defaultOrientation || 'portrait',
+              db,
+              letterhead: matchedLh,
+              watermarkEnabled: Number(freshRow.watermark_enabled ?? 1) === 1,
+            });
+          } else {
+            const loaded = loadStoredFileBuffer(db, String(freshRow.active_file_id));
+            if (!loaded) {
+              return { ok: false as const, statusCode: 404, error: 'Berkas PDF draf aktif tidak ditemukan di penyimpanan.' };
+            }
+            basePdfBuffer = loaded.buffer;
+          }
+
+          const tteProvider = new InternalSatuDpbiSignatureProvider();
+          const signed = await tteProvider.signDocumentPdf(basePdfBuffer, {
+            documentNumber: allocatedNumber,
+            verificationId,
+            signerName: customSignerName,
+            signerTitle: customSignerTitle,
+            trustLevel,
+            signedAtIso: nowIso,
+            placement: mergedPlacement,
+            stampMode,
+            stampFooterIfMissing: true,
+            footerText: officialFooterText,
+          });
+
+          const finalFileName = `${allocatedNumber.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${verificationId}.pdf`;
+          const savedFinal = savePrivatePdfBuffer(db, {
+            buffer: signed.signedPdfBuffer,
+            originalName: finalFileName,
+            mimeType: 'application/pdf',
+            moduleName: 'dokumen_resmi',
+            uploadedBy: user.id,
+            prefix: 'final',
+          });
+
+          const finalInsp = await inspectUploadedPdf(signed.signedPdfBuffer, {
+            documentKind: kind,
+            expectedNumber: allocatedNumber,
+            expectedOrientation: def?.defaultOrientation,
+            hasCollision: false,
+          });
+
+          const nextVer = Number(freshRow.current_version || 1) + 1;
+          const idemHeader = req.header('x-idempotency-key')?.trim() || null;
+
+          db.exec('BEGIN IMMEDIATE;');
+          try {
+            const latest = db.prepare('SELECT status FROM official_documents WHERE id = ?').get(docId) as
+              | { status: string }
+              | undefined;
+            if (!latest || ['diterbitkan', 'dicabut', 'ditolak', 'disetujui'].includes(latest.status)) {
+              db.exec('ROLLBACK;');
+              return { ok: false as const, statusCode: 409, error: 'Dokumen sudah diputuskan oleh proses lain.' };
+            }
+
+            // Commit the sequence number ONLY inside the final atomic transaction after PDF build succeeds
+            if (previewAlloc) {
+              commitOfficialNumberSequence(db, previewAlloc.categoryKey, previewAlloc.periodKey, previewAlloc.seq);
+            }
+
+            db.prepare(
+              `UPDATE official_documents
+               SET document_number = ?, status = 'diterbitkan', current_version = ?,
+                   signer_name = ?, signer_title = ?, signature_trust_level = ?, signature_placement_json = ?, stamp_mode = ?,
+                   final_file_id = ?, final_file_name = ?, final_pdf_sha256 = ?,
+                   inspection_status = ?, inspection_report_json = ?,
+                   approved_by_id = ?, approved_by_name = ?, approved_at = ?, signed_at = ?, issued_at = ?, updated_at = ?
+               WHERE id = ?`
+            ).run(
+              allocatedNumber,
+              nextVer,
+              customSignerName,
+              customSignerTitle,
+              trustLevel,
+              JSON.stringify(mergedPlacement),
+              stampMode,
+              savedFinal.fileId,
+              finalFileName,
+              signed.documentHashSha256,
+              finalInsp.status,
+              JSON.stringify(finalInsp),
+              user.id,
+              user.fullName,
+              nowIso,
+              nowIso,
+              nowIso,
+              nowIso,
+              docId
+            );
+
+            db.prepare(
+              `INSERT INTO document_versions (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`
+            ).run(
+              crypto.randomUUID(),
+              docId,
+              nextVer,
+              savedFinal.fileId,
+              finalFileName,
+              signed.documentHashSha256,
+              finalInsp.status,
+              JSON.stringify(finalInsp),
+              `Versi final bertanda tangan TTE Internal SATU DPBI (${allocatedNumber})`,
+              user.id,
+              user.fullName,
+              nowIso
+            );
+
+            db.prepare(
+              `INSERT INTO document_approvals (id, document_id, decision, approver_user_id, approver_name, approver_role, decision_note, inspected_preview, idempotency_key, created_at)
+               VALUES (?, ?, 'disetujui', ?, ?, ?, ?, 1, ?, ?)`
+            ).run(crypto.randomUUID(), docId, user.id, user.fullName, user.role, note, idemHeader, nowIso);
+
+            db.prepare(
+              `INSERT INTO document_signatures (id, document_id, version_number, signer_user_id, signer_name, signer_title, trust_level, provider_code, provider_ref, placement_json, document_hash_sha256, reauth_verified, signed_at, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(
+              crypto.randomUUID(),
+              docId,
+              nextVer,
+              user.id,
+              customSignerName,
+              customSignerTitle,
+              trustLevel,
+              tteProvider.providerCode,
+              signed.providerRef,
+              JSON.stringify(mergedPlacement),
+              signed.documentHashSha256,
+              reauthVerified ? 1 : 0,
+              nowIso,
+              nowIso
+            );
+
+            db.prepare(
+              `UPDATE document_verifications
+               SET document_number = ?, final_pdf_sha256 = ?, is_public_active = 1, updated_at = ?
+               WHERE document_id = ?`
+            ).run(allocatedNumber, signed.documentHashSha256, nowIso, docId);
+
+            db.prepare("UPDATE document_submissions SET status = 'disetujui' WHERE document_id = ? AND status = 'menunggu'").run(docId);
+
+            writeDocumentAudit(db, {
+              documentId: docId,
+              action: 'APPROVE_SIGN_AND_ISSUE_DOCUMENT',
+              fromStatus: freshStatus,
+              toStatus: 'diterbitkan',
+              versionNumber: nextVer,
+              actorId: user.id,
+              actorName: user.fullName,
+              actorRole: user.role,
+              note: `${allocatedNumber} | ${note}`,
+              metadata: { sha256: signed.documentHashSha256, reauthVerified, trustLevel },
+            });
+
+            db.exec('COMMIT;');
+            return {
+              ok: true as const,
+              allocatedNumber,
+              signed,
+              savedFinal,
+              finalFileName,
+            };
+          } catch (txErr) {
+            try {
+              db.exec('ROLLBACK;');
+            } catch {
+              // ignore
+            }
+            throw txErr;
+          }
         }
+      );
 
-        db.prepare(
-          `UPDATE official_documents
-           SET document_number = ?, status = 'diterbitkan', current_version = ?,
-               signer_name = ?, signer_title = ?, signature_trust_level = ?, signature_placement_json = ?, stamp_mode = ?,
-               final_file_id = ?, final_file_name = ?, final_pdf_sha256 = ?,
-               inspection_status = ?, inspection_report_json = ?,
-               approved_by_id = ?, approved_by_name = ?, approved_at = ?, signed_at = ?, issued_at = ?, updated_at = ?
-           WHERE id = ?`
-        ).run(
-          allocatedNumber,
-          nextVer,
-          customSignerName,
-          customSignerTitle,
-          trustLevel,
-          JSON.stringify(mergedPlacement),
-          stampMode,
-          savedFinal.fileId,
-          finalFileName,
-          signed.documentHashSha256,
-          finalInsp.status,
-          JSON.stringify(finalInsp),
-          user.id,
-          user.fullName,
-          nowIso,
-          nowIso,
-          nowIso,
-          nowIso,
-          docId
-        );
-
-        db.prepare(
-          `INSERT INTO document_versions (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          docId,
-          nextVer,
-          savedFinal.fileId,
-          finalFileName,
-          signed.documentHashSha256,
-          finalInsp.status,
-          JSON.stringify(finalInsp),
-          `Versi final bertanda tangan TTE Internal SATU DPBI (${allocatedNumber})`,
-          user.id,
-          user.fullName,
-          nowIso
-        );
-
-        db.prepare(
-          `INSERT INTO document_approvals (id, document_id, decision, approver_user_id, approver_name, approver_role, decision_note, inspected_preview, idempotency_key, created_at)
-           VALUES (?, ?, 'disetujui', ?, ?, ?, ?, 1, ?, ?)`
-        ).run(crypto.randomUUID(), docId, user.id, user.fullName, user.role, note, idemHeader, nowIso);
-
-        db.prepare(
-          `INSERT INTO document_signatures (id, document_id, version_number, signer_user_id, signer_name, signer_title, trust_level, provider_code, provider_ref, placement_json, document_hash_sha256, reauth_verified, signed_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          docId,
-          nextVer,
-          user.id,
-          customSignerName,
-          customSignerTitle,
-          trustLevel,
-          tteProvider.providerCode,
-          signed.providerRef,
-          JSON.stringify(mergedPlacement),
-          signed.documentHashSha256,
-          reauthVerified ? 1 : 0,
-          nowIso,
-          nowIso
-        );
-
-        db.prepare(
-          `UPDATE document_verifications
-           SET document_number = ?, final_pdf_sha256 = ?, is_public_active = 1, updated_at = ?
-           WHERE document_id = ?`
-        ).run(allocatedNumber, signed.documentHashSha256, nowIso, docId);
-
-        db.prepare("UPDATE document_submissions SET status = 'disetujui' WHERE document_id = ? AND status = 'menunggu'").run(docId);
-
-        writeDocumentAudit(db, {
-          documentId: docId,
-          action: 'APPROVE_SIGN_AND_ISSUE_DOCUMENT',
-          fromStatus: curStatus,
-          toStatus: 'diterbitkan',
-          versionNumber: nextVer,
-          actorId: user.id,
-          actorName: user.fullName,
-          actorRole: user.role,
-          note: `${allocatedNumber} | ${note}`,
-          metadata: { sha256: signed.documentHashSha256, reauthVerified, trustLevel },
-        });
-
-        db.exec('COMMIT;');
-      } catch (txErr) {
-        try {
-          db.exec('ROLLBACK;');
-        } catch {
-          // ignore
-        }
-        throw txErr;
+      if (!approveResult.ok) {
+        res.status(approveResult.statusCode).json({ error: approveResult.error, code: approveResult.statusCode });
+        return;
       }
+
+      const { allocatedNumber, signed, savedFinal, finalFileName } = approveResult;
 
       // Bridge backwards compatibility into legacy documents archive if needed
       try {
@@ -3779,6 +4218,36 @@ export function registerDocVerifyRoutes(app: Express): void {
           actorId: user.id,
           actorName: user.fullName,
         });
+      }
+
+      dispatchAutomationEvent(
+        db,
+        'official_doc.issued',
+        docId,
+        {
+          documentId: docId,
+          documentNumber: allocatedNumber,
+          documentKind: kind,
+          title: String(row.title),
+          issuerUserId: String(row.issuer_user_id),
+          actorName: user.fullName,
+        },
+        docId
+      );
+      if (kind === 'proposal') {
+        dispatchAutomationEvent(
+          db,
+          'proposal.approved',
+          docId,
+          {
+            proposalId: docId,
+            title: String(row.title),
+            proposerUserId: String(row.issuer_user_id),
+            documentNumber: allocatedNumber,
+            actorName: user.fullName,
+          },
+          `doc-prop:${docId}`
+        );
       }
 
       writeAuditLog(db, user, 'APPROVE_OFFICIAL_DOCUMENT', 'official_document', verificationId, 'berhasil', allocatedNumber);
@@ -3876,7 +4345,7 @@ export function registerDocVerifyRoutes(app: Express): void {
     const user = req.authUser!;
     const db = getDb();
     const docId = String(req.params.id);
-    const note = String(req.body?.note || '').trim();
+    const note = String(req.body?.note || req.body?.reason || '').trim();
     if (note.length < 5) {
       res.status(422).json({ error: 'Alasan penolakan wajib diisi minimal 5 karakter.', code: 422 });
       return;
@@ -3922,6 +4391,16 @@ export function registerDocVerifyRoutes(app: Express): void {
       category: 'dokumen',
       targetPath: '/pusat-dokumen',
     });
+
+    if (String(row.kind) === 'proposal') {
+      dispatchAutomationEvent(
+        db,
+        'proposal.cancelled',
+        docId,
+        { referenceNumber: String(row.submission_number || docId), status: 'ditolak', reason: note },
+        `doc-rej:${docId}`
+      );
+    }
 
     const issuerUser = db.prepare('SELECT email, full_name FROM users WHERE id = ?').get(String(row.issuer_user_id)) as
       | { email: string; full_name: string }

@@ -7,6 +7,7 @@ import { EmptyState, GlassCard, LoadingSkeleton, StatusIndicator } from '../comp
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 import type { EmergencyContactRecord, FlagshipProgramRecord, PersonnelRecord } from '../lib/types';
 
 export function SafeguardingPage() {
@@ -84,6 +85,19 @@ export function SafeguardingPage() {
     category: 'Tata Kelola Administrasi',
     chronology: '',
     conflictWithPrimaryHandler: false,
+  });
+
+  const incDirty = Boolean(incForm.location.trim() || incForm.chronology.trim() || incForm.initialAction.trim());
+  const incDraft = useWorkDraft('safeguarding_incident', 'baru', incForm, {
+    enabled: incOpen,
+    dirty: incDirty,
+    onApplyServerDraft: (d) => setIncForm((prev) => ({ ...prev, ...d })),
+  });
+  const aduDirty = Boolean(aduForm.chronology.trim());
+  const aduDraft = useWorkDraft('safeguarding_whistleblowing', 'baru', aduForm, {
+    enabled: aduOpen,
+    dirty: aduDirty,
+    onApplyServerDraft: (d) => setAduForm((prev) => ({ ...prev, ...d })),
   });
 
   const load = () => {
@@ -244,15 +258,27 @@ export function SafeguardingPage() {
 
       {incOpen && (
         <GlassCard className="p-5 space-y-4 border-rose-200 dark:border-rose-800/80">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Laporkan Insiden Kegiatan</h2>
-            <button type="button" onClick={() => setIncOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+            <div className="flex items-center gap-2">
+              <AutosaveBadge status={incDraft.status} lastSavedAt={incDraft.lastSavedAt} />
+              <button type="button" onClick={() => setIncOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+            </div>
           </div>
+          <DraftRecoveryAndConflictBanner
+            serverDraft={incDraft.serverDraft}
+            conflictInfo={incDraft.conflictInfo}
+            onRecover={incDraft.recoverServerDraft}
+            onDismiss={incDraft.dismissServerDraft}
+            onReloadLatest={incDraft.reloadLatestAfterConflict}
+            onForceOverwrite={incDraft.forceSaveDraft}
+          />
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               try {
                 const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/incidents', incForm);
+                await incDraft.clearServerDraft();
                 notify(`Laporan insiden ${res.referenceNumber} dieskalasikan ke Penanggung Jawab.`, 'success');
                 setIncOpen(false);
                 load();
@@ -284,15 +310,27 @@ export function SafeguardingPage() {
 
       {aduOpen && (
         <GlassCard className="p-5 space-y-4 border-slate-300 dark:border-slate-700">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kanal Pengaduan Internal &amp; Whistleblowing</h2>
-            <button type="button" onClick={() => setAduOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+            <div className="flex items-center gap-2">
+              <AutosaveBadge status={aduDraft.status} lastSavedAt={aduDraft.lastSavedAt} />
+              <button type="button" onClick={() => setAduOpen(false)} className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">Tutup</button>
+            </div>
           </div>
+          <DraftRecoveryAndConflictBanner
+            serverDraft={aduDraft.serverDraft}
+            conflictInfo={aduDraft.conflictInfo}
+            onRecover={aduDraft.recoverServerDraft}
+            onDismiss={aduDraft.dismissServerDraft}
+            onReloadLatest={aduDraft.reloadLatestAfterConflict}
+            onForceOverwrite={aduDraft.forceSaveDraft}
+          />
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               try {
                 const res = await apiPost<{ referenceNumber: string }>('/api/safeguarding/whistleblowing', aduForm);
+                await aduDraft.clearServerDraft();
                 notify(`Pengaduan ${res.referenceNumber} dicatat secara rahasia.`, 'success');
                 setAduOpen(false);
                 load();

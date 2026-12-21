@@ -20,6 +20,7 @@ interface TrashEntityConfig {
   refCol: string;
   statusCol: string;
   provinceCol: string | null;
+  extraWhere?: string;
   relationWarning?: string;
 }
 
@@ -90,6 +91,44 @@ const TRASH_ENTITY_MAP: Record<string, TrashEntityConfig> = {
     statusCol: 'status',
     provinceCol: 'province_code',
   },
+  program_kerja: {
+    table: 'flagship_programs',
+    label: 'Program Kerja',
+    titleCol: 'name',
+    refCol: 'slug',
+    statusCol: 'status',
+    provinceCol: null,
+    relationWarning: 'Proposal atau LKL bertaut tetap tersimpan meski program diarsipkan atau dipulihkan.',
+  },
+  grup_obrolan: {
+    table: 'chat_rooms',
+    label: 'Grup Obrolan',
+    titleCol: 'name',
+    refCol: 'slug',
+    statusCol: 'room_type',
+    provinceCol: 'scope_province_code',
+    extraWhere: "COALESCE(room_kind, 'group') = 'group'",
+    relationWarning: 'Penghapusan permanen akan menghapus ruang grup dari daftar obrolan aktif.',
+  },
+  channel_obrolan: {
+    table: 'chat_rooms',
+    label: 'Channel Resmi',
+    titleCol: 'name',
+    refCol: 'slug',
+    statusCol: 'room_type',
+    provinceCol: 'scope_province_code',
+    extraWhere: "room_kind = 'channel'",
+    relationWarning: 'Penghapusan permanen akan menghapus channel beserta publikasi di dalamnya.',
+  },
+  pesan_obrolan: {
+    table: 'chat_messages',
+    label: 'Pesan Obrolan',
+    titleCol: 'body',
+    refCol: 'sender_name',
+    statusCol: 'message_type',
+    provinceCol: null,
+    relationWarning: 'Memulihkan pesan akan mengembalikannya ke utas obrolan terkait.',
+  },
 };
 
 function createPrePurgeBackupZip(db: DatabaseSync, actor: NonNullable<AuthenticatedRequest['authUser']>, note: string): string {
@@ -151,10 +190,25 @@ function buildFilteredQuery(
   const conds: string[] = [];
   const params: string[] = [];
 
+  if (cfg.extraWhere) {
+    conds.push(cfg.extraWhere);
+  }
+
   if (mode === 'restore' || mode === 'permanent_purge') {
     conds.push('soft_deleted_at IS NOT NULL');
   } else {
     conds.push('soft_deleted_at IS NULL');
+  }
+
+  if (cfg.table === 'chat_messages' && (mode === 'permanent_purge' || mode === 'soft_delete')) {
+    conds.push(
+      "COALESCE(evidence_hold, 0) = 0 AND NOT EXISTS (SELECT 1 FROM chat_reports cr WHERE cr.message_id = chat_messages.id AND cr.status = 'menunggu')"
+    );
+  }
+  if (cfg.table === 'chat_rooms' && (mode === 'permanent_purge' || mode === 'soft_delete')) {
+    conds.push(
+      "suspended_at IS NULL AND NOT EXISTS (SELECT 1 FROM chat_messages cm WHERE cm.room_id = chat_rooms.id AND (COALESCE(cm.evidence_hold, 0) = 1 OR EXISTS (SELECT 1 FROM chat_reports cr WHERE cr.message_id = cm.id AND cr.status = 'menunggu')))"
+    );
   }
 
   if (filter.status && String(filter.status).trim()) {
@@ -169,6 +223,14 @@ function buildFilteredQuery(
     const cutoff = new Date(Date.now() - Number(filter.olderThanDays) * 86_400_000).toISOString();
     conds.push('created_at < ?');
     params.push(cutoff);
+  }
+  if (filter.dateFrom && String(filter.dateFrom).trim()) {
+    conds.push('COALESCE(soft_deleted_at, created_at) >= ?');
+    params.push(`${String(filter.dateFrom).trim()}T00:00:00.000Z`);
+  }
+  if (filter.dateTo && String(filter.dateTo).trim()) {
+    conds.push('COALESCE(soft_deleted_at, created_at) <= ?');
+    params.push(`${String(filter.dateTo).trim()}T23:59:59.999Z`);
   }
   if (filter.q && String(filter.q).trim()) {
     const like = `%${String(filter.q).trim().toLowerCase()}%`;
@@ -185,8 +247,13 @@ export function registerTrashAndDraftRoutes(app: Express): void {
     '/api/system/trash',
     requireAuth,
     requirePermission('sistem', 'view'),
-    (_req: AuthenticatedRequest, res: Response) => {
+    (req: AuthenticatedRequest, res: Response) => {
       const db = getDb();
+      const filterEntity = req.query.entityType ? String(req.query.entityType).trim() : '';
+      const dateFrom = req.query.dateFrom ? String(req.query.dateFrom).trim() : '';
+      const dateTo = req.query.dateTo ? String(req.query.dateTo).trim() : '';
+      const q = req.query.q ? String(req.query.q).trim() : '';
+
       const items: Array<{
         entityType: string;
         entityLabel: string;
@@ -200,23 +267,25 @@ export function registerTrashAndDraftRoutes(app: Express): void {
       }> = [];
 
       for (const [entityType, cfg] of Object.entries(TRASH_ENTITY_MAP)) {
+        if (filterEntity && filterEntity !== 'all' && entityType !== filterEntity) continue;
+        const { whereSql, params } = buildFilteredQuery(cfg, 'restore', { dateFrom, dateTo, q });
         const rows = db
           .prepare(
             `SELECT id, ${cfg.refCol} AS ref_val, ${cfg.titleCol} AS title_val, ${cfg.statusCol} AS status_val,
                     soft_deleted_at, soft_deleted_by, soft_deleted_reason
              FROM ${cfg.table}
-             WHERE soft_deleted_at IS NOT NULL
+             WHERE ${whereSql}
              ORDER BY soft_deleted_at DESC
              LIMIT 100`
           )
-          .all() as Record<string, unknown>[];
+          .all(...params) as Record<string, unknown>[];
         for (const r of rows) {
           items.push({
             entityType,
             entityLabel: cfg.label,
             id: String(r.id),
             reference: String(r.ref_val || r.id),
-            title: String(r.title_val || '-'),
+            title: String(r.title_val || '-').slice(0, 140),
             status: String(r.status_val || '-'),
             softDeletedAt: String(r.soft_deleted_at),
             softDeletedBy: String(r.soft_deleted_by || 'Sistem'),
@@ -227,6 +296,57 @@ export function registerTrashAndDraftRoutes(app: Express): void {
 
       items.sort((a, b) => b.softDeletedAt.localeCompare(a.softDeletedAt));
       res.json({ items, categories: Object.entries(TRASH_ENTITY_MAP).map(([k, v]) => ({ key: k, label: v.label })) });
+    }
+  );
+
+  // Pre-purge / pre-restore detail & relation impact preview
+  app.get(
+    '/api/system/trash/:entityType/:id/preview',
+    requireAuth,
+    requirePermission('sistem', 'view'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const entityType = String(req.params.entityType);
+      const cfg = TRASH_ENTITY_MAP[entityType];
+      if (!cfg) {
+        res.status(400).json({ error: 'Jenis entitas tidak valid.' });
+        return;
+      }
+      const id = String(req.params.id);
+      const db = getDb();
+      const extraSql = cfg.extraWhere ? ` AND ${cfg.extraWhere}` : '';
+      const row = db
+        .prepare(
+          `SELECT id, ${cfg.refCol} AS ref_val, ${cfg.titleCol} AS title_val, ${cfg.statusCol} AS status_val,
+                  soft_deleted_at, soft_deleted_by, soft_deleted_reason
+           FROM ${cfg.table} WHERE id = ?${extraSql} LIMIT 1`
+        )
+        .get(id) as Record<string, unknown> | undefined;
+      if (!row) {
+        res.status(404).json({ error: 'Data tidak ditemukan.' });
+        return;
+      }
+      let relatedCounts: Record<string, number> = {};
+      if (entityType === 'formulir') {
+        const subCount = Number((db.prepare('SELECT COUNT(*) AS c FROM dynamic_form_submissions WHERE form_id = ?').get(id) as { c: number }).c || 0);
+        relatedCounts = { kirimanResponden: subCount };
+      } else if (entityType === 'grup_obrolan' || entityType === 'channel_obrolan') {
+        const msgCount = Number((db.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE room_id = ?').get(id) as { c: number }).c || 0);
+        relatedCounts = { pesanObrolan: msgCount };
+      }
+      res.json({
+        entityType,
+        entityLabel: cfg.label,
+        id: String(row.id),
+        reference: String(row.ref_val || row.id),
+        title: String(row.title_val || '-'),
+        status: String(row.status_val || '-'),
+        softDeletedAt: row.soft_deleted_at ? String(row.soft_deleted_at) : null,
+        softDeletedBy: String(row.soft_deleted_by || 'Sistem'),
+        softDeletedReason: String(row.soft_deleted_reason || ''),
+        relationWarning: cfg.relationWarning || null,
+        relatedCounts,
+        auditLogsPreserved: true,
+      });
     }
   );
 
@@ -276,11 +396,16 @@ export function registerTrashAndDraftRoutes(app: Express): void {
       }
       const id = String(req.params.id);
       const db = getDb();
+      const extraSql = cfg.extraWhere ? ` AND ${cfg.extraWhere}` : '';
+      const clearCols =
+        entityType === 'pesan_obrolan'
+          ? 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL, deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL'
+          : 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL';
       const upd = db
         .prepare(
           `UPDATE ${cfg.table}
-           SET soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL
-           WHERE id = ? AND soft_deleted_at IS NOT NULL`
+           SET ${clearCols}
+           WHERE id = ? AND soft_deleted_at IS NOT NULL${extraSql}`
         )
         .run(id);
       if (Number(upd.changes ?? 0) === 0) {
@@ -327,6 +452,42 @@ export function registerTrashAndDraftRoutes(app: Express): void {
       if (!row || !row.soft_deleted_at) {
         res.status(409).json({ error: 'Data harus dipindahkan ke Tempat Sampah (soft delete) terlebih dahulu sebelum dihapus permanen.' });
         return;
+      }
+
+      if (entityType === 'pesan_obrolan') {
+        const holdCheck = db
+          .prepare(
+            `SELECT COALESCE(evidence_hold, 0) AS evidence_hold,
+                    EXISTS(SELECT 1 FROM chat_reports WHERE message_id = ? AND status = 'menunggu') AS has_open_report
+             FROM chat_messages WHERE id = ?`
+          )
+          .get(id, id) as { evidence_hold: number; has_open_report: number } | undefined;
+        if (holdCheck && (Number(holdCheck.evidence_hold) === 1 || Number(holdCheck.has_open_report) === 1)) {
+          res.status(423).json({
+            error: 'Pesan ini berada di bawah Penahanan Bukti Resmi / laporan aktif dan tidak dapat dihapus permanen.',
+          });
+          return;
+        }
+      }
+
+      if (entityType === 'grup_obrolan' || entityType === 'channel_obrolan') {
+        const roomHoldCheck = db
+          .prepare(
+            `SELECT suspended_at,
+                    EXISTS(
+                      SELECT 1 FROM chat_messages cm
+                      WHERE cm.room_id = chat_rooms.id
+                        AND (COALESCE(cm.evidence_hold, 0) = 1 OR EXISTS(SELECT 1 FROM chat_reports cr WHERE cr.message_id = cm.id AND cr.status = 'menunggu'))
+                    ) AS has_evidence_hold
+             FROM chat_rooms WHERE id = ?`
+          )
+          .get(id) as { suspended_at: string | null; has_evidence_hold: number } | undefined;
+        if (roomHoldCheck && (roomHoldCheck.suspended_at || Number(roomHoldCheck.has_evidence_hold) === 1)) {
+          res.status(423).json({
+            error: 'Ruang obrolan ini memuat bukti dalam Penahanan Resmi / laporan aktif atau sedang ditangguhkan sehingga tidak dapat dihapus permanen.',
+          });
+          return;
+        }
       }
 
       const backup = await createAutomaticWalSafetyBackup(db, user, `Single purge ${entityType}:${id} (${reason})`);
@@ -461,8 +622,12 @@ export function registerTrashAndDraftRoutes(app: Express): void {
             .run(now, user.fullName, reason.slice(0, 240), ...params);
           changes = Number(r.changes ?? 0);
         } else if (mode === 'restore') {
+          const restoreCols =
+            et === 'pesan_obrolan'
+              ? 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL, deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL'
+              : 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL';
           const r = db
-            .prepare(`UPDATE ${cfg.table} SET soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL WHERE ${whereSql}`)
+            .prepare(`UPDATE ${cfg.table} SET ${restoreCols} WHERE ${whereSql}`)
             .run(...params);
           changes = Number(r.changes ?? 0);
         } else if (mode === 'archive') {

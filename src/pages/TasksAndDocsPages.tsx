@@ -43,6 +43,7 @@ import {
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
 import type { DocumentRecord, FlagshipProgramRecord, PersonnelRecord, TaskRecord, TaskStatus } from '../lib/types';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
 const EIGHT_STAGE_LIST: { status: TaskStatus; label: string }[] = [
   { status: 'draf', label: 'Draf' },
@@ -174,6 +175,14 @@ export function TasksPage({
     setCreateDirty(true);
     setForm((prev) => ({ ...prev, ...patch }));
   };
+  const taskDraft = useWorkDraft('tugas', 'baru', form, {
+    enabled: mode === 'create',
+    dirty: createDirty,
+    onApplyServerDraft: (d) => {
+      setForm((prev) => ({ ...prev, ...d }));
+      setCreateDirty(true);
+    },
+  });
   const [bulkForm, setBulkForm] = useState({
     title: '',
     description: '',
@@ -371,6 +380,7 @@ export function TasksPage({
         programId: form.programId || null,
         dependsOnTaskId: form.dependsOnTaskId || null,
       });
+      await taskDraft.clearServerDraft();
       notify(form.asDraft ? 'Draf tugas berhasil disimpan.' : 'Tugas baru diterbitkan.', 'success');
       setCreateDirty(false);
       setForm({
@@ -445,6 +455,15 @@ export function TasksPage({
           description="Tetapkan judul, prioritas, tenggat waktu, program terkait, prasyarat dependensi, dan lampiran berkas."
           onBack={() => guardCreateLeave(() => navigate(listPath))}
           hasUnsavedChanges={createDirty}
+          actions={<AutosaveBadge status={taskDraft.status} lastSavedAt={taskDraft.lastSavedAt} />}
+        />
+        <DraftRecoveryAndConflictBanner
+          serverDraft={taskDraft.serverDraft}
+          conflictInfo={taskDraft.conflictInfo}
+          onRecover={taskDraft.recoverServerDraft}
+          onDismiss={taskDraft.dismissServerDraft}
+          onReloadLatest={taskDraft.reloadLatestAfterConflict}
+          onForceOverwrite={taskDraft.forceSaveDraft}
         />
         <InlineLeaveGuardBanner
           open={createLeaveOpen}

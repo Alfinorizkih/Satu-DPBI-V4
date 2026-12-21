@@ -916,6 +916,85 @@ export function registerPartnerPortalRoutes(app: Express): void {
       createdAt: String(h.created_at),
     }));
 
+    const partnerTasks = (
+      db
+        .prepare('SELECT * FROM partner_tasks WHERE partner_account_id = ? ORDER BY due_date ASC, created_at DESC LIMIT 50')
+        .all(partner.id) as Record<string, unknown>[]
+    ).map((t) => ({
+      id: String(t.id),
+      proposalId: t.proposal_id ? String(t.proposal_id) : null,
+      title: String(t.title),
+      description: String(t.description || ''),
+      dueDate: t.due_date ? String(t.due_date) : null,
+      priority: String(t.priority || 'sedang'),
+      status: String(t.status || 'belum_dimulai'),
+      completionNote: String(t.completion_note || ''),
+      createdByName: String(t.created_by_name || ''),
+      createdAt: String(t.created_at),
+      updatedAt: String(t.updated_at),
+    }));
+
+    const partnerEvaluations = (
+      db
+        .prepare('SELECT * FROM partner_evaluations WHERE partner_account_id = ? ORDER BY created_at DESC LIMIT 20')
+        .all(partner.id) as Record<string, unknown>[]
+    ).map((e) => ({
+      id: String(e.id),
+      proposalId: e.proposal_id ? String(e.proposal_id) : null,
+      periodLabel: String(e.period_label || 'Semester Berjalan'),
+      scoreCoordination: Number(e.score_coordination || 0),
+      scoreImpact: Number(e.score_impact || 0),
+      scoreCompliance: Number(e.score_compliance || 0),
+      averageScore: Number(((Number(e.score_coordination || 0) + Number(e.score_impact || 0) + Number(e.score_compliance || 0)) / 3).toFixed(2)),
+      summary: String(e.summary || ''),
+      recommendations: String(e.recommendations || ''),
+      evaluatorName: String(e.evaluator_name || ''),
+      createdAt: String(e.created_at),
+    }));
+
+    const sharedPrograms = (
+      db
+        .prepare("SELECT id, slug, name, tagline, description, bidang, period_label, status FROM flagship_programs WHERE status IN ('aktif', 'dibuka') ORDER BY updated_at DESC LIMIT 12")
+        .all() as Record<string, unknown>[]
+    ).map((fp) => ({
+      id: String(fp.id),
+      slug: String(fp.slug),
+      title: String(fp.name),
+      summary: String(fp.tagline || fp.description || ''),
+      category: String(fp.bidang || ''),
+      periodLabel: String(fp.period_label || ''),
+      status: String(fp.status),
+    }));
+
+    const partnerNotifications: { id: string; level: 'info' | 'warning' | 'success'; title: string; detail: string; createdAt: string }[] = [];
+    if (expiringSoonCount > 0) {
+      partnerNotifications.push({
+        id: 'pn-exp',
+        level: 'warning',
+        title: `${expiringSoonCount} Kerja Sama / MoU Mendekati Masa Berakhir`,
+        detail: 'Tinjau tab MoU / PKS untuk perpanjangan atau pembaruan dokumen.',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    for (const pt of partnerTasks.filter((t) => t.status !== 'selesai').slice(0, 3)) {
+      partnerNotifications.push({
+        id: `pn-task-${pt.id}`,
+        level: 'info',
+        title: `Tugas Kolaborasi: ${pt.title}`,
+        detail: pt.dueDate ? `Tenggat ${pt.dueDate} · Status: ${pt.status.replace(/_/g, ' ')}` : `Status: ${pt.status.replace(/_/g, ' ')}`,
+        createdAt: pt.updatedAt,
+      });
+    }
+    for (const vh of verificationHistory.slice(0, 3)) {
+      partnerNotifications.push({
+        id: `pn-vh-${vh.id}`,
+        level: vh.toStatus === 'disetujui' || vh.toStatus === 'aktif' ? 'success' : 'info',
+        title: `Pembaruan Verifikasi: ${vh.toStatus.replace(/_/g, ' ')}`,
+        detail: vh.note || vh.action,
+        createdAt: vh.createdAt,
+      });
+    }
+
     const faqItems = [
       {
         q: 'Bagaimana alur verifikasi proposal kerja sama di SATU DPBI?',
@@ -927,7 +1006,7 @@ export function registerPartnerPortalRoutes(app: Express): void {
       },
       {
         q: 'Siapa yang dapat melihat pesan dan dokumen organisasi kami?',
-        a: 'Semua data proposal, dokumen legalitas, dan pesan bersifat terisolasi ketat per organisasi mitra dan hanya dapat diakses akun mitra Anda serta Sekretariat Nasional DPBI.',
+        a: 'Semua data proposal, dokumen legalitas, tugas, dan evaluasi bersifat terisolasi ketat per organisasi mitra dan hanya dapat diakses akun mitra Anda serta Sekretariat Nasional DPBI.',
       },
     ];
 
@@ -941,15 +1020,46 @@ export function registerPartnerPortalRoutes(app: Express): void {
         expiringSoon: expiringSoonCount,
         completedOrEnded: completedCount,
         pendingChecklistCount: missingChecklist.length,
+        pendingTasksCount: partnerTasks.filter((t) => t.status !== 'selesai').length,
+        evaluationsCount: partnerEvaluations.length,
       },
       missingChecklist,
       proposals,
+      sharedPrograms,
+      partnerTasks,
+      partnerEvaluations,
+      partnerNotifications,
       recentMessages,
       upcomingMeetings,
       mouDocuments,
       verificationHistory,
       faqItems,
     });
+  });
+
+  app.patch('/api/partner/tasks/:id/status', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
+    const db = getDb();
+    const partner = req.partnerAccount!;
+    const id = String(req.params.id);
+    const existing = db
+      .prepare('SELECT * FROM partner_tasks WHERE id = ? AND partner_account_id = ? LIMIT 1')
+      .get(id, partner.id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Tugas mitra tidak ditemukan atau bukan milik organisasi Anda.', code: 404 });
+      return;
+    }
+    const status = ['belum_dimulai', 'dikerjakan', 'selesai'].includes(String(req.body?.status))
+      ? String(req.body.status)
+      : 'dikerjakan';
+    const completionNote = req.body?.completionNote !== undefined ? String(req.body.completionNote).trim() : String(existing.completion_note || '');
+    const now = new Date().toISOString();
+    db.prepare('UPDATE partner_tasks SET status = ?, completion_note = ?, updated_at = ? WHERE id = ?').run(
+      status,
+      completionNote,
+      now,
+      id
+    );
+    res.json({ ok: true, id, status, completionNote, updatedAt: now });
   });
 
   app.get('/api/partner/sessions', requirePartnerAuth, (req: PartnerRequest, res: Response) => {
@@ -1719,6 +1829,111 @@ export function registerPartnerPortalRoutes(app: Express): void {
     writeAuditLog(db, user, 'PARTNER_ACCOUNT_LIFECYCLE', 'partner_accounts', accountId, 'berhasil', `${action} -> ${nextStatus}`);
     const updated = db.prepare('SELECT * FROM partner_accounts WHERE id = ?').get(accountId) as Record<string, unknown>;
     res.json({ ok: true, partner: hydratePartnerAccount(updated) });
+  });
+
+  app.get('/api/v49/partners/:id/tasks', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Akses ditolak.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT * FROM partner_tasks WHERE partner_account_id = ? ORDER BY due_date ASC, created_at DESC')
+      .all(String(req.params.id));
+    res.json({ tasks: rows });
+  });
+
+  app.post('/api/v49/partners/:id/tasks', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya admin/sekretariat yang dapat memberi tugas kepada mitra.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const accountId = String(req.params.id);
+    const acc = db.prepare('SELECT id FROM partner_accounts WHERE id = ? LIMIT 1').get(accountId);
+    if (!acc) {
+      res.status(404).json({ error: 'Akun mitra tidak ditemukan.', code: 404 });
+      return;
+    }
+    const b = req.body ?? {};
+    const title = String(b.title || '').trim();
+    if (title.length < 3) {
+      res.status(422).json({ error: 'Judul tugas mitra minimal 3 karakter.' });
+      return;
+    }
+    const id = `ptask-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO partner_tasks (id, partner_account_id, proposal_id, title, description, due_date, priority, status, created_by_id, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'belum_dimulai', ?, ?, ?, ?)`
+    ).run(
+      id,
+      accountId,
+      b.proposalId ? String(b.proposalId) : null,
+      title,
+      String(b.description || ''),
+      b.dueDate ? String(b.dueDate).slice(0, 10) : null,
+      ['rendah', 'sedang', 'tinggi', 'mendesak'].includes(String(b.priority)) ? String(b.priority) : 'sedang',
+      user.id,
+      user.fullName,
+      now,
+      now
+    );
+    writeAuditLog(db, user, 'CREATE_PARTNER_TASK', 'partner_tasks', id, 'berhasil', title);
+    res.status(201).json({ ok: true, id });
+  });
+
+  app.get('/api/v49/partners/:id/evaluations', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Akses ditolak.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const rows = db
+      .prepare('SELECT * FROM partner_evaluations WHERE partner_account_id = ? ORDER BY created_at DESC')
+      .all(String(req.params.id));
+    res.json({ evaluations: rows });
+  });
+
+  app.post('/api/v49/partners/:id/evaluations', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (!['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional', 'penanggung_jawab'].includes(user.role)) {
+      res.status(403).json({ error: 'Hanya penilai internal berwenang yang dapat mencatat evaluasi kemitraan.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const accountId = String(req.params.id);
+    const acc = db.prepare('SELECT id FROM partner_accounts WHERE id = ? LIMIT 1').get(accountId);
+    if (!acc) {
+      res.status(404).json({ error: 'Akun mitra tidak ditemukan.', code: 404 });
+      return;
+    }
+    const b = req.body ?? {};
+    const clampScore = (v: unknown) => Math.max(1, Math.min(5, Math.round(Number(v) || 4)));
+    const id = `peval-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO partner_evaluations (id, partner_account_id, proposal_id, period_label, score_coordination, score_impact, score_compliance, summary, recommendations, evaluator_id, evaluator_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      accountId,
+      b.proposalId ? String(b.proposalId) : null,
+      String(b.periodLabel || 'Evaluasi Kerja Sama'),
+      clampScore(b.scoreCoordination),
+      clampScore(b.scoreImpact),
+      clampScore(b.scoreCompliance),
+      String(b.summary || ''),
+      String(b.recommendations || ''),
+      user.id,
+      user.fullName,
+      now
+    );
+    writeAuditLog(db, user, 'CREATE_PARTNER_EVALUATION', 'partner_evaluations', id, 'berhasil', String(b.periodLabel || 'Evaluasi Kerja Sama'));
+    res.status(201).json({ ok: true, id });
   });
 
   app.get('/api/v49/partners/:id/history', requireAuth, (req: AuthenticatedRequest, res: Response) => {

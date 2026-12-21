@@ -89,6 +89,36 @@ interface DashboardData {
     primaryModules: ModuleCode[];
     scopedPendingProposals: number;
   } | null;
+  roleWorkspace?: {
+    mode?: string;
+    personalStats?: {
+      myProposalsTotal: number;
+      myLklTotal: number;
+      myCertificatesTotal: number;
+      myActiveTasksCount: number;
+    };
+    korwilProvinceSummary?: {
+      provinceCode: string;
+      provinceName: string;
+      personnelCount: number;
+      activeDutaCount: number;
+      proposalCount: number;
+      lklCount: number;
+      coordinatorReportsCount: number;
+    };
+    governanceSnapshot?: {
+      openIncidents: number;
+      whistlePending: number;
+      twoPersonPending: number;
+      openChatReports: number;
+    };
+    secretariatSnapshot?: {
+      incomingCorrespondence: number;
+      pendingAccountRequests: number;
+      pendingPartnerAccounts: number;
+      pendingPartnerProposals: number;
+    };
+  };
   attentionItems: { id: string; level: 'kritis' | 'perhatian' | 'info'; title: string; detail: string; path: string }[];
   earlySignals?: { id: string; level: 'kritis' | 'perhatian' | 'info'; ruleLabel: string; count: number; detail: string; path: string }[];
   charts: {
@@ -208,34 +238,62 @@ export function DashboardPage() {
   }
 
   const isCommandCenter = can('command_center', 'view');
+  const isPersonalRole = user.role === 'duta' || user.role === 'alumni';
   const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 
-  const kpis = [
-    {
-      label: isCommandCenter ? 'Personel Terdaftar' : 'Profil & Personalia',
-      value: data.summary.totalPersonnel,
-      sub: `${data.summary.activeDuta} Duta aktif`,
-      path: '/personalia',
-    },
-    {
-      label: 'Provinsi Aktif',
-      value: `${data.summary.activeProvinces}/${data.summary.totalProvinces}`,
-      sub: 'Pemetaan nasional 38 provinsi',
-      path: '/wilayah',
-    },
-    {
-      label: 'Proposal Berjalan',
-      value: data.summary.pendingProposals,
-      sub: 'Menunggu keputusan / revisi',
-      path: '/proposal',
-    },
-    {
-      label: 'LKL & Tenggat Tugas',
-      value: data.summary.pendingLkl,
-      sub: `${data.summary.overdueTasks} tugas lewat tenggat · ${data.summary.unreadNotifications} notif baru`,
-      path: '/laporan-kegiatan',
-    },
-  ];
+  const kpis = isPersonalRole
+    ? [
+        {
+          label: 'Profil Saya',
+          value: user.role === 'duta' ? 'Duta Aktif' : 'Alumni',
+          sub: user.provinceName || 'Wilayah terdaftar',
+          path: '/profil',
+        },
+        {
+          label: 'Proposal & LKL Saya',
+          value: `${data.roleWorkspace?.personalStats?.myProposalsTotal ?? data.summary.pendingProposals} / ${data.roleWorkspace?.personalStats?.myLklTotal ?? data.summary.pendingLkl}`,
+          sub: `${data.summary.pendingProposals} proposal · ${data.summary.pendingLkl} LKL berjalan`,
+          path: '/proposal',
+        },
+        {
+          label: 'Tugas & Agenda Saya',
+          value: data.roleWorkspace?.personalStats?.myActiveTasksCount ?? data.summary.myActiveTasksCount ?? 0,
+          sub: `${data.summary.overdueTasks} lewat tenggat · ${data.upcomingEvents.length} agenda`,
+          path: '/tugas-saya',
+        },
+        {
+          label: 'Sertifikat & Dokumen',
+          value: data.roleWorkspace?.personalStats?.myCertificatesTotal ?? data.summary.recentDocsCount ?? 0,
+          sub: `${data.summary.unreadNotifications} notifikasi belum dibaca`,
+          path: user.role === 'alumni' ? '/arsip' : '/dokumen',
+        },
+      ]
+    : [
+        {
+          label: isCommandCenter ? 'Personel Terdaftar' : user.role === 'koordinator_wilayah' ? `Personel ${user.provinceName || 'Wilayah'}` : 'Profil & Personalia',
+          value: data.summary.totalPersonnel,
+          sub: `${data.summary.activeDuta} Duta aktif`,
+          path: '/personalia',
+        },
+        {
+          label: user.role === 'koordinator_wilayah' ? 'Wilayah Tugas' : 'Provinsi Aktif',
+          value: user.role === 'koordinator_wilayah' ? user.provinceName || 'Provinsi' : `${data.summary.activeProvinces}/${data.summary.totalProvinces}`,
+          sub: user.role === 'koordinator_wilayah' ? `${data.roleWorkspace?.korwilProvinceSummary?.coordinatorReportsCount ?? 0} laporan korwil` : 'Pemetaan nasional 38 provinsi',
+          path: '/wilayah',
+        },
+        {
+          label: 'Proposal Berjalan',
+          value: data.summary.pendingProposals,
+          sub: 'Menunggu keputusan / revisi',
+          path: '/proposal',
+        },
+        {
+          label: 'LKL & Tenggat Tugas',
+          value: data.summary.pendingLkl,
+          sub: `${data.summary.overdueTasks} tugas lewat tenggat · ${data.summary.unreadNotifications} notif baru`,
+          path: '/laporan-kegiatan',
+        },
+      ];
 
   const dashCharSrc =
     user.role === 'koordinator_wilayah'
@@ -396,24 +454,49 @@ export function DashboardPage() {
                 <p className="text-[11px] text-slate-500 mt-0.5">Jejak perubahan &amp; status sistem</p>
               </button>
               <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
-                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Ruang Obrolan</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Moderasi &amp; koordinasi lintas bidang</p>
+                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Tata Kelola Obrolan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.governanceSnapshot?.openChatReports ?? 0} laporan moderasi terbuka</p>
               </button>
+              <div className="col-span-2 sm:col-span-4 pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap gap-1.5">
+                {[
+                  ['Personalia & RBAC', '/personalia'],
+                  ['Persetujuan', '/persetujuan'],
+                  ['Mitra Eksternal', '/mitra-kelola'],
+                  ['Studio Konten', '/studio-konten'],
+                  ['Pusat Dokumen', '/pusat-dokumen'],
+                  ['Email & Kampanye', '/email'],
+                  ['Perlindungan', '/perlindungan'],
+                  ['Formulir', '/formulir-admin'],
+                  ['Galeri Media', '/galeri-admin'],
+                  ['Backup & Storage', '/kendali-sistem'],
+                  ['Kesehatan Sistem', '/kesehatan-sistem'],
+                  ['Pengaturan & Sesi', '/pengaturan'],
+                ].map(([label, path]) => (
+                  <button
+                    key={path}
+                    type="button"
+                    onClick={() => navigate(path)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium hover:border-[#0284C7] hover:text-[#0284C7]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </>
           )}
           {(user.role === 'wakil_super_admin' || user.role === 'penanggung_jawab') && (
             <>
               <button type="button" onClick={() => navigate('/persetujuan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Pusat Persetujuan</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingProposals} proposal · {data.summary.pendingLkl} LKL</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingProposals} proposal · {data.roleWorkspace?.governanceSnapshot?.twoPersonPending ?? 0} dual-approval</p>
               </button>
               <button type="button" onClick={() => navigate('/evaluasi')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Monitoring &amp; Evaluasi</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Penilaian kinerja bidang &amp; provinsi</p>
               </button>
               <button type="button" onClick={() => navigate('/perlindungan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
-                <p className="font-bold text-slate-900 dark:text-white">Safeguarding &amp; Perlindungan</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Penanganan insiden &amp; pengaduan</p>
+                <p className="font-bold text-slate-900 dark:text-white">Safeguarding &amp; Pengaduan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.governanceSnapshot?.openIncidents ?? 0} insiden · {data.roleWorkspace?.governanceSnapshot?.whistlePending ?? 0} pengaduan</p>
               </button>
               <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Ruang Obrolan</p>
@@ -425,15 +508,15 @@ export function DashboardPage() {
             <>
               <button type="button" onClick={() => navigate('/mitra-kelola')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-[#0284C7]" /> Antrean Verifikasi Mitra</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.partnerProposalsPending ?? 0} usulan kemitraan menunggu</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.pendingPartnerAccounts ?? 0} akun · {data.summary.partnerProposalsPending ?? 0} proposal</p>
               </button>
               <button type="button" onClick={() => navigate('/persuratan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Persuratan &amp; Disposisi</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Penomoran surat &amp; disposisi resmi</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.incomingCorrespondence ?? 0} surat aktif / disposisi</p>
               </button>
               <button type="button" onClick={() => navigate('/personalia')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Personalia &amp; SK Duta</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.totalPersonnel} personel terdaftar</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.pendingAccountRequests ?? 0} permintaan akun menunggu</p>
               </button>
               <button type="button" onClick={() => navigate('/pusat-dokumen')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Pusat Dokumen &amp; Watermark</p>
@@ -445,11 +528,11 @@ export function DashboardPage() {
             <>
               <button type="button" onClick={() => navigate('/wilayah')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Wilayah {user.provinceName || 'Provinsi'}</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Pemetaan Duta &amp; kabupaten/kota</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.korwilProvinceSummary?.activeDutaCount ?? data.summary.activeDuta} Duta aktif di wilayah</p>
               </button>
               <button type="button" onClick={() => navigate('/laporan-koordinator')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Laporan Koordinator</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Susun &amp; kirim laporan wilayah</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.korwilProvinceSummary?.coordinatorReportsCount ?? 0} laporan dikirim</p>
               </button>
               <button type="button" onClick={() => navigate('/laporan-kegiatan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Review LKL Wilayah</p>
@@ -457,7 +540,7 @@ export function DashboardPage() {
               </button>
               <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Forum Korwil &amp; Obrolan</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi antar provinsi</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi provinsi &amp; chat langsung</p>
               </button>
             </>
           )}
@@ -475,9 +558,9 @@ export function DashboardPage() {
                 <p className="font-bold text-slate-900 dark:text-white">Tugas Saya</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{myTasks.length} tugas aktif Anda</p>
               </button>
-              <button type="button" onClick={() => navigate('/kalender')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
-                <p className="font-bold text-slate-900 dark:text-white">Kalender Kegiatan</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">{data.upcomingEvents.length} agenda mendatang</p>
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+                <p className="font-bold text-slate-900 dark:text-white">Ruang Obrolan</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Chat pribadi, grup wilayah &amp; channel</p>
               </button>
             </>
           )}
@@ -1035,33 +1118,41 @@ export function DashboardPage() {
         </GlassCard>
       )}
 
-      {/* Charts + Activity Timeline */}
+      {/* Charts + Activity Timeline (Cross-province charts hidden for personal Duta/Alumni workspaces) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <GlassCard className="lg:col-span-6 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Proposal & LKL per Provinsi</h2>
-            <span className="text-xs text-slate-500">Data langsung database</span>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.charts.topProvinceActivities} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
-                <XAxis dataKey="provinceName" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="proposalCount" name="Proposal" fill="#0284C7" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="lklCount" name="LKL" fill="#38BDF8" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </GlassCard>
+        {!isPersonalRole && data.charts.topProvinceActivities.length > 0 && (
+          <GlassCard className="lg:col-span-6 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                {user.role === 'koordinator_wilayah' ? `Aktivitas Proposal & LKL ${user.provinceName || 'Wilayah'}` : 'Aktivitas Proposal & LKL per Provinsi'}
+              </h2>
+              <span className="text-xs text-slate-500">Data langsung database</span>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.charts.topProvinceActivities} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#94a3b833" />
+                  <XAxis dataKey="provinceName" tick={{ fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Bar dataKey="proposalCount" name="Proposal" fill="#0284C7" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="lklCount" name="LKL" fill="#38BDF8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassCard>
+        )}
 
-        <GlassCard className="lg:col-span-6 p-5 space-y-4">
+        <GlassCard className={`${!isPersonalRole && data.charts.topProvinceActivities.length > 0 ? 'lg:col-span-6' : 'lg:col-span-12'} p-5 space-y-4`}>
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Aktivitas Organisasi Terbaru</h2>
-            <span className="text-xs text-slate-500 tabular-nums">
-              Storage: {formatMb(data.summary.totalStorageBytes)}
-            </span>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              {isPersonalRole ? 'Aktivitas & Pembaruan Terkini Saya' : 'Aktivitas Organisasi Terbaru'}
+            </h2>
+            {!isPersonalRole && data.summary.totalStorageBytes > 0 && (
+              <span className="text-xs text-slate-500 tabular-nums">
+                Storage: {formatMb(data.summary.totalStorageBytes)}
+              </span>
+            )}
           </div>
           <div className="divide-y divide-slate-200/60 dark:divide-slate-800 max-h-64 overflow-y-auto">
             {data.recentActivities.map((act) => (
@@ -1085,7 +1176,7 @@ export function DashboardPage() {
           </div>
         </GlassCard>
       </div>
-      {/* Ringkasan Lintas Modul + Dokumen & Publikasi Terbaru */}
+      {/* Ringkasan Lintas Modul */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <button
           type="button"
@@ -1102,21 +1193,34 @@ export function DashboardPage() {
           onClick={() => navigate('/kendala')}
           className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
         >
-          <p className="text-slate-500">Tiket Kendala Terbuka</p>
+          <p className="text-slate-500">{isPersonalRole ? 'Tiket Bantuan Saya' : 'Tiket Kendala Terbuka'}</p>
           <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
             {data.summary.openTicketsCount ?? 0}
           </p>
         </button>
-        <button
-          type="button"
-          onClick={() => navigate('/mitra-kelola')}
-          className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
-        >
-          <p className="text-slate-500">Usulan Mitra Menunggu</p>
-          <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
-            {data.summary.partnerProposalsPending ?? 0}
-          </p>
-        </button>
+        {!isPersonalRole ? (
+          <button
+            type="button"
+            onClick={() => navigate('/mitra-kelola')}
+            className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+          >
+            <p className="text-slate-500">Usulan Mitra Menunggu</p>
+            <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+              {data.summary.partnerProposalsPending ?? 0}
+            </p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate('/obrolan')}
+            className="glass-surface rounded-xl p-4 text-left hover:border-[#0284C7] transition-colors"
+          >
+            <p className="text-slate-500">Pusat Komunikasi</p>
+            <p className="font-mono text-sm font-bold text-[#0284C7] mt-2">
+              Buka Obrolan &amp; Channel
+            </p>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => navigate('/kalender')}

@@ -278,7 +278,7 @@ test('P2: Personnel Duta DPBI-YYYY-XXXX vs STAF code, role document requirements
     },
   });
   assert.equal(dutaCreate.status, 201, dutaCreate.text);
-  assert.match(String(dutaCreate.json?.memberNumber || ''), /^DPBI-\d{4}-\d{4}$/);
+  assert.match(String(dutaCreate.json?.memberNumber || ''), /^DPBI-\d{4}-(\d{4}|[A-F0-9]{8})$/);
 
   const staffCreate = await requestApi('/api/personnel', {
     method: 'POST',

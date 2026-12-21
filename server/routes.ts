@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Response } from 'express';
 import multer from 'multer';
+import ExcelJS from 'exceljs';
 import { assignPersonnelMemberCode, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR } from './db';
 import {
   type AuthenticatedRequest,
@@ -49,6 +50,7 @@ import {
   recordApprovalHistory,
 } from './workflow';
 import { csvSafeCell } from '../src/lib/rbac';
+import { dispatchAutomationEvent } from './automationEngine';
 import { cancelPendingInactiveRemindersForUser, getEmailRuntimeStatus, sendTransactionalEmail } from './email';
 import {
   calculateAlumniWindow,
@@ -68,6 +70,9 @@ import {
   type BannerStatus,
   type PublicBannerRecord,
 } from '../src/lib/banners';
+import { deriveCanonicalAccountStatus, evaluatePersonnelVerificationStatus } from '../src/lib/personnelSync';
+import { describeMemberCodeKind, isDutaRoleCode } from '../src/lib/memberCode';
+import { autoMapImportHeaders, buildImportErrorCsv } from '../src/lib/bulkImport';
 import type { RoleCode } from '../src/lib/types';
 
 function mapPublicBannerRow(r: Record<string, unknown>): PublicBannerRecord {
@@ -104,7 +109,25 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 },
 });
 
-function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedRequest['authUser']) {
+interface PersonnelAccountMeta {
+  userRow?: { id: string; account_status?: string | null; is_active?: number | boolean | null; role?: string | null } | null;
+  invitationRow?: {
+    status?: string | null;
+    expires_at?: string | null;
+    opened_at?: string | null;
+    used_at?: string | null;
+    accepted_at?: string | null;
+    delivery_status?: string | null;
+  } | null;
+  requestRow?: { status?: string | null } | null;
+  docStats?: { uploadedCount: number; requiredCount: number; verifiedCount: number } | null;
+}
+
+function maskPersonnelRow(
+  row: Record<string, unknown>,
+  viewer: AuthenticatedRequest['authUser'],
+  accountMeta?: PersonnelAccountMeta
+) {
   const isOwner = viewer?.personnelId === row.id;
   const canSeeSensitive =
     isOwner ||
@@ -134,15 +157,61 @@ function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedReq
   const rawRole = String(row.role_code || 'duta');
   const rawMemberNo = String(row.member_number || '');
   const visibleMemberNumber =
-    (rawRole === 'duta' || rawRole === 'alumni') && !rawMemberNo.startsWith('STAF-')
+    isDutaRoleCode(rawRole) && !rawMemberNo.startsWith('STAF-')
       ? rawMemberNo
       : '';
+  const staffCode =
+    !isDutaRoleCode(rawRole) || rawMemberNo.startsWith('STAF-')
+      ? rawMemberNo
+      : '';
+  const codeMeta = describeMemberCodeKind(rawMemberNo);
+  const resolvedUserRow =
+    accountMeta !== undefined
+      ? accountMeta.userRow ?? null
+      : row.user_id
+      ? { id: String(row.user_id), account_status: 'aktif', role: rawRole }
+      : null;
+  const syncMeta = deriveCanonicalAccountStatus({
+    user: resolvedUserRow,
+    latestInvitation: accountMeta?.invitationRow
+      ? {
+          ...accountMeta.invitationRow,
+          accepted_at: accountMeta.invitationRow.accepted_at ?? accountMeta.invitationRow.used_at ?? null,
+        }
+      : null,
+    latestAccountRequest: accountMeta?.requestRow ?? null,
+  });
+  const docStats = accountMeta?.docStats;
+  const legacyCheckedCount = Object.values(docsChecklist || {}).filter(Boolean).length;
+  const uploadedDocsCount = docStats ? docStats.uploadedCount : legacyCheckedCount;
+  const requiredDocsCount = docStats ? docStats.requiredCount : 0;
+  const documentCompletenessStatus =
+    requiredDocsCount > 0
+      ? uploadedDocsCount >= requiredDocsCount
+        ? 'lengkap'
+        : uploadedDocsCount > 0
+        ? 'sebagian'
+        : 'belum_lengkap'
+      : uploadedDocsCount > 0
+      ? 'lengkap'
+      : 'belum_lengkap';
 
   return {
     id: String(row.id),
     memberNumber: visibleMemberNumber,
+    staffCode,
+    displayCode: rawMemberNo,
+    codeKind: codeMeta.kind,
+    codeKindLabel: codeMeta.label,
+    codeIsLegacy: codeMeta.isLegacy,
     referenceNumber: String(row.reference_number),
     userId: row.user_id ? String(row.user_id) : null,
+    hasAccount: syncMeta.hasAccount,
+    accountStatus: syncMeta.accountStatus,
+    invitationStatus: syncMeta.invitationStatus,
+    invitationDeliveryStatus: accountMeta?.invitationRow?.delivery_status
+      ? String(accountMeta.invitationRow.delivery_status)
+      : null,
     fullName: String(row.full_name),
     nickname: String(row.nickname || ''),
     birthPlace: canSeeSensitive ? String(row.birth_place || '') : 'Terlindungi',
@@ -183,6 +252,10 @@ function maskPersonnelRow(row: Record<string, unknown>, viewer: AuthenticatedReq
     termEndsAt: String(row.term_ends_at || ''),
     personnelStatus: String(row.personnel_status),
     verificationStatus: String(row.verification_status),
+    documentCompletenessStatus,
+    uploadedDocsCount,
+    requiredDocsCount,
+    verifiedDocsCount: docStats ? docStats.verifiedCount : 0,
     verificationNote: row.verification_note ? String(row.verification_note) : null,
     culturalInterests: String(row.cultural_interests || ''),
     activityInterests: String(row.activity_interests || ''),
@@ -1104,8 +1177,15 @@ export function registerCoreRoutes(app: Express): void {
     }
 
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(String(ch.user_id)) as Record<string, unknown> | undefined;
-    if (!userRow || String(userRow.account_status) !== 'aktif') {
+    if (!userRow || !['aktif', 'alumni_terbatas'].includes(String(userRow.account_status))) {
       res.status(403).json({ error: 'Akun Anda tidak aktif atau menunggu verifikasi.' });
+      return;
+    }
+    if (userRow.role === 'alumni' && userRow.alumni_access_expires_at && Date.parse(String(userRow.alumni_access_expires_at)) < Date.now()) {
+      res.status(403).json({
+        error: 'Masa akses arsip Alumni 30 hari telah berakhir. Hubungi Sekretariat Nasional.',
+        code: 403,
+      });
       return;
     }
     const adminAccessOnly = Boolean(req.body?.adminAccessOnly);
@@ -1238,8 +1318,15 @@ export function registerCoreRoutes(app: Express): void {
     }
 
     const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(String(ch.user_id)) as Record<string, unknown> | undefined;
-    if (!userRow || String(userRow.account_status) !== 'aktif') {
+    if (!userRow || !['aktif', 'alumni_terbatas'].includes(String(userRow.account_status))) {
       res.status(403).json({ error: 'Akun tidak aktif.' });
+      return;
+    }
+    if (userRow.role === 'alumni' && userRow.alumni_access_expires_at && Date.parse(String(userRow.alumni_access_expires_at)) < Date.now()) {
+      res.status(403).json({
+        error: 'Masa akses arsip Alumni 30 hari telah berakhir. Hubungi Sekretariat Nasional.',
+        code: 403,
+      });
       return;
     }
 
@@ -1829,7 +1916,7 @@ export function registerCoreRoutes(app: Express): void {
     const inv = db
       .prepare('SELECT * FROM invitations WHERE token_hash = ?')
       .get(sha256(token)) as Record<string, unknown> | undefined;
-    if (!inv || ['dibatalkan', 'ditolak', 'aktif'].includes(String(inv.status)) || inv.used_at) {
+    if (!inv || ['dibatalkan', 'ditolak', 'aktif', 'selesai'].includes(String(inv.status)) || inv.used_at) {
       res.status(404).json({ error: 'Undangan tidak valid, sudah digunakan, atau telah dibatalkan.' });
       return;
     }
@@ -1873,7 +1960,7 @@ export function registerCoreRoutes(app: Express): void {
     }
     const db = getDb();
     const inv = db
-      .prepare("SELECT * FROM invitations WHERE token_hash = ? AND used_at IS NULL AND status NOT IN ('aktif', 'dibatalkan', 'ditolak')")
+      .prepare("SELECT * FROM invitations WHERE token_hash = ? AND used_at IS NULL AND status NOT IN ('aktif', 'selesai', 'dibatalkan', 'ditolak')")
       .get(sha256(String(token))) as Record<string, unknown> | undefined;
     if (!inv || Date.parse(String(inv.expires_at)) < Date.now()) {
       res.status(400).json({ error: 'Undangan tidak valid, sudah dibatalkan, atau telah kedaluwarsa.' });
@@ -1934,13 +2021,39 @@ export function registerCoreRoutes(app: Express): void {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, ?)`
       ).run(userId, cleanEmail, hashPassword(String(password)), String(inv.full_name), String(inv.role), String(inv.province_code || '31'), String(inv.batch_id || 'batch-3'), finalPersId, IS_DEMO_MODE ? 1 : 0, now);
 
-      db.prepare("UPDATE invitations SET used_at = ?, status = 'aktif' WHERE id = ?").run(now, String(inv.id));
+      db.prepare("UPDATE invitations SET used_at = ?, status = 'selesai' WHERE id = ?").run(now, String(inv.id));
+      if (finalPersId) {
+        const hasBatchHist = db.prepare('SELECT 1 FROM personnel_batch_history WHERE personnel_id = ? LIMIT 1').get(finalPersId);
+        if (!hasBatchHist) {
+          db.prepare(
+            `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+             VALUES (?, ?, NULL, ?, ?, 'PENEMPATAN_AWAL', 'Aktivasi akun melalui undangan resmi', ?, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            finalPersId,
+            String(inv.batch_id || 'batch-3'),
+            String(inv.role || 'duta'),
+            String(inv.full_name),
+            now,
+            now
+          );
+        }
+      }
       db.exec('COMMIT;');
     } catch {
       db.exec('ROLLBACK;');
       res.status(500).json({ error: 'Gagal mengaktifkan akun undangan.' });
       return;
     }
+    dispatchAutomationEvent(db, 'account.activated', userId, {
+      userId,
+      personnelId: finalPersId,
+      fullName: String(inv.full_name),
+      email: cleanEmail,
+      role: String(inv.role),
+      provinceCode: inv.province_code ? String(inv.province_code) : null,
+      batchId: String(inv.batch_id || 'batch-3'),
+    }, `acct-act:${userId}`);
     writeAuditLog(db, { id: userId, fullName: String(inv.full_name), role: String(inv.role) }, 'ACCEPT_INVITATION', 'user', userId, 'berhasil', `Personnel linked: ${finalPersId || 'none'}`);
     res.json({ ok: true, message: 'Akun berhasil diaktifkan. Silakan masuk menggunakan email dan password Anda.' });
   });
@@ -2119,31 +2232,41 @@ export function registerCoreRoutes(app: Express): void {
     const activeDuta = (db.prepare(dutaSql).get(...persParams) as { c: number }).c;
     const activeProvinces = (db.prepare("SELECT COUNT(*) AS c FROM provinces WHERE status = 'aktif'").get() as { c: number }).c;
 
-    let propSql = 'SELECT COUNT(*) AS c FROM proposals WHERE 1=1';
-    const propParams: string[] = [];
+    let pendingProposals = 0;
     if (user.role === 'duta') {
-      propSql += " AND applicant_personnel_id = ? AND status IN ('diajukan', 'menunggu_persetujuan_nasional', 'perlu_revisi')";
-      propParams.push(user.personnelId || '__none__');
-    } else if (isKorwil && user.provinceCode) {
-      propSql += " AND province_code = ? AND status IN ('diajukan', 'pemeriksaan_wilayah', 'menunggu_persetujuan_nasional', 'perlu_revisi')";
-      propParams.push(user.provinceCode);
-    } else {
-      propSql += " AND status IN ('diajukan', 'pemeriksaan_administrasi', 'pemeriksaan_wilayah', 'menunggu_persetujuan_nasional', 'perlu_revisi')";
+      const pRow = db
+        .prepare("SELECT COUNT(*) AS c FROM proposals WHERE applicant_personnel_id = ? AND status IN ('diajukan', 'menunggu_persetujuan_nasional', 'perlu_revisi')")
+        .get(user.personnelId || '__none__') as { c: number };
+      pendingProposals = pRow.c;
+    } else if (user.role !== 'alumni') {
+      let propSql = 'SELECT COUNT(*) AS c FROM proposals WHERE 1=1';
+      const propParams: string[] = [];
+      if (isKorwil && user.provinceCode) {
+        propSql += " AND province_code = ? AND status IN ('diajukan', 'pemeriksaan_wilayah', 'menunggu_persetujuan_nasional', 'perlu_revisi')";
+        propParams.push(user.provinceCode);
+      } else {
+        propSql += " AND status IN ('diajukan', 'pemeriksaan_administrasi', 'pemeriksaan_wilayah', 'menunggu_persetujuan_nasional', 'perlu_revisi')";
+      }
+      pendingProposals = (db.prepare(propSql).get(...propParams) as { c: number }).c;
     }
-    const pendingProposals = (db.prepare(propSql).get(...propParams) as { c: number }).c;
 
-    let lklSql = 'SELECT COUNT(*) AS c FROM lkl_reports WHERE 1=1';
-    const lklParams: string[] = [];
+    let pendingLkl = 0;
     if (user.role === 'duta') {
-      lklSql += " AND submitter_personnel_id = ? AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')";
-      lklParams.push(user.personnelId || '__none__');
-    } else if (isKorwil && user.provinceCode) {
-      lklSql += " AND province_code = ? AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')";
-      lklParams.push(user.provinceCode);
-    } else {
-      lklSql += " AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')";
+      const lRow = db
+        .prepare("SELECT COUNT(*) AS c FROM lkl_reports WHERE submitter_personnel_id = ? AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')")
+        .get(user.personnelId || '__none__') as { c: number };
+      pendingLkl = lRow.c;
+    } else if (user.role !== 'alumni') {
+      let lklSql = 'SELECT COUNT(*) AS c FROM lkl_reports WHERE 1=1';
+      const lklParams: string[] = [];
+      if (isKorwil && user.provinceCode) {
+        lklSql += " AND province_code = ? AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')";
+        lklParams.push(user.provinceCode);
+      } else {
+        lklSql += " AND status IN ('diajukan', 'menunggu_pemeriksaan', 'perlu_revisi')";
+      }
+      pendingLkl = (db.prepare(lklSql).get(...lklParams) as { c: number }).c;
     }
-    const pendingLkl = (db.prepare(lklSql).get(...lklParams) as { c: number }).c;
 
     let taskSql = "SELECT COUNT(*) AS c FROM tasks WHERE status NOT IN ('selesai', 'dibatalkan') AND deadline < ?";
     const taskParams: string[] = [new Date().toISOString().slice(0, 10)];
@@ -2160,9 +2283,10 @@ export function registerCoreRoutes(app: Express): void {
       db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0').get(user.id) as { c: number }
     ).c;
 
-    const totalStorageBytes = (
-      db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS s FROM stored_files').get() as { s: number }
-    ).s;
+    const isPersonalOnly = user.role === 'duta' || user.role === 'alumni';
+    const totalStorageBytes = isPersonalOnly
+      ? 0
+      : (db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS s FROM stored_files').get() as { s: number }).s;
 
     // Attention Center (strictly non-sensitive summaries)
     const attentionItems: { id: string; level: 'kritis' | 'perhatian' | 'info'; title: string; detail: string; path: string }[] = [];
@@ -2221,7 +2345,7 @@ export function registerCoreRoutes(app: Express): void {
       });
     }
 
-    if (user.role === 'penanggung_jawab' || user.role === 'super_admin') {
+    if (user.role === 'penanggung_jawab' || user.role === 'super_admin' || user.role === 'wakil_super_admin') {
       const newAduan = (db.prepare("SELECT COUNT(*) AS c FROM whistleblowing_reports WHERE status IN ('baru', 'ditinjau')").get() as { c: number }).c;
       if (newAduan > 0) {
         attentionItems.push({
@@ -2247,50 +2371,71 @@ export function registerCoreRoutes(app: Express): void {
       });
     }
 
-    // Real DB queries for Recharts
-    const personnelPerBatch = (
-      db
-        .prepare(
-          `SELECT b.name AS batchName, COUNT(p.id) AS total
-           FROM batches b
-           LEFT JOIN personnel p ON p.batch_id = b.id
-           GROUP BY b.id
-           ORDER BY b.batch_number ASC`
-        )
-        .all() as { batchName: string; total: number }[]
-    ).map((r) => ({ name: r.batchName.split('—')[0].trim(), jumlah: r.total }));
+    // Real DB queries for Recharts (strictly scoped — Duta & Alumni never receive cross-province rankings)
+    const personnelPerBatch = isPersonalOnly
+      ? []
+      : (
+          db
+            .prepare(
+              `SELECT b.name AS batchName, COUNT(p.id) AS total
+               FROM batches b
+               LEFT JOIN personnel p ON p.batch_id = b.id
+               GROUP BY b.id
+               ORDER BY b.batch_number ASC`
+            )
+            .all() as { batchName: string; total: number }[]
+        ).map((r) => ({ name: r.batchName.split('—')[0].trim(), jumlah: r.total }));
 
-    const provinceStatusChart = (
-      db
-        .prepare(
-          `SELECT status, COUNT(*) AS total FROM provinces GROUP BY status`
-        )
-        .all() as { status: string; total: number }[]
-    ).map((r) => ({ status: r.status.replace(/_/g, ' '), total: r.total }));
+    const provinceStatusChart = isPersonalOnly
+      ? []
+      : (
+          db.prepare(`SELECT status, COUNT(*) AS total FROM provinces GROUP BY status`).all() as { status: string; total: number }[]
+        ).map((r) => ({ status: r.status.replace(/_/g, ' '), total: r.total }));
 
-    const topProvinceActivities = (
-      db
-        .prepare(
-          `SELECT pr.name AS provinceName,
-                  (SELECT COUNT(*) FROM proposals p WHERE p.province_code = pr.code) AS proposalCount,
-                  (SELECT COUNT(*) FROM lkl_reports l WHERE l.province_code = pr.code) AS lklCount
-           FROM provinces pr
-           WHERE pr.status IN ('aktif', 'dalam_pengembangan')
-           ORDER BY (proposalCount + lklCount) DESC, pr.name ASC
-           LIMIT 8`
-        )
-        .all() as { provinceName: string; proposalCount: number; lklCount: number }[]
-    );
+    const topProvinceActivities = isPersonalOnly
+      ? []
+      : isKorwil && user.provinceCode
+      ? (db
+          .prepare(
+            `SELECT pr.name AS provinceName,
+                    (SELECT COUNT(*) FROM proposals p WHERE p.province_code = pr.code) AS proposalCount,
+                    (SELECT COUNT(*) FROM lkl_reports l WHERE l.province_code = pr.code) AS lklCount
+             FROM provinces pr
+             WHERE pr.code = ?
+             LIMIT 1`
+          )
+          .all(user.provinceCode) as { provinceName: string; proposalCount: number; lklCount: number }[])
+      : (db
+          .prepare(
+            `SELECT pr.name AS provinceName,
+                    (SELECT COUNT(*) FROM proposals p WHERE p.province_code = pr.code) AS proposalCount,
+                    (SELECT COUNT(*) FROM lkl_reports l WHERE l.province_code = pr.code) AS lklCount
+             FROM provinces pr
+             WHERE pr.status IN ('aktif', 'dalam_pengembangan')
+             ORDER BY (proposalCount + lklCount) DESC, pr.name ASC
+             LIMIT 8`
+          )
+          .all() as { provinceName: string; proposalCount: number; lklCount: number }[]);
 
+    const timelineWhere = isPersonalOnly
+      ? 'WHERE actor_name = ? OR province_code IS NULL'
+      : isKorwil && user.provinceCode
+      ? 'WHERE province_code IS NULL OR province_code = ?'
+      : '';
+    const timelineParams = isPersonalOnly
+      ? [user.fullName]
+      : isKorwil && user.provinceCode
+      ? [user.provinceCode]
+      : [];
     const timelineSql = `SELECT id, category, title, description, province_code, actor_name, related_path, created_at
        FROM activity_timeline
-       ${isKorwil && user.provinceCode ? 'WHERE province_code IS NULL OR province_code = ?' : ''}
+       ${timelineWhere}
        ORDER BY created_at DESC
        LIMIT 8`;
     const recentActivities = (
       db
         .prepare(timelineSql)
-        .all(...(isKorwil && user.provinceCode ? [user.provinceCode] : [])) as Record<string, unknown>[]
+        .all(...timelineParams) as Record<string, unknown>[]
     ).map((a) => ({
       id: String(a.id),
       category: String(a.category),
@@ -2404,9 +2549,9 @@ export function registerCoreRoutes(app: Express): void {
       }
     }
 
-    const openTicketsCount = (
-      db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE status NOT IN ('selesai', 'ditutup', 'ditolak')").get() as { c: number }
-    ).c;
+    const openTicketsCount = isPersonalOnly
+      ? (db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE user_id = ? AND status NOT IN ('selesai', 'ditutup', 'ditolak')").get(user.id) as { c: number }).c
+      : (db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE status NOT IN ('selesai', 'ditutup', 'ditolak')").get() as { c: number }).c;
     const recentPublicationsCount = (
       db.prepare("SELECT COUNT(*) AS c FROM blog_posts WHERE status IN ('diterbitkan', 'dikoreksi')").get() as { c: number }
     ).c;
@@ -2419,14 +2564,64 @@ export function registerCoreRoutes(app: Express): void {
     const upcomingAgendaCount = (
       db.prepare('SELECT COUNT(*) AS c FROM calendar_events WHERE start_at >= ?').get(nowIso.slice(0, 10)) as { c: number }
     ).c;
-    const partnerProposalsPending = (
-      db.prepare("SELECT COUNT(*) AS c FROM partner_proposals WHERE status IN ('diajukan', 'verifikasi', 'ditinjau')").get() as { c: number }
-    ).c;
+    const partnerProposalsPending = isPersonalOnly
+      ? 0
+      : (db.prepare("SELECT COUNT(*) AS c FROM partner_proposals WHERE status IN ('diajukan', 'verifikasi', 'ditinjau')").get() as { c: number }).c;
     const myActiveTasksCount = (
       db
         .prepare("SELECT COUNT(*) AS c FROM tasks WHERE soft_deleted_at IS NULL AND assignee_id = ? AND status NOT IN ('selesai', 'diarsipkan', 'dibatalkan')")
         .get(user.id) as { c: number }
     ).c;
+
+    // Role-specific workspace summary cards
+    const roleWorkspace: Record<string, unknown> = {
+      mode: user.role,
+    };
+    if (isPersonalOnly) {
+      const myPropTotal = (db.prepare('SELECT COUNT(*) AS c FROM proposals WHERE applicant_personnel_id = ? AND soft_deleted_at IS NULL').get(user.personnelId || '__none__') as { c: number }).c;
+      const myLklTotal = (db.prepare('SELECT COUNT(*) AS c FROM lkl_reports WHERE submitter_personnel_id = ? AND soft_deleted_at IS NULL').get(user.personnelId || '__none__') as { c: number }).c;
+      const myCertTotal = (db.prepare("SELECT COUNT(*) AS c FROM official_documents WHERE (owner_user_id = ? OR LOWER(recipient_name) = LOWER(?)) AND status NOT IN ('dibatalkan', 'dicabut')").get(user.id, user.fullName) as { c: number }).c;
+      roleWorkspace.personalStats = {
+        myProposalsTotal: myPropTotal,
+        myLklTotal,
+        myCertificatesTotal: myCertTotal,
+        myActiveTasksCount,
+      };
+    } else if (isKorwil && user.provinceCode) {
+      const provProp = (db.prepare('SELECT COUNT(*) AS c FROM proposals WHERE province_code = ? AND soft_deleted_at IS NULL').get(user.provinceCode) as { c: number }).c;
+      const provLkl = (db.prepare('SELECT COUNT(*) AS c FROM lkl_reports WHERE province_code = ? AND soft_deleted_at IS NULL').get(user.provinceCode) as { c: number }).c;
+      const provReports = (db.prepare('SELECT COUNT(*) AS c FROM coordinator_reports WHERE province_code = ?').get(user.provinceCode) as { c: number }).c;
+      roleWorkspace.korwilProvinceSummary = {
+        provinceCode: user.provinceCode,
+        provinceName: PROVINCE_BY_CODE.get(user.provinceCode)?.name || user.provinceCode,
+        personnelCount: totalPersonnel,
+        activeDutaCount: activeDuta,
+        proposalCount: provProp,
+        lklCount: provLkl,
+        coordinatorReportsCount: provReports,
+      };
+    } else if (['super_admin', 'wakil_super_admin', 'penanggung_jawab'].includes(user.role)) {
+      const openIncidents = (db.prepare("SELECT COUNT(*) AS c FROM incidents WHERE status NOT IN ('selesai', 'ditutup')").get() as { c: number }).c;
+      const whistlePending = (db.prepare("SELECT COUNT(*) AS c FROM whistleblowing_reports WHERE status IN ('baru', 'ditinjau')").get() as { c: number }).c;
+      const twoPersonPending = (db.prepare("SELECT COUNT(*) AS c FROM two_person_approvals WHERE status = 'menunggu'").get() as { c: number }).c;
+      const openChatReports = (db.prepare("SELECT COUNT(*) AS c FROM chat_reports WHERE status = 'menunggu'").get() as { c: number }).c;
+      roleWorkspace.governanceSnapshot = {
+        openIncidents,
+        whistlePending,
+        twoPersonPending,
+        openChatReports,
+      };
+    } else if (user.role === 'sekretariat_nasional') {
+      const incomingCorr = (db.prepare("SELECT COUNT(*) AS c FROM correspondence WHERE soft_deleted_at IS NULL AND status IN ('diterima', 'diproses', 'disposisi')").get() as { c: number }).c;
+      const pendingAccReq = (db.prepare("SELECT COUNT(*) AS c FROM account_requests WHERE status = 'menunggu'").get() as { c: number }).c;
+      const pendingPartnerAcc = (db.prepare("SELECT COUNT(*) AS c FROM partner_accounts WHERE status IN ('menunggu_verifikasi', 'sedang_ditinjau')").get() as { c: number }).c;
+      roleWorkspace.secretariatSnapshot = {
+        incomingCorrespondence: incomingCorr,
+        pendingAccountRequests: pendingAccReq,
+        pendingPartnerAccounts: pendingPartnerAcc,
+        pendingPartnerProposals: partnerProposalsPending,
+      };
+    }
 
     const recentDocuments = (
       db
@@ -2487,8 +2682,9 @@ export function registerCoreRoutes(app: Express): void {
         partnerProposalsPending,
         myActiveTasksCount,
       },
+      roleWorkspace,
       analytics,
-      earlySignals,
+      earlySignals: isPersonalOnly ? earlySignals.filter((s) => s.id === 'sig-overdue-tasks') : earlySignals,
       bidangScope: bidangStats,
       attentionItems,
       charts: {
@@ -2520,10 +2716,10 @@ export function registerCoreRoutes(app: Express): void {
       results.push({ type: 'Wilayah', title: String(p.name), subtitle: `Kode ${p.code} · Status ${String(p.status).replace(/_/g, ' ')}`, path: '/wilayah' });
     }
 
-    // Personnel (RBAC isolated + parameterized)
+    // Personnel (RBAC isolated + parameterized; supports Duta, Staff, & Legacy memberNumber search)
     if (hasPermission(user.permissions, 'personalia', 'view')) {
-      let sql = 'SELECT id, full_name, member_number, province_code FROM personnel WHERE (LOWER(full_name) LIKE ? OR LOWER(member_number) LIKE ?)';
-      const params: string[] = [like, like];
+      let sql = 'SELECT id, full_name, member_number, reference_number, role_code, province_code FROM personnel WHERE soft_deleted_at IS NULL AND (LOWER(full_name) LIKE ? OR LOWER(member_number) LIKE ? OR LOWER(reference_number) LIKE ? OR LOWER(email) LIKE ?)';
+      const params: string[] = [like, like, like, like];
       if (user.role === 'duta' || user.role === 'alumni') {
         sql += ' AND id = ?';
         params.push(user.personnelId || '__none__');
@@ -3195,7 +3391,11 @@ export function registerCoreRoutes(app: Express): void {
     const db = getDb();
     const user = req.authUser!;
     const includeArchived = req.query.includeArchived === '1' && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role);
-    let sql = `SELECT p.*, b.name AS batch_name FROM personnel p LEFT JOIN batches b ON b.id = p.batch_id WHERE p.soft_deleted_at IS NULL`;
+    let sql = `SELECT p.*, b.name AS batch_name, u.account_status AS user_account_status
+               FROM personnel p
+               LEFT JOIN batches b ON b.id = p.batch_id
+               LEFT JOIN users u ON u.id = p.user_id
+               WHERE p.soft_deleted_at IS NULL`;
     if (!includeArchived) {
       sql += ' AND p.archived_at IS NULL';
     }
@@ -3217,14 +3417,137 @@ export function registerCoreRoutes(app: Express): void {
       sql += ' AND p.batch_id = ?';
       params.push(String(req.query.batchId));
     }
-    if (req.query.status) {
-      sql += ' AND p.verification_status = ?';
-      params.push(String(req.query.status));
+    if (req.query.roleCode) {
+      sql += ' AND p.role_code = ?';
+      params.push(String(req.query.roleCode));
     }
-    sql += ' ORDER BY p.created_at DESC';
+    if (req.query.bidang) {
+      sql += ' AND LOWER(p.bidang) = ?';
+      params.push(String(req.query.bidang).trim().toLowerCase());
+    }
+    if (req.query.personnelStatus) {
+      sql += ' AND p.personnel_status = ?';
+      params.push(String(req.query.personnelStatus));
+    }
+    const verFilter = req.query.verificationStatus || req.query.status;
+    if (verFilter) {
+      sql += ' AND p.verification_status = ?';
+      params.push(String(verFilter));
+    }
+    if (req.query.q && String(req.query.q).trim()) {
+      const like = `%${String(req.query.q).trim().toLowerCase()}%`;
+      sql += ` AND (LOWER(p.full_name) LIKE ? OR LOWER(p.email) LIKE ? OR LOWER(p.member_number) LIKE ? OR LOWER(p.reference_number) LIKE ? OR LOWER(COALESCE(p.school_name, '')) LIKE ? OR LOWER(COALESCE(p.regency, '')) LIKE ?)`;
+      params.push(like, like, like, like, like, like);
+    }
+
+    const sortDir = String(req.query.sortDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const sortBy = String(req.query.sortBy || 'createdAt');
+    const orderClause =
+      sortBy === 'name'
+        ? `p.full_name ${sortDir}`
+        : sortBy === 'batch'
+        ? `p.batch_id ${sortDir}, p.full_name ASC`
+        : sortBy === 'status'
+        ? `p.verification_status ${sortDir}, p.full_name ASC`
+        : `p.created_at ${sortDir}`;
+    sql += ` ORDER BY ${orderClause}`;
 
     const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
-    res.json({ personnel: rows.map((r) => maskPersonnelRow(r, user)) });
+
+    const userRows = db.prepare('SELECT id, email, personnel_id, account_status, role FROM users').all() as {
+      id: string;
+      email: string;
+      personnel_id: string | null;
+      account_status: string;
+      role: string;
+    }[];
+    const userByPersId = new Map<string, { id: string; account_status: string; role: string }>();
+    const userByEmail = new Map<string, { id: string; account_status: string; role: string }>();
+    for (const u of userRows) {
+      if (u.personnel_id) userByPersId.set(u.personnel_id, u);
+      userByEmail.set(u.email.toLowerCase(), u);
+    }
+
+    const invRows = db
+      .prepare('SELECT email, personnel_id, status, expires_at, used_at, delivery_status, created_at FROM invitations ORDER BY created_at DESC')
+      .all() as {
+      email: string;
+      personnel_id: string | null;
+      status: string;
+      expires_at: string | null;
+      used_at: string | null;
+      delivery_status: string | null;
+    }[];
+    const invByPersId = new Map<string, (typeof invRows)[number]>();
+    const invByEmail = new Map<string, (typeof invRows)[number]>();
+    for (const inv of invRows) {
+      if (inv.personnel_id && !invByPersId.has(inv.personnel_id)) invByPersId.set(inv.personnel_id, inv);
+      const em = inv.email.toLowerCase();
+      if (!invByEmail.has(em)) invByEmail.set(em, inv);
+    }
+
+    const reqRows = db
+      .prepare('SELECT email, status, created_at FROM account_requests ORDER BY created_at DESC')
+      .all() as { email: string; status: string }[];
+    const reqByEmail = new Map<string, { status: string }>();
+    for (const r of reqRows) {
+      const em = r.email.toLowerCase();
+      if (!reqByEmail.has(em)) reqByEmail.set(em, r);
+    }
+
+    const reqCountByRole = new Map<string, number>();
+    const roleReqRows = db
+      .prepare('SELECT role_code, COUNT(*) AS c FROM role_document_requirements WHERE is_required = 1 GROUP BY role_code')
+      .all() as { role_code: string; c: number }[];
+    for (const rr of roleReqRows) {
+      reqCountByRole.set(String(rr.role_code), Number(rr.c || 0));
+    }
+    const defaultReqCount = reqCountByRole.get('*') || reqCountByRole.get('duta') || 3;
+
+    const docAggMap = new Map<string, { uploadedCount: number; verifiedCount: number }>();
+    const docAggRows = db
+      .prepare(
+        `SELECT personnel_id,
+                COUNT(DISTINCT doc_key) AS uploaded_c,
+                COUNT(DISTINCT CASE WHEN verification_status = 'terverifikasi' THEN doc_key END) AS verified_c
+         FROM personnel_documents
+         GROUP BY personnel_id`
+      )
+      .all() as { personnel_id: string; uploaded_c: number; verified_c: number }[];
+    for (const da of docAggRows) {
+      docAggMap.set(String(da.personnel_id), {
+        uploadedCount: Number(da.uploaded_c || 0),
+        verifiedCount: Number(da.verified_c || 0),
+      });
+    }
+
+    let mapped = rows.map((r) => {
+      const pid = String(r.id);
+      const em = String(r.email || '').toLowerCase();
+      const userRow = (r.user_id ? userByPersId.get(pid) : undefined) || userByPersId.get(pid) || userByEmail.get(em) || null;
+      const invitationRow = invByPersId.get(pid) || invByEmail.get(em) || null;
+      const requestRow = reqByEmail.get(em) || null;
+      const roleKey = String(r.role_code || 'duta');
+      const requiredCount = reqCountByRole.get(roleKey) ?? defaultReqCount;
+      const agg = docAggMap.get(pid);
+      return maskPersonnelRow(r, user, {
+        userRow,
+        invitationRow,
+        requestRow,
+        docStats: {
+          uploadedCount: agg?.uploadedCount ?? 0,
+          requiredCount,
+          verifiedCount: agg?.verifiedCount ?? 0,
+        },
+      });
+    });
+
+    if (req.query.accountStatus) {
+      const acctFilter = String(req.query.accountStatus);
+      mapped = mapped.filter((m) => m.accountStatus === acctFilter);
+    }
+
+    res.json({ personnel: mapped });
   });
 
   app.get('/api/personnel/check-duplicate', requireAuth, requirePermission('personalia', 'view'), (req: AuthenticatedRequest, res: Response) => {
@@ -3306,6 +3629,9 @@ export function registerCoreRoutes(app: Express): void {
 
     let linkedUserId: string | null = null;
     let inviteToken: string | null = null;
+    const targetBatchId = String(b.batchId || 'batch-2026-a1');
+    const hasInitialDocs = Array.isArray(b.documents) && b.documents.length > 0;
+    const initialVerifStatus = hasInitialDocs ? 'menunggu_verifikasi' : 'belum_lengkap';
 
     db.exec('BEGIN IMMEDIATE;');
     try {
@@ -3327,12 +3653,25 @@ export function registerCoreRoutes(app: Express): void {
         b.regencyCode ? String(b.regencyCode) : null, String(b.regency || ''), String(b.district || ''), String(b.village || ''), String(b.postalCode || ''), String(b.fullAddress || ''),
         String(b.schoolName || ''), String(b.educationLevel || 'SMA/SMK/MA'), String(b.gradeClass || ''), String(b.major || ''), String(b.npsn || ''), String(b.nisn || ''),
         b.avatarFileId ? String(b.avatarFileId) : null,
-        String(b.batchId || 'batch-3'), String(b.positionTitle || ROLE_LABELS[roleCodeVal as RoleCode] || 'Duta Pelajar Berbudaya'), String(b.bidang || 'Bidang Pendidikan & Kebudayaan'), roleCodeVal,
-        accountAction === 'create_active' ? 'terverifikasi' : 'menunggu_verifikasi',
+        targetBatchId, String(b.positionTitle || ROLE_LABELS[roleCodeVal as RoleCode] || 'Duta Pelajar Berbudaya'), String(b.bidang || 'Bidang Pendidikan & Kebudayaan'), roleCodeVal,
+        initialVerifStatus,
         String(b.guardianName || ''), String(b.guardianRelation || ''), String(b.guardianPhone || ''),
         String(b.culturalInterests || ''), String(b.activityInterests || ''), String(b.orgExperience || ''), String(b.skills || ''),
         JSON.stringify(b.docsChecklist || { pasFoto: false, kartuPelajar: false, suratSekolah: false, izinWali: false, suratKesediaan: false }),
         now, now
+      );
+
+      db.prepare(
+        `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+         VALUES (?, ?, NULL, ?, ?, 'PENEMPATAN_AWAL', 'Penempatan awal saat pendaftaran personel', ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        id,
+        targetBatchId,
+        roleCodeVal,
+        user.fullName,
+        now,
+        now
       );
 
       if (Array.isArray(b.documents)) {
@@ -3355,27 +3694,35 @@ export function registerCoreRoutes(app: Express): void {
               continue;
             }
           }
+          const newDocId = crypto.randomUUID();
+          const fId = sourceType === 'file' ? String(docItem.fileId) : null;
+          const fName = sourceType === 'file' ? String(docItem.fileName || '') : null;
+          const fMime = sourceType === 'file' ? String(docItem.mimeType || '') : null;
           db.prepare(
             `INSERT INTO personnel_documents (
               id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type, drive_url,
-              drive_access_confirmed, verification_status, uploaded_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', ?, ?, ?)`
+              drive_access_confirmed, verification_status, version_number, uploaded_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', 1, ?, ?, ?)`
           ).run(
-            crypto.randomUUID(),
+            newDocId,
             id,
             roleCodeVal,
             docKey,
             label,
             sourceType,
-            sourceType === 'file' ? String(docItem.fileId) : null,
-            sourceType === 'file' ? String(docItem.fileName || '') : null,
-            sourceType === 'file' ? String(docItem.mimeType || '') : null,
+            fId,
+            fName,
+            fMime,
             validatedDriveUrl,
             sourceType === 'drive' && docItem.driveAccessConfirmed ? 1 : 0,
             user.fullName,
             now,
             now
           );
+          db.prepare(
+            `INSERT INTO personnel_document_versions (id, document_id, personnel_id, doc_key, version_number, source_type, file_id, file_name, drive_url, uploaded_by_id, uploaded_by_name, note, created_at)
+             VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'Unggah awal personel', ?)`
+          ).run(crypto.randomUUID(), newDocId, id, docKey, sourceType, fId, fName || '', validatedDriveUrl || '', user.id, user.fullName, now);
         }
       }
 
@@ -3391,7 +3738,7 @@ export function registerCoreRoutes(app: Express): void {
           roleCodeVal,
           String(b.bidang || 'Bidang Pendidikan & Kebudayaan'),
           String(b.provinceCode),
-          String(b.batchId || 'batch-3'),
+          targetBatchId,
           id,
           now
         );
@@ -3409,7 +3756,7 @@ export function registerCoreRoutes(app: Express): void {
           String(b.fullName).trim(),
           roleCodeVal,
           String(b.provinceCode),
-          String(b.batchId || 'batch-3'),
+          targetBatchId,
           id,
           sha256(inviteToken),
           now,
@@ -3423,6 +3770,18 @@ export function registerCoreRoutes(app: Express): void {
       db.exec('ROLLBACK;');
       res.status(500).json({ error: 'Gagal menyimpan data personel baru.' });
       return;
+    }
+
+    if (accountAction === 'create_active' && linkedUserId) {
+      dispatchAutomationEvent(db, 'account.activated', linkedUserId, {
+        userId: linkedUserId,
+        personnelId: id,
+        fullName: String(b.fullName).trim(),
+        email: cleanEmail,
+        role: roleCodeVal,
+        provinceCode: String(b.provinceCode),
+        batchId: targetBatchId,
+      }, `acct-act:${linkedUserId}`);
     }
 
     if (accountAction === 'invite' && inviteToken) {
@@ -3445,13 +3804,17 @@ export function registerCoreRoutes(app: Express): void {
     }
 
     writeAuditLog(db, user, 'CREATE_PERSONNEL', 'personnel', refNo, 'berhasil', `Account action: ${accountAction}`);
-    writeActivityTimeline(db, 'Personalia', `Personel Baru ${b.fullName}`, `${refNo} didaftarkan di ${PROVINCE_BY_CODE.get(String(b.provinceCode))?.name}.`, user.fullName, String(b.provinceCode), String(b.batchId || 'batch-3'), '/personalia');
+    writeActivityTimeline(db, 'Personalia', `Personel Baru ${b.fullName}`, `${refNo} didaftarkan di ${PROVINCE_BY_CODE.get(String(b.provinceCode))?.name}.`, user.fullName, String(b.provinceCode), targetBatchId, '/personalia');
     res.status(201).json({
       ok: true,
       id,
       referenceNumber: refNo,
-      memberNumber: roleCodeVal === 'duta' || roleCodeVal === 'alumni' ? memberNo : '',
+      memberNumber: isDutaRoleCode(roleCodeVal) ? memberNo : '',
+      staffCode: !isDutaRoleCode(roleCodeVal) ? memberNo : '',
+      displayCode: memberNo,
       accountAction,
+      accountStatus: accountAction === 'create_active' ? 'aktif' : accountAction === 'invite' ? 'undangan_terkirim' : 'belum_ada_akun',
+      verificationStatus: initialVerifStatus,
       userId: linkedUserId,
       inviteToken: IS_DEMO_MODE && inviteToken ? inviteToken : undefined,
     });
@@ -3502,6 +3865,19 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const b = req.body ?? {};
+    if (
+      b.memberNumber !== undefined &&
+      String(b.memberNumber).trim() !== '' &&
+      String(b.memberNumber).trim() !== String(existing.member_number || '')
+    ) {
+      res.status(403).json({
+        error: 'Nomor Anggota / Kode Identitas Personel bersifat permanen dan tidak dapat diubah oleh peran mana pun.',
+        lockedFields: ['Nomor Anggota'],
+        code: 403,
+      });
+      return;
+    }
+
     const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user.role);
     if (!isNationalAdmin) {
       const attemptedLocked: string[] = [];
@@ -3510,9 +3886,6 @@ export function registerCoreRoutes(app: Express): void {
       }
       if (b.email !== undefined && String(b.email).trim().toLowerCase() !== String(existing.email).toLowerCase()) {
         attemptedLocked.push('Email');
-      }
-      if (b.memberNumber !== undefined && String(b.memberNumber).trim() !== String(existing.member_number || '')) {
-        attemptedLocked.push('Nomor Anggota');
       }
       if (b.roleCode !== undefined && String(b.roleCode) !== String(existing.role_code)) {
         attemptedLocked.push('Role Sistem');
@@ -3527,6 +3900,13 @@ export function registerCoreRoutes(app: Express): void {
       }
     }
 
+    const nextBatchId = user.role !== 'duta' && b.batchId ? String(b.batchId).trim() : null;
+    if (nextBatchId && !db.prepare('SELECT id FROM batches WHERE id = ? LIMIT 1').get(nextBatchId)) {
+      res.status(422).json({ error: 'Angkatan tujuan tidak ditemukan.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
     db.prepare(
       `UPDATE personnel SET
         full_name = COALESCE(?, full_name),
@@ -3560,6 +3940,7 @@ export function registerCoreRoutes(app: Express): void {
         skills = COALESCE(?, skills),
         avatar_file_id = COALESCE(?, avatar_file_id),
         docs_checklist_json = COALESCE(?, docs_checklist_json),
+        batch_id = COALESCE(?, batch_id),
         position_title = COALESCE(?, position_title),
         bidang = COALESCE(?, bidang),
         role_code = COALESCE(?, role_code),
@@ -3597,21 +3978,39 @@ export function registerCoreRoutes(app: Express): void {
       b.skills ?? null,
       b.avatarFileId ?? null,
       b.docsChecklist ? JSON.stringify(b.docsChecklist) : null,
+      nextBatchId,
       user.role !== 'duta' ? (b.positionTitle ?? null) : null,
       user.role !== 'duta' ? (b.bidang ?? null) : null,
       isNationalAdmin ? (b.roleCode ?? null) : null,
-      new Date().toISOString(),
+      nowIso,
       id
     );
-    if (isNationalAdmin && existing.user_id && (b.fullName || b.email)) {
-      db.prepare('UPDATE users SET full_name = COALESCE(?, full_name), email = COALESCE(?, email) WHERE id = ?').run(
+    if (isNationalAdmin && existing.user_id && (b.fullName || b.email || nextBatchId)) {
+      db.prepare('UPDATE users SET full_name = COALESCE(?, full_name), email = COALESCE(?, email), batch_id = COALESCE(?, batch_id) WHERE id = ?').run(
         b.fullName ? String(b.fullName).trim() : null,
         b.email ? String(b.email).trim().toLowerCase() : null,
+        nextBatchId,
         String(existing.user_id)
       );
     }
+    if (nextBatchId && nextBatchId !== String(existing.batch_id)) {
+      db.prepare('UPDATE personnel_batch_history SET ended_at = ? WHERE personnel_id = ? AND ended_at IS NULL').run(nowIso, id);
+      db.prepare(
+        `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+         VALUES (?, ?, ?, ?, ?, 'TRANSFER', ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        id,
+        existing.batch_id ? String(existing.batch_id) : null,
+        nextBatchId,
+        String(isNationalAdmin && b.roleCode ? b.roleCode : existing.role_code || 'duta'),
+        String(b.batchChangeReason || `Pemindahan dari ${String(existing.batch_id)} ke ${nextBatchId}`),
+        user.fullName,
+        nowIso,
+        nowIso
+      );
+    }
     if (user.role !== 'duta' && (b.positionTitle || b.bidang) && (b.positionTitle !== existing.position_title || b.bidang !== existing.bidang)) {
-      const nowIso = new Date().toISOString();
       db.prepare('UPDATE org_position_history SET ended_at = ? WHERE personnel_id = ? AND ended_at IS NULL').run(nowIso, id);
       db.prepare(
         `INSERT INTO org_position_history (id, position_id, position_title, personnel_id, holder_name, bidang, province_code, sk_number, started_at, ended_at, change_reason, actor_name, created_at)
@@ -3804,9 +4203,30 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     if (status === 'terverifikasi') {
-      const docs = JSON.parse(String(existing.docs_checklist_json || '{}'));
-      if (!docs.pasFoto || !docs.kartuPelajar) {
-        res.status(422).json({ error: 'Tidak dapat memverifikasi sebelum dokumen wajib (Pas Foto & Kartu Pelajar) dicentang/diperiksa.' });
+      const docs = JSON.parse(String(existing.docs_checklist_json || '{}')) as Record<string, boolean>;
+      const reqRows = db
+        .prepare('SELECT doc_key, label, is_required FROM role_document_requirements WHERE role_code = ? ORDER BY sort_order ASC')
+        .all(String(existing.role_code || 'duta')) as { doc_key: string; label: string; is_required: number }[];
+      const uploadedRows = db
+        .prepare('SELECT doc_key, verification_status, file_id, drive_url, expires_at FROM personnel_documents WHERE personnel_id = ?')
+        .all(String(existing.id)) as { doc_key: string; verification_status: string; file_id: string | null; drive_url: string | null; expires_at: string | null }[];
+      const labelByKey = new Map(reqRows.map((r) => [r.doc_key, r.label]));
+      const evalRes = evaluatePersonnelVerificationStatus(
+        reqRows.map((r) => ({ docKey: r.doc_key, label: r.label, isRequired: Number(r.is_required) === 1 })),
+        uploadedRows.map((d) => ({ docKey: d.doc_key, status: d.verification_status, fileId: d.file_id, driveUrl: d.drive_url, expiresAt: d.expires_at })),
+        docs
+      );
+      if (evalRes.missingRequiredKeys.length > 0 && evalRes.recommendedStatus === 'belum_lengkap') {
+        const missingLabels = evalRes.missingRequiredKeys.map((k) => labelByKey.get(k) || k);
+        res.status(422).json({
+          error: `Tidak dapat memverifikasi sebelum dokumen wajib (${missingLabels.join(', ')}) dilengkapi atau dicentang.`,
+        });
+        return;
+      }
+      if (evalRes.recommendedStatus === 'tidak_valid' || evalRes.recommendedStatus === 'perlu_perbaikan') {
+        res.status(422).json({
+          error: 'Masih ada dokumen berstatus tidak valid atau perlu perbaikan. Perbarui dokumen terkait terlebih dahulu.',
+        });
         return;
       }
     }
@@ -3816,6 +4236,14 @@ export function registerCoreRoutes(app: Express): void {
       new Date().toISOString(),
       String(existing.id)
     );
+    dispatchAutomationEvent(db, 'document.reviewed', String(existing.id), {
+      personnelId: String(existing.id),
+      userId: existing.user_id ? String(existing.user_id) : null,
+      fullName: String(existing.full_name),
+      status: String(status),
+      note: String(note || ''),
+      reviewer: user.fullName,
+    }, `pers-verify:${String(existing.id)}:${String(status)}:${new Date().toISOString().slice(0, 16)}`);
     writeAuditLog(db, user, 'VERIFY_PERSONNEL', 'personnel', String(existing.reference_number), 'berhasil', `${status}: ${note || ''}`);
     res.json({ ok: true });
   });
@@ -3836,8 +4264,13 @@ export function registerCoreRoutes(app: Express): void {
         docKey: String(r.doc_key),
         label: String(r.label),
         description: String(r.description || ''),
+        category: String(r.category || 'umum'),
         isRequired: Number(r.is_required) === 1,
         allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowedExtensions: String(r.allowed_extensions || 'pdf,jpg,jpeg,png,webp'),
+        maxSizeMb: Number(r.max_size_mb || 15),
+        hasExpiry: Number(r.has_expiry || 0) === 1,
+        expiresDays: r.expires_days ? Number(r.expires_days) : null,
         allowDriveLink: Number(r.allow_drive_link) === 1,
         sortOrder: Number(r.sort_order ?? 10),
       })),
@@ -3862,39 +4295,85 @@ export function registerCoreRoutes(app: Express): void {
     }
     const db = getDb();
     const now = new Date().toISOString();
-    db.exec('BEGIN IMMEDIATE;');
-    try {
-      db.prepare('DELETE FROM role_document_requirements WHERE role_code = ?').run(roleCode);
-      const ins = db.prepare(
-        `INSERT INTO role_document_requirements
-         (id, role_code, doc_key, label, description, is_required, allowed_formats, allow_drive_link, sort_order, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      items.forEach((it, idx) => {
+    const sanitized = items
+      .map((it, idx) => {
         const docKey = String(it.docKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
         const label = String(it.label || '').trim();
-        if (!docKey || !label) return;
-        ins.run(
-          `req-${roleCode}-${docKey}`,
-          roleCode,
+        if (!docKey || !label) return null;
+        return {
           docKey,
           label,
-          String(it.description || '').trim(),
-          it.isRequired === false ? 0 : 1,
-          String(it.allowedFormats || 'PDF / JPG / PNG / Google Drive'),
-          it.allowDriveLink === false ? 0 : 1,
-          Number.isFinite(Number(it.sortOrder)) ? Number(it.sortOrder) : (idx + 1) * 10,
+          description: String(it.description || '').trim(),
+          category: String(it.category || 'umum').trim() || 'umum',
+          isRequired: it.isRequired === false ? 0 : 1,
+          allowedFormats: String(it.allowedFormats || 'PDF / JPG / PNG / Google Drive'),
+          allowedExtensions: String(it.allowedExtensions || 'pdf,jpg,jpeg,png,webp').toLowerCase(),
+          maxSizeMb: Math.max(1, Math.min(50, Number(it.maxSizeMb || 15) || 15)),
+          hasExpiry: it.hasExpiry ? 1 : 0,
+          expiresDays: it.expiresDays ? Number(it.expiresDays) : null,
+          allowDriveLink: it.allowDriveLink === false ? 0 : 1,
+          sortOrder: Number.isFinite(Number(it.sortOrder)) ? Number(it.sortOrder) : (idx + 1) * 10,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      const keepKeys = new Set(sanitized.map((s) => s.docKey));
+      const existingRows = db
+        .prepare('SELECT id, doc_key FROM role_document_requirements WHERE role_code = ?')
+        .all(roleCode) as { id: string; doc_key: string }[];
+      for (const er of existingRows) {
+        if (!keepKeys.has(er.doc_key)) {
+          db.prepare('DELETE FROM role_document_requirements WHERE id = ?').run(er.id);
+        }
+      }
+      const upsert = db.prepare(
+        `INSERT INTO role_document_requirements
+         (id, role_code, doc_key, label, description, category, is_required, allowed_formats, allowed_extensions, max_size_mb, has_expiry, expires_days, allow_drive_link, sort_order, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(role_code, doc_key) DO UPDATE SET
+           label = excluded.label,
+           description = excluded.description,
+           category = excluded.category,
+           is_required = excluded.is_required,
+           allowed_formats = excluded.allowed_formats,
+           allowed_extensions = excluded.allowed_extensions,
+           max_size_mb = excluded.max_size_mb,
+           has_expiry = excluded.has_expiry,
+           expires_days = excluded.expires_days,
+           allow_drive_link = excluded.allow_drive_link,
+           sort_order = excluded.sort_order,
+           updated_by = excluded.updated_by,
+           updated_at = excluded.updated_at`
+      );
+      for (const it of sanitized) {
+        upsert.run(
+          `req-${roleCode}-${it.docKey}`,
+          roleCode,
+          it.docKey,
+          it.label,
+          it.description,
+          it.category,
+          it.isRequired,
+          it.allowedFormats,
+          it.allowedExtensions,
+          it.maxSizeMb,
+          it.hasExpiry,
+          it.expiresDays,
+          it.allowDriveLink,
+          it.sortOrder,
           user.fullName,
           now
         );
-      });
+      }
       db.exec('COMMIT;');
     } catch {
       db.exec('ROLLBACK;');
       res.status(500).json({ error: 'Gagal menyimpan konfigurasi persyaratan dokumen peran.' });
       return;
     }
-    writeAuditLog(db, user, 'UPDATE_ROLE_DOCUMENT_REQUIREMENTS', 'role_document_requirements', roleCode, 'berhasil', `Total item: ${items.length}`);
+    writeAuditLog(db, user, 'UPDATE_ROLE_DOCUMENT_REQUIREMENTS', 'role_document_requirements', roleCode, 'berhasil', `Total item: ${sanitized.length}`);
     const saved = db.prepare('SELECT * FROM role_document_requirements WHERE role_code = ? ORDER BY sort_order ASC').all(roleCode) as Record<string, unknown>[];
     res.json({
       ok: true,
@@ -3904,8 +4383,13 @@ export function registerCoreRoutes(app: Express): void {
         docKey: String(r.doc_key),
         label: String(r.label),
         description: String(r.description || ''),
+        category: String(r.category || 'umum'),
         isRequired: Number(r.is_required) === 1,
         allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowedExtensions: String(r.allowed_extensions || 'pdf,jpg,jpeg,png,webp'),
+        maxSizeMb: Number(r.max_size_mb || 15),
+        hasExpiry: Number(r.has_expiry || 0) === 1,
+        expiresDays: r.expires_days ? Number(r.expires_days) : null,
         allowDriveLink: Number(r.allow_drive_link) === 1,
         sortOrder: Number(r.sort_order ?? 10),
       })),
@@ -3945,8 +4429,13 @@ export function registerCoreRoutes(app: Express): void {
         docKey: String(r.doc_key),
         label: String(r.label),
         description: String(r.description || ''),
+        category: String(r.category || 'umum'),
         isRequired: Number(r.is_required) === 1,
         allowedFormats: String(r.allowed_formats || 'PDF / JPG / PNG / Google Drive'),
+        allowedExtensions: String(r.allowed_extensions || 'pdf,jpg,jpeg,png,webp'),
+        maxSizeMb: Number(r.max_size_mb || 15),
+        hasExpiry: Number(r.has_expiry || 0) === 1,
+        expiresDays: r.expires_days ? Number(r.expires_days) : null,
         allowDriveLink: Number(r.allow_drive_link) === 1,
         sortOrder: Number(r.sort_order ?? 10),
       })),
@@ -3966,6 +4455,8 @@ export function registerCoreRoutes(app: Express): void {
         verificationNote: d.verification_note ? String(d.verification_note) : null,
         verifiedBy: d.verified_by ? String(d.verified_by) : null,
         verifiedAt: d.verified_at ? String(d.verified_at) : null,
+        versionNumber: Number(d.version_number || 1),
+        expiresAt: d.expires_at ? String(d.expires_at) : null,
         uploadedBy: String(d.uploaded_by),
         createdAt: String(d.created_at),
         updatedAt: String(d.updated_at),
@@ -3977,8 +4468,8 @@ export function registerCoreRoutes(app: Express): void {
     const db = getDb();
     const user = req.authUser!;
     const persId = String(req.params.id);
-    const person = db.prepare('SELECT id, reference_number, role_code, province_code, docs_checklist_json FROM personnel WHERE id = ?').get(persId) as
-      | { id: string; reference_number: string; role_code: string; province_code: string; docs_checklist_json: string }
+    const person = db.prepare('SELECT id, reference_number, role_code, province_code, verification_status, docs_checklist_json FROM personnel WHERE id = ?').get(persId) as
+      | { id: string; reference_number: string; role_code: string; province_code: string; verification_status: string; docs_checklist_json: string }
       | undefined;
     if (!person) {
       res.status(404).json({ error: 'Personel tidak ditemukan.' });
@@ -3993,7 +4484,7 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
 
-    const { docKey, label, sourceType = 'file', fileId, fileName, mimeType, driveUrl, driveAccessConfirmed } = req.body ?? {};
+    const { docKey, label, sourceType = 'file', fileId, fileName, mimeType, driveUrl, driveAccessConfirmed, expiresAt } = req.body ?? {};
     const cleanKey = String(docKey || '').trim();
     const cleanLabel = String(label || cleanKey).trim();
     if (!cleanKey || !cleanLabel) {
@@ -4028,25 +4519,33 @@ export function registerCoreRoutes(app: Express): void {
 
     const now = new Date().toISOString();
     const existingDoc = db
-      .prepare('SELECT id FROM personnel_documents WHERE personnel_id = ? AND doc_key = ? LIMIT 1')
-      .get(persId, cleanKey) as { id: string } | undefined;
+      .prepare('SELECT id, version_number FROM personnel_documents WHERE personnel_id = ? AND doc_key = ? LIMIT 1')
+      .get(persId, cleanKey) as { id: string; version_number?: number } | undefined;
     const docId = existingDoc?.id || crypto.randomUUID();
+    const nextVersion = existingDoc ? Number(existingDoc.version_number || 1) + 1 : 1;
+    const finalFileId = src === 'file' ? String(fileId) : null;
+    const finalFileName = src === 'file' ? String(fileName || 'dokumen') : null;
+    const finalMime = src === 'file' ? String(mimeType || 'application/octet-stream') : null;
+    const cleanExpiresAt = expiresAt ? String(expiresAt).trim() : null;
 
     if (existingDoc) {
       db.prepare(
         `UPDATE personnel_documents SET
           label = ?, source_type = ?, file_id = ?, file_name = ?, mime_type = ?, drive_url = ?,
           drive_access_confirmed = ?, verification_status = 'menunggu_verifikasi', verification_note = NULL,
-          verified_by = NULL, verified_at = NULL, uploaded_by = ?, updated_at = ?
+          verified_by = NULL, verified_at = NULL, version_number = ?, expires_at = COALESCE(?, expires_at),
+          uploaded_by = ?, updated_at = ?
          WHERE id = ?`
       ).run(
         cleanLabel,
         src,
-        src === 'file' ? String(fileId) : null,
-        src === 'file' ? String(fileName || 'dokumen') : null,
-        src === 'file' ? String(mimeType || 'application/octet-stream') : null,
+        finalFileId,
+        finalFileName,
+        finalMime,
         normalizedDriveUrl,
         src === 'drive' && driveAccessConfirmed ? 1 : 0,
+        nextVersion,
+        cleanExpiresAt,
         user.fullName,
         now,
         docId
@@ -4055,8 +4554,8 @@ export function registerCoreRoutes(app: Express): void {
       db.prepare(
         `INSERT INTO personnel_documents (
           id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type,
-          drive_url, drive_access_confirmed, verification_status, uploaded_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', ?, ?, ?)`
+          drive_url, drive_access_confirmed, verification_status, version_number, expires_at, uploaded_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', 1, ?, ?, ?, ?)`
       ).run(
         docId,
         persId,
@@ -4064,30 +4563,59 @@ export function registerCoreRoutes(app: Express): void {
         cleanKey,
         cleanLabel,
         src,
-        src === 'file' ? String(fileId) : null,
-        src === 'file' ? String(fileName || 'dokumen') : null,
-        src === 'file' ? String(mimeType || 'application/octet-stream') : null,
+        finalFileId,
+        finalFileName,
+        finalMime,
         normalizedDriveUrl,
         src === 'drive' && driveAccessConfirmed ? 1 : 0,
+        cleanExpiresAt,
         user.fullName,
         now,
         now
       );
     }
 
-    // Keep docs_checklist_json in sync for core boolean keys
+    db.prepare(
+      `INSERT INTO personnel_document_versions (
+        id, document_id, personnel_id, doc_key, version_number, source_type, file_id, file_name, drive_url,
+        uploaded_by_id, uploaded_by_name, note, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pembaruan dokumen personel', ?)`
+    ).run(
+      crypto.randomUUID(),
+      docId,
+      persId,
+      cleanKey,
+      nextVersion,
+      src,
+      finalFileId,
+      finalFileName || '',
+      normalizedDriveUrl || '',
+      user.id,
+      user.fullName,
+      now
+    );
+
+    // Keep docs_checklist_json in sync for core boolean keys & move belum_lengkap -> menunggu_verifikasi
     try {
       const checklist = JSON.parse(String(person.docs_checklist_json || '{}')) as Record<string, boolean>;
       if (['pasFoto', 'kartuPelajar', 'suratSekolah', 'izinWali', 'suratKesediaan'].includes(cleanKey)) {
         checklist[cleanKey] = true;
-        db.prepare('UPDATE personnel SET docs_checklist_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(checklist), now, persId);
       }
+      const nextPersVer = person.verification_status === 'belum_lengkap' || person.verification_status === 'perlu_perbaikan'
+        ? 'menunggu_verifikasi'
+        : person.verification_status;
+      db.prepare('UPDATE personnel SET docs_checklist_json = ?, verification_status = ?, updated_at = ? WHERE id = ?').run(
+        JSON.stringify(checklist),
+        nextPersVer,
+        now,
+        persId
+      );
     } catch {
       // Ignore parse error
     }
 
-    writeAuditLog(db, user, 'UPLOAD_PERSONNEL_DOCUMENT', 'personnel_document', docId, 'berhasil', `${person.reference_number}: ${cleanKey} (${src})`);
-    res.status(201).json({ ok: true, id: docId });
+    writeAuditLog(db, user, 'UPLOAD_PERSONNEL_DOCUMENT', 'personnel_document', docId, 'berhasil', `${person.reference_number}: ${cleanKey} v${nextVersion} (${src})`);
+    res.status(201).json({ ok: true, id: docId, versionNumber: nextVersion });
   });
 
   app.patch('/api/personnel/:id/documents/:docId/verify', requireAuth, requirePermission('personalia', 'review'), (req: AuthenticatedRequest, res: Response) => {
@@ -4101,8 +4629,8 @@ export function registerCoreRoutes(app: Express): void {
       res.status(422).json({ error: 'Status verifikasi dokumen tidak valid.' });
       return;
     }
-    const person = db.prepare('SELECT id, province_code FROM personnel WHERE id = ?').get(persId) as
-      | { id: string; province_code: string }
+    const person = db.prepare('SELECT id, user_id, full_name, role_code, province_code, docs_checklist_json FROM personnel WHERE id = ?').get(persId) as
+      | { id: string; user_id: string | null; full_name: string; role_code: string; province_code: string; docs_checklist_json: string }
       | undefined;
     if (!person) {
       res.status(404).json({ error: 'Personel tidak ditemukan.' });
@@ -4112,7 +4640,9 @@ export function registerCoreRoutes(app: Express): void {
       res.status(403).json({ error: 'Koordinator hanya dapat memverifikasi dokumen personel di wilayahnya.' });
       return;
     }
-    const doc = db.prepare('SELECT id FROM personnel_documents WHERE id = ? AND personnel_id = ?').get(docId, persId);
+    const doc = db.prepare('SELECT id, doc_key, label FROM personnel_documents WHERE id = ? AND personnel_id = ?').get(docId, persId) as
+      | { id: string; doc_key: string; label: string }
+      | undefined;
     if (!doc) {
       res.status(404).json({ error: 'Dokumen personel tidak ditemukan.' });
       return;
@@ -4122,8 +4652,40 @@ export function registerCoreRoutes(app: Express): void {
       `UPDATE personnel_documents SET verification_status = ?, verification_note = ?, verified_by = ?, verified_at = ?, updated_at = ?
        WHERE id = ?`
     ).run(String(status), String(note || ''), user.fullName, now, now, docId);
+
+    const reqRows = db
+      .prepare('SELECT doc_key, label, is_required FROM role_document_requirements WHERE role_code = ?')
+      .all(person.role_code || 'duta') as { doc_key: string; label: string; is_required: number }[];
+    const docRows = db
+      .prepare('SELECT doc_key, verification_status, file_id, drive_url, expires_at FROM personnel_documents WHERE personnel_id = ?')
+      .all(persId) as { doc_key: string; verification_status: string; file_id: string | null; drive_url: string | null; expires_at: string | null }[];
+    const checklist = (() => {
+      try {
+        return JSON.parse(String(person.docs_checklist_json || '{}')) as Record<string, boolean>;
+      } catch {
+        return {};
+      }
+    })();
+    const evalRes = evaluatePersonnelVerificationStatus(
+      reqRows.map((r) => ({ docKey: r.doc_key, label: r.label, isRequired: Number(r.is_required) === 1 })),
+      docRows.map((d) => ({ docKey: d.doc_key, status: d.verification_status, fileId: d.file_id, driveUrl: d.drive_url, expiresAt: d.expires_at })),
+      checklist
+    );
+    db.prepare('UPDATE personnel SET verification_status = ?, updated_at = ? WHERE id = ?').run(evalRes.recommendedStatus, now, persId);
+
+    dispatchAutomationEvent(db, 'document.reviewed', docId, {
+      docId,
+      personnelId: persId,
+      userId: person.user_id,
+      fullName: person.full_name,
+      docLabel: doc.label,
+      status: String(status),
+      note: String(note || ''),
+      reviewer: user.fullName,
+    }, `doc-verify:${docId}:${String(status)}:${now.slice(0, 16)}`);
+
     writeAuditLog(db, user, 'VERIFY_PERSONNEL_DOCUMENT', 'personnel_document', docId, 'berhasil', `${status}: ${note || ''}`);
-    res.json({ ok: true });
+    res.json({ ok: true, personnelVerificationStatus: evalRes.recommendedStatus });
   });
 
   app.post('/api/invitations/batch-dispatch', requireAuth, requirePermission('personalia', 'create'), async (req: AuthenticatedRequest, res: Response) => {
@@ -4276,9 +4838,22 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ ok: true });
   });
 
-  app.get('/api/personnel/import-template', requireAuth, requirePermission('personalia', 'view'), (_req, res: Response) => {
+  app.get('/api/personnel/import-template', requireAuth, requirePermission('personalia', 'view'), async (req, res: Response) => {
     const header = ['fullName', 'email', 'provinceCode', 'schoolName', 'batchId', 'nisn', 'phone', 'regency', 'positionTitle', 'bidang', 'roleCode'];
-    const sample = ['Alya Ramadhani', 'alya.calon@dpbi.or.id', '32', 'SMAN 3 Bandung', 'batch-3', '0089123456', '081234567890', 'Kota Bandung', 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta'];
+    const sample = ['Alya Ramadhani', 'alya.calon@dpbi.or.id', '32', 'SMAN 3 Bandung', 'batch-2026-a1', '0089123456', '081234567890', 'Kota Bandung', 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta'];
+    const fmt = String(req.query.format || 'csv').toLowerCase();
+    if (fmt === 'xlsx') {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Template Impor Personel');
+      ws.addRow(header);
+      ws.addRow(sample);
+      ws.getRow(1).font = { bold: true };
+      const buf = await wb.xlsx.writeBuffer();
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="template-impor-personel-satu-dpbi.xlsx"');
+      res.send(Buffer.from(buf));
+      return;
+    }
     const csv = [header.map(csvSafeCell).join(','), sample.map(csvSafeCell).join(',')].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="template-impor-personel-satu-dpbi.csv"');
@@ -4292,10 +4867,12 @@ export function registerCoreRoutes(app: Express): void {
   });
 
   app.post('/api/personnel/import/preview', requireAuth, requirePermission('personalia', 'create'), (req: AuthenticatedRequest, res: Response) => {
-    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const fileChecksum = req.body?.fileChecksum ? String(req.body.fileChecksum).trim() : null;
-    if (rows.length === 0) {
-      res.status(422).json({ error: 'Tidak ada baris CSV untuk dipratinjau.' });
+    const defaultBatchId = String(req.body?.batchId || 'batch-2026-a1').trim();
+    const customColumnMap = (req.body?.columnMap && typeof req.body.columnMap === 'object' ? req.body.columnMap : undefined) as Record<string, string> | undefined;
+    if (rawRows.length === 0) {
+      res.status(422).json({ error: 'Tidak ada baris CSV/Excel untuk dipratinjau.' });
       return;
     }
     const db = getDb();
@@ -4306,29 +4883,39 @@ export function registerCoreRoutes(app: Express): void {
           | undefined)
       : undefined;
 
+    const firstRowKeys = rawRows[0] && typeof rawRows[0] === 'object' ? Object.keys(rawRows[0] as Record<string, unknown>) : [];
+    const detectedMapping = customColumnMap || autoMapImportHeaders(firstRowKeys);
+
     const seenEmails = new Set<string>();
     const validRows: Array<Record<string, unknown>> = [];
     const invalidRows: Array<{ row: number; email: string; fullName: string; reason: string }> = [];
 
-    for (let i = 0; i < rows.length; i += 1) {
-      const r = rows[i] as Record<string, unknown>;
-      const email = String(r.email || '').trim().toLowerCase();
-      const fullName = String(r.fullName || '').trim();
-      const nisn = String(r.nisn || '').trim();
-      const prov = String(r.provinceCode || user.provinceCode || '31').trim();
-      const requestedRole = String(r.roleCode || 'duta').trim().toLowerCase();
+    for (let i = 0; i < rawRows.length; i += 1) {
+      const orig = rawRows[i] as Record<string, unknown>;
+      const mapped: Record<string, unknown> = { ...orig };
+      for (const [srcKey, targetField] of Object.entries(detectedMapping)) {
+        if (targetField && orig[srcKey] !== undefined && mapped[targetField] === undefined) {
+          mapped[targetField] = orig[srcKey];
+        }
+      }
+      const email = String(mapped.email || '').trim().toLowerCase();
+      const fullName = String(mapped.fullName || '').trim();
+      const nisn = String(mapped.nisn || '').trim();
+      const prov = String(mapped.provinceCode || user.provinceCode || '31').trim();
+      const requestedRole = String(mapped.roleCode || 'duta').trim().toLowerCase();
+      const rowBatchId = String(mapped.batchId || defaultBatchId || 'batch-2026-a1').trim();
 
       if (!email || !fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         invalidRows.push({ row: i + 1, email: email || '(kosong)', fullName: fullName || '(kosong)', reason: 'Nama kosong atau format email tidak valid' });
         continue;
       }
       if (seenEmails.has(email)) {
-        invalidRows.push({ row: i + 1, email, fullName, reason: 'Email duplikat di dalam file CSV yang sama' });
+        invalidRows.push({ row: i + 1, email, fullName, reason: 'Email duplikat di dalam file impor yang sama' });
         continue;
       }
       seenEmails.add(email);
       if (requestedRole === 'super_admin' || requestedRole === 'wakil_super_admin') {
-        invalidRows.push({ row: i + 1, email, fullName, reason: `Hak peran '${requestedRole}' tidak dapat diberikan melalui impor CSV.` });
+        invalidRows.push({ row: i + 1, email, fullName, reason: `Hak peran '${requestedRole}' tidak dapat diberikan melalui impor massal.` });
         continue;
       }
       if (!PROVINCE_BY_CODE.has(prov)) {
@@ -4347,15 +4934,28 @@ export function registerCoreRoutes(app: Express): void {
         invalidRows.push({ row: i + 1, email, fullName, reason: `NISN ${nisn} sudah terdaftar` });
         continue;
       }
-      validRows.push({ ...r, email, fullName, provinceCode: prov, roleCode: requestedRole });
+      validRows.push({ ...mapped, email, fullName, provinceCode: prov, roleCode: requestedRole, batchId: rowBatchId });
     }
 
     res.json({
-      totalRows: rows.length,
+      totalRows: rawRows.length,
       validCount: validRows.length,
       invalidCount: invalidRows.length,
-      validRows: validRows.slice(0, 50),
+      detectedMapping,
+      validRows: validRows.slice(0, 100),
       invalidRows,
+      errorCsv:
+        invalidRows.length > 0
+          ? buildImportErrorCsv(
+              invalidRows.map((x) => ({
+                rowNumber: x.row,
+                email: x.email,
+                fullName: x.fullName,
+                code: x.reason.includes('sudah terdaftar') ? 'duplicate_in_db' : 'invalid_email',
+                message: x.reason,
+              }))
+            )
+          : '',
       duplicateFileWarning: duplicateBatch ? `File dengan isi identik sudah pernah diimpor pada ${duplicateBatch.created_at} (${duplicateBatch.file_name}).` : null,
     });
   });
@@ -4365,6 +4965,7 @@ export function registerCoreRoutes(app: Express): void {
     const fileName = String(req.body?.fileName || 'impor-personel.csv').trim();
     const fileChecksum = req.body?.fileChecksum ? String(req.body.fileChecksum).trim() : null;
     const createInvitations = Boolean(req.body?.createInvitations);
+    const defaultBatchId = String(req.body?.batchId || 'batch-2026-a1').trim();
     if (rows.length === 0) {
       res.status(422).json({ error: 'Tidak ada baris data yang dikirim untuk diimpor.' });
       return;
@@ -4377,7 +4978,7 @@ export function registerCoreRoutes(app: Express): void {
         .get(fileChecksum) as { id: string; file_name: string } | undefined;
       if (dupBatch && !req.body?.allowDuplicateFile) {
         res.status(409).json({
-          error: `File CSV dengan checksum yang sama sudah pernah diimpor (${dupBatch.file_name}).`,
+          error: `File dengan checksum yang sama sudah pernah diimpor (${dupBatch.file_name}).`,
           code: 409,
         });
         return;
@@ -4389,6 +4990,11 @@ export function registerCoreRoutes(app: Express): void {
     let inserted = 0;
     let invitationsCreatedCount = 0;
     const skipped: { row: number; email: string; reason: string }[] = [];
+    const failedRowsData: { rowNumber: number; email: string; fullName: string; code: string; reason: string; row: Record<string, unknown> }[] = [];
+    const pushFailure = (rowIdx: number, emailVal: string, fullNameVal: string, code: string, reason: string, originalRow: Record<string, unknown>) => {
+      skipped.push({ row: rowIdx, email: emailVal, reason });
+      failedRowsData.push({ rowNumber: rowIdx, email: emailVal, fullName: fullNameVal, code, reason, row: originalRow });
+    };
 
     db.exec('BEGIN IMMEDIATE;');
     try {
@@ -4399,21 +5005,22 @@ export function registerCoreRoutes(app: Express): void {
         const nisn = String(r.nisn || '').trim();
         const prov = String(r.provinceCode || user.provinceCode || '31').trim();
         const requestedRole = String(r.roleCode || 'duta').trim().toLowerCase();
+        const targetBatchId = String(r.batchId || defaultBatchId || 'batch-2026-a1').trim();
 
         if (!email || !fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          skipped.push({ row: i + 1, email: email || '(kosong)', reason: 'Nama kosong atau format email tidak valid' });
+          pushFailure(i + 1, email || '(kosong)', fullName, 'invalid_email', 'Nama kosong atau format email tidak valid', r);
           continue;
         }
         if (requestedRole === 'super_admin' || requestedRole === 'wakil_super_admin') {
-          skipped.push({ row: i + 1, email, reason: `Hak peran '${requestedRole}' tidak dapat diberikan melalui impor CSV.` });
+          pushFailure(i + 1, email, fullName, 'restricted_role', `Hak peran '${requestedRole}' tidak dapat diberikan melalui impor massal.`, r);
           continue;
         }
         if (!PROVINCE_BY_CODE.has(prov)) {
-          skipped.push({ row: i + 1, email, reason: `Kode provinsi '${prov}' tidak dikenal (gunakan kode resmi BPS 2 digit).` });
+          pushFailure(i + 1, email, fullName, 'invalid_province', `Kode provinsi '${prov}' tidak dikenal (gunakan kode resmi BPS 2 digit).`, r);
           continue;
         }
         if (user.role === 'koordinator_wilayah' && prov !== user.provinceCode) {
-          skipped.push({ row: i + 1, email, reason: `Di luar wilayah Koordinator (${prov})` });
+          pushFailure(i + 1, email, fullName, 'forbidden_province', `Di luar wilayah Koordinator (${prov})`, r);
           continue;
         }
         const safeRoleCode = user.role === 'koordinator_wilayah'
@@ -4421,13 +5028,13 @@ export function registerCoreRoutes(app: Express): void {
           : (ROLE_LABELS[requestedRole as RoleCode] ? requestedRole : 'duta');
         const dupEmail = db.prepare('SELECT id FROM personnel WHERE LOWER(email) = ?').get(email);
         if (dupEmail) {
-          skipped.push({ row: i + 1, email, reason: 'Email duplikat sudah terdaftar' });
+          pushFailure(i + 1, email, fullName, 'duplicate_in_db', 'Email duplikat sudah terdaftar', r);
           continue;
         }
         if (nisn && nisn.length >= 6 && nisn !== '-') {
           const dupNisn = db.prepare('SELECT id FROM personnel WHERE nisn = ?').get(nisn);
           if (dupNisn) {
-            skipped.push({ row: i + 1, email, reason: `NISN ${nisn} duplikat sudah terdaftar` });
+            pushFailure(i + 1, email, fullName, 'duplicate_nisn', `NISN ${nisn} duplikat sudah terdaftar`, r);
             continue;
           }
         }
@@ -4435,9 +5042,10 @@ export function registerCoreRoutes(app: Express): void {
         const persId = crypto.randomUUID();
         const refNo = nextReferenceNumber(db, 'PERS');
         const memberNo = assignPersonnelMemberCode(db, safeRoleCode, refNo);
+        const posTitle = String(r.positionTitle || ROLE_LABELS[safeRoleCode as RoleCode] || 'Duta Pelajar Berbudaya');
         db.prepare(
           `INSERT INTO personnel (id, member_number, reference_number, full_name, email, phone, province_code, regency, school_name, nisn, batch_id, position_title, bidang, role_code, personnel_status, verification_status, import_batch_id, docs_checklist_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'menunggu_verifikasi', ?, '{}', ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'belum_lengkap', ?, '{}', ?, ?)`
         ).run(
           persId,
           memberNo,
@@ -4449,14 +5057,18 @@ export function registerCoreRoutes(app: Express): void {
           String(r.regency || ''),
           String(r.schoolName || ''),
           nisn,
-          String(r.batchId || 'batch-3'),
-          String(r.positionTitle || ROLE_LABELS[safeRoleCode as RoleCode] || 'Duta Pelajar Berbudaya'),
+          targetBatchId,
+          posTitle,
           String(r.bidang || 'Bidang Pendidikan & Kebudayaan'),
           safeRoleCode,
           batchImportId,
           now,
           now
         );
+        db.prepare(
+          `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+           VALUES (?, ?, NULL, ?, ?, 'IMPOR_MASSAL', ?, ?, ?, ?)`
+        ).run(crypto.randomUUID(), persId, targetBatchId, safeRoleCode, `Impor massal (${fileName})`, user.fullName, now, now);
         inserted += 1;
 
         if (createInvitations && !db.prepare('SELECT id FROM users WHERE LOWER(email) = ?').get(email)) {
@@ -4471,7 +5083,7 @@ export function registerCoreRoutes(app: Express): void {
             fullName,
             safeRoleCode,
             prov,
-            String(r.batchId || 'batch-3'),
+            targetBatchId,
             persId,
             sha256(rawToken),
             now,
@@ -4496,7 +5108,7 @@ export function registerCoreRoutes(app: Express): void {
         skipped.length,
         user.id,
         user.fullName,
-        `Impor massal CSV oleh ${user.fullName}: ${inserted} masuk, ${skipped.length} dilewati${invitationsCreatedCount ? `, ${invitationsCreatedCount} undangan disiapkan` : ''}.`,
+        `Impor massal oleh ${user.fullName}: ${inserted} masuk, ${skipped.length} dilewati${invitationsCreatedCount ? `, ${invitationsCreatedCount} undangan disiapkan` : ''}.`,
         now
       );
       db.exec('COMMIT;');
@@ -4506,7 +5118,26 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     writeAuditLog(db, user, 'BULK_IMPORT_PERSONNEL', 'import_batch', batchImportId, 'berhasil', `Masuk: ${inserted}, Dilewati: ${skipped.length}`);
-    res.json({ ok: true, batchId: batchImportId, inserted, skipped, invitationsCreatedCount });
+    res.json({
+      ok: true,
+      batchId: batchImportId,
+      inserted,
+      skipped,
+      failedRowsData,
+      invitationsCreatedCount,
+      errorCsv:
+        skipped.length > 0
+          ? buildImportErrorCsv(
+              failedRowsData.map((f) => ({
+                rowNumber: f.rowNumber,
+                email: f.email,
+                fullName: f.fullName,
+                code: f.code,
+                message: f.reason,
+              }))
+            )
+          : '',
+    });
   });
 
   app.post('/api/personnel/import-batches/:id/rollback', requireAuth, requirePermission('personalia', 'manage'), (req: AuthenticatedRequest, res: Response) => {
@@ -4577,7 +5208,7 @@ export function registerCoreRoutes(app: Express): void {
         provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? String(r.province_code) : 'Nasional',
         batchId: String(r.batch_id || 'batch-3'),
         personnelId: r.personnel_id ? String(r.personnel_id) : null,
-        status: String(r.status || (r.used_at ? 'aktif' : 'undangan_terkirim')),
+        status: r.used_at ? 'selesai' : String(r.status || 'undangan_terkirim'),
         resendCount: Number(r.resend_count || 0),
         extendedCount: Number(r.extended_count || 0),
         deliveryStatus: r.delivery_status ? String(r.delivery_status) : 'terantre_outbox',
@@ -4703,7 +5334,7 @@ export function registerCoreRoutes(app: Express): void {
       res.status(403).json({ error: 'Koordinator hanya dapat mengelola undangan provinsinya.' });
       return;
     }
-    if (String(inv.status) === 'aktif' || inv.used_at || String(inv.status) === 'dibatalkan') {
+    if (['aktif', 'selesai', 'dibatalkan'].includes(String(inv.status)) || inv.used_at) {
       res.status(409).json({ error: `Undangan berstatus ${String(inv.status)} tidak dapat dikirim ulang.` });
       return;
     }
@@ -4776,7 +5407,7 @@ export function registerCoreRoutes(app: Express): void {
       res.status(403).json({ error: 'Koordinator hanya dapat memperpanjang undangan provinsinya.' });
       return;
     }
-    if (String(inv.status) === 'aktif' || inv.used_at || String(inv.status) === 'dibatalkan') {
+    if (['aktif', 'selesai', 'dibatalkan'].includes(String(inv.status)) || inv.used_at) {
       res.status(409).json({ error: `Undangan berstatus ${String(inv.status)} tidak dapat diperpanjang.` });
       return;
     }
@@ -4807,7 +5438,7 @@ export function registerCoreRoutes(app: Express): void {
       res.status(403).json({ error: 'Koordinator hanya dapat mencoba ulang undangan provinsinya.' });
       return;
     }
-    if (String(inv.status) === 'aktif' || inv.used_at || String(inv.status) === 'dibatalkan') {
+    if (['aktif', 'selesai', 'dibatalkan'].includes(String(inv.status)) || inv.used_at) {
       res.status(409).json({ error: `Undangan berstatus ${String(inv.status)} tidak dapat dikirim ulang.` });
       return;
     }
@@ -4872,7 +5503,7 @@ export function registerCoreRoutes(app: Express): void {
       res.status(404).json({ error: 'Undangan tidak ditemukan.' });
       return;
     }
-    if (String(inv.status) === 'aktif' || inv.used_at) {
+    if (['aktif', 'selesai'].includes(String(inv.status)) || inv.used_at) {
       res.status(409).json({ error: 'Akun undangan sudah aktif dan tidak dapat dibatalkan.' });
       return;
     }
@@ -5163,13 +5794,22 @@ export function registerCoreRoutes(app: Express): void {
     if (decision === 'disetujui') {
       let linkedPers = db.prepare('SELECT id FROM personnel WHERE LOWER(email) = ? LIMIT 1').get(cleanEmail) as { id: string } | undefined;
       let personnelId = linkedPers?.id ?? null;
+      const reqBatchId = String(reqRow.batch_id || 'batch-3');
       if (!personnelId) {
         personnelId = crypto.randomUUID();
         const persRef = nextReferenceNumber(db, 'PERS');
         const memberNo = assignPersonnelMemberCode(db, 'duta', persRef);
+        const reqChecklist = (() => {
+          try {
+            return JSON.parse(String(reqRow.docs_checklist_json || '{}')) as Record<string, unknown>;
+          } catch {
+            return {};
+          }
+        })();
+        const hasAnyReqDoc = Object.values(reqChecklist).some(Boolean);
         db.prepare(
           `INSERT INTO personnel (id, member_number, reference_number, full_name, email, phone, province_code, school_name, npsn, batch_id, position_title, bidang, role_code, guardian_name, docs_checklist_json, personnel_status, verification_status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta', ?, ?, 'aktif', 'terverifikasi', ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Duta Pelajar Berbudaya', 'Bidang Pendidikan & Kebudayaan', 'duta', ?, ?, 'aktif', ?, ?, ?)`
         ).run(
           personnelId,
           memberNo,
@@ -5180,12 +5820,17 @@ export function registerCoreRoutes(app: Express): void {
           provCode,
           String(reqRow.school_name || ''),
           String(reqRow.school_npsn || ''),
-          String(reqRow.batch_id || 'batch-3'),
+          reqBatchId,
           String(reqRow.guardian_name || ''),
           String(reqRow.docs_checklist_json || '{}'),
+          hasAnyReqDoc ? 'menunggu_verifikasi' : 'belum_lengkap',
           now,
           now
         );
+        db.prepare(
+          `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+           VALUES (?, ?, NULL, ?, 'duta', 'PENEMPATAN_AWAL', 'Penempatan otomatis dari persetujuan permohonan akun', ?, ?, ?)`
+        ).run(crypto.randomUUID(), personnelId, reqBatchId, user.fullName, now, now);
       }
 
       const ttlSetting = db.prepare("SELECT value FROM system_settings WHERE key = 'invite_expiry_hours'").get() as { value: string } | undefined;
@@ -5478,6 +6123,7 @@ export function registerCoreRoutes(app: Express): void {
           .all(batchId) as { id: string; user_id: string | null }[];
         for (const dp of dutaPersonnel) {
           db.prepare("UPDATE personnel SET personnel_status = 'alumni', role_code = 'alumni', updated_at = ? WHERE id = ?").run(now, dp.id);
+          db.prepare("UPDATE personnel_batch_history SET action = 'TRANSISI_ALUMNI', ended_at = ? WHERE personnel_id = ? AND to_batch_id = ? AND ended_at IS NULL").run(now, dp.id, batchId);
           if (dp.user_id) {
             db.prepare(
               "UPDATE users SET role = 'alumni', account_status = 'alumni_terbatas', alumni_access_expires_at = ? WHERE id = ? AND role = 'duta'"
@@ -5511,6 +6157,13 @@ export function registerCoreRoutes(app: Express): void {
       res.status(500).json({ error: 'Gagal menyelesaikan angkatan.' });
       return;
     }
+
+    dispatchAutomationEvent(db, 'batch.completed', batchId, {
+      batchId,
+      batchName: String(batch.name),
+      transitionedCount,
+      completedBy: actor.fullName,
+    }, `batch-complete:${batchId}`);
 
     res.json({
       ok: true,
@@ -5916,8 +6569,22 @@ export function registerCoreRoutes(app: Express): void {
     let workflowEffects: { eventId?: string; createdTaskIds?: string[]; cancelledEventCount?: number; cancelledTaskCount?: number } | null = null;
     if (decision === 'disetujui') {
       workflowEffects = onProposalApproved(db, prop, user);
+      dispatchAutomationEvent(
+        db,
+        'proposal.approved',
+        String(prop.id),
+        { referenceNumber: String(prop.reference_number), title: String(prop.title), eventId: workflowEffects?.eventId },
+        `prop-app:${prop.id}`
+      );
     } else if (decision === 'ditolak') {
       workflowEffects = onProposalCancelledOrRejected(db, prop, user, 'ditolak', String(note || ''));
+      dispatchAutomationEvent(
+        db,
+        'proposal.cancelled',
+        String(prop.id),
+        { referenceNumber: String(prop.reference_number), status: 'ditolak', ...workflowEffects },
+        `prop-rej:${prop.id}`
+      );
     }
 
     writeAuditLog(db, user, `DECIDE_PROPOSAL_${String(decision).toUpperCase()}`, 'proposal', String(prop.reference_number), 'berhasil', String(note || ''));
@@ -5970,6 +6637,13 @@ export function registerCoreRoutes(app: Express): void {
       note: reason,
     });
     const syncEffects = onProposalCancelledOrRejected(db, prop, user, 'dibatalkan', reason);
+    dispatchAutomationEvent(
+      db,
+      'proposal.cancelled',
+      id,
+      { referenceNumber: String(prop.reference_number), status: 'dibatalkan', reason, ...syncEffects },
+      `prop-can:${id}`
+    );
     writeAuditLog(db, user, 'CANCEL_PROPOSAL', 'proposal', String(prop.reference_number), 'berhasil', reason);
     res.json({ ok: true, status: 'dibatalkan', syncEffects });
   });

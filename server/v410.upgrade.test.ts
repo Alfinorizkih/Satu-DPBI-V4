@@ -165,8 +165,8 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.10.0 T1: App v4.10.0, 4-Step Partner Registration, Draft Restore, Status Lookup, Revision Loop, Suspension Revocation & Public Portfolio (Zero PII)', async () => {
-  assert.equal(readAppVersion(), '4.10.0');
+test('v4.11.0 T1: App v4.11.0, 4-Step Partner Registration, Draft Restore, Status Lookup, Revision Loop, Suspension Revocation & Public Portfolio (Zero PII)', async () => {
+  assert.equal(readAppVersion(), '4.11.0');
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
 
   // 1. Upload registration documents (logo, legalitas, identitas PIC)

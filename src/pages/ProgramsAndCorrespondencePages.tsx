@@ -16,17 +16,19 @@ import {
   Plus,
   Send,
   Sparkles,
+  Trash2,
   Upload,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet, apiPatch, apiPost, apiUploadFile } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiUploadFile } from '../lib/api';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS } from '../lib/rbac';
 import type { BatchRecord, CorrespondenceRecord, FlagshipProgramRecord } from '../lib/types';
 import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { EmptyState, GlassCard, PageHeader, Skeleton, StatusIndicator } from '../components/ui/Primitives';
+import { ConfirmDialog, EmptyState, GlassCard, PageHeader, Skeleton, StatusIndicator } from '../components/ui/Primitives';
 import { FormActionFooter, InlineLeaveGuardBanner, PageShellHeader, useUnsavedChangesGuard } from '../components/ui/PageScaffold';
+import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 import { ProcessTracker } from '../components/ProcessTracker';
 
 interface ProgramItem extends Omit<FlagshipProgramRecord, 'metrics'> {
@@ -149,6 +151,8 @@ export function ProgramsPage({
   });
   const [saving, setSaving] = useState(false);
   const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
+  const [deleteProgTarget, setDeleteProgTarget] = useState<ProgramItem | null>(null);
+  const [deletingProg, setDeletingProg] = useState(false);
 
   useEffect(() => {
     setDetailSlug(initialSlug || null);
@@ -250,6 +254,25 @@ export function ProgramsPage({
       notify(err instanceof Error ? err.message : 'Gagal menyimpan program unggulan.', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteProgram = async () => {
+    if (!deleteProgTarget) return;
+    setDeletingProg(true);
+    try {
+      await apiDelete(`/api/programs/${encodeURIComponent(deleteProgTarget.id)}`);
+      notify(`Program "${deleteProgTarget.name}" dipindahkan ke Pusat Sampah secara non-destruktif.`, 'success');
+      if (detailSlug && (detailSlug === deleteProgTarget.slug || detailSlug === deleteProgTarget.id)) {
+        setDetailSlug(null);
+        navigate('/program');
+      }
+      setDeleteProgTarget(null);
+      await loadPrograms();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memindahkan program ke Pusat Sampah.', 'error');
+    } finally {
+      setDeletingProg(false);
     }
   };
 
@@ -753,6 +776,16 @@ export function ProgramsPage({
                         Ubah
                       </button>
                     )}
+                    {user && ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role) && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteProgTarget(prog)}
+                        title="Pindahkan Program ke Pusat Sampah"
+                        className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -897,6 +930,23 @@ export function ProgramsPage({
           </form>
         </GlassCard>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteProgTarget)}
+        title="Pindahkan Program ke Pusat Sampah?"
+        message={
+          deleteProgTarget
+            ? `Program "${deleteProgTarget.name}" akan dipindahkan ke Pusat Sampah (soft-delete). Proposal, LKL, dan jejak audit yang bertaut tetap tersimpan aman dan program dapat dipulihkan sewaktu-waktu.`
+            : ''
+        }
+        danger
+        confirmLabel={deletingProg ? 'Memindahkan...' : 'Pindahkan ke Sampah'}
+        loading={deletingProg}
+        onConfirm={handleConfirmDeleteProgram}
+        onCancel={() => {
+          if (!deletingProg) setDeleteProgTarget(null);
+        }}
+      />
     </div>
   );
 
@@ -981,6 +1031,11 @@ export function CorrespondencePage({
 
   const isFormDirty = Boolean(form.subject.trim() || form.senderName.trim() || form.recipientName.trim() || form.summary.trim());
   const { confirmLeaveOpen, guardAction, confirmLeave, cancelLeave } = useUnsavedChangesGuard(mode === 'create' && isFormDirty);
+  const corrDraft = useWorkDraft('persuratan', 'baru', form, {
+    enabled: mode === 'create',
+    dirty: isFormDirty,
+    onApplyServerDraft: (d) => setForm((prev) => ({ ...prev, ...d })),
+  });
 
   const loadLetters = useCallback(async () => {
     setLoading(true);
@@ -1052,6 +1107,7 @@ export function CorrespondencePage({
     setSaving(true);
     try {
       const created = await apiPost<{ id?: string }>('/api/correspondence', form);
+      await corrDraft.clearServerDraft();
       notify('Surat resmi berhasil dicatat ke buku agenda persuratan.', 'success');
       setForm({
         direction: 'masuk',
@@ -1119,6 +1175,16 @@ export function CorrespondencePage({
           backLabel="Kembali ke Agenda Persuratan"
           onBack={() => guardAction(() => navigate('/persuratan'))}
           hasUnsavedChanges={isFormDirty}
+          actions={<AutosaveBadge status={corrDraft.status} lastSavedAt={corrDraft.lastSavedAt} />}
+        />
+
+        <DraftRecoveryAndConflictBanner
+          serverDraft={corrDraft.serverDraft}
+          conflictInfo={corrDraft.conflictInfo}
+          onRecover={corrDraft.recoverServerDraft}
+          onDismiss={corrDraft.dismissServerDraft}
+          onReloadLatest={corrDraft.reloadLatestAfterConflict}
+          onForceOverwrite={corrDraft.forceSaveDraft}
         />
 
         <InlineLeaveGuardBanner

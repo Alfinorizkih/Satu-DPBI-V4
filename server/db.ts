@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { generateCsprngMemberCode } from '../src/lib/memberCode';
+import { buildDefaultFieldRulesForType, OFFICIAL_DOCUMENT_TYPES } from '../src/lib/documentVerify';
 
 export const IS_DEMO_MODE =
   process.env.DEMO_MODE === 'true' ||
@@ -3318,6 +3320,578 @@ function initSchema(db: DatabaseSync): void {
   }
 
   migStmt.run(32, 'v410_scheduler_digest_chat_watermark_pdf_trash_workdrafts', migNow);
+
+  // ==================== MIGRATION 33: v4.10.0 PARIPURNA COMMS HUB + PARTNER TASKS/EVALUATIONS ====================
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_communities (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      announcement_room_id TEXT,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL DEFAULT 'Pengelola SATU DPBI',
+      archived_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_starred_messages (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_starred_user ON chat_starred_messages(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS chat_group_invites (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      token_preview TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL,
+      created_by_name TEXT NOT NULL DEFAULT '',
+      expires_at TEXT,
+      max_uses INTEGER,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      require_approval INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_invites_room ON chat_group_invites(room_id, revoked_at);
+
+    CREATE TABLE IF NOT EXISTS chat_join_requests (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      invite_id TEXT,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      reviewed_by TEXT,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_join_req_room ON chat_join_requests(room_id, status);
+
+    CREATE TABLE IF NOT EXISTS chat_poll_votes (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      option_idx INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(message_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_poll_votes_msg ON chat_poll_votes(message_id);
+
+    CREATE TABLE IF NOT EXISTS chat_room_audit_logs (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_room_audit_room ON chat_room_audit_logs(room_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS chat_user_privacy (
+      user_id TEXT PRIMARY KEY,
+      allow_dm_from TEXT NOT NULL DEFAULT 'all',
+      show_read_receipts INTEGER NOT NULL DEFAULT 1,
+      blocked_user_ids_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS partner_tasks (
+      id TEXT PRIMARY KEY,
+      partner_account_id TEXT NOT NULL,
+      proposal_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      due_date TEXT,
+      priority TEXT NOT NULL DEFAULT 'sedang',
+      status TEXT NOT NULL DEFAULT 'belum_dimulai',
+      completion_note TEXT NOT NULL DEFAULT '',
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_tasks_acc ON partner_tasks(partner_account_id, status);
+
+    CREATE TABLE IF NOT EXISTS partner_evaluations (
+      id TEXT PRIMARY KEY,
+      partner_account_id TEXT NOT NULL,
+      proposal_id TEXT,
+      period_label TEXT NOT NULL DEFAULT 'Semester Berjalan',
+      score_coordination INTEGER NOT NULL DEFAULT 4,
+      score_impact INTEGER NOT NULL DEFAULT 4,
+      score_compliance INTEGER NOT NULL DEFAULT 4,
+      summary TEXT NOT NULL DEFAULT '',
+      recommendations TEXT NOT NULL DEFAULT '',
+      evaluator_id TEXT NOT NULL,
+      evaluator_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_evals_acc ON partner_evaluations(partner_account_id, created_at DESC);
+  `);
+
+  addColumnIfMissing('chat_rooms', 'room_kind', "TEXT NOT NULL DEFAULT 'group'");
+  addColumnIfMissing('chat_rooms', 'is_private', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_rooms', 'is_verified', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_rooms', 'verified_by', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'verified_at', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'verification_note', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('chat_rooms', 'dm_pair_key', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'community_id', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'avatar_url', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'rules_text', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('chat_rooms', 'who_can_post', "TEXT NOT NULL DEFAULT 'all'");
+  addColumnIfMissing('chat_rooms', 'who_can_edit_info', "TEXT NOT NULL DEFAULT 'admins'");
+  addColumnIfMissing('chat_rooms', 'who_can_invite', "TEXT NOT NULL DEFAULT 'admins'");
+  addColumnIfMissing('chat_rooms', 'join_approval_required', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_rooms', 'follower_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_rooms', 'suspended_at', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'suspended_reason', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_dm_pair ON chat_rooms(dm_pair_key) WHERE dm_pair_key IS NOT NULL;');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_rooms_kind ON chat_rooms(room_kind, is_private, archived_at);');
+
+  addColumnIfMissing('chat_room_members', 'is_pinned_by_user', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_room_members', 'is_archived_by_user', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_room_members', 'marked_unread', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_room_members', 'is_blocked', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_room_members', 'blocked_by', 'TEXT');
+  addColumnIfMissing('chat_room_members', 'status', "TEXT NOT NULL DEFAULT 'active'");
+  addColumnIfMissing('chat_room_members', 'last_delivered_message_id', 'TEXT');
+  addColumnIfMissing('chat_room_members', 'last_delivered_at', 'TEXT');
+
+  addColumnIfMissing('chat_messages', 'is_edited', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_messages', 'forwarded_from_id', 'TEXT');
+  addColumnIfMissing('chat_messages', 'forwarded_from_name', 'TEXT');
+  addColumnIfMissing('chat_messages', 'forwarded_from_type', 'TEXT');
+  addColumnIfMissing('chat_messages', 'shared_entity_type', 'TEXT');
+  addColumnIfMissing('chat_messages', 'shared_entity_id', 'TEXT');
+  addColumnIfMissing('chat_messages', 'scheduled_for', 'TEXT');
+  addColumnIfMissing('chat_messages', 'publish_status', "TEXT NOT NULL DEFAULT 'published'");
+  addColumnIfMissing('chat_messages', 'poll_json', 'TEXT');
+  addColumnIfMissing('chat_messages', 'mentions_json', 'TEXT');
+  addColumnIfMissing('chat_messages', 'media_duration_sec', 'INTEGER');
+  addColumnIfMissing('chat_messages', 'updated_at', 'TEXT');
+
+  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_messages_pub ON chat_messages(publish_status, scheduled_for);');
+
+  // Backfill legacy channel room kind cleanly
+  db.prepare(
+    `UPDATE chat_rooms
+     SET room_kind = 'channel', who_can_post = 'admins'
+     WHERE id = 'room-pengumuman-resmi' AND room_kind = 'group'`
+  ).run();
+
+  // Seed default public DPBI community + scheduled channel updates job idempotently
+  db.prepare(
+    `INSERT OR IGNORE INTO chat_communities
+     (id, slug, name, description, announcement_room_id, created_by_id, created_by_name, created_at, updated_at)
+     VALUES ('comm-dpbi-nasional', 'komunitas-dpbi-nasional', 'Komunitas Nasional SATU DPBI', 'Payung komunitas terpadu untuk ruang koordinasi nasional, koordinator wilayah, dan kanal pengumuman resmi.', 'room-pengumuman-resmi', 'system', 'Sistem SATU DPBI', ?, ?)`
+  ).run(migNow, migNow);
+  db.prepare(
+    `UPDATE chat_rooms SET community_id = 'comm-dpbi-nasional' WHERE id IN ('room-nasional', 'room-pengumuman-resmi', 'room-korwil') AND community_id IS NULL`
+  ).run();
+
+  seedAutoJob.run(
+    'auto-channel-updates',
+    'scheduled_channel_updates',
+    'Publikasi Pembaruan Channel Terjadwal',
+    'Setiap 1 menit (WIB)'
+  );
+
+  migStmt.run(33, 'v410_paripurna_comms_hub_dm_groups_channels_partner_tasks', migNow);
+
+  // Migration 34: v4.11.0 Comprehensive Master Improvements (Batch History, Document Versioning & Bulk Docs, Chat Edits & Locations, Soft Deletes, Publication Distributions, Event Automation Rules)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS personnel_batch_history (
+      id TEXT PRIMARY KEY,
+      personnel_id TEXT NOT NULL,
+      from_batch_id TEXT,
+      to_batch_id TEXT NOT NULL,
+      role_in_batch TEXT NOT NULL DEFAULT 'duta',
+      action TEXT NOT NULL DEFAULT 'DITEMPATKAN',
+      reason TEXT NOT NULL DEFAULT '',
+      actor_name TEXT NOT NULL DEFAULT 'Sistem SATU DPBI',
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pers_batch_hist_pers ON personnel_batch_history(personnel_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pers_batch_hist_to ON personnel_batch_history(to_batch_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS personnel_document_versions (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      personnel_id TEXT NOT NULL,
+      doc_key TEXT NOT NULL,
+      version_number INTEGER NOT NULL DEFAULT 1,
+      source_type TEXT NOT NULL DEFAULT 'upload',
+      file_id TEXT,
+      file_name TEXT NOT NULL DEFAULT '',
+      drive_url TEXT NOT NULL DEFAULT '',
+      uploaded_by_id TEXT,
+      uploaded_by_name TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pers_doc_ver_doc ON personnel_document_versions(document_id, version_number DESC);
+    CREATE INDEX IF NOT EXISTS idx_pers_doc_ver_pers ON personnel_document_versions(personnel_id, doc_key);
+
+    CREATE TABLE IF NOT EXISTS bulk_doc_import_batches (
+      id TEXT PRIMARY KEY,
+      source_mode TEXT NOT NULL DEFAULT 'multi_file',
+      total_files INTEGER NOT NULL DEFAULT 0,
+      matched_count INTEGER NOT NULL DEFAULT 0,
+      unmatched_count INTEGER NOT NULL DEFAULT 0,
+      committed_count INTEGER NOT NULL DEFAULT 0,
+      summary_json TEXT NOT NULL DEFAULT '[]',
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_message_edits (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL DEFAULT 1,
+      previous_body TEXT NOT NULL,
+      new_body TEXT NOT NULL,
+      edited_by_id TEXT NOT NULL,
+      edited_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_msg_edits_msg ON chat_message_edits(message_id, version_number DESC);
+
+    CREATE TABLE IF NOT EXISTS publication_distributions (
+      id TEXT PRIMARY KEY,
+      content_type TEXT NOT NULL,
+      content_id TEXT NOT NULL,
+      content_title TEXT NOT NULL,
+      promo_title TEXT NOT NULL,
+      promo_summary TEXT NOT NULL DEFAULT '',
+      short_description TEXT NOT NULL DEFAULT '',
+      target_channels_json TEXT NOT NULL DEFAULT '[]',
+      send_email INTEGER NOT NULL DEFAULT 0,
+      email_campaign_id TEXT,
+      dedupe_key TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'selesai',
+      recipient_count INTEGER NOT NULL DEFAULT 0,
+      channel_posts_count INTEGER NOT NULL DEFAULT 0,
+      dispatched_by_id TEXT NOT NULL,
+      dispatched_by_name TEXT NOT NULL,
+      error_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      cancelled_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_pub_dist_content ON publication_distributions(content_type, content_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pub_dist_dedupe ON publication_distributions(dedupe_key, status);
+
+    CREATE TABLE IF NOT EXISTS automation_rules (
+      id TEXT PRIMARY KEY,
+      rule_key TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      trigger_event TEXT NOT NULL,
+      action_type TEXT NOT NULL,
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      max_retries INTEGER NOT NULL DEFAULT 2,
+      config_json TEXT NOT NULL DEFAULT '{}',
+      last_triggered_at TEXT,
+      total_executions INTEGER NOT NULL DEFAULT 0,
+      failed_executions INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS automation_executions (
+      id TEXT PRIMARY KEY,
+      rule_key TEXT NOT NULL,
+      trigger_event TEXT NOT NULL,
+      target_id TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT UNIQUE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'berhasil',
+      attempt_count INTEGER NOT NULL DEFAULT 1,
+      summary TEXT NOT NULL DEFAULT '',
+      error_message TEXT,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      finished_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_auto_exec_rule ON automation_executions(rule_key, created_at DESC);
+  `);
+
+  addColumnIfMissing('role_document_requirements', 'category', "TEXT NOT NULL DEFAULT 'identitas'");
+  addColumnIfMissing('role_document_requirements', 'max_size_mb', 'INTEGER NOT NULL DEFAULT 15');
+  addColumnIfMissing('role_document_requirements', 'allowed_extensions', "TEXT NOT NULL DEFAULT 'pdf,jpg,jpeg,png,docx'");
+  addColumnIfMissing('role_document_requirements', 'has_expiry', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('role_document_requirements', 'expires_days', 'INTEGER');
+
+  addColumnIfMissing('personnel_documents', 'version_number', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('personnel_documents', 'expires_at', 'TEXT');
+  addColumnIfMissing('personnel_documents', 'verified_by_id', 'TEXT');
+  addColumnIfMissing('personnel_documents', 'revision_requested_reason', 'TEXT');
+
+  addColumnIfMissing('announcements', 'batch_id', 'TEXT');
+  addColumnIfMissing('announcements', 'province_code', 'TEXT');
+
+  addColumnIfMissing('chat_rooms', 'soft_deleted_at', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'soft_deleted_by', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'soft_deleted_reason', 'TEXT');
+  addColumnIfMissing('chat_rooms', 'org_criteria_json', 'TEXT');
+
+  addColumnIfMissing('chat_messages', 'soft_deleted_at', 'TEXT');
+  addColumnIfMissing('chat_messages', 'soft_deleted_by', 'TEXT');
+  addColumnIfMissing('chat_messages', 'soft_deleted_reason', 'TEXT');
+  addColumnIfMissing('chat_messages', 'location_lat', 'REAL');
+  addColumnIfMissing('chat_messages', 'location_lng', 'REAL');
+  addColumnIfMissing('chat_messages', 'location_label', 'TEXT');
+  addColumnIfMissing('chat_messages', 'location_consent', 'INTEGER NOT NULL DEFAULT 0');
+
+  addColumnIfMissing('flagship_programs', 'soft_deleted_at', 'TEXT');
+  addColumnIfMissing('flagship_programs', 'soft_deleted_by', 'TEXT');
+  addColumnIfMissing('flagship_programs', 'soft_deleted_reason', 'TEXT');
+
+  // Remove misleading unverified E2E encryption text from any existing DM room descriptions
+  db.prepare(
+    "UPDATE chat_rooms SET description = 'Obrolan Pribadi Internal' WHERE description = 'Obrolan Pribadi Terenkripsi Internal'"
+  ).run();
+
+  // Backfill initial batch history for personnel without an initial record
+  db.prepare(
+    `INSERT OR IGNORE INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+     SELECT 'bh-init-' || p.id, p.id, NULL, p.batch_id, p.role_code, 'PENEMPATAN_AWAL', 'Catatan penempatan awal angkatan', 'Sistem SATU DPBI', COALESCE(p.appointed_at, p.created_at), COALESCE(p.created_at, ?)
+     FROM personnel p
+     WHERE p.batch_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM personnel_batch_history h WHERE h.personnel_id = p.id)`
+  ).run(migNow);
+
+  // Backfill initial document version row for existing personnel_documents
+  db.prepare(
+    `INSERT OR IGNORE INTO personnel_document_versions (id, document_id, personnel_id, doc_key, version_number, source_type, file_id, file_name, drive_url, uploaded_by_name, note, created_at)
+     SELECT 'dv-init-' || d.id, d.id, d.personnel_id, d.doc_key, COALESCE(d.version_number, 1), COALESCE(d.source_type, 'upload'), d.file_id, COALESCE(d.file_name, ''), COALESCE(d.drive_url, ''), 'Sistem SATU DPBI', 'Versi awal dokumen', COALESCE(d.created_at, d.updated_at, ?)
+     FROM personnel_documents d
+     WHERE NOT EXISTS (SELECT 1 FROM personnel_document_versions v WHERE v.document_id = d.id)`
+  ).run(migNow);
+
+  // Seed default event-driven automation rules idempotently
+  const seedRule = db.prepare(
+    `INSERT OR IGNORE INTO automation_rules (id, rule_key, name, description, trigger_event, action_type, is_enabled, max_retries, config_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 2, '{}', ?)`
+  );
+  const defaultRules: Array<[string, string, string, string, string, string, number]> = [
+    ['ar-sync-acc', 'rule_account_personnel_sync', 'Sinkronisasi Status Akun & Personalia', 'Menjaga status akun, undangan, dan personalia tetap sinkron otomatis saat permohonan akun disetujui atau undangan diaktivasi.', 'account.activated', 'sync_personnel_account', 1],
+    ['ar-doc-notify', 'rule_doc_verification_notify', 'Notifikasi Verifikasi & Revisi Dokumen', 'Mengirim notifikasi internal saat dokumen personel diverifikasi atau diminta perbaikan.', 'document.reviewed', 'notify_personnel', 1],
+    ['ar-pub-promo', 'rule_approved_pub_promo_ready', 'Siapkan Promosi Konten Disetujui', 'Menyiapkan draf ringkasan promosi otomatis saat Berita, Artikel, atau Pengumuman resmi diterbitkan penuh.', 'publication.published', 'prepare_promo_draft', 1],
+    ['ar-batch-alumni', 'rule_batch_completion_sync', 'Transisi Alumni & Pengumuman Angkatan', 'Mencatat riwayat transisi batch & membuat notifikasi saat angkatan diselesaikan.', 'batch.completed', 'record_batch_transition', 1],
+    ['ar-sla-proposal', 'rule_proposal_lkl_reminder', 'Pengingat Tinjauan Proposal & LKL', 'Memicu pengingat kepada Koordinator Wilayah & Sekretariat untuk proposal/LKL melewati batas SLA.', 'workflow.sla_due', 'dispatch_sla_reminder', 1],
+    ['ar-doc-expiry', 'rule_document_expiry_alert', 'Peringatan Dokumen Mendekati Kedaluwarsa', 'Memeriksa dokumen personel dengan tanggal kedaluwarsa dan mengirim peringatan pembaruan.', 'document.expiry_scan', 'notify_expiry', 1],
+  ];
+  for (const [id, key, name, desc, trig, act, enabled] of defaultRules) {
+    seedRule.run(id, key, name, desc, trig, act, enabled, migNow);
+  }
+
+  migStmt.run(34, 'v411_comprehensive_master_upgrade', migNow);
+
+  // Migration 35: Section F Advanced Communications (WebRTC Calls & Infra Status, Audience-Scoped Statuses, Location Expiry, Per-Room Privacy/Notifications, Ephemeral Retention & Evidence Hold)
+  addColumnIfMissing('chat_rooms', 'disappearing_ttl_hours', 'INTEGER');
+  addColumnIfMissing('chat_room_members', 'notification_mode', "TEXT NOT NULL DEFAULT 'all'");
+  addColumnIfMissing('chat_room_members', 'hide_preview', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_room_members', 'read_receipt_override', "TEXT NOT NULL DEFAULT 'inherit'");
+
+  addColumnIfMissing('chat_messages', 'location_expires_at', 'TEXT');
+  addColumnIfMissing('chat_messages', 'expires_at', 'TEXT');
+  addColumnIfMissing('chat_messages', 'evidence_hold', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('chat_messages', 'evidence_hold_reason', 'TEXT');
+  addColumnIfMissing('chat_messages', 'evidence_hold_by', 'TEXT');
+  addColumnIfMissing('chat_messages', 'evidence_hold_at', 'TEXT');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_statuses (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      province_code TEXT,
+      batch_id TEXT,
+      text_body TEXT NOT NULL,
+      bg_tone TEXT NOT NULL DEFAULT 'sky',
+      media_file_id TEXT,
+      media_mime TEXT,
+      audience_scope TEXT NOT NULL DEFAULT 'all',
+      audience_user_ids_json TEXT NOT NULL DEFAULT '[]',
+      expires_at TEXT NOT NULL,
+      evidence_hold INTEGER NOT NULL DEFAULT 0,
+      soft_deleted_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_statuses_exp ON chat_statuses(expires_at, soft_deleted_at);
+
+    CREATE TABLE IF NOT EXISTS chat_status_views (
+      id TEXT PRIMARY KEY,
+      status_id TEXT NOT NULL,
+      viewer_user_id TEXT NOT NULL,
+      viewer_name TEXT NOT NULL,
+      viewed_at TEXT NOT NULL,
+      UNIQUE(status_id, viewer_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_call_sessions (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      call_type TEXT NOT NULL DEFAULT 'audio',
+      topology TEXT NOT NULL DEFAULT 'p2p',
+      initiator_user_id TEXT NOT NULL,
+      initiator_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ringing',
+      turn_configured INTEGER NOT NULL DEFAULT 0,
+      sfu_configured INTEGER NOT NULL DEFAULT 0,
+      participants_json TEXT NOT NULL DEFAULT '[]',
+      started_at TEXT NOT NULL,
+      answered_at TEXT,
+      ended_at TEXT,
+      end_reason TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_calls_room ON chat_call_sessions(room_id, started_at DESC);
+  `);
+
+  seedAutoJob.run(
+    'auto-chat-ephemeral-ret',
+    'chat_ephemeral_retention',
+    'Retensi Pesan Sementara Obrolan (Lindungi Bukti Laporan)',
+    'Setiap 5 menit (WIB)'
+  );
+
+  migStmt.run(35, 'v411_section_f_advanced_communications', migNow);
+
+  // Migration 36: Dynamic Master Official Document Types (15-field rules), Chat DM/Avatar/Kicked Columns, Expanded Automation Rules
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS official_document_types (
+      kind TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      label TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'persuratan',
+      numbering_kind TEXT NOT NULL DEFAULT 'surat',
+      description TEXT NOT NULL DEFAULT '',
+      number_format TEXT NOT NULL DEFAULT '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      signer_rules_json TEXT NOT NULL DEFAULT '["super_admin","wakil_super_admin"]',
+      required_docs_json TEXT NOT NULL DEFAULT '["Berkas Draf PDF"]',
+      scope_level TEXT NOT NULL DEFAULT 'semua',
+      field_rules_json TEXT NOT NULL DEFAULT '{}',
+      default_letter_code TEXT NOT NULL DEFAULT 'INT',
+      requires_activity_code INTEGER NOT NULL DEFAULT 0,
+      shows_recipient INTEGER NOT NULL DEFAULT 1,
+      shows_unit_region INTEGER NOT NULL DEFAULT 1,
+      shows_batch INTEGER NOT NULL DEFAULT 0,
+      shows_expiry INTEGER NOT NULL DEFAULT 0,
+      shows_subject INTEGER NOT NULL DEFAULT 1,
+      default_orientation TEXT NOT NULL DEFAULT 'portrait',
+      is_system INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_official_doc_types_active ON official_document_types(is_active, sort_order ASC);
+  `);
+
+  const seedDocTypeStmt = db.prepare(
+    `INSERT OR IGNORE INTO official_document_types (
+      kind, code, label, category, numbering_kind, description, number_format,
+      is_active, signer_rules_json, required_docs_json, scope_level, field_rules_json,
+      default_letter_code, requires_activity_code, shows_recipient, shows_unit_region,
+      shows_batch, shows_expiry, shows_subject, default_orientation, is_system,
+      sort_order, created_by, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'semua', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'usr-super', ?, ?)`
+  );
+  OFFICIAL_DOCUMENT_TYPES.forEach((def, idx) => {
+    const category =
+      def.numberingKind === 'proposal'
+        ? 'proposal'
+        : def.numberingKind === 'sertifikat'
+        ? 'sertifikat'
+        : 'persuratan';
+    const numFmt =
+      def.numberingKind === 'sertifikat'
+        ? 'DPBI/SERT/{KODE}/{BATCH}/{TAHUN}/{SEQ}'
+        : def.numberingKind === 'proposal'
+        ? '{SEQ}/DPBI/{KEGIATAN}/{BULAN_ROMAWI}/{TAHUN}'
+        : '{SEQ}/DPBI/{KODE}/{BULAN_ROMAWI}/{TAHUN}';
+    const desc =
+      def.numberingKind === 'sertifikat'
+        ? 'Penomoran sertifikat terpadu tahunan per grup SERTIFIKAT dengan reset 001 setiap tahun kalender.'
+        : def.numberingKind === 'proposal'
+        ? 'Penomoran proposal kegiatan terpadu tahunan grup PROPOSAL dengan reset 001 setiap tahun kalender.'
+        : 'Penomoran surat resmi terpadu tahunan grup SURAT dengan reset 001 setiap tahun kalender.';
+    const fieldRules = buildDefaultFieldRulesForType(def);
+    seedDocTypeStmt.run(
+      def.kind,
+      def.defaultLetterCode,
+      def.label,
+      category,
+      def.numberingKind,
+      desc,
+      numFmt,
+      JSON.stringify(['super_admin', 'wakil_super_admin']),
+      JSON.stringify(def.numberingKind === 'sertifikat' ? ['Daftar Penerima / CSV', 'Templat Latar'] : ['Berkas Draf PDF']),
+      JSON.stringify(fieldRules),
+      def.defaultLetterCode,
+      def.requiresActivityCode ? 1 : 0,
+      def.showsRecipient ? 1 : 0,
+      def.showsUnitRegion ? 1 : 0,
+      def.showsBatch ? 1 : 0,
+      def.showsExpiry ? 1 : 0,
+      def.showsSubject ? 1 : 0,
+      def.defaultOrientation,
+      idx + 1,
+      migNow,
+      migNow
+    );
+  });
+
+  addColumnIfMissing('chat_rooms', 'avatar_file_id', 'TEXT');
+  addColumnIfMissing('chat_room_members', 'hidden_at', 'TEXT');
+  addColumnIfMissing('chat_room_members', 'cleared_before_at', 'TEXT');
+  addColumnIfMissing('chat_room_members', 'kicked_at', 'TEXT');
+
+  const extraAutomationRules: Array<[string, string, string, string, string, string, number]> = [
+    ['ar-prop-approved', 'rule_proposal_approved_sync', 'Sinkronisasi Program Kerja Saat Proposal Disetujui', 'Membuat atau memperbarui agenda program kerja serta notifikasi pelaksana ketika proposal disetujui final.', 'proposal.approved', 'sync_approved_proposal', 1],
+    ['ar-prop-cancel', 'rule_proposal_cancelled_sync', 'Tindak Lanjut Proposal Dibatalkan / Ditolak', 'Menutup agenda terkait dan mengirim pemberitahuan resmi saat proposal dibatalkan atau ditolak.', 'proposal.cancelled', 'handle_cancelled_proposal', 1],
+    ['ar-doc-issued', 'rule_official_doc_issued', 'Notifikasi Penerbitan & TTE Dokumen Resmi', 'Mengirim notifikasi internal ke pengaju dan pencatatan indeks verifikasi publik saat dokumen diterbitkan.', 'official_doc.issued', 'notify_official_doc_issued', 1],
+    ['ar-ann-pub', 'rule_announcement_notify', 'Distribusi Pengumuman Organisasi Baru', 'Menyiapkan notifikasi ringkasan saat pengumuman organisasi diterbitkan ke publik atau internal.', 'announcement.published', 'dispatch_announcement_alert', 1],
+    ['ar-mou-exp', 'rule_mou_expiry_alert', 'Peringatan Masa Berlaku MoU Mitra', 'Memindai kerja sama/MoU mitra yang mendekati tanggal berakhir (30 hari ke depan) dan mengirim peringatan.', 'mou.expiry_scan', 'notify_mou_expiry', 1],
+    ['ar-inv-exp', 'rule_invite_expiry_alert', 'Pemindaian Undangan Akun Kedaluwarsa', 'Menandai undangan aktivasi akun yang melewati masa berlaku menjadi kedaluwarsa dan memberitahu admin.', 'invite.expiry_scan', 'expire_stale_invites', 1],
+    ['ar-form-dl', 'rule_form_deadline_auto', 'Penutupan & Pengingat Tenggat Formulir', 'Menutup otomatis formulir aktif yang melewati batas waktu pengisian dan memberi tahu pembuat formulir.', 'form.deadline_scan', 'close_expired_forms', 1],
+    ['ar-chat-join', 'rule_chat_join_sync', 'Catatan Sistem Anggota Bergabung Grup', 'Mencatat penyambutan atau sinkronisasi notifikasi saat anggota baru bergabung ke grup/channel.', 'chat.room_joined', 'sync_chat_membership', 1],
+  ];
+  for (const [id, key, name, desc, trig, act, enabled] of extraAutomationRules) {
+    seedRule.run(id, key, name, desc, trig, act, enabled, migNow);
+  }
+
+  seedAutoJob.run('auto-mou-expiry', 'mou_expiry_scan', 'Pindai Masa Berlaku MoU Mitra', 'Setiap hari 07:30 WIB');
+  seedAutoJob.run('auto-invite-expiry', 'invite_expiry_scan', 'Pindai Undangan Aktivasi Kedaluwarsa', 'Setiap 1 jam (WIB)');
+  seedAutoJob.run('auto-form-deadline', 'form_deadline_scan', 'Pindai Tenggat Tutup Formulir Dinamis', 'Setiap 15 menit (WIB)');
+
+  migStmt.run(36, 'v411_audit_doc_types_chat_automation_completion', migNow);
+
+  // Migration 37: Align app_version metadata to 4.11.0 & optimize chat room list lookup index
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_rooms_kind_upd
+      ON chat_rooms(room_kind, soft_deleted_at, archived_at, updated_at DESC);
+  `);
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '4.11.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(37, 'v411_final_release_version_and_audit', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {
@@ -3377,25 +3951,20 @@ export function nextReferenceNumber(
 }
 
 /**
- * Assigns a formal DPBI-YYYY-XXXX member number strictly for Duta & Alumni roles.
- * Non-Duta structural personnel receive a unique internal staff key (STAF-...) to satisfy DB uniqueness
- * without assigning or displaying a Duta membership number.
+ * Assigns a cryptographically random, collision-checked member code with clear distinction
+ * between Duta/Alumni (DPBI-YYYY-XXXXXXXX) and Pengurus/Staf (STAF-YYYY-XXXXXXXX).
+ * Legacy DPBI-YYYY-XXXX and STAF-... records remain untouched and immutable.
  */
 export function assignPersonnelMemberCode(
   db: DatabaseSync,
   roleCode: string,
-  refNo: string,
+  _refNo: string,
   year: number = new Date().getFullYear()
 ): string {
-  if (roleCode !== 'duta' && roleCode !== 'alumni') {
-    return `STAF-${refNo}`;
-  }
-  for (let i = 0; i < 20; i += 1) {
-    const candidate = nextReferenceNumber(db, 'DUTA', year);
+  return generateCsprngMemberCode(roleCode, year, (candidate) => {
     const exists = db.prepare('SELECT id FROM personnel WHERE member_number = ?').get(candidate);
-    if (!exists) return candidate;
-  }
-  return `DPBI-${year}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    return Boolean(exists);
+  });
 }
 
 export function slugifyAnnouncementTitle(raw: string): string {

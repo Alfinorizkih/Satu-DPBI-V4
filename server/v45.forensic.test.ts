@@ -176,18 +176,18 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.10.0 R1: Version alignment (4.10.0) across readAppVersion, overview, and launch-readiness + maintenance off', async () => {
-  assert.equal(readAppVersion(), '4.10.0');
+test('v4.11.0 R1: Version alignment (4.11.0) across readAppVersion, overview, and launch-readiness + maintenance off', async () => {
+  assert.equal(readAppVersion(), '4.11.0');
 
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const overview = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(overview.status, 200);
-  assert.equal(overview.json?.version, '4.10.0');
+  assert.equal(overview.json?.version, '4.11.0');
   assert.equal(overview.json?.maintenanceMode, false);
 
   const readiness = await requestApi('/api/system/launch-readiness', { cookie: superCookie });
   assert.equal(readiness.status, 200);
-  assert.equal(readiness.json?.version, '4.10.0');
+  assert.equal(readiness.json?.version, '4.11.0');
 });
 
 test('v4.5.0 R2: serveStoredFile forces X-Content-Type-Options nosniff & attachment for APK/ZIP/HTML on preview', async () => {

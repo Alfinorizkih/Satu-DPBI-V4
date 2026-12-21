@@ -15,6 +15,7 @@ import {
   Lock,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -29,6 +30,7 @@ import { csvSafeCell } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
+import { PersonnelDocumentCenterPanel } from '../components/personnel/PersonnelDocumentCenterPanel';
 import {
   ConfirmDialog,
   EmptyState,
@@ -42,6 +44,7 @@ import {
 } from '../components/ui';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import type {
+  BatchRecord,
   ImportBatchRecord,
   InvitationRecord,
   PersonnelDocumentRecord,
@@ -141,19 +144,32 @@ export function PersonnelPage({
 }) {
   const { user, can, notify, navigate } = useAuth();
   const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '');
-  const [tab, setTab] = useState<'direktori' | 'permintaan' | 'undangan' | 'koreksi' | 'impor' | 'syarat_dokumen'>(
+  const [tab, setTab] = useState<'direktori' | 'pusat_dokumen' | 'permintaan' | 'undangan' | 'koreksi' | 'impor' | 'syarat_dokumen'>(
     initialMode === 'import' ? 'impor' : 'direktori'
   );
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [requests, setRequests] = useState<AccountRequest[]>([]);
   const [corrections, setCorrections] = useState<DataCorrectionRequest[]>([]);
   const [invitations, setInvitations] = useState<(InvitationRecord & { roleLabel?: string; provinceName?: string })[]>([]);
   const [importBatches, setImportBatches] = useState<(ImportBatchRecord & { file_name?: string; total_rows?: number; success_count?: number; skipped_count?: number; imported_by_name?: string; created_at?: string })[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
   const [search, setSearch] = useState('');
   const [provFilter, setProvFilter] = useState('');
+  const [batchFilter, setBatchFilter] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('batchId') || '';
+  });
+  const [roleFilter, setRoleFilter] = useState('');
+  const [bidangFilter, setBidangFilter] = useState('');
+  const [accountStatusFilter, setAccountStatusFilter] = useState('');
+  const [verifFilter, setVerifFilter] = useState('');
+  const [sortBy, setSortBy] = useState<'name_asc' | 'name_desc' | 'code_asc' | 'completeness_desc'>('name_asc');
+  const [groupBy, setGroupBy] = useState<'none' | 'province' | 'batch' | 'role'>('none');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [importBatchId, setImportBatchId] = useState('batch-3');
   const [page, setPage] = useState(1);
 
   const [selected, setSelected] = useState<PersonnelRecord | null>(null);
@@ -318,7 +334,13 @@ export function PersonnelPage({
     invalidRows: Array<{ row: number; email: string; fullName: string; reason: string }>;
     duplicateFileWarning: string | null;
   } | null>(null);
-  const [importResult, setImportResult] = useState<{ batchId?: string; inserted: number; skipped: { row?: number; email: string; reason: string }[] } | null>(null);
+  const [importResult, setImportResult] = useState<{
+    batchId?: string;
+    inserted: number;
+    skipped: { row?: number; email: string; reason: string }[];
+    failedRowsData?: Array<Record<string, string>>;
+  } | null>(null);
+  const [retryingFailed, setRetryingFailed] = useState(false);
 
   // Invitation lifecycle state
   const [invModalOpen, setInvModalOpen] = useState(false);
@@ -380,8 +402,9 @@ export function PersonnelPage({
   const load = async () => {
     setLoading(true);
     try {
-      const [pRes, rRes, invRes, batchRes, corrRes, reqDocRes, xlsxHistRes] = await Promise.all([
+      const [pRes, bRes, rRes, invRes, batchRes, corrRes, reqDocRes, xlsxHistRes] = await Promise.all([
         apiGet<{ personnel: PersonnelRecord[] }>(`/api/personnel${includeArchived ? '?includeArchived=1' : ''}`),
+        apiGet<{ batches: BatchRecord[] }>('/api/batches').catch(() => ({ batches: [] })),
         apiGet<{ requests: AccountRequest[] }>('/api/account-requests'),
         apiGet<{ invitations: (InvitationRecord & { roleLabel?: string; provinceName?: string })[] }>('/api/invitations').catch(() => ({ invitations: [] })),
         apiGet<{ batches: ImportBatchRecord[] }>('/api/personnel/import-batches').catch(() => ({ batches: [] })),
@@ -390,6 +413,11 @@ export function PersonnelPage({
         apiGet<{ logs: typeof xlsxLogs }>('/api/v47/import/history').catch(() => ({ logs: [] })),
       ]);
       setPersonnel(pRes.personnel);
+      setBatches(bRes.batches || []);
+      const activeBatch = (bRes.batches || []).find((b) => b.status === 'aktif') || (bRes.batches || [])[0];
+      if (activeBatch) {
+        setImportBatchId((prev) => prev || activeBatch.id);
+      }
       setRequests(rRes.requests);
       setInvitations(invRes.invitations || []);
       setImportBatches(batchRes.batches || []);
@@ -402,6 +430,28 @@ export function PersonnelPage({
   };
 
   useEffect(() => { load(); }, [includeArchived]);
+
+  const handleReconcileAccounts = async () => {
+    setReconciling(true);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        linkedUserPairs: number;
+        expiredInvitations: number;
+        createdBatchHistory: number;
+        repairedVerificationStatus: number;
+      }>('/api/personnel/reconcile-accounts', {});
+      notify(
+        `Sinkronisasi selesai: ${res.linkedUserPairs} tautan akun, ${res.expiredInvitations} undangan kedaluwarsa, ${res.createdBatchHistory} riwayat batch, ${res.repairedVerificationStatus} status verifikasi diselaraskan.`,
+        'success'
+      );
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyinkronkan status akun dan personalia.', 'error');
+    } finally {
+      setReconciling(false);
+    }
+  };
 
   useEffect(() => {
     const filteredReqs = allRoleRequirements
@@ -419,7 +469,7 @@ export function PersonnelPage({
 
   useEffect(() => {
     setPage(1);
-  }, [search, provFilter]);
+  }, [search, provFilter, batchFilter, roleFilter, bidangFilter, accountStatusFilter, verifFilter, sortBy, groupBy]);
 
   useEffect(() => {
     if (!formDirty) return;
@@ -496,15 +546,34 @@ export function PersonnelPage({
     return () => window.clearTimeout(timer);
   }, [formMode, personForm.email, personForm.nisn, personForm.fullName, editingId]);
 
-  const filtered = personnel.filter((p) => {
-    const matchText =
-      !search.trim() ||
-      p.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      p.memberNumber.toLowerCase().includes(search.toLowerCase()) ||
-      p.schoolName.toLowerCase().includes(search.toLowerCase());
-    const matchProv = !provFilter || p.provinceCode === provFilter;
-    return matchText && matchProv;
-  });
+  const filtered = personnel
+    .filter((p) => {
+      const q = search.trim().toLowerCase();
+      const matchText =
+        !q ||
+        p.fullName.toLowerCase().includes(q) ||
+        p.email.toLowerCase().includes(q) ||
+        (p.displayCode || '').toLowerCase().includes(q) ||
+        (p.staffCode || '').toLowerCase().includes(q) ||
+        p.memberNumber.toLowerCase().includes(q) ||
+        p.schoolName.toLowerCase().includes(q);
+      const matchProv = !provFilter || p.provinceCode === provFilter;
+      const matchBatch = !batchFilter || p.batchId === batchFilter;
+      const matchRole = !roleFilter || p.roleCode === roleFilter;
+      const matchBidang = !bidangFilter || (p.bidang || '').toLowerCase() === bidangFilter.toLowerCase();
+      const matchAcct = !accountStatusFilter || (p.accountStatus || 'belum_punya_akun') === accountStatusFilter;
+      const matchVerif = !verifFilter || p.verificationStatus === verifFilter;
+      return matchText && matchProv && matchBatch && matchRole && matchBidang && matchAcct && matchVerif;
+    })
+    .sort((a, b) => {
+      if (groupBy === 'province' && a.provinceName !== b.provinceName) return a.provinceName.localeCompare(b.provinceName, 'id');
+      if (groupBy === 'batch' && a.batchName !== b.batchName) return a.batchName.localeCompare(b.batchName, 'id');
+      if (groupBy === 'role' && a.roleCode !== b.roleCode) return a.roleCode.localeCompare(b.roleCode, 'id');
+      if (sortBy === 'name_desc') return b.fullName.localeCompare(a.fullName, 'id');
+      if (sortBy === 'code_asc') return (a.displayCode || a.memberNumber || '').localeCompare(b.displayCode || b.memberNumber || '');
+      if (sortBy === 'completeness_desc') return b.completenessScore - a.completenessScore;
+      return a.fullName.localeCompare(b.fullName, 'id');
+    });
 
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -1039,10 +1108,16 @@ export function PersonnelPage({
 
   const executeCsvImport = async () => {
     try {
-      const res = await apiPost<{ batchId?: string; inserted: number; skipped: { row?: number; email: string; reason: string }[] }>(
+      const res = await apiPost<{
+        batchId?: string;
+        inserted: number;
+        skipped: { row?: number; email: string; reason: string }[];
+        failedRowsData?: Array<Record<string, string>>;
+      }>(
         '/api/personnel/import',
         {
           rows: csvPreview,
+          batchId: importBatchId || 'batch-3',
           fileName: csvFileName,
           fileChecksum: csvChecksum,
           createInvitations: createInvitationsOnImport,
@@ -1054,6 +1129,35 @@ export function PersonnelPage({
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal impor massal.', 'error');
+    }
+  };
+
+  const retryFailedCsvImport = async () => {
+    if (!importResult?.failedRowsData?.length) return;
+    setRetryingFailed(true);
+    try {
+      const res = await apiPost<{
+        batchId?: string;
+        inserted: number;
+        skipped: { row?: number; email: string; reason: string }[];
+        failedRowsData?: Array<Record<string, string>>;
+      }>('/api/personnel/import', {
+        rows: importResult.failedRowsData,
+        batchId: importBatchId || 'batch-3',
+        fileName: `retry-${csvFileName || 'gagal.csv'}`,
+        createInvitations: createInvitationsOnImport,
+        allowDuplicateFile: true,
+      });
+      setImportResult(res);
+      notify(
+        `Ulangi baris gagal selesai: ${res.inserted} masuk, ${res.skipped.length} masih gagal.`,
+        res.skipped.length > 0 ? 'warning' : 'success'
+      );
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengulangi baris yang gagal.', 'error');
+    } finally {
+      setRetryingFailed(false);
     }
   };
 
@@ -1177,6 +1281,7 @@ export function PersonnelPage({
     try {
       const res = await apiPost<{ committedRows: number; batchId: string }>('/api/v47/import/commit', {
         importType: 'personnel',
+        batchId: importBatchId || 'batch-3',
         fileName: xlsxPreview.fileName,
         totalRows: xlsxPreview.totalRows,
         duplicateRows: xlsxPreview.duplicateCount,
@@ -2134,13 +2239,33 @@ export function PersonnelPage({
           {detailTab === 'penugasan' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <p><span className="text-slate-500">Nomor Anggota:</span> <span className="font-mono tabular-nums">{selected.memberNumber || '—'}</span></p>
+                <p>
+                  <span className="text-slate-500">{selected.codeKind === 'staff' ? 'Kode Staf / Pengurus:' : 'Nomor Anggota Duta:'}</span>{' '}
+                  <span className="font-mono tabular-nums font-semibold">{selected.displayCode || selected.memberNumber || selected.staffCode || '—'}</span>
+                  {selected.codeIsLegacy && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">Legacy</span>}
+                </p>
                 <p><span className="text-slate-500">Angkatan:</span> {selected.batchName}</p>
                 <p><span className="text-slate-500">Jabatan:</span> {selected.positionTitle}</p>
                 <p><span className="text-slate-500">Bidang:</span> {selected.bidang || 'Umum'}</p>
               </div>
               <div className="space-y-2">
-                <p><span className="text-slate-500">Status Keaktifan:</span> <StatusIndicator status={selected.personnelStatus} /></p>
+                <p><span className="text-slate-500">Status Personel:</span> <StatusIndicator status={selected.personnelStatus} /></p>
+                <p><span className="text-slate-500">Status Akun Portal:</span> <StatusIndicator status={selected.accountStatus || 'belum_punya_akun'} /></p>
+                {selected.invitationStatus && (
+                  <p>
+                    <span className="text-slate-500">Status Undangan:</span>{' '}
+                    <span className="font-semibold capitalize">{selected.invitationStatus.replace(/_/g, ' ')}</span>
+                  </p>
+                )}
+                <p>
+                  <span className="text-slate-500">Kelengkapan &amp; Verifikasi Dokumen:</span>{' '}
+                  <StatusIndicator status={selected.verificationStatus} />{' '}
+                  {typeof selected.requiredDocsCount === 'number' && selected.requiredDocsCount > 0 && (
+                    <span className="ml-1 text-[11px] font-mono text-slate-500 tabular-nums">
+                      ({selected.uploadedDocsCount ?? 0}/{selected.requiredDocsCount} berkas)
+                    </span>
+                  )}
+                </p>
                 <p><span className="text-slate-500">Tanggal Penetapan:</span> {selected.appointedAt || '—'}</p>
                 <p><span className="text-slate-500">Masa Tugas:</span> {selected.termStartsAt || '—'} s/d {selected.termEndsAt || '—'}</p>
               </div>
@@ -2320,6 +2445,17 @@ export function PersonnelPage({
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {can('personalia', 'edit') && user?.role !== 'duta' && (
+            <button
+              type="button"
+              disabled={reconciling}
+              onClick={() => void handleReconcileAccounts()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[#0284C7] ${reconciling ? 'animate-spin' : ''}`} />
+              {reconciling ? 'Menyinkronkan...' : 'Sinkronkan Akun'}
+            </button>
+          )}
           {can('personalia', 'export') && (
             <button type="button" onClick={exportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">
               <Download className="w-3.5 h-3.5" /> Ekspor CSV
@@ -2361,6 +2497,9 @@ export function PersonnelPage({
           <button type="button" onClick={() => setTab('direktori')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'direktori' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Daftar Personel ({personnel.length})
           </button>
+          <button type="button" onClick={() => setTab('pusat_dokumen')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'pusat_dokumen' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
+            Pusat Dokumen Personalia
+          </button>
           <button type="button" onClick={() => setTab('permintaan')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'permintaan' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
             Permintaan Akun Duta ({requests.length})
           </button>
@@ -2372,7 +2511,7 @@ export function PersonnelPage({
           </button>
           {can('personalia', 'create') && (
             <button type="button" onClick={() => setTab('impor')} className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${tab === 'impor' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'}`}>
-              Impor CSV &amp; Rollback
+              Impor CSV/XLSX &amp; Rollback
             </button>
           )}
           {isNationalAdmin && (
@@ -2419,37 +2558,117 @@ export function PersonnelPage({
             </div>
           )}
           {user?.role !== 'duta' && (
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nama, nomor anggota, atau sekolah..."
-                className="flex-1 min-w-[220px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
-              />
-              <select
-                value={provFilter}
-                onChange={(e) => setProvFilter(e.target.value)}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="">Semua 38 Provinsi</option>
-                {INDONESIA_PROVINCES.map((pr) => (
-                  <option key={pr.code} value={pr.code}>{pr.name}</option>
-                ))}
-              </select>
-              {['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user?.role || '') && (
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer px-2 py-1.5">
-                  <input
-                    type="checkbox"
-                    checked={includeArchived}
-                    onChange={(e) => {
-                      setIncludeArchived(e.target.checked);
-                      setPage(1);
-                    }}
-                  />
-                  <span>Tampilkan Arsip</span>
-                </label>
-              )}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari nama, email, kode DPBI/STAF, atau sekolah..."
+                  className="flex-1 min-w-[220px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                />
+                <select
+                  value={provFilter}
+                  onChange={(e) => setProvFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                >
+                  <option value="">Semua 38 Provinsi</option>
+                  {INDONESIA_PROVINCES.map((pr) => (
+                    <option key={pr.code} value={pr.code}>{pr.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={batchFilter}
+                  onChange={(e) => setBatchFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                >
+                  <option value="">Semua Angkatan</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                >
+                  <option value="">Semua Peran</option>
+                  {(['duta', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'penanggung_jawab', 'wakil_super_admin', 'super_admin', 'alumni'] as RoleCode[]).map((rc) => (
+                    <option key={rc} value={rc}>{ROLE_LABELS[rc]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={bidangFilter}
+                  onChange={(e) => setBidangFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="">Semua Bidang</option>
+                  {OFFICIAL_BIDANGS.map((bd) => (
+                    <option key={bd.id} value={bd.id}>{bd.label}</option>
+                  ))}
+                </select>
+                <select
+                  value={accountStatusFilter}
+                  onChange={(e) => setAccountStatusFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="">Semua Status Akun</option>
+                  <option value="aktif">Akun Aktif</option>
+                  <option value="belum_diundang">Belum Diundang</option>
+                  <option value="undangan_terkirim">Undangan Terkirim</option>
+                  <option value="aktivasi_dibuka">Aktivasi Dibuka</option>
+                  <option value="menunggu_persetujuan">Menunggu Persetujuan</option>
+                  <option value="undangan_kedaluwarsa">Undangan Kedaluwarsa</option>
+                  <option value="nonaktif">Akun Nonaktif</option>
+                </select>
+                <select
+                  value={verifFilter}
+                  onChange={(e) => setVerifFilter(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="">Semua Status Dokumen</option>
+                  <option value="terverifikasi">Terverifikasi</option>
+                  <option value="menunggu_verifikasi">Menunggu Verifikasi</option>
+                  <option value="perlu_perbaikan">Perlu Perbaikan</option>
+                  <option value="belum_lengkap">Belum Lengkap</option>
+                  <option value="tidak_valid">Tidak Valid</option>
+                </select>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="name_asc">Urut: Nama A–Z</option>
+                  <option value="name_desc">Urut: Nama Z–A</option>
+                  <option value="code_asc">Urut: Kode ID</option>
+                  <option value="completeness_desc">Urut: Kelengkapan Tertinggi</option>
+                </select>
+                <select
+                  value={groupBy}
+                  onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                >
+                  <option value="none">Tanpa Pengelompokan</option>
+                  <option value="province">Kelompok: Provinsi</option>
+                  <option value="batch">Kelompok: Angkatan</option>
+                  <option value="role">Kelompok: Peran</option>
+                </select>
+                {['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user?.role || '') && (
+                  <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer px-2 py-1">
+                    <input
+                      type="checkbox"
+                      checked={includeArchived}
+                      onChange={(e) => {
+                        setIncludeArchived(e.target.checked);
+                        setPage(1);
+                      }}
+                    />
+                    <span>Tampilkan Arsip</span>
+                  </label>
+                )}
+              </div>
             </div>
           )}
 
@@ -2466,11 +2685,11 @@ export function PersonnelPage({
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                     <tr>
-                      <th className="py-2.5 pr-4">Nomor Anggota</th>
+                      <th className="py-2.5 pr-4">Kode ID Anggota / Staf</th>
                       <th className="py-2.5 pr-4">Nama Lengkap</th>
-                      <th className="py-2.5 pr-4">Provinsi & Sekolah</th>
-                      <th className="py-2.5 pr-4">Kelengkapan</th>
-                      <th className="py-2.5 pr-4">Verifikasi</th>
+                      <th className="py-2.5 pr-4">Provinsi &amp; Sekolah</th>
+                      <th className="py-2.5 pr-4">Status Akun</th>
+                      <th className="py-2.5 pr-4">Personel &amp; Dokumen</th>
                       <th className="py-2.5 text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -2478,7 +2697,21 @@ export function PersonnelPage({
                     {paged.map((p) => (
                       <tr key={p.id} className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${p.archivedAt ? 'opacity-75' : ''}`}>
                         <td className="py-3 pr-4 font-mono tabular-nums">
-                          {p.memberNumber || '—'}
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                p.codeKind === 'staff'
+                                  ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
+                                  : 'bg-sky-50 text-[#0284C7] dark:bg-sky-950/50 dark:text-sky-300'
+                              }`}
+                            >
+                              {p.displayCode || p.memberNumber || p.staffCode || '—'}
+                            </span>
+                            <p className="font-sans text-[10px] text-slate-400">
+                              {p.codeKindLabel || (p.codeKind === 'staff' ? 'Kode Staf' : 'ID Duta')}
+                              {p.codeIsLegacy ? ' · Legacy' : ''}
+                            </p>
+                          </div>
                         </td>
                         <td className="py-3 pr-4">
                           <div className="flex items-center gap-2.5">
@@ -2504,11 +2737,29 @@ export function PersonnelPage({
                         </td>
                         <td className="py-3 pr-4">
                           <p>{p.provinceName}</p>
-                          <p className="text-[11px] text-slate-500">{p.schoolName || 'Sekolah belum diisi'}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {p.schoolName || 'Sekolah belum diisi'} · <span className="font-mono tabular-nums">{p.completenessScore}%</span>
+                          </p>
                         </td>
-                        <td className="py-3 pr-4 font-mono tabular-nums">{p.completenessScore}%</td>
                         <td className="py-3 pr-4">
-                          <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.verificationStatus} />
+                          <div className="space-y-1">
+                            <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
+                            {p.invitationStatus && p.accountStatus !== 'aktif' && (
+                              <p className="text-[10px] text-slate-400">Undangan: {p.invitationStatus.replace(/_/g, ' ')}</p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <div className="flex flex-col items-start gap-1">
+                            <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.personnelStatus} />
+                            <StatusIndicator status={p.verificationStatus} />
+                            {typeof p.requiredDocsCount === 'number' && p.requiredDocsCount > 0 && (
+                              <span className="text-[10px] text-slate-500 tabular-nums">
+                                Berkas: {p.uploadedDocsCount ?? 0}/{p.requiredDocsCount}
+                                {p.documentCompletenessStatus === 'belum_lengkap' ? ' (belum lengkap)' : ''}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
                           {can('personalia', 'edit') && !p.archivedAt && (
@@ -2574,8 +2825,10 @@ export function PersonnelPage({
                   <div key={p.id} className={`py-3.5 space-y-2 text-xs ${p.archivedAt ? 'opacity-75' : ''}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        {p.memberNumber && (
-                          <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">{p.memberNumber}</p>
+                        {(p.displayCode || p.memberNumber || p.staffCode) && (
+                          <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">
+                            {p.displayCode || p.memberNumber || p.staffCode}
+                          </p>
                         )}
                         <p className="text-sm font-bold text-slate-900 dark:text-white">{p.fullName}</p>
                         <p className="text-[11px] text-slate-500">
@@ -2583,7 +2836,10 @@ export function PersonnelPage({
                           {p.archivedAt ? ' · Diarsipkan' : ''}
                         </p>
                       </div>
-                      <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.verificationStatus} />
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
+                        <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.verificationStatus} />
+                      </div>
                     </div>
                     <p className="text-slate-600 dark:text-slate-400">
                       {p.schoolName || 'Sekolah belum diisi'} · Kelengkapan <span className="font-mono tabular-nums font-semibold">{p.completenessScore}%</span>
@@ -3185,17 +3441,51 @@ export function PersonnelPage({
         </GlassCard>
       )}
 
+      {tab === 'pusat_dokumen' && user?.role !== 'duta' && (
+        <PersonnelDocumentCenterPanel batches={batches} personnel={personnel} onReloadParent={load} />
+      )}
+
       {tab === 'impor' && (
         <div className="space-y-5">
+          {/* Batch target & unified templates */}
+          <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="font-bold text-slate-900 dark:text-white">Angkatan Tujuan Impor:</label>
+              <select
+                value={importBatchId}
+                onChange={(e) => setImportBatchId(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-semibold"
+              >
+                {batches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.status})</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={apiUrl('/api/personnel/import-template?format=xlsx')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Template XLSX
+              </a>
+              <a
+                href={apiUrl('/api/personnel/import-template?format=csv')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Template CSV
+              </a>
+            </div>
+          </GlassCard>
+
           {/* v4.7 Structured Excel (.xlsx) & CSV Import Wizard */}
           <GlassCard className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-                  <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Excel (.xlsx) &amp; CSV Terstruktur v4.7
+                  <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Excel (.xlsx) &amp; CSV Terstruktur
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Unggah berkas Excel (.xlsx) atau CSV untuk validasi format, deteksi duplikat otomatis, dan konfirmasi transaksi atomik.
+                  Unggah berkas Excel (.xlsx) atau CSV untuk validasi format, deteksi duplikat otomatis, penautan ke angkatan pilihan, dan transaksi atomik.
                 </p>
               </div>
               <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer">
@@ -3443,8 +3733,25 @@ export function PersonnelPage({
               </div>
             )}
             {importResult && (
-              <div className="text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                <p className="font-semibold">Hasil Impor: {importResult.inserted} personel berhasil masuk, {importResult.skipped.length} dilewati.</p>
+              <div className="text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold">
+                    Hasil Impor: {importResult.inserted} personel berhasil masuk, {importResult.skipped.length} dilewati.
+                  </p>
+                  {importResult.failedRowsData && importResult.failedRowsData.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={retryingFailed}
+                      onClick={retryFailedCsvImport}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {retryingFailed
+                        ? 'Mengulangi...'
+                        : `Ulangi Hanya Baris Gagal (${importResult.failedRowsData.length} Baris)`}
+                    </button>
+                  )}
+                </div>
                 {importResult.skipped.map((s, i) => (
                   <p key={i} className="text-amber-600">
                     {s.row ? `Baris ${s.row} · ` : ''}{s.email}: {s.reason}

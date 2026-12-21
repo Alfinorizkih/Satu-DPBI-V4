@@ -1,0 +1,930 @@
+# MASTER PROMPT — PENYEMPURNAAN MENYELURUH SATU DPBI PASCA v4.10.0
+
+## 1. TUGAS UTAMA
+
+Anda bertindak sebagai Principal Software Architect, Senior Full-Stack Engineer, Database Engineer, QA Engineer, Security Engineer, dan Product Designer untuk proyek:
+
+**SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia**
+
+Repository utama: `Alfinorizkih/Satu-DPBI-V4`
+
+Versi acuan: **v4.10.0**
+
+Tugas Anda adalah melakukan audit menyeluruh dan menyempurnakan sistem SATU DPBI berdasarkan kebutuhan di bawah ini serta seluruh keputusan dan konteks yang telah dibahas sebelumnya dalam riwayat proyek.
+
+**Jangan hanya membuat analisis, dokumentasi, mockup, atau daftar rekomendasi. Kerjakan perubahan nyata pada source code, database, API, UI, workflow, validasi, dan pengujian.**
+
+Jangan langsung menyimpulkan bahwa suatu fitur belum ada hanya karena belum terlihat dari satu halaman. Periksa implementasi yang sudah tersedia terlebih dahulu.
+
+### Aturan wajib sebelum mengerjakan
+
+1. Periksa seluruh struktur repository, `CHANGELOG.md`, `package.json`, skema database, migrasi, routes, service, middleware, permissions, halaman frontend, komponen, dan seluruh test.
+2. Periksa riwayat keputusan proyek yang tersedia dalam percakapan atau dokumentasi repository. Pertahankan keputusan yang telah ditetapkan sebelumnya.
+3. Identifikasi fitur yang sudah ada, fitur yang belum selesai, fitur yang rusak, fitur yang belum terhubung, dan fitur yang hanya tampak tersedia di UI tetapi belum berfungsi.
+4. Jangan membuat modul duplikat apabila modul serupa telah tersedia. Sempurnakan modul yang ada.
+5. Jangan menghapus data historis, dokumen resmi, personalia, sertifikat, maupun relasi database secara sembarangan.
+6. Jangan mengubah identitas visual SATU DPBI menjadi desain baru. Prinsipnya adalah **ENHANCE, DO NOT REDESIGN**.
+7. Jangan mengarang hasil pengujian. Jalankan pengujian sungguhan dan laporkan hasilnya.
+8. Jangan melakukan deployment produksi tanpa persetujuan eksplisit pemilik sistem.
+
+---
+
+# 2. SISTEM OBROLAN ORGANISASI — PRIORITAS TINGGI
+
+Sempurnakan `/obrolan` menjadi sistem komunikasi organisasi yang matang, dengan kemampuan fungsional setara aplikasi komunikasi modern seperti WhatsApp.
+
+Bukan hanya satu ruang chat sederhana. Sistem harus memiliki tiga komponen utama:
+
+- Chat pribadi (personal chat).
+- Grup (group conversation).
+- Channel (broadcast channel).
+
+Semua fitur harus terintegrasi dengan akun, role, wilayah, notifikasi, pencarian, dan audit SATU DPBI.
+
+## A. Chat pribadi
+
+Sediakan:
+
+- Percakapan satu lawan satu.
+- Daftar percakapan terbaru.
+- Foto profil dan identitas pengirim.
+- Status pesan terkirim, diterima, dan dibaca jika didukung.
+- Indikator sedang mengetik.
+- Balasan terhadap pesan tertentu.
+- Reaksi emoji.
+- Forward pesan dengan identitas sumber yang jelas.
+- Edit dan hapus pesan sesuai batas kebijakan.
+- Hapus percakapan dari daftar pribadi tanpa menghapus riwayat pihak lain.
+- Pencarian pesan dan percakapan.
+- Pengiriman gambar, dokumen, PDF, dan file yang diizinkan.
+- Pratinjau lampiran.
+- Unduhan file dengan pemeriksaan keamanan.
+- Tanggal dan pemisah waktu pesan.
+- Notifikasi pesan baru.
+- Pengaturan mute dan pin percakapan.
+- Pelaporan pesan.
+- Pemblokiran atau pembatasan komunikasi apabila diperlukan oleh kebijakan organisasi.
+
+## B. Grup
+
+Pengguna yang memiliki izin dapat membuat grup.
+
+Fitur grup:
+
+1. Membuat grup dengan nama, deskripsi, foto, dan kategori.
+2. Menambahkan anggota satu per satu.
+3. Menambahkan anggota secara massal berdasarkan daftar personalia.
+4. Mengundang anggota menggunakan tautan undangan.
+5. Mengatur masa berlaku tautan undangan.
+6. Mengatur jumlah penggunaan tautan.
+7. Mengatur persetujuan admin sebelum anggota bergabung.
+8. Mencabut dan membuat ulang tautan undangan.
+9. Bergabung melalui tautan dengan pemeriksaan akun dan hak akses.
+10. Menampilkan daftar anggota, admin, dan pemilik grup.
+11. Mengangkat dan menurunkan admin.
+12. Mengeluarkan anggota sesuai kewenangan.
+13. Mengubah nama, foto, deskripsi, dan pengaturan grup.
+14. Mengatur siapa yang boleh mengirim pesan.
+15. Mengatur siapa yang boleh mengubah informasi grup.
+16. Membuat pesan pengumuman atau pesan yang disematkan.
+17. Membalas pesan, reaksi emoji, forward, edit, hapus, dan melaporkan pesan.
+18. Mengirim gambar, dokumen, video, dan file yang diizinkan.
+19. Menampilkan riwayat perubahan anggota dan pengaturan.
+20. Menampilkan notifikasi anggota masuk, keluar, dan perubahan admin.
+21. Mengatur mute, pin, dan pencarian pesan.
+22. Menampilkan informasi grup dan media bersama.
+
+Tambahkan mekanisme tautan undangan yang aman. Tautan tidak boleh menjadi jalan pintas untuk melewati RBAC atau cakupan provinsi.
+
+## C. Channel
+
+Channel adalah ruang komunikasi satu arah atau terkontrol untuk menyampaikan informasi kepada pengikut.
+
+Fitur channel:
+
+- Membuat channel.
+- Mengubah nama channel.
+- Menambahkan dan mengubah deskripsi.
+- Mengubah foto atau identitas channel.
+- Mengatur kategori channel.
+- Mengatur admin dan pengelola.
+- Menambahkan atau menghapus pengelola.
+- Mengundang pengikut melalui tautan.
+- Mengatur tautan publik atau undangan terbatas.
+- Mengatur siapa yang dapat mengikuti channel.
+- Mengatur siapa yang dapat mengirim publikasi.
+- Mengatur siapa yang dapat melihat informasi channel.
+- Mengirim teks, foto, video, dokumen, dan lampiran.
+- Mengedit dan menghapus publikasi sesuai kewenangan.
+- Menyematkan publikasi.
+- Reaksi terhadap publikasi jika diaktifkan.
+- Melihat jumlah pengikut.
+- Menampilkan informasi tanggal publikasi.
+- Pencarian publikasi.
+- Notifikasi publikasi baru.
+- Mute dan berhenti mengikuti channel.
+- Riwayat perubahan nama, deskripsi, admin, dan pengaturan.
+- Moderasi dan pelaporan konten.
+
+Sediakan channel organisasi seperti:
+
+- Pengumuman Nasional DPBI.
+- Informasi Sekretariat.
+- Informasi Koordinator Wilayah.
+- Informasi Program Kerja.
+- Informasi Pelatihan dan Pembekalan.
+- Informasi Kegiatan dan Agenda.
+- Channel publikasi berita dan artikel.
+
+Channel dapat bersifat nasional, regional, atau terbatas berdasarkan role.
+
+## D. Antarmuka obrolan
+
+Gunakan pengalaman penggunaan yang familiar bagi pengguna aplikasi pesan modern:
+
+- Sidebar percakapan.
+- Tab Chat, Grup, dan Channel.
+- Pencarian.
+- Daftar chat dengan pesan terakhir.
+- Tampilan percakapan.
+- Area input pesan.
+- Tombol lampiran.
+- Panel informasi grup/channel.
+- Menu tindakan pesan.
+- Status pesan.
+- Notifikasi pesan belum dibaca.
+- Tampilan responsif desktop dan mobile.
+
+Pada mobile, gunakan navigasi yang ringkas dan jangan sampai input pesan tertutup keyboard atau terpotong.
+
+## E. Arsitektur dan keamanan obrolan
+
+- Pisahkan tabel chat pribadi, grup, channel, anggota, admin, pesan, lampiran, reaksi, undangan, dan laporan jika diperlukan.
+- Terapkan RBAC pada setiap tindakan.
+- Terapkan isolasi provinsi dan organisasi.
+- Pastikan anggota yang sudah dikeluarkan tidak dapat membaca pesan baru.
+- Tentukan kebijakan akses terhadap riwayat pesan lama.
+- Validasi file berdasarkan magic bytes, ukuran, MIME, dan ekstensi.
+- Terapkan rate limit dan pencegahan spam.
+- Hindari kebocoran token undangan.
+- Gunakan token undangan acak yang aman dan simpan dalam bentuk hash.
+- Semua tindakan administratif tercatat di audit log.
+- Jangan mengklaim enkripsi end-to-end apabila implementasinya belum benar-benar tersedia dan teruji.
+- Buat pengujian akses untuk Duta, Alumni, Korwil, Sekretariat, Super Admin, dan Mitra.
+
+---
+
+# 3. PERSONALIA, UNDANGAN AKUN, DAN SINKRONISASI STATUS
+
+Audit dan perbaiki seluruh hubungan antara:
+
+- Personalia.
+- Undangan akun.
+- Aktivasi akun.
+- Verifikasi berkas.
+- Status keanggotaan.
+- Angkatan.
+- Nomor anggota.
+- Dokumen personalia.
+
+## A. Sinkronisasi undangan dan personalia
+
+Ditemukan kondisi ketika undangan akun sudah berstatus **Aktif**, tetapi data personalia masih berstatus **Menunggu Verifikasi**.
+
+Kondisi ini harus diperiksa dan diperbaiki.
+
+Buat satu mekanisme sinkronisasi status yang konsisten.
+
+Ketika undangan berhasil diselesaikan:
+
+1. Pastikan akun benar-benar telah dibuat atau diaktifkan.
+2. Hubungkan akun dengan record personalia yang benar.
+3. Sinkronkan status akun dan personalia.
+4. Perbarui status undangan menjadi selesai.
+5. Perbarui status keanggotaan sesuai hasil pemeriksaan persyaratan.
+6. Catat waktu aktivasi dan riwayat perubahan.
+7. Kirim notifikasi keberhasilan.
+8. Pastikan tidak ada record personalia ganda.
+
+Jangan membiarkan akun aktif tetapi personalia tertahan pada status yang tidak sesuai.
+
+Namun, jangan mengubah status verifikasi dokumen menjadi terverifikasi apabila dokumennya memang belum diperiksa atau belum memenuhi persyaratan. Bedakan secara jelas:
+
+- Status akun.
+- Status undangan.
+- Status keanggotaan.
+- Status kelengkapan dokumen.
+- Status verifikasi dokumen.
+
+Buat aturan transisi status yang eksplisit dan konsisten.
+
+## B. Personalia massal dan impor
+
+Sempurnakan mekanisme bulk/massal agar tidak terbatas pada input manual atau delapan berkas.
+
+Fitur yang harus tersedia:
+
+- Impor Excel XLSX.
+- Impor CSV.
+- Impor data personalia secara massal.
+- Impor dokumen pendukung secara massal.
+- Unggah beberapa file sekaligus.
+- Unggah ZIP berisi dokumen personalia.
+- Pencocokan nama file dengan nomor identitas internal atau kode personalia.
+- Pemetaan kolom secara fleksibel.
+- Pemilihan jenis dokumen untuk setiap file.
+- Pengelompokan dokumen per personel.
+- Preview sebelum penyimpanan.
+- Validasi data wajib.
+- Deteksi duplikasi.
+- Deteksi file yang tidak cocok.
+- Penandaan dokumen yang belum tersedia.
+- Laporan baris berhasil, gagal, dilewati, dan perlu diperbaiki.
+- Unduh laporan kesalahan.
+- Proses ulang baris gagal tanpa mengulang data yang sudah berhasil.
+- Progress upload dan pemrosesan.
+- Riwayat impor.
+
+Jangan menetapkan batas delapan dokumen secara hard-coded. Gunakan konfigurasi jenis dokumen berdasarkan role, status, atau kebutuhan personalia.
+
+Setiap proses massal harus mempunyai preview dan konfirmasi sebelum data disimpan.
+
+## C. Sistem angkatan
+
+Sempurnakan pengelolaan angkatan agar data personalia dapat dikelompokkan secara jelas.
+
+Contoh:
+
+- Angkatan 1.
+- Angkatan 2.
+- Angkatan berikutnya.
+
+Setiap angkatan harus memiliki:
+
+- Nama angkatan.
+- Kode angkatan.
+- Tahun atau periode.
+- Tanggal mulai dan selesai.
+- Status.
+- Jumlah anggota.
+- Daftar personalia.
+- Riwayat penerimaan anggota.
+- Dokumen persyaratan.
+- Statistik anggota.
+- Pengaturan status aktif dan arsip.
+
+Personalia harus dapat dihubungkan ke angkatan yang benar tanpa harus memasukkan ulang data yang sudah tersedia.
+
+Jika Angkatan 2 telah memiliki daftar peserta, sistem harus dapat menghubungkan atau mengimpor data tersebut ke modul personalia melalui proses pemetaan dan validasi.
+
+Jangan membuat dua sumber data personel yang berbeda.
+
+Gunakan satu master record personalia. Angkatan menjadi relasi atau keanggotaan personel, bukan duplikasi record.
+
+Sediakan kemampuan:
+
+- Menambahkan personel ke angkatan.
+- Memindahkan personel dengan izin dan alasan.
+- Melihat anggota berdasarkan angkatan.
+- Memfilter berdasarkan angkatan.
+- Mengarsipkan angkatan.
+- Mempertahankan histori angkatan.
+- Mencegah anggota terdaftar ganda pada angkatan yang sama.
+
+## D. Nomor anggota
+
+Perbaiki sistem penomoran anggota.
+
+Nomor anggota tidak harus mengikuti urutan pendaftaran atau waktu input.
+
+Gunakan generator nomor anggota yang aman dan unik dengan metode acak atau berbasis identitas unik yang sulit ditebak.
+
+Persyaratan:
+
+- Tidak boleh duplikat.
+- Tidak mudah ditebak dari urutan pendaftaran.
+- Tidak berubah ketika profil diperbarui.
+- Tidak berubah saat personel berpindah angkatan kecuali ada kebijakan migrasi resmi.
+- Tetap konsisten di sertifikat, surat, profil, dan dokumen terkait.
+- Memiliki pemeriksaan collision.
+- Pembuatan nomor harus aman terhadap proses paralel.
+
+Pertahankan format kode resmi yang sudah digunakan oleh sistem jika format tersebut telah ditetapkan sebelumnya. Jangan mengubah format secara sepihak.
+
+---
+
+# 4. PUBLIKASI, BERITA, ARTIKEL, OPINI, DAN PROMOSI OTOMATIS
+
+Sempurnakan modul publikasi yang sudah memisahkan Berita dan Artikel.
+
+Jenis publikasi yang didukung:
+
+- Berita.
+- Artikel.
+- Opini.
+- Analisis.
+- Edukasi.
+- Ulasan.
+- Pengumuman publik.
+- Publikasi program dan kegiatan.
+
+## A. Promosi otomatis
+
+Setiap publikasi yang sudah memperoleh persetujuan dan diterbitkan harus dapat masuk ke sistem promosi otomatis.
+
+Jangan mewajibkan administrator membuat promosi secara manual untuk setiap berita atau artikel.
+
+Sediakan mekanisme:
+
+1. Publikasi disetujui.
+2. Publikasi diterbitkan.
+3. Sistem membuat metadata promosi.
+4. Sistem menyiapkan konten ringkas.
+5. Sistem memasukkan konten ke antrean distribusi.
+6. Sistem mengirim notifikasi kepada audiens yang relevan.
+7. Sistem mencatat hasil distribusi.
+8. Sistem menyediakan laporan.
+
+Promosi dapat mencakup:
+
+- Banner atau carousel beranda.
+- Rekomendasi publikasi.
+- Pengumuman internal.
+- Notifikasi aplikasi.
+- Email informasi.
+- Channel organisasi.
+- Ringkasan agenda atau program.
+
+Sediakan pengaturan otomatisasi agar administrator dapat menentukan jenis publikasi, audiens, kanal, dan waktu distribusi.
+
+Gunakan preferensi notifikasi pengguna dan persetujuan penerima untuk komunikasi promosi melalui email.
+
+Pisahkan email transaksional, operasional, keamanan, dan promosi. Fitur unsubscribe hanya berlaku untuk komunikasi yang memang dapat dihentikan.
+
+Untuk platform eksternal seperti Instagram atau platform media sosial lain, jangan berpura-pura bahwa publikasi sudah terkirim apabila API atau integrasi resminya belum dikonfigurasi. Sediakan adapter integrasi dan status yang jujur: menunggu konfigurasi, antre, berhasil, atau gagal.
+
+## B. Workflow editorial
+
+Pertahankan dan perkuat alur persetujuan yang telah ditetapkan:
+
+- Duta mengajukan melalui Koordinator Wilayah.
+- Koordinator Wilayah meneruskan kepada Sekretariat.
+- Sekretariat melakukan pemeriksaan.
+- Super Admin memiliki kewenangan final sesuai kebijakan.
+- Super Admin dapat menerbitkan langsung apabila memang diizinkan.
+
+Pastikan tidak ada self-approval yang melanggar aturan.
+
+Sediakan revisi, riwayat versi, koreksi, pembatalan publikasi, arsip, dan audit.
+
+---
+
+# 5. FORMULIR DAN TEMPAT SAMPAH
+
+Formulir yang telah dibuat harus dapat dihapus.
+
+Jangan hanya menyembunyikan formulir dari daftar.
+
+Gunakan mekanisme soft delete:
+
+1. Pengguna yang berwenang memilih hapus.
+2. Sistem meminta konfirmasi.
+3. Formulir masuk ke Tempat Sampah.
+4. Formulir tidak lagi muncul pada daftar aktif atau publik.
+5. Administrator dapat memulihkan formulir.
+6. Administrator yang memiliki izin dapat menghapus permanen.
+7. Penghapusan permanen membutuhkan konfirmasi eksplisit.
+
+Tempat Sampah harus mendukung entitas yang memang diizinkan untuk dihapus, termasuk:
+
+- Formulir.
+- Pengumuman.
+- Publikasi.
+- Dokumen nonresmi.
+- Draft.
+- Konten CMS.
+- Entitas lain sesuai kebijakan retensi.
+
+Jangan menghapus data resmi atau data historis yang memiliki kewajiban retensi secara otomatis.
+
+Sebelum penghapusan permanen:
+
+- Periksa dependensi.
+- Tampilkan dampak penghapusan.
+- Lindungi audit log.
+- Lindungi dokumen resmi dan data yang wajib disimpan.
+- Catat aktor, waktu, dan alasan.
+- Gunakan backup yang sesuai.
+
+Sediakan filter, pencarian, pemulihan massal, dan penghapusan permanen massal dengan pemeriksaan hak akses dan konfirmasi.
+
+---
+
+# 6. PUSAT DOKUMEN RESMI, TTE INTERNAL, DAN VERIFIKASI
+
+Sempurnakan Pusat Dokumen Resmi agar proses pengajuan, pemeriksaan, penomoran, penerbitan, tanda tangan internal, dan verifikasi menjadi satu alur yang terhubung.
+
+Jangan membuat sistem penomoran terpisah di setiap halaman.
+
+## A. Formulir pengajuan dokumen
+
+Pada saat mengajukan dokumen resmi, pengguna harus mengisi data berikut:
+
+1. Jenis dokumen:
+   - Surat.
+   - Sertifikat.
+   - Jenis dokumen resmi lain yang telah ditetapkan.
+
+2. Kode jenis dokumen.
+
+3. Nama atau judul dokumen.
+
+4. Perihal.
+
+5. Nama penerima atau pihak yang dituju.
+
+6. Cakupan wilayah:
+   - Nasional.
+   - Provinsi.
+   - Kabupaten/kota.
+   - Cakupan lain yang diizinkan.
+
+7. Kode angkatan jika relevan.
+
+8. Unit atau bidang penerbit.
+
+9. Wilayah penerbit.
+
+10. Identitas penerbit.
+
+11. Nama dan jabatan penandatangan.
+
+12. Tanggal dokumen.
+
+13. File dokumen contoh atau draft.
+
+14. Lampiran pendukung.
+
+15. Keterangan tambahan.
+
+Sediakan konfigurasi field wajib dan opsional berdasarkan jenis dokumen.
+
+## B. Sistem kode jenis dokumen
+
+Buat master data jenis dokumen yang dapat dikelola Super Admin.
+
+Setiap jenis mempunyai:
+
+- Nama jenis.
+- Kode.
+- Kategori.
+- Deskripsi.
+- Format nomor.
+- Status aktif.
+- Ketentuan penandatangan.
+- Persyaratan dokumen.
+- Cakupan penggunaan.
+
+Jangan hard-code semua jenis dokumen di frontend.
+
+## C. Sistem penomoran resmi
+
+Ini merupakan ketentuan utama yang harus diterapkan secara konsisten.
+
+Ada dua kelompok penomoran:
+
+**Kelompok 1 — Surat**
+
+Semua jenis surat menggunakan satu urutan nomor bersama.
+
+Contohnya, jika surat jenis A telah diverifikasi dengan nomor 001, surat jenis B berikutnya harus menggunakan nomor 002. Nomor tidak kembali ke 001 hanya karena jenis suratnya berbeda.
+
+**Kelompok 2 — Sertifikat**
+
+Semua jenis sertifikat menggunakan satu urutan nomor bersama yang terpisah dari surat.
+
+Contohnya, sertifikat jenis A memperoleh nomor 001, kemudian sertifikat jenis B memperoleh nomor 002.
+
+Dengan demikian:
+
+- Semua jenis surat berbagi satu sequence.
+- Semua jenis sertifikat berbagi satu sequence.
+- Sequence surat dan sertifikat tidak saling memengaruhi.
+- Setiap tahun kalender sequence dimulai kembali dari 001.
+- Tahun sebelumnya tetap tersimpan dan tidak ditimpa.
+- Penomoran hanya dilakukan ketika dokumen benar-benar mencapai status terverifikasi/final sesuai workflow.
+- Draft, pengajuan yang ditolak, dan pengajuan yang masih direvisi tidak boleh menghabiskan nomor resmi.
+- Nomor yang sudah diterbitkan tidak boleh dipakai ulang meskipun dokumen kemudian dibatalkan atau dicabut.
+- Nomor harus aman terhadap dua pengajuan yang diverifikasi secara bersamaan.
+
+Contoh ilustrasi:
+
+| Tahun | Jenis | Nomor urut |
+|---|---|---:|
+| 2026 | Surat Undangan | 001 |
+| 2026 | Surat Keputusan | 002 |
+| 2026 | Surat Tugas | 003 |
+| 2026 | Sertifikat Peserta | 001 |
+| 2026 | Sertifikat Penghargaan | 002 |
+| 2027 | Surat Keputusan | 001 |
+| 2027 | Sertifikat Peserta | 001 |
+
+Buat nomor resmi dengan format yang dapat dikonfigurasi, misalnya memuat nomor urut, kode jenis, unit, wilayah, dan tahun.
+
+Jangan mengasumsikan format final nomor surat tanpa memeriksa format institusi yang telah digunakan sebelumnya.
+
+Pisahkan:
+
+- Nomor pengajuan internal.
+- Nomor dokumen resmi.
+- ID verifikasi.
+- Kode QR verifikasi.
+
+Nomor pengajuan dapat dibuat sejak awal untuk pelacakan. Nomor dokumen resmi baru dialokasikan ketika persetujuan final berhasil dilakukan.
+
+Gunakan transaksi database atomik, unique constraint, dan penguncian yang benar. Tidak boleh terjadi nomor ganda, nomor lompat karena kegagalan transaksi, atau penggunaan ulang nomor yang sudah terbit.
+
+## D. Alur pengajuan sampai verifikasi
+
+Buat alur yang jelas:
+
+Draf → Diajukan → Pemeriksaan administrasi → Revisi jika diperlukan → Persetujuan → Finalisasi → Penomoran resmi → Penerbitan → TTE internal jika diaktifkan → QR verifikasi → Arsip.
+
+Setiap tahap harus menampilkan:
+
+- Status.
+- Penanggung jawab.
+- Tanggal dan waktu.
+- Catatan pemeriksaan.
+- Riwayat revisi.
+- Lampiran.
+- Tindakan berikutnya.
+
+Pastikan penomoran dilakukan tepat pada tahap final yang ditentukan, bukan ketika pengguna baru membuka formulir.
+
+## E. TTE internal dan verifikasi publik
+
+Pertahankan batasan hukum dan teknis.
+
+TTE internal tidak boleh dipromosikan sebagai tanda tangan elektronik tersertifikasi PSrE apabila belum menggunakan penyelenggara sertifikasi elektronik yang sesuai.
+
+QR verifikasi harus:
+
+- Mengarah ke domain resmi SATU DPBI.
+- Memiliki ID verifikasi yang tidak mudah ditebak.
+- Memeriksa status dokumen.
+- Memeriksa hash SHA-256.
+- Menampilkan status valid, dicabut, dibatalkan, atau tidak ditemukan.
+- Tidak membocorkan data pribadi yang tidak diperlukan.
+- Tidak menampilkan file dokumen jika aksesnya tidak diizinkan.
+
+QR harus dapat ditempatkan pada area dokumen melalui editor posisi, preview, dan hasil PDF final.
+
+---
+
+# 7. OTOMATISASI LINTAS MODUL
+
+Lakukan audit seluruh proses yang masih membutuhkan input atau pekerjaan manual tetapi sebenarnya dapat diotomatisasi dengan aman.
+
+Buat satu pusat otomatisasi yang menghubungkan modul.
+
+Contoh otomatisasi yang diharapkan:
+
+- Undangan selesai → akun dan personalia tersinkronisasi.
+- Personalia diterima → otomatis masuk ke angkatan yang ditetapkan.
+- Anggota baru masuk → data keanggotaan dan statistik diperbarui.
+- Publikasi disetujui → masuk antrean promosi.
+- Publikasi diterbitkan → muncul di kanal publikasi sesuai pengaturan.
+- Dokumen diverifikasi → nomor resmi dibuat dan QR verifikasi diaktifkan.
+- Proposal disetujui → kalender dan tugas terkait diperbarui.
+- Proposal dibatalkan → agenda dan tugas terkait disinkronkan.
+- Tugas mendekati tenggat → pengingat dikirim.
+- Kerja sama mendekati masa berakhir → notifikasi dikirim.
+- Undangan mendekati kedaluwarsa → pengingat dikirim.
+- Pengumuman baru → notifikasi sesuai audiens.
+- Formulir mencapai tenggat → penerimaan respons ditutup sesuai pengaturan.
+- Pengguna bergabung ke grup/channel → keanggotaan dan notifikasi diperbarui.
+
+Semua otomatisasi harus memiliki:
+
+- Trigger.
+- Kondisi.
+- Aksi.
+- Jadwal atau waktu eksekusi.
+- Status.
+- Log.
+- Retry.
+- Idempotency.
+- Penanganan kegagalan.
+- Pengaturan aktif/nonaktif.
+- Riwayat eksekusi.
+
+Jangan menjalankan proses ganda ketika job yang sama dipanggil berulang kali.
+
+Gunakan zona waktu Asia/Jakarta untuk seluruh jadwal organisasi.
+
+---
+
+# 8. AUDIT MODUL LAIN DAN KETERHUBUNGAN SISTEM
+
+Jangan hanya mengerjakan fitur yang disebutkan secara eksplisit.
+
+Audit seluruh modul SATU DPBI:
+
+- Dashboard.
+- Personalia.
+- Undangan akun.
+- Angkatan.
+- Data wilayah.
+- LKL.
+- Proposal.
+- Program kerja.
+- Persuratan.
+- Pusat Dokumen Resmi.
+- Sertifikat.
+- Kalender.
+- Pengumuman.
+- Berita.
+- Artikel.
+- Opini.
+- Galeri Nusantara.
+- Formulir.
+- Mitra.
+- Ruang Obrolan.
+- Pusat Tugas.
+- Helpdesk.
+- Pusat Bantuan.
+- Notifikasi.
+- Email Center.
+- Pusat Otomatisasi.
+- Analytics.
+- War Room.
+- Tempat Sampah.
+- Profil.
+- Pengaturan.
+- Audit log.
+
+Untuk setiap modul, periksa:
+
+1. Apakah UI benar-benar bekerja?
+2. Apakah API tersedia dan benar?
+3. Apakah validasi frontend dan backend konsisten?
+4. Apakah RBAC benar?
+5. Apakah cakupan wilayah benar?
+6. Apakah data terhubung dengan modul terkait?
+7. Apakah notifikasi dikirim?
+8. Apakah perubahan tercatat?
+9. Apakah proses dapat dibatalkan atau dipulihkan?
+10. Apakah ada data ganda?
+11. Apakah ada status yang tidak sinkron?
+12. Apakah tampilan mobile dan desktop benar?
+
+Buat matriks integrasi antarmodul dan perbaiki setiap hubungan yang rusak.
+
+---
+
+# 9. ROLE, PERSETUJUAN, DAN KEWENANGAN
+
+Pertahankan struktur kewenangan organisasi yang telah ditetapkan:
+
+- Super Admin.
+- Sekretariat.
+- Koordinator Wilayah.
+- Duta.
+- Alumni.
+- Mitra.
+
+Aturan dasar:
+
+- Super Admin memiliki kewenangan pengelolaan sistem secara menyeluruh sesuai kebijakan keamanan.
+- Sekretariat menangani proses administrasi dan pemeriksaan nasional sesuai kewenangan.
+- Koordinator Wilayah menangani ruang lingkup provinsinya.
+- Duta hanya mengakses data dan proses sesuai haknya.
+- Alumni memiliki akses sesuai kebijakan alumni.
+- Mitra hanya mengakses data organisasinya sendiri.
+
+Jangan menganggap semua role memiliki hak yang sama.
+
+Pertahankan aturan pengajuan, pemeriksaan, revisi, persetujuan, dan larangan self-approval.
+
+Setiap endpoint harus memeriksa izin di backend, bukan hanya menyembunyikan tombol frontend.
+
+---
+
+# 10. DATABASE, KEAMANAN, DAN MIGRASI
+
+Sebelum mengubah database:
+
+- Periksa seluruh migrasi sebelumnya.
+- Buat migrasi baru yang idempotent.
+- Jangan mengubah data historis secara destruktif.
+- Gunakan foreign key dan unique constraint.
+- Periksa foreign key setelah migrasi.
+- Periksa SQLite integrity.
+- Pertahankan WAL.
+- Buat backup sebelum operasi berisiko.
+- Pastikan rollback memungkinkan.
+
+Periksa juga:
+
+- IDOR.
+- RBAC.
+- Cross-province access.
+- Session revocation.
+- CSRF.
+- XSS.
+- SQL injection.
+- Upload file.
+- SSRF.
+- Rate limiting.
+- Invitation token.
+- Audit log.
+- Data pribadi.
+- Kebocoran informasi dokumen.
+
+---
+
+# 11. UI/UX DAN IDENTITAS VISUAL
+
+Pertahankan identitas SATU DPBI yang sudah digunakan.
+
+Wajib mempertahankan:
+
+- Navy, White, Gold, dan Sky.
+- Glass surface.
+- Government surface.
+- Floating cards.
+- Floating pill navbar.
+- Sidebar internal.
+- Mobile bottom navigation.
+- Tipografi dan hierarki yang konsisten.
+- Tampilan institusional, modern, bersih, dan mudah dipahami.
+
+Prinsip desain:
+
+**Easy to Understand, Easy to Navigate, Difficult to Misuse, Easy to Recover.**
+
+Jangan melakukan redesain total.
+
+Sempurnakan:
+
+- Konsistensi halaman.
+- Responsivitas.
+- Formulir panjang.
+- Empty state.
+- Loading state.
+- Error state.
+- Success state.
+- Konfirmasi tindakan berisiko.
+- Navigasi.
+- Pencarian.
+- Aksesibilitas.
+- Kontras.
+- Keyboard navigation.
+
+Semua dialog harus aman terhadap viewport. Formulir kompleks lebih baik memakai halaman penuh.
+
+---
+
+# 12. QA DAN PENGUJIAN WAJIB
+
+Jalankan pengujian nyata setelah implementasi.
+
+Minimal mencakup:
+
+### A. Pengujian personalia
+- Undangan berhasil diaktifkan.
+- Personalia otomatis tersinkronisasi.
+- Tidak ada status aktif yang tertahan secara tidak konsisten.
+- Tidak ada personel ganda.
+- Impor CSV/XLSX.
+- Impor dokumen massal.
+- ZIP dokumen.
+- Deteksi duplikasi.
+- Pemetaan Angkatan 2.
+- Nomor anggota acak dan unik.
+
+### B. Pengujian obrolan
+- Chat pribadi.
+- Grup.
+- Channel.
+- Edit nama dan deskripsi channel.
+- Pengelolaan admin.
+- Tautan undangan grup.
+- Bergabung melalui tautan.
+- Kedaluwarsa dan pencabutan undangan.
+- Upload file.
+- Reaksi dan balasan.
+- Hak akses anggota.
+- Isolasi wilayah.
+- Mobile dan desktop.
+
+### C. Pengujian publikasi
+- Berita.
+- Artikel.
+- Opini.
+- Persetujuan.
+- Revisi.
+- Penerbitan.
+- Promosi otomatis.
+- Email dan notifikasi.
+- Unsubscribe.
+- Kegagalan distribusi.
+
+### D. Pengujian dokumen
+- Pengajuan surat.
+- Pengajuan sertifikat.
+- Revisi.
+- Persetujuan.
+- Penomoran.
+- Sequence bersama semua jenis surat.
+- Sequence bersama semua jenis sertifikat.
+- Reset tahunan.
+- Dua proses verifikasi bersamaan.
+- QR.
+- Hash PDF.
+- Pencabutan dokumen.
+- Verifikasi publik.
+
+### E. Pengujian tempat sampah
+- Hapus formulir.
+- Pemulihan formulir.
+- Hapus permanen.
+- Penghapusan massal.
+- Proteksi audit log.
+- Proteksi dokumen resmi.
+
+### F. Pengujian lintas role
+Jalankan skenario untuk seluruh role dan pastikan tidak ada kebocoran akses.
+
+### G. Pengujian teknis
+- TypeScript lint.
+- Build.
+- Seluruh automated test.
+- Integration test.
+- API test.
+- Browser Chromium.
+- Desktop.
+- Mobile.
+- SQLite integrity.
+- Foreign key check.
+- Scheduler.
+- Email simulasi dan SMTP jika kredensial tersedia.
+
+Jangan menghapus atau melemahkan test lama hanya agar test baru lulus.
+
+---
+
+# 13. OUTPUT PEKERJAAN
+
+Setelah selesai, berikan laporan dengan format:
+
+1. Ringkasan kondisi awal.
+2. Daftar masalah yang ditemukan.
+3. Daftar fitur yang sudah tersedia dan dipertahankan.
+4. Daftar fitur yang diperbaiki.
+5. Daftar fitur baru.
+6. Daftar file frontend yang berubah.
+7. Daftar file backend yang berubah.
+8. Daftar endpoint yang ditambahkan atau diperbaiki.
+9. Daftar migrasi database.
+10. Perubahan RBAC dan keamanan.
+11. Matriks integrasi antarmodul.
+12. Hasil pengujian setiap role.
+13. Hasil build dan lint.
+14. Hasil unit dan integration test.
+15. Hasil uji browser desktop dan mobile.
+16. Masalah yang belum terselesaikan.
+17. Konfigurasi hosting atau layanan eksternal yang masih diperlukan.
+18. Risiko deployment dan prosedur rollback.
+
+Untuk setiap fitur, gunakan status:
+
+- Selesai dan teruji.
+- Selesai tetapi belum diuji eksternal.
+- Sebagian selesai.
+- Belum dikerjakan.
+- Memerlukan konfigurasi eksternal.
+
+Jangan menyatakan seluruh pekerjaan selesai jika masih ada alur yang belum teruji.
+
+## INSTRUKSI PENUTUP
+
+Mulai dari audit repository dan konteks proyek, kemudian buat daftar pekerjaan internal, lalu langsung kerjakan secara bertahap.
+
+Prioritaskan:
+
+1. Konsistensi data personalia dan undangan.
+2. Sistem angkatan dan impor massal.
+3. Pusat Dokumen Resmi, TTE internal, dan penomoran.
+4. Obrolan pribadi, grup, dan channel.
+5. Promosi publikasi otomatis.
+6. Tempat Sampah dan penghapusan formulir.
+7. Integrasi otomatisasi lintas modul.
+8. Audit seluruh modul dan QA akhir.
+
+Jangan berhenti setelah membuat satu modul. Pastikan seluruh modul saling terhubung dan tidak merusak fitur yang sudah berjalan.
+
+**Tujuan akhir: SATU DPBI harus menjadi satu ekosistem administrasi, komunikasi, publikasi, dokumentasi, koordinasi, dan manajemen organisasi yang terintegrasi.**
+
+Sekali lagi: sempurnakan sistem yang ada, jangan membangun ulang dari nol, jangan merusak data produksi, dan jangan melakukan deployment produksi tanpa persetujuan.

@@ -369,10 +369,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .catch(() => {});
     };
     fetchCounters();
+    const onUnreadRefresh = () => {
+      apiGet<{ totalUnread: number }>('/api/chat/unread-summary')
+        .then((c) => {
+          if (active) setChatUnreadCount(Number(c?.totalUnread || 0));
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('dpbi:chat-unread-refresh', onUnreadRefresh);
     const timer = window.setInterval(fetchCounters, 30_000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('dpbi:chat-unread-refresh', onUnreadRefresh);
     };
   }, [user, currentPath]);
 

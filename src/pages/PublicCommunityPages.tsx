@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bell,
   BookOpen,
   Calendar,
   Camera,
@@ -1646,8 +1647,10 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
   const [resetPassword, setResetPassword] = useState('');
 
   // Partner Dashboard Proposals, Profile, Security & Tabs
-  const [dashTab, setDashTab] = useState<'ringkasan' | 'profil' | 'dokumen' | 'proposal' | 'mou' | 'keamanan' | 'bantuan'>('ringkasan');
+  const [dashTab, setDashTab] = useState<'ringkasan' | 'profil' | 'dokumen' | 'proposal' | 'program_tugas' | 'mou' | 'evaluasi' | 'keamanan' | 'bantuan'>('ringkasan');
   const [propForm, setPropForm] = useState({ title: '', summary: '', partnershipType: 'Pendidikan & Kebudayaan', provinceCode: '31' });
+  const [propDraftBackup, setPropDraftBackup] = useState<{ title: string; summary: string; partnershipType: string; provinceCode: string; savedAt: string } | null>(null);
+  const [taskBusyId, setTaskBusyId] = useState<string | null>(null);
   const [selectedPropDetail, setSelectedPropDetail] = useState<any | null>(null);
   const [msgText, setMsgText] = useState('');
   const [msgAttFile, setMsgAttFile] = useState<{ fileId: string; fileName: string } | null>(null);
@@ -1747,6 +1750,33 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
         .catch(() => {});
     }
   }, [subPath]);
+
+  useEffect(() => {
+    if (!partner?.id || typeof window === 'undefined') return;
+    const key = `dpbi-partner-proposal-draft-${partner.id}`;
+    if (!propForm.title.trim() && !propForm.summary.trim()) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.title || parsed.summary)) {
+            setPropDraftBackup(parsed);
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(key, JSON.stringify({ ...propForm, savedAt: new Date().toISOString() }));
+      } catch {
+        // ignore
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [partner?.id, propForm]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1893,6 +1923,10 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
     e.preventDefault();
     try {
       await apiPost('/api/partner/proposals', { ...propForm, asDraft });
+      if (partner?.id && typeof window !== 'undefined') {
+        window.localStorage.removeItem(`dpbi-partner-proposal-draft-${partner.id}`);
+      }
+      setPropDraftBackup(null);
       setPropForm({ ...propForm, title: '', summary: '' });
       notify(
         asDraft
@@ -1937,10 +1971,10 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
         } else {
           setDocForm((prev) => ({
             ...prev,
-            title: ex.title || ex.documentNumber || prev.title,
-            expiresAt: ex.detectedDates?.[0] && /^\d{4}-\d{2}-\d{2}$/.test(ex.detectedDates[0]) ? ex.detectedDates[0] : prev.expiresAt,
+            title: !prev.title.trim() ? (ex.title || ex.documentNumber || prev.title) : prev.title,
+            expiresAt: !prev.expiresAt && ex.detectedDates?.[0] && /^\d{4}-\d{2}-\d{2}$/.test(ex.detectedDates[0]) ? ex.detectedDates[0] : prev.expiresAt,
           }));
-          setExtractHint(`Ekstraksi PDF "${res.fileName}" mendeteksi ${ex.pageCount || 1} halaman.`);
+          setExtractHint(`Ekstraksi PDF "${res.fileName}" mendeteksi ${ex.pageCount || 1} halaman (kolom yang sudah terisi tidak ditimpa).`);
         }
       }
       notify('Analisis PDF selesai.', 'success');
@@ -2366,14 +2400,16 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
 
         {(cleanSub === 'dashboard' || (partner && !cleanSub)) && dashboard && (
           <div className="space-y-5">
-            {/* Sub-Navigasi 7 Bagian Dashboard Mitra */}
+            {/* Sub-Navigasi Dashboard Mitra Lengkap */}
             <div className="flex flex-wrap p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 gap-1 text-xs">
               {[
                 ['ringkasan', 'Ringkasan'],
                 ['profil', 'Profil Organisasi'],
                 ['dokumen', `Dokumen (${partnerDocs.length})`],
                 ['proposal', `Proposal (${(dashboard.proposals || []).length})`],
+                ['program_tugas', `Program & Tugas (${(dashboard.partnerTasks || []).length})`],
                 ['mou', `MoU / PKS (${(dashboard.mouDocuments || []).length})`],
+                ['evaluasi', `Evaluasi (${(dashboard.partnerEvaluations || []).length})`],
                 ['keamanan', 'Keamanan & Sesi'],
                 ['bantuan', 'Panduan & FAQ'],
               ].map(([k, lbl]) => (
@@ -2470,6 +2506,25 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                     )}
                   </GlassCard>
                 </div>
+
+                {Array.isArray(dashboard.partnerNotifications) && dashboard.partnerNotifications.length > 0 && (
+                  <GlassCard className="p-5 space-y-3 text-xs">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-[#0284C7]" /> Notifikasi &amp; Pembaruan Kemitraan
+                    </h2>
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {dashboard.partnerNotifications.map((n: any) => (
+                        <div key={n.id} className="py-2 flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">{n.title}</p>
+                            <p className="text-slate-500">{n.detail}</p>
+                          </div>
+                          <Badge tone={n.level === 'warning' ? 'amber' : n.level === 'success' ? 'emerald' : 'sky'}>{n.level}</Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </GlassCard>
+                )}
 
                 {Array.isArray(dashboard.verificationHistory) && dashboard.verificationHistory.length > 0 && (
                   <GlassCard className="p-5 space-y-3 text-xs">
@@ -2588,6 +2643,43 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                     </label>
                   </div>
                   {extractHint && <p className="text-[11px] text-[#0284C7]">{extractHint}</p>}
+                  {propDraftBackup && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="text-amber-900 dark:text-amber-200">
+                        Draf proposal lokal ditemukan ({formatTanggalIndonesia(propDraftBackup.savedAt, true)}).
+                      </span>
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setPropForm({
+                              title: propDraftBackup.title || '',
+                              summary: propDraftBackup.summary || '',
+                              partnershipType: propDraftBackup.partnershipType || 'Pendidikan & Kebudayaan',
+                              provinceCode: propDraftBackup.provinceCode || '31',
+                            });
+                            setPropDraftBackup(null);
+                          }}
+                        >
+                          Pulihkan Draf
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (partner?.id && typeof window !== 'undefined') {
+                              window.localStorage.removeItem(`dpbi-partner-proposal-draft-${partner.id}`);
+                            }
+                            setPropDraftBackup(null);
+                          }}
+                        >
+                          Abaikan
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   <form onSubmit={(e) => handleCreateProposal(e, false)} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input required minLength={5} placeholder="Judul Program Kerja Sama *" value={propForm.title} onChange={(e) => setPropForm({ ...propForm, title: e.target.value })} className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
@@ -2641,6 +2733,121 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                   ))}
                 </GlassCard>
               </div>
+            )}
+
+            {dashTab === 'program_tugas' && (
+              <div className="space-y-4 text-xs">
+                <GlassCard className="p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Tugas Kolaborasi &amp; Tenggat Waktu ({(dashboard.partnerTasks || []).length})</h2>
+                  {(!dashboard.partnerTasks || dashboard.partnerTasks.length === 0) ? (
+                    <EmptyState title="Belum ada tugas mitra" description="Tugas atau tindak lanjut administrasi dari Sekretariat DPBI akan tampil di sini." />
+                  ) : (
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {dashboard.partnerTasks.map((t: any) => (
+                        <div key={t.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900 dark:text-white">{t.title}</span>
+                              <Badge tone={t.status === 'selesai' ? 'emerald' : t.status === 'dikerjakan' ? 'sky' : 'amber'}>{t.status.replace(/_/g, ' ')}</Badge>
+                            </div>
+                            {t.description && <p className="text-slate-600 dark:text-slate-300">{t.description}</p>}
+                            <p className="text-[11px] text-slate-500">
+                              Prioritas: {t.priority} {t.dueDate ? `· Tenggat ${t.dueDate}` : ''} · Dari {t.createdByName || 'Sekretariat DPBI'}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 shrink-0">
+                            {t.status !== 'dikerjakan' && t.status !== 'selesai' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                loading={taskBusyId === t.id}
+                                onClick={async () => {
+                                  setTaskBusyId(t.id);
+                                  try {
+                                    await apiPatch(`/api/partner/tasks/${encodeURIComponent(t.id)}/status`, { status: 'dikerjakan' });
+                                    notify('Tugas ditandai sedang dikerjakan.', 'success');
+                                    await loadPartnerSession();
+                                  } finally {
+                                    setTaskBusyId(null);
+                                  }
+                                }}
+                              >
+                                Mulai Kerjakan
+                              </Button>
+                            )}
+                            {t.status !== 'selesai' && (
+                              <Button
+                                size="sm"
+                                loading={taskBusyId === t.id}
+                                onClick={async () => {
+                                  setTaskBusyId(t.id);
+                                  try {
+                                    await apiPatch(`/api/partner/tasks/${encodeURIComponent(t.id)}/status`, { status: 'selesai' });
+                                    notify('Tugas ditandai selesai.', 'success');
+                                    await loadPartnerSession();
+                                  } finally {
+                                    setTaskBusyId(null);
+                                  }
+                                }}
+                              >
+                                Tandai Selesai
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard className="p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Program Unggulan DPBI Terbuka untuk Kolaborasi</h2>
+                  {(!dashboard.sharedPrograms || dashboard.sharedPrograms.length === 0) ? (
+                    <p className="text-slate-500">Belum ada program terbuka saat ini.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {dashboard.sharedPrograms.map((fp: any) => (
+                        <div key={fp.id} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">{fp.title}</span>
+                            <Badge tone="sky">{fp.status}</Badge>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300 line-clamp-2">{fp.summary}</p>
+                          <p className="text-[11px] text-slate-500">{fp.category} {fp.periodLabel ? `· ${fp.periodLabel}` : ''}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </GlassCard>
+              </div>
+            )}
+
+            {dashTab === 'evaluasi' && (
+              <GlassCard className="p-5 space-y-3 text-xs">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Evaluasi Kerja Sama Organisasi ({(dashboard.partnerEvaluations || []).length})</h2>
+                {(!dashboard.partnerEvaluations || dashboard.partnerEvaluations.length === 0) ? (
+                  <EmptyState title="Belum ada evaluasi kerja sama" description="Hasil penilaian kinerja koordinasi, dampak program, dan kepatuhan administrasi akan muncul setelah evaluasi diterbitkan Sekretariat DPBI." />
+                ) : (
+                  <div className="space-y-3">
+                    {dashboard.partnerEvaluations.map((ev: any) => (
+                      <div key={ev.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-bold text-slate-900 dark:text-white">{ev.periodLabel}</p>
+                          <Badge tone="emerald">Skor Rata-Rata: {ev.averageScore} / 5.0</Badge>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900">Koordinasi: <strong>{ev.scoreCoordination}/5</strong></div>
+                          <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900">Dampak Program: <strong>{ev.scoreImpact}/5</strong></div>
+                          <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900">Kepatuhan Administrasi: <strong>{ev.scoreCompliance}/5</strong></div>
+                        </div>
+                        {ev.summary && <p className="text-slate-600 dark:text-slate-300">{ev.summary}</p>}
+                        {ev.recommendations && <p className="text-[#0284C7]">Rekomendasi: {ev.recommendations}</p>}
+                        <p className="text-[10px] text-slate-400">Penilai: {ev.evaluatorName} · {formatTanggalIndonesia(ev.createdAt, true)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
             )}
 
             {dashTab === 'mou' && (
