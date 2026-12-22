@@ -1376,6 +1376,11 @@ export function DocumentsPage({
     accessLevel: 'internal_semua',
     classification: 'internal' as 'publik' | 'internal' | 'terbatas' | 'rahasia',
     documentOrigin: 'internal' as 'internal' | 'eksternal',
+    slug: '',
+    sopVersion: '',
+    effectiveDate: '',
+    unitBidang: '',
+    isPublicPortal: false,
     notes: '',
     sourceType: 'file' as 'file' | 'gdrive_link',
     externalUrl: '',
@@ -1433,6 +1438,11 @@ export function DocumentsPage({
     accessLevel: 'internal_semua',
     classification: 'internal' as 'publik' | 'internal' | 'terbatas' | 'rahasia',
     documentOrigin: 'internal' as 'internal' | 'eksternal',
+    slug: '',
+    sopVersion: '',
+    effectiveDate: '',
+    unitBidang: '',
+    isPublicPortal: false,
     programId: '',
     parentDocumentId: '',
     notes: '',
@@ -1482,6 +1492,11 @@ export function DocumentsPage({
       accessLevel: d.accessLevel,
       classification: d.classification || 'internal',
       documentOrigin: d.documentOrigin || 'internal',
+      slug: d.slug || '',
+      sopVersion: d.sopVersion || '',
+      effectiveDate: d.effectiveDate || '',
+      unitBidang: d.unitBidang || '',
+      isPublicPortal: Boolean(d.isPublicPortal),
       notes: d.notes || '',
       sourceType: (d.sourceType as 'file' | 'gdrive_link') || 'file',
       externalUrl: d.externalUrl || '',
@@ -1745,7 +1760,9 @@ export function DocumentsPage({
                   }
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 >
-                  <option value="publik">Publik (Dapat Diakses Terbuka)</option>
+                  <option value="publik" disabled={!can('dokumen', 'publish')}>
+                    Publik (Dapat Diakses Terbuka{!can('dokumen', 'publish') ? ' · Perlu Izin Publikasi' : ''})
+                  </option>
                   <option value="internal">Internal (Pengguna Terdaftar)</option>
                   <option value="terbatas">Terbatas (Koordinator &amp; Pimpinan)</option>
                   <option value="rahasia">Rahasia (Super Admin &amp; Pengurus Inti)</option>
@@ -1763,6 +1780,66 @@ export function DocumentsPage({
                   <option value="internal">Terbitan Internal DPBI</option>
                   <option value="eksternal">Arsip / Surat Eksternal</option>
                 </select>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-900 dark:text-white">
+                  Metadata Pustaka SOP &amp; Publikasi Portal Publik
+                </span>
+                {can('dokumen', 'publish') && (
+                  <label className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={docForm.isPublicPortal || docForm.classification === 'publik'}
+                      onChange={(e) =>
+                        updateDocForm({
+                          isPublicPortal: e.target.checked,
+                          classification: e.target.checked ? 'publik' : docForm.classification === 'publik' ? 'internal' : docForm.classification,
+                        })
+                      }
+                    />
+                    <span>Tampilkan di Portal Pustaka Dokumen / SOP Publik</span>
+                  </label>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Slug URL (Opsional)</label>
+                  <input
+                    value={docForm.slug}
+                    onChange={(e) => updateDocForm({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })}
+                    placeholder="sop-tata-kelola-surat"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Versi SOP / Dokumen</label>
+                  <input
+                    value={docForm.sopVersion}
+                    onChange={(e) => updateDocForm({ sopVersion: e.target.value })}
+                    placeholder={docForm.version || '1.0'}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Tanggal Berlaku Efektif</label>
+                  <input
+                    type="date"
+                    value={docForm.effectiveDate}
+                    onChange={(e) => updateDocForm({ effectiveDate: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Unit / Bidang Penerbit</label>
+                  <input
+                    value={docForm.unitBidang}
+                    onChange={(e) => updateDocForm({ unitBidang: e.target.value })}
+                    placeholder="Sekretariat Nasional"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
               </div>
             </div>
             {(() => {
@@ -2074,7 +2151,9 @@ export function DocumentsPage({
                     }
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   >
-                    <option value="publik">Publik</option>
+                    <option value="publik" disabled={!can('dokumen', 'publish')}>
+                      Publik{!can('dokumen', 'publish') ? ' (Perlu Izin Publikasi)' : ''}
+                    </option>
                     <option value="internal">Internal</option>
                     <option value="terbatas">Terbatas</option>
                     <option value="rahasia">Rahasia</option>
@@ -2092,6 +2171,64 @@ export function DocumentsPage({
                     <option value="internal">Internal DPBI</option>
                     <option value="eksternal">Eksternal</option>
                   </select>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    Metadata Pustaka SOP &amp; Portal Publik
+                  </span>
+                  {can('dokumen', 'publish') && (
+                    <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editForm.isPublicPortal || editForm.classification === 'publik'}
+                        onChange={(e) =>
+                          setEditForm({
+                            ...editForm,
+                            isPublicPortal: e.target.checked,
+                            classification: e.target.checked ? 'publik' : editForm.classification === 'publik' ? 'internal' : editForm.classification,
+                          })
+                        }
+                      />
+                      <span>Publikasikan di Portal Pustaka Dokumen / SOP</span>
+                    </label>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Slug URL</label>
+                    <input
+                      value={editForm.slug}
+                      onChange={(e) => setEditForm({ ...editForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Versi SOP</label>
+                    <input
+                      value={editForm.sopVersion}
+                      onChange={(e) => setEditForm({ ...editForm, sopVersion: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Tanggal Berlaku</label>
+                    <input
+                      type="date"
+                      value={editForm.effectiveDate}
+                      onChange={(e) => setEditForm({ ...editForm, effectiveDate: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Unit / Bidang</label>
+                    <input
+                      value={editForm.unitBidang}
+                      onChange={(e) => setEditForm({ ...editForm, unitBidang: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
                 </div>
               </div>
               <div>
@@ -2246,6 +2383,20 @@ export function DocumentsPage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/pustaka-dokumen')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#0284C7]" /> Pustaka Dokumen Publik
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/pustaka-sop')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#0284C7]" /> Pustaka SOP Publik
+          </button>
           <button
             type="button"
             onClick={() => navigate('/verify')}

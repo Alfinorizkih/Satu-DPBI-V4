@@ -131,6 +131,109 @@ export function validateNewsFiveWOneH(input: {
   };
 }
 
+export interface EditorialDraftFactualHints {
+  wordCount: number;
+  readingMinutes: number;
+  suggestedSlug: string;
+  suggestedExcerpt: string;
+  suggestedSeoTitle: string;
+  suggestedSeoDescription: string;
+  detectedDates: string[];
+  detectedQuotes: string[];
+  detectedHeadings: string[];
+  suggestedTags: string[];
+  consistencyNotes: string[];
+}
+
+/**
+ * Menganalisis draf tulisan secara lokal untuk membantu penulis tanpa mengarang fakta, tanggal, entitas, atau kutipan baru.
+ * Seluruh keluaran semata-mata bersumber dari teks judul dan isi yang benar-benar ditulis oleh pengguna.
+ */
+export function analyzeEditorialDraftFactualHints(
+  titleRaw: string,
+  bodyMarkdownRaw: string
+): EditorialDraftFactualHints {
+  const title = String(titleRaw || '').trim();
+  const body = String(bodyMarkdownRaw || '').trim();
+  const plain = body
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_~`-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const words = plain ? plain.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const readingMinutes = calculateReadingMinutes(body);
+
+  const suggestedSlug = title
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+
+  const firstSentence = plain.split(/(?<=[.!?])\s+/)[0] || plain;
+  const suggestedExcerpt = firstSentence.slice(0, 180).trim();
+  const suggestedSeoTitle = title.slice(0, 70);
+  const suggestedSeoDescription = (suggestedExcerpt || plain).slice(0, 158).trim();
+
+  const dateMatches = body.match(
+    /\b(?:\d{1,2}\s+(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+\d{4}|\d{4}-\d{2}-\d{2})\b/gi
+  );
+  const detectedDates = Array.from(new Set(dateMatches || [])).slice(0, 5);
+
+  const quoteMatches = body.match(/"([^"\n]{10,180})"/g) || [];
+  const detectedQuotes = Array.from(new Set(quoteMatches.map((q) => q.slice(1, -1).trim()))).slice(0, 4);
+
+  const detectedHeadings = body
+    .split(/\r?\n/)
+    .filter((l) => /^#{1,3}\s+/.test(l.trim()))
+    .map((l) => l.trim().replace(/^#{1,3}\s+/, ''))
+    .slice(0, 8);
+
+  const stopWords = new Set([
+    'yang', 'dan', 'di', 'ke', 'dari', 'pada', 'untuk', 'dengan', 'dalam', 'atas',
+    'oleh', 'adalah', 'sebagai', 'atau', 'ini', 'itu', 'para', 'satu', 'dpbi',
+    'dapat', 'akan', 'telah', 'juga', 'serta', 'secara', 'agar', 'saat', 'hari',
+  ]);
+  const freq = new Map<string, number>();
+  for (const w of `${title} ${plain}`.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)) {
+    if (w.length < 4 || stopWords.has(w)) continue;
+    freq.set(w, (freq.get(w) || 0) + 1);
+  }
+  const suggestedTags = [...freq.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([word]) => word);
+
+  const consistencyNotes: string[] = [];
+  if (!title) consistencyNotes.push('Judul tulisan belum diisi.');
+  if (wordCount < 40) consistencyNotes.push('Draf masih sangat ringkas (< 40 kata); pertimbangkan melengkapi konteks bila diperlukan.');
+  if (detectedHeadings.length === 0 && wordCount > 180) {
+    consistencyNotes.push('Artikel panjang akan lebih nyaman dibaca dengan subjudul (##).');
+  }
+  if (!plain.includes('.') && wordCount > 25) {
+    consistencyNotes.push('Paragraf panjang belum memiliki pemisahan titik kalimat yang jelas.');
+  }
+
+  return {
+    wordCount,
+    readingMinutes,
+    suggestedSlug,
+    suggestedExcerpt,
+    suggestedSeoTitle,
+    suggestedSeoDescription,
+    detectedDates,
+    detectedQuotes,
+    detectedHeadings,
+    suggestedTags,
+    consistencyNotes,
+  };
+}
+
 const COMMENT_ABUSE_PATTERNS: RegExp[] = [
   /\b(judi\s*online|slot\s*gacor|judol|togel|sbobet|maxwin|casino|porn|bokep|bangsat|anjing|kontol|memek|ngentot|goblok|tolol|babi)\b/i,
   /(.)\1{9,}/,

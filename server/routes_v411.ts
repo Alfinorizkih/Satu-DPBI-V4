@@ -41,7 +41,6 @@ import {
 } from '../src/lib/publicationPromo';
 import { dispatchAutomationEvent, getHostingReadinessSnapshot } from './automationEngine';
 import { executeEmailCampaign, resolvePromoAudienceWithOptOut, type AudienceFilter } from './email';
-import { getCallInfrastructureCapabilities } from './routes_chat';
 import type { RoleCode } from '../src/lib/types';
 
 const bulkUpload = multer({
@@ -2648,10 +2647,7 @@ export function registerV411Routes(app: Express): void {
       const snapshot = getHostingReadinessSnapshot();
       res.json({
         ok: true,
-        readiness: {
-          ...snapshot,
-          callInfrastructure: getCallInfrastructureCapabilities(),
-        },
+        readiness: snapshot,
       });
     }
   );

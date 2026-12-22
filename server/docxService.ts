@@ -534,3 +534,225 @@ export async function extractKopFromDocxBuffer(buffer: Buffer): Promise<Extracte
     logoImage,
   };
 }
+
+export interface StructuredDocxExtractResult {
+  validDocx: boolean;
+  fileType: 'docx';
+  textQuality: 'text_readable' | 'partial' | 'corrupt';
+  isScanned: false;
+  needsManualOcr: false;
+  confidenceScore: number;
+  confidenceLabel: 'tinggi' | 'sedang' | 'rendah';
+  pageCount: number;
+  paragraphCount: number;
+  tableCount: number;
+  title: string | null;
+  subject: string | null;
+  documentNumber: string | null;
+  detectedNumbers: string[];
+  verificationIds: string[];
+  detectedDates: string[];
+  applicantName: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  summarySnippet: string;
+  paragraphs: string[];
+  warnings: string[];
+}
+
+export async function extractDocxStructuredData(buffer: Buffer): Promise<StructuredDocxExtractResult> {
+  if (!buffer || buffer.length < 30 || buffer.length > 15 * 1024 * 1024) {
+    return {
+      validDocx: false,
+      fileType: 'docx',
+      textQuality: 'corrupt',
+      isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
+      pageCount: 0,
+      paragraphCount: 0,
+      tableCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      paragraphs: [],
+      warnings: ['Ukuran berkas DOCX tidak valid (maksimal 15 MB).'],
+    };
+  }
+  if (buffer[0] !== 0x50 || buffer[1] !== 0x4b || buffer[2] !== 0x03 || buffer[3] !== 0x04) {
+    return {
+      validDocx: false,
+      fileType: 'docx',
+      textQuality: 'corrupt',
+      isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
+      pageCount: 0,
+      paragraphCount: 0,
+      tableCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      paragraphs: [],
+      warnings: ['Header berkas bukan arsip DOCX yang sah (ZIP/OOXML).'],
+    };
+  }
+
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(buffer);
+  } catch {
+    return {
+      validDocx: false,
+      fileType: 'docx',
+      textQuality: 'corrupt',
+      isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
+      pageCount: 0,
+      paragraphCount: 0,
+      tableCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      paragraphs: [],
+      warnings: ['Arsip DOCX rusak atau tidak dapat dibaca.'],
+    };
+  }
+
+  const entryNames = Object.keys(zip.files);
+  const dangerous = entryNames.find((name) => {
+    const low = name.toLowerCase();
+    return low.includes('vbaproject.bin') || low.includes('vbadata.xml') || /\.(bin|exe|dll|js|vbs|ps1|bat|cmd|sh|scr)$/i.test(low);
+  });
+  if (dangerous || !zip.files['word/document.xml']) {
+    return {
+      validDocx: false,
+      fileType: 'docx',
+      textQuality: 'corrupt',
+      isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
+      pageCount: 0,
+      paragraphCount: 0,
+      tableCount: 0,
+      title: null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      paragraphs: [],
+      warnings: [
+        dangerous
+          ? `Berkas ditolak karena mengandung komponen tidak diizinkan (${dangerous}).`
+          : 'Struktur word/document.xml tidak ditemukan di arsip DOCX.',
+      ],
+    };
+  }
+
+  const docXml = await zip.files['word/document.xml'].async('string');
+  const tableCount = (docXml.match(/<w:tbl\b/gi) || []).length;
+  const pageBreaks = (docXml.match(/w:type="page"/gi) || []).length + 1;
+
+  const paragraphs = decodeXmlEntities(
+    docXml
+      .replace(/<w:br\b[^>]*\/?>/gi, '\n')
+      .replace(/<\/w:p>/gi, '\n')
+      .replace(/<\/w:tr>/gi, '\n')
+      .replace(/<w:tab\b[^>]*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+  )
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const combinedText = paragraphs.join(' ');
+  const letterMatches = combinedText.match(/\b\d{1,4}\/[A-Z0-9-]+\/[A-Z0-9-]+\/[IVXLCDM]+\/\d{4}\b/gi) || [];
+  const certMatches = combinedText.match(/\bDPBI\/[A-Z]+\/[A-Z0-9-]+\/[A-Z0-9-]+\/\d{4}(?:\/\d{1,4})?\b/gi) || [];
+  const genericNoMatches = combinedText.match(/(?:Nomor|No\.?)\s*:\s*([A-Z0-9./-]{6,48})/gi) || [];
+  const detectedNumbers = Array.from(
+    new Set([
+      ...letterMatches,
+      ...certMatches,
+      ...genericNoMatches.map((m) => m.replace(/^(?:Nomor|No\.?)\s*:\s*/i, '').trim()),
+    ])
+  );
+  const verificationIds = Array.from(
+    new Set(combinedText.match(/\b(?:dpbi-doc-[a-f0-9]{8,}|DPBI-VRF-[A-Z0-9-]+)\b/gi) || [])
+  );
+  const isoDates = Array.from(new Set(combinedText.match(/\b20\d{2}-\d{2}-\d{2}\b/g) || []));
+  const nameMatch =
+    combinedText.match(/(?:Nama\s*(?:Pemohon|Pengaju|Penanggung\s*Jawab|PIC|Lengkap|Penerima)|Pelapor)\s*:\s*([A-Za-z.'\s,-]{3,60})/i) ||
+    combinedText.match(/(?:Diberikan kepada|Kepada Yth\.?)\s+([A-Za-z.'\s,-]{3,60})/i);
+  const locMatch = combinedText.match(/(?:Lokasi|Tempat|Alamat|Wilayah)\s*:\s*([A-Za-z0-9.,'/\s-]{3,80})/i);
+  const perihalMatch = combinedText.match(/(?:Perihal|Judul|Kegiatan)\s*:\s*([A-Za-z0-9.,'/\s:-]{4,100})/i);
+  const emailMatch = combinedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const phoneMatch = combinedText.match(/(?:\+62|08)[0-9\s-]{8,14}/);
+
+  const hasText = combinedText.replace(/[^a-zA-Z0-9]/g, '').length >= 25;
+  const warnings: string[] = [];
+  if (!hasText) {
+    warnings.push('Isi teks pada DOCX sangat singkat; periksa apakah isi naskah berada pada gambar tempelan.');
+  }
+
+  return {
+    validDocx: true,
+    fileType: 'docx',
+    textQuality: hasText ? 'text_readable' : 'partial',
+    isScanned: false,
+    needsManualOcr: false,
+    confidenceScore: hasText ? 92 : 45,
+    confidenceLabel: hasText ? 'tinggi' : 'sedang',
+    pageCount: Math.max(1, pageBreaks),
+    paragraphCount: paragraphs.length,
+    tableCount,
+    title: perihalMatch ? perihalMatch[1].trim() : paragraphs[0] || null,
+    subject: perihalMatch ? perihalMatch[1].trim() : null,
+    documentNumber: detectedNumbers[0] || null,
+    detectedNumbers,
+    verificationIds,
+    detectedDates: isoDates,
+    applicantName: nameMatch ? nameMatch[1].trim() : null,
+    location: locMatch ? locMatch[1].trim() : null,
+    email: emailMatch ? emailMatch[0].trim().toLowerCase() : null,
+    phone: phoneMatch ? phoneMatch[0].replace(/\s+/g, '').trim() : null,
+    summarySnippet: combinedText.slice(0, 460),
+    paragraphs: paragraphs.slice(0, 30),
+    warnings,
+  };
+}

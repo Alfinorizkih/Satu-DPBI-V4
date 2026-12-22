@@ -5,6 +5,7 @@ import type { Express, Response } from 'express';
 import multer from 'multer';
 import { getDb, PRIVATE_STORAGE_DIR } from './db';
 import { extractPdfStructuredData, generateOfficialTemplatePdf, renderPdfPagePreviewPng } from './docPdfService';
+import { extractDocxStructuredData } from './docxService';
 import {
   type AuthenticatedRequest,
   canAccessStoredFile,
@@ -98,6 +99,31 @@ export function registerPdfToolsRoutes(app: Express): void {
 
       const extracted = await extractPdfStructuredData(pdfBuffer);
       res.json({ ok: extracted.validPdf, fileName, extracted });
+    }
+  );
+
+  // Structured DOCX field extraction without mutating the source file
+  app.post(
+    '/api/files/extract-docx',
+    requireAuth,
+    pdfToolUpload.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      const throttle = checkGenericThrottle(`extract-docx:${user.id}`, 30, 60_000);
+      if (!throttle.allowed) {
+        res.status(429).json({ error: `Terlalu banyak permintaan ekstraksi DOCX. Tunggu ${throttle.retryAfterSec} detik.` });
+        return;
+      }
+      if (!req.file?.buffer) {
+        res.status(422).json({ error: 'Unggah berkas Word (.docx) terlebih dahulu.' });
+        return;
+      }
+      const extracted = await extractDocxStructuredData(req.file.buffer);
+      res.status(extracted.validDocx ? 200 : 422).json({
+        ok: extracted.validDocx,
+        fileName: req.file.originalname || 'dokumen.docx',
+        extracted,
+      });
     }
   );
 

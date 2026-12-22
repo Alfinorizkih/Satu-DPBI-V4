@@ -438,14 +438,24 @@ export function previewNextOfficialNumber(
       });
     }
 
-    const collision = db
+    let collision = db
       .prepare(
-        `SELECT 1 FROM official_documents WHERE document_number = ?
+        `SELECT 1 FROM official_documents WHERE UPPER(document_number) = UPPER(?)
          UNION
-         SELECT 1 FROM documents WHERE document_number = ?
+         SELECT 1 FROM documents WHERE UPPER(document_number) = UPPER(?)
          LIMIT 1`
       )
       .get(formatted, formatted);
+
+    if (!collision) {
+      try {
+        collision = db
+          .prepare('SELECT 1 FROM official_number_cancellations WHERE UPPER(cancelled_number) = UPPER(?) LIMIT 1')
+          .get(formatted);
+      } catch {
+        // table may not exist in older pre-migration unit fixture
+      }
+    }
 
     if (!collision) {
       break;
@@ -1473,6 +1483,244 @@ export async function stampSignatureAndQrOnPdf(
   return { finalPdfBuffer, sha256Hex };
 }
 
+export interface MultiSignerBlockInput {
+  signerOrder: number;
+  signerName: string;
+  signerTitle: string;
+  trustLevel: SignatureTrustLevel;
+  signedAtIso: string;
+  documentNumber?: string | null;
+  verificationId: string;
+  placement: SignaturePlacementConfig;
+  stampMode?: StampMode;
+  includeQr?: boolean;
+  includeFooter?: boolean;
+  footerText?: string | null;
+}
+
+function drawSignerTteBlockOnPage(params: {
+  targetPage: PDFPage;
+  fontRegular: PDFFont;
+  fontBold: PDFFont;
+  embeddedLogo: PDFImage | null;
+  signerOrder?: number;
+  signerName: string;
+  signerTitle: string;
+  documentNumber?: string | null;
+  signedAtIso: string;
+  trustLevel: SignatureTrustLevel;
+  sigX: number;
+  sigY: number;
+  sigWidth: number;
+  sigHeight: number;
+}): void {
+  const { targetPage, fontRegular, fontBold, embeddedLogo } = params;
+  const { sigX, sigY, sigWidth, sigHeight } = params;
+
+  targetPage.drawRectangle({
+    x: sigX,
+    y: sigY,
+    width: sigWidth,
+    height: sigHeight,
+    color: rgb(0.97, 0.99, 1),
+    borderColor: rgb(0.01, 0.52, 0.78),
+    borderWidth: 0.9,
+  });
+
+  let textStartX = sigX + 8;
+  if (embeddedLogo) {
+    targetPage.drawImage(embeddedLogo, {
+      x: sigX + 7,
+      y: sigY + sigHeight - 36,
+      width: 28,
+      height: 28,
+    });
+    textStartX = sigX + 41;
+  }
+
+  const trustBanner =
+    params.trustLevel === 'psre_certified'
+      ? 'TTE TERSERTIFIKASI (PSrE)'
+      : params.trustLevel === 'internal_approval'
+      ? 'PERSETUJUAN INTERNAL SATU DPBI'
+      : 'DITANDATANGANI SECARA ELEKTRONIK';
+
+  const orderTag = params.signerOrder && params.signerOrder > 0 ? `#${params.signerOrder} · ` : '';
+
+  targetPage.drawText(sanitizeWinAnsiText(`${orderTag}${trustBanner}`), {
+    x: textStartX,
+    y: sigY + sigHeight - 15,
+    size: 6.2,
+    font: fontBold,
+    color: rgb(0.01, 0.41, 0.63),
+  });
+  targetPage.drawText('TTE Internal SATU DPBI', {
+    x: textStartX,
+    y: sigY + sigHeight - 24,
+    size: 6.0,
+    font: fontRegular,
+    color: rgb(0.32, 0.38, 0.46),
+  });
+
+  targetPage.drawText(sanitizeWinAnsiText(params.signerName), {
+    x: sigX + 8,
+    y: sigY + 34,
+    size: 8.6,
+    font: fontBold,
+    color: rgb(0.06, 0.09, 0.16),
+  });
+  targetPage.drawText(sanitizeWinAnsiText(params.signerTitle), {
+    x: sigX + 8,
+    y: sigY + 24,
+    size: 7.1,
+    font: fontRegular,
+    color: rgb(0.24, 0.3, 0.38),
+  });
+  targetPage.drawText(
+    sanitizeWinAnsiText(params.documentNumber ? `No: ${params.documentNumber}` : 'Menunggu Finalisasi Nomor Resmi'),
+    {
+      x: sigX + 8,
+      y: sigY + 14,
+      size: 6.3,
+      font: fontRegular,
+      color: rgb(0.32, 0.38, 0.46),
+    }
+  );
+  targetPage.drawText(sanitizeWinAnsiText(`Disahkan: ${formatJakartaStampTime(params.signedAtIso)}`), {
+    x: sigX + 8,
+    y: sigY + 5,
+    size: 6.1,
+    font: fontRegular,
+    color: rgb(0.32, 0.38, 0.46),
+  });
+}
+
+export async function stampSingleSignerBlockOnPdf(
+  inputBuffer: Buffer,
+  opts: MultiSignerBlockInput
+): Promise<{ finalPdfBuffer: Buffer; sha256Hex: string }> {
+  const pdfDoc = await PDFDocument.load(inputBuffer);
+  const pages = pdfDoc.getPages();
+  if (pages.length === 0) {
+    throw new Error('Dokumen PDF tidak memiliki halaman yang valid.');
+  }
+
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+
+  const logoBytes = getOfficialDpbiLogoBytes();
+  let embeddedLogo: PDFImage | null = null;
+  if (logoBytes) {
+    try {
+      embeddedLogo = await pdfDoc.embedPng(logoBytes);
+    } catch {
+      embeddedLogo = null;
+    }
+  }
+
+  const stampMode: StampMode =
+    opts.stampMode && ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(opts.stampMode)
+      ? opts.stampMode
+      : opts.placement?.stampMode && ['qr_and_tte', 'qr_with_caption', 'qr_only'].includes(opts.placement.stampMode)
+      ? opts.placement.stampMode
+      : 'qr_and_tte';
+
+  const pageNum = Math.max(1, Math.min(pages.length, Number(opts.placement?.page || 1)));
+  const targetPage = pages[pageNum - 1];
+  const { width: pW, height: pH } = targetPage.getSize();
+  const isLandscape = pW > pH;
+  const defaults = isLandscape ? DEFAULT_SIGNATURE_PLACEMENT_LANDSCAPE : DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT;
+
+  const sigWidth = Math.max(160, Math.min(290, Number(opts.placement?.sigWidth ?? defaults.sigWidth)));
+  const sigHeight = Math.max(68, Math.min(110, Number(opts.placement?.sigHeight ?? defaults.sigHeight)));
+  const sigX = Math.max(24, Math.min(pW - sigWidth - 24, Number(opts.placement?.sigX ?? defaults.sigX)));
+  const sigY = Math.max(66, Math.min(pH - sigHeight - 24, Number(opts.placement?.sigY ?? defaults.sigY)));
+
+  if (stampMode === 'qr_and_tte') {
+    drawSignerTteBlockOnPage({
+      targetPage,
+      fontRegular,
+      fontBold,
+      embeddedLogo,
+      signerOrder: opts.signerOrder,
+      signerName: opts.signerName,
+      signerTitle: opts.signerTitle,
+      documentNumber: opts.documentNumber,
+      signedAtIso: opts.signedAtIso,
+      trustLevel: opts.trustLevel,
+      sigX,
+      sigY,
+      sigWidth,
+      sigHeight,
+    });
+  }
+
+  if (opts.includeQr) {
+    const qrSize = Math.max(54, Math.min(150, Number(opts.placement?.qrSize ?? defaults.qrSize)));
+    const minFloorY = stampMode === 'qr_only' ? 24 : 66;
+    const qrX = Math.max(20, Math.min(pW - qrSize - 20, Number(opts.placement?.qrX ?? defaults.qrX)));
+    const qrY = Math.max(minFloorY, Math.min(pH - qrSize - 20, Number(opts.placement?.qrY ?? defaults.qrY)));
+    const verifyUrl = buildVerificationUrl(opts.verificationId);
+
+    await drawQrWithCenterLogoOnPdf(pdfDoc, targetPage, verifyUrl, qrX, qrY, qrSize, embeddedLogo);
+    if (stampMode === 'qr_with_caption' || stampMode === 'qr_and_tte') {
+      targetPage.drawText(sanitizeWinAnsiText(`ID: ${opts.verificationId}`), {
+        x: qrX,
+        y: Math.max(20, qrY - 9),
+        size: 6.5,
+        font: fontBold,
+        color: rgb(0.24, 0.3, 0.38),
+      });
+    }
+  }
+
+  if (opts.includeFooter) {
+    drawMandatoryVerificationFooter(targetPage, fontRegular, fontItalic, opts.footerText);
+  }
+
+  if (opts.documentNumber) {
+    pdfDoc.setSubject(sanitizeWinAnsiText(`Terverifikasi SATU DPBI | ${opts.documentNumber} | ${opts.verificationId}`));
+  }
+  const savedBytes = await pdfDoc.save();
+  const finalPdfBuffer = Buffer.from(savedBytes);
+  const sha256Hex = crypto.createHash('sha256').update(finalPdfBuffer).digest('hex');
+  return { finalPdfBuffer, sha256Hex };
+}
+
+export async function stampMultipleSignaturesOnPdf(
+  inputBuffer: Buffer,
+  signers: MultiSignerBlockInput[],
+  qrConfig: {
+    verificationId: string;
+    documentNumber: string;
+    qrPlacement: SignaturePlacementConfig;
+    stampMode?: StampMode;
+    footerText?: string | null;
+  }
+): Promise<{ finalPdfBuffer: Buffer; sha256Hex: string }> {
+  let workingBuffer = inputBuffer;
+  const sorted = [...signers].sort((a, b) => a.signerOrder - b.signerOrder);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const s = sorted[i];
+    const res = await stampSingleSignerBlockOnPdf(workingBuffer, {
+      ...s,
+      documentNumber: qrConfig.documentNumber,
+      verificationId: qrConfig.verificationId,
+      includeQr: i === sorted.length - 1,
+      includeFooter: i === sorted.length - 1,
+      footerText: qrConfig.footerText,
+      placement: i === sorted.length - 1
+        ? { ...s.placement, qrX: qrConfig.qrPlacement.qrX, qrY: qrConfig.qrPlacement.qrY, qrSize: qrConfig.qrPlacement.qrSize }
+        : s.placement,
+      stampMode: qrConfig.stampMode || s.stampMode || 'qr_and_tte',
+    });
+    workingBuffer = res.finalPdfBuffer;
+  }
+  const sha256Hex = crypto.createHash('sha256').update(workingBuffer).digest('hex');
+  return { finalPdfBuffer: workingBuffer, sha256Hex };
+}
+
 export interface SignatureProvider {
   providerCode: string;
   trustLevel: SignatureTrustLevel;
@@ -1534,7 +1782,47 @@ export interface PdfInspectionResult {
   reasons: string[];
 }
 
-function extractReadableTextFromPdfDoc(pdfDoc: PDFDocument): { combinedText: string; streamText: string } {
+function decodePdfStreamText(rawBytes: Uint8Array, filterName?: string): string {
+  let raw = Buffer.from(rawBytes);
+  if (filterName && filterName.includes('FlateDecode')) {
+    try {
+      raw = zlib.inflateSync(raw);
+    } catch {
+      // fallback to raw bytes
+    }
+  }
+  const textStr = raw.toString('latin1');
+  const chunks: string[] = [];
+  const matches = textStr.match(/\(([^()]{2,240})\)/g);
+  if (matches) {
+    for (const m of matches) {
+      chunks.push(m.slice(1, -1).replace(/\\([()\\])/g, '$1'));
+    }
+  }
+  const hexMatches = textStr.match(/<([0-9A-Fa-f]{4,480})>/g);
+  if (hexMatches) {
+    for (const hm of hexMatches) {
+      const hex = hm.slice(1, -1);
+      if (hex.length % 2 === 0) {
+        try {
+          const decoded = Buffer.from(hex, 'hex').toString('latin1');
+          if (/^[\x20-\x7E\xA0-\xFF\s]+$/.test(decoded)) {
+            chunks.push(decoded);
+          }
+        } catch {
+          // ignore malformed hex
+        }
+      }
+    }
+  }
+  return chunks.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractReadableTextFromPdfDoc(pdfDoc: PDFDocument): {
+  combinedText: string;
+  streamText: string;
+  pageSources: { page: number; charCount: number; snippet: string }[];
+} {
   const metaChunks: string[] = [];
   const streamChunks: string[] = [];
   if (pdfDoc.getTitle()) metaChunks.push(String(pdfDoc.getTitle()));
@@ -1542,42 +1830,55 @@ function extractReadableTextFromPdfDoc(pdfDoc: PDFDocument): { combinedText: str
   if (pdfDoc.getAuthor()) metaChunks.push(String(pdfDoc.getAuthor()));
   if (pdfDoc.getKeywords()) metaChunks.push(String(pdfDoc.getKeywords()));
 
+  const pageSources: { page: number; charCount: number; snippet: string }[] = [];
+  const seenRefs = new Set<string>();
+
   try {
-    const enumerated = pdfDoc.context.enumerateIndirectObjects();
-    for (const [, obj] of enumerated) {
-      if (obj instanceof PDFRawStream) {
-        let raw = Buffer.from(obj.contents);
-        const filter = obj.dict.get(PDFName.of('Filter'));
-        if (filter && filter.toString().includes('FlateDecode')) {
-          try {
-            raw = zlib.inflateSync(raw);
-          } catch {
-            // fallback to raw bytes
+    const pages = pdfDoc.getPages();
+    for (let idx = 0; idx < pages.length; idx += 1) {
+      const page = pages[idx];
+      const pageTextParts: string[] = [];
+      try {
+        const contentsRef = page.node.get(PDFName.of('Contents'));
+        const contentRefs: unknown[] = [];
+        if (contentsRef) {
+          const resolved = pdfDoc.context.lookup(contentsRef);
+          if (resolved && 'asArray' in resolved && typeof (resolved as { asArray: () => unknown[] }).asArray === 'function') {
+            contentRefs.push(...(resolved as { asArray: () => unknown[] }).asArray());
+          } else {
+            contentRefs.push(contentsRef);
           }
         }
-        const textStr = raw.toString('latin1');
-        const matches = textStr.match(/\(([^()]{2,240})\)/g);
-        if (matches) {
-          for (const m of matches) {
-            streamChunks.push(m.slice(1, -1).replace(/\\([()\\])/g, '$1'));
-          }
-        }
-        const hexMatches = textStr.match(/<([0-9A-Fa-f]{4,480})>/g);
-        if (hexMatches) {
-          for (const hm of hexMatches) {
-            const hex = hm.slice(1, -1);
-            if (hex.length % 2 === 0) {
-              try {
-                const decoded = Buffer.from(hex, 'hex').toString('latin1');
-                if (/^[\x20-\x7E\xA0-\xFF\s]+$/.test(decoded)) {
-                  streamChunks.push(decoded);
-                }
-              } catch {
-                // ignore malformed hex
-              }
+        for (const cr of contentRefs) {
+          const obj = pdfDoc.context.lookup(cr as Parameters<typeof pdfDoc.context.lookup>[0]);
+          if (obj instanceof PDFRawStream) {
+            if (cr && typeof (cr as { toString?: () => string }).toString === 'function') {
+              seenRefs.add((cr as { toString: () => string }).toString());
             }
+            const filter = obj.dict.get(PDFName.of('Filter'));
+            const decoded = decodePdfStreamText(obj.contents, filter?.toString());
+            if (decoded) pageTextParts.push(decoded);
           }
         }
+      } catch {
+        // fallback to enumerated scan below
+      }
+      const joined = pageTextParts.join(' ').replace(/\s+/g, ' ').trim();
+      if (joined) streamChunks.push(joined);
+      pageSources.push({
+        page: idx + 1,
+        charCount: joined.replace(/[^a-zA-Z0-9]/g, '').length,
+        snippet: joined.slice(0, 180),
+      });
+    }
+
+    const enumerated = pdfDoc.context.enumerateIndirectObjects();
+    for (const [ref, obj] of enumerated) {
+      if (seenRefs.has(ref.toString())) continue;
+      if (obj instanceof PDFRawStream) {
+        const filter = obj.dict.get(PDFName.of('Filter'));
+        const decoded = decodePdfStreamText(obj.contents, filter?.toString());
+        if (decoded) streamChunks.push(decoded);
       }
     }
   } catch {
@@ -1586,7 +1887,7 @@ function extractReadableTextFromPdfDoc(pdfDoc: PDFDocument): { combinedText: str
 
   const streamText = streamChunks.join(' ').replace(/\s+/g, ' ').trim();
   const combinedText = [...metaChunks, streamText].join(' ').replace(/\s+/g, ' ').trim();
-  return { combinedText, streamText };
+  return { combinedText, streamText, pageSources };
 }
 
 export async function extractIdentifiersFromPdfBuffer(buffer: Buffer): Promise<{
@@ -1677,9 +1978,15 @@ const MONTH_NAME_MAP: Record<string, string> = {
 
 export interface StructuredPdfExtractResult {
   validPdf: boolean;
-  textQuality: 'text_readable' | 'scanned_needs_manual' | 'corrupt';
+  fileType: 'pdf';
+  textQuality: 'text_readable' | 'partial' | 'scanned_needs_manual' | 'corrupt';
   isScanned: boolean;
+  needsManualOcr: boolean;
+  confidenceScore: number;
+  confidenceLabel: 'tinggi' | 'sedang' | 'rendah';
   pageCount: number;
+  pageSources: { page: number; charCount: number; snippet: string }[];
+  fieldOrigins: Record<string, { page: number; confidence: 'tinggi' | 'sedang' | 'rendah' }>;
   title: string | null;
   subject: string | null;
   documentNumber: string | null;
@@ -1698,9 +2005,15 @@ export async function extractPdfStructuredData(buffer: Buffer): Promise<Structur
   if (!buffer || buffer.length < 16 || buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
     return {
       validPdf: false,
+      fileType: 'pdf',
       textQuality: 'corrupt',
       isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
       pageCount: 0,
+      pageSources: [],
+      fieldOrigins: {},
       title: null,
       subject: null,
       documentNumber: null,
@@ -1722,9 +2035,15 @@ export async function extractPdfStructuredData(buffer: Buffer): Promise<Structur
   } catch {
     return {
       validPdf: false,
+      fileType: 'pdf',
       textQuality: 'corrupt',
       isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
       pageCount: 0,
+      pageSources: [],
+      fieldOrigins: {},
       title: null,
       subject: null,
       documentNumber: null,
@@ -1744,9 +2063,15 @@ export async function extractPdfStructuredData(buffer: Buffer): Promise<Structur
   if (pageCount < 1) {
     return {
       validPdf: false,
+      fileType: 'pdf',
       textQuality: 'corrupt',
       isScanned: false,
+      needsManualOcr: false,
+      confidenceScore: 0,
+      confidenceLabel: 'rendah',
       pageCount: 0,
+      pageSources: [],
+      fieldOrigins: {},
       title: null,
       subject: null,
       documentNumber: null,
@@ -1762,9 +2087,45 @@ export async function extractPdfStructuredData(buffer: Buffer): Promise<Structur
     };
   }
 
-  const { combinedText, streamText } = extractReadableTextFromPdfDoc(pdfDoc);
+  const { combinedText, streamText, pageSources } = extractReadableTextFromPdfDoc(pdfDoc);
   const streamAlphaCount = streamText.replace(/[^a-zA-Z0-9]/g, '').length;
   const isScanned = streamAlphaCount < 35;
+
+  const findSourcePage = (needle: string | null | undefined): number => {
+    if (!needle) return 1;
+    const low = needle.toLowerCase();
+    const hit = pageSources.find((p) => p.snippet.toLowerCase().includes(low));
+    return hit ? hit.page : 1;
+  };
+
+  if (isScanned) {
+    return {
+      validPdf: true,
+      fileType: 'pdf',
+      textQuality: 'scanned_needs_manual',
+      isScanned: true,
+      needsManualOcr: true,
+      confidenceScore: 15,
+      confidenceLabel: 'rendah',
+      pageCount,
+      pageSources,
+      fieldOrigins: {},
+      title: pdfDoc.getTitle() ? String(pdfDoc.getTitle()).trim() : null,
+      subject: null,
+      documentNumber: null,
+      detectedNumbers: [],
+      verificationIds: [],
+      detectedDates: [],
+      applicantName: null,
+      location: null,
+      email: null,
+      phone: null,
+      summarySnippet: '',
+      warnings: [
+        'PDF terdeteksi sebagai dokumen hasil pindaian (scan/gambar) tanpa lapisan teks digital yang memadai (OCR diperlukan). Sistem tidak mengisi kolom resmi secara otomatis agar data tidak salah—harap periksa dan lengkapi secara manual.',
+      ],
+    };
+  }
 
   const letterMatches = combinedText.match(/\b\d{1,4}\/[A-Z0-9-]+\/[A-Z0-9-]+\/[IVXLCDM]+\/\d{4}\b/gi) || [];
   const certMatches = combinedText.match(/\bDPBI\/[A-Z]+\/[A-Z0-9-]+\/[A-Z0-9-]+\/\d{4}(?:\/\d{1,4})?\b/gi) || [];
@@ -1812,28 +2173,54 @@ export async function extractPdfStructuredData(buffer: Buffer): Promise<Structur
 
   const metaTitle = pdfDoc.getTitle() ? String(pdfDoc.getTitle()).trim() : null;
   const metaSubject = pdfDoc.getSubject() ? String(pdfDoc.getSubject()).trim() : null;
+  const resolvedTitle = metaTitle || (perihalMatch ? perihalMatch[1].trim() : null);
+  const resolvedSubject = perihalMatch ? perihalMatch[1].trim() : metaSubject;
+  const resolvedNumber = detectedNumbers[0] || null;
+  const resolvedName = nameMatch ? nameMatch[1].trim().replace(/\s+/g, ' ') : null;
+  const resolvedLocation = locMatch ? locMatch[1].trim().replace(/\s+/g, ' ') : null;
+  const resolvedEmail = emailMatch ? emailMatch[0].trim().toLowerCase() : null;
+  const resolvedPhone = phoneMatch ? phoneMatch[0].replace(/\s+/g, '').trim() : null;
+  const detectedDates = Array.from(datesSet);
+
+  const readablePages = pageSources.filter((p) => p.charCount >= 25).length;
+  const isPartial = streamAlphaCount < 120 || readablePages < pageCount;
+  const confidenceScore = isPartial ? 62 : 90;
+  const confidenceLabel: 'tinggi' | 'sedang' | 'rendah' = isPartial ? 'sedang' : 'tinggi';
+
   const warnings: string[] = [];
-  if (isScanned) {
+  if (isPartial) {
     warnings.push(
-      'PDF tampak berupa hasil pindaian (scan/gambar) dengan teks minimal; mohon periksa dan lengkapi kolom formulir secara manual.'
+      `Hanya ${readablePages} dari ${pageCount} halaman PDF yang memiliki lapisan teks penuh. Periksa nilai yang terbaca sebelum menerapkan ke formulir resmi.`
     );
   }
 
+  const fieldOrigins: Record<string, { page: number; confidence: 'tinggi' | 'sedang' | 'rendah' }> = {};
+  if (resolvedTitle) fieldOrigins.title = { page: findSourcePage(resolvedTitle), confidence: confidenceLabel };
+  if (resolvedNumber) fieldOrigins.documentNumber = { page: findSourcePage(resolvedNumber), confidence: 'tinggi' };
+  if (resolvedName) fieldOrigins.applicantName = { page: findSourcePage(resolvedName), confidence: confidenceLabel };
+  if (detectedDates[0]) fieldOrigins.eventDate = { page: findSourcePage(detectedDates[0]), confidence: 'tinggi' };
+
   return {
     validPdf: true,
-    textQuality: isScanned ? 'scanned_needs_manual' : 'text_readable',
-    isScanned,
+    fileType: 'pdf',
+    textQuality: isPartial ? 'partial' : 'text_readable',
+    isScanned: false,
+    needsManualOcr: false,
+    confidenceScore,
+    confidenceLabel,
     pageCount,
-    title: metaTitle || (perihalMatch ? perihalMatch[1].trim() : null),
-    subject: perihalMatch ? perihalMatch[1].trim() : metaSubject,
-    documentNumber: detectedNumbers[0] || null,
+    pageSources,
+    fieldOrigins,
+    title: resolvedTitle,
+    subject: resolvedSubject,
+    documentNumber: resolvedNumber,
     detectedNumbers,
     verificationIds,
-    detectedDates: Array.from(datesSet),
-    applicantName: nameMatch ? nameMatch[1].trim().replace(/\s+/g, ' ') : null,
-    location: locMatch ? locMatch[1].trim().replace(/\s+/g, ' ') : null,
-    email: emailMatch ? emailMatch[0].trim().toLowerCase() : null,
-    phone: phoneMatch ? phoneMatch[0].replace(/\s+/g, '').trim() : null,
+    detectedDates,
+    applicantName: resolvedName,
+    location: resolvedLocation,
+    email: resolvedEmail,
+    phone: resolvedPhone,
     summarySnippet: streamText.slice(0, 420),
     warnings,
   };

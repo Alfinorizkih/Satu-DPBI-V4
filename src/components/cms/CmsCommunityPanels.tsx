@@ -3127,7 +3127,7 @@ export function ContentStudioPage({ initialTab }: { initialTab?: string } = {}) 
             Studio Konten &amp; Publikasi DPBI
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Ruang redaksi terpisah untuk Berita Faktual (5W+1H), Artikel Mendalam, dan Opini Publik, Pusat Publikasi &amp; Promosi Terpadu, Pustaka Media, Kalender Editorial, Galeri Nusantara, serta Form Builder Digital.
+            Ruang redaksi terpisah untuk Berita, Artikel Mendalam, dan Opini Publik bergaya blog, Pusat Publikasi &amp; Promosi Terpadu, Pustaka Media, Kalender Editorial, Galeri Nusantara, serta Form Builder Digital.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -93,6 +93,12 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p.startsWith('/verify/') ||
     p === '/v' ||
     p.startsWith('/v/') ||
+    p === '/pustaka-dokumen' ||
+    p.startsWith('/pustaka-dokumen/') ||
+    p === '/pustaka-sop' ||
+    p === '/sop' ||
+    p.startsWith('/sop/') ||
+    (p.startsWith('/dokumen/') && p !== '/dokumen/baru') ||
     p === '/aktivasi' ||
     p === '/aktivasi-akun' ||
     p === '/aktivasi-undangan' ||

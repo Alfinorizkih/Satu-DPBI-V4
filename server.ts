@@ -256,10 +256,10 @@ async function startServer() {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl = resolveBaseUrl(req);
-    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/verify', '/bantuan', '/privasi', '/ketentuan'];
+    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     const entries: { loc: string; lastmod?: string; changefreq: string; priority: string }[] = staticPaths.map((p) => ({
       loc: `${baseUrl}${p}`,
-      changefreq: p === '/' || p === '/berita' || p === '/artikel' ? 'daily' : 'weekly',
+      changefreq: p === '/' || p === '/berita' || p === '/artikel' || p === '/pustaka-dokumen' ? 'daily' : 'weekly',
       priority: p === '/' ? '1.0' : '0.8',
     }));
     const nowIso = new Date().toISOString();
@@ -287,6 +287,31 @@ async function startServer() {
       for (const c of cats) {
         const prefix = c.content_type === 'artikel' ? '/artikel/kategori' : '/berita/kategori';
         entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(c.slug)}`, lastmod: c.updated_at, changefreq: 'weekly', priority: '0.65' });
+      }
+      const pubOfficialDocs = db
+        .prepare(
+          `SELECT slug, document_kind, COALESCE(issued_at, updated_at) AS lastmod
+           FROM official_documents
+           WHERE deleted_at IS NULL AND status = 'diterbitkan'
+             AND (COALESCE(is_public_portal, 0) = 1 OR COALESCE(classification, 'internal') = 'publik')
+             AND slug IS NOT NULL AND slug != '' LIMIT 200`
+        )
+        .all() as { slug: string; document_kind: string; lastmod?: string }[];
+      for (const od of pubOfficialDocs) {
+        const prefix = od.document_kind === 'sop' ? '/sop' : '/dokumen';
+        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(od.slug)}`, lastmod: od.lastmod, changefreq: 'weekly', priority: '0.7' });
+      }
+      const pubLegacyDocs = db
+        .prepare(
+          `SELECT slug, category, created_at AS lastmod
+           FROM documents
+           WHERE soft_deleted_at IS NULL AND (access_level = 'publik' OR COALESCE(is_public_portal, 0) = 1)
+             AND slug IS NOT NULL AND slug != '' LIMIT 200`
+        )
+        .all() as { slug: string; category: string; lastmod?: string }[];
+      for (const ld of pubLegacyDocs) {
+        const prefix = String(ld.category || '').toLowerCase().includes('sop') ? '/sop' : '/dokumen';
+        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(ld.slug)}`, lastmod: ld.lastmod, changefreq: 'weekly', priority: '0.7' });
       }
       const forms = db
         .prepare("SELECT slug, updated_at FROM dynamic_forms WHERE is_public = 1 AND COALESCE(visibility_mode, 'publik') = 'publik' AND COALESCE(allow_search_index, 1) = 1 AND COALESCE(is_archived, 0) = 0 AND status = 'aktif' AND COALESCE(approval_status, 'disetujui') = 'disetujui' AND slug IS NOT NULL AND slug != '' ORDER BY updated_at DESC LIMIT 120")
@@ -441,6 +466,8 @@ async function startServer() {
       `- [Direktori 38 Provinsi](${baseUrl}/wilayah)`,
       `- [Program Unggulan Nasional](${baseUrl}/program)`,
       `- [Verifikasi Dokumen Resmi & Sertifikat](${baseUrl}/verify)`,
+      `- [Pustaka Dokumen Resmi Publik](${baseUrl}/pustaka-dokumen)`,
+      `- [Pustaka SOP Nasional](${baseUrl}/pustaka-sop)`,
       `- [Pusat Bantuan & FAQ](${baseUrl}/bantuan)`,
       `- [Kebijakan Privasi Data Pelajar](${baseUrl}/privasi)`,
       `- [Ketentuan Tata Kelola](${baseUrl}/ketentuan)`,
@@ -471,10 +498,12 @@ async function startServer() {
       publicEndpoints: {
         overview: `${baseUrl}/api/public/overview`,
         announcements: `${baseUrl}/api/public/announcements`,
+        documents: `${baseUrl}/api/public/documents`,
+        sop: `${baseUrl}/api/public/sop`,
         verifyDocument: `${baseUrl}/api/public/verify`,
         health: `${baseUrl}/api/health`,
       },
-      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/verify', '/bantuan', '/privasi', '/ketentuan'],
+      publicRoutes: ['/', '/tentang', '/wilayah', '/program', '/pengumuman/:slug', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/sop/:slug', '/verify', '/bantuan', '/privasi', '/ketentuan'],
       authenticationRequired: ['/beranda', '/dashboard', '/personalia', '/kendala', '/pusat-dokumen', '/pengaturan', '/sistem'],
     });
   });
@@ -525,7 +554,7 @@ async function startServer() {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/sop', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (snap.maintenanceScopeMode === 'public_only') {
@@ -604,7 +633,7 @@ async function startServer() {
       let extraHead = '';
       let noscriptContent = '';
 
-      const isPublic = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublic = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/sop', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (!isPublic || cleanPath === '/mitra/dashboard') {
@@ -692,6 +721,12 @@ async function startServer() {
       } else if (cleanPath === '/mitra' || cleanPath.startsWith('/mitra/')) {
         title = 'Portal Mitra & Kemitraan Strategis | SATU DPBI';
         description = 'Kanal resmi kemitraan eksternal, pengajuan kerja sama program, dan pemantauan kolaborasi Duta Pelajar Berbudaya Indonesia.';
+      } else if (cleanPath === '/pustaka-dokumen' || cleanPath.startsWith('/pustaka-dokumen/')) {
+        title = 'Pustaka Dokumen Resmi Publik | SATU DPBI';
+        description = 'Repositori dokumen resmi publik, pedoman, keputusan, dan publikasi terverifikasi Duta Pelajar Berbudaya Indonesia.';
+      } else if (cleanPath === '/pustaka-sop' || cleanPath === '/sop' || cleanPath.startsWith('/sop/')) {
+        title = 'Pustaka Standar Operasional Prosedur (SOP) | SATU DPBI';
+        description = 'Repositori resmi Standar Operasional Prosedur (SOP), juknis, dan tata kelola organisasi SATU DPBI.';
       } else if (cleanPath.startsWith('/pengumuman/') && !cleanPath.startsWith('/pengumuman/detail/') && !cleanPath.endsWith('/ubah') && cleanPath !== '/pengumuman/baru') {
         const slug = decodeURIComponent(cleanPath.slice('/pengumuman/'.length)).split('/')[0];
         const ann = slug

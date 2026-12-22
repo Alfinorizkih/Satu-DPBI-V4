@@ -353,6 +353,7 @@ export function PersonnelPage({
     personnelId: '',
   });
   const [latestInviteLink, setLatestInviteLink] = useState<{ link?: string; token?: string; email: string } | null>(null);
+  const [showArchivedInvites, setShowArchivedInvites] = useState(false);
 
   // v4.7 Excel (.xlsx/.csv) Unified Import Wizard state
   const [xlsxUploading, setXlsxUploading] = useState(false);
@@ -3232,73 +3233,138 @@ export function PersonnelPage({
 
           {invitations.length === 0 ? (
             <EmptyState title="Belum ada undangan" description="Kirim undangan akun untuk personel yang telah disetujui." />
-          ) : (
-            <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
-              {invitations.map((inv) => {
-                const canModify = inv.status !== 'aktif' && inv.status !== 'dibatalkan';
-                return (
-                  <div key={inv.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-0.5 min-w-0">
-                      <p className="font-bold text-slate-900 dark:text-white">{inv.fullName}</p>
-                      <p className="text-slate-500">
-                        {inv.email} · {inv.roleLabel || ROLE_LABELS[inv.role]} · {inv.provinceName || 'Nasional'}
-                      </p>
-                      <p className="text-[11px] text-slate-400 tabular-nums">
-                        Kirim ulang: {inv.resendCount}x · Perpanjangan: {inv.extendedCount ?? 0}x · Terakhir: {formatTanggalIndonesia(inv.lastSentAt || inv.createdAt, true)} · Kedaluwarsa:{' '}
-                        {formatTanggalIndonesia(inv.expiresAt, true)}
-                        {inv.openedAt ? ` · Dibuka: ${formatTanggalIndonesia(inv.openedAt, true)}` : ''}
-                      </p>
-                      {inv.lastError && (
-                        <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                          Catatan pengiriman: {inv.lastError}
-                        </p>
-                      )}
-                    </div>
+          ) : (() => {
+            const isArchivedInvite = (inv: InvitationRecord) =>
+              Boolean(inv.usedAt) ||
+              ['selesai', 'aktif', 'dibatalkan', 'ditolak'].includes(inv.status);
+            const activeInvitations = invitations.filter((inv) => !isArchivedInvite(inv));
+            const archivedInvitations = invitations.filter((inv) => isArchivedInvite(inv));
+
+            const renderInvitationRow = (inv: InvitationRecord) => {
+              const canModify = inv.status !== 'aktif' && inv.status !== 'selesai' && inv.status !== 'dibatalkan' && !inv.usedAt;
+              const expMs = new Date(inv.expiresAt).getTime();
+              const isExpired = inv.status === 'kedaluwarsa' || (Number.isFinite(expMs) && expMs < Date.now() && canModify);
+              const hoursLeft = Number.isFinite(expMs) ? (expMs - Date.now()) / 3_600_000 : null;
+              const isExpiringSoon = !isExpired && hoursLeft !== null && hoursLeft > 0 && hoursLeft <= 24 && canModify;
+
+              return (
+                <div key={inv.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <StatusIndicator status={inv.status} />
-                      {inv.deliveryStatus && <StatusIndicator status={inv.deliveryStatus} />}
-                      {canModify && can('personalia', 'create') && inv.deliveryStatus === 'gagal' && (
-                        <button
-                          type="button"
-                          onClick={() => handleRetryInvite(inv)}
-                          className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                        >
-                          Coba Lagi
-                        </button>
+                      <p className="font-bold text-slate-900 dark:text-white">{inv.fullName}</p>
+                      {isExpired && (
+                        <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                          · Kedaluwarsa
+                        </span>
                       )}
-                      {canModify && can('personalia', 'create') && (
-                        <button
-                          type="button"
-                          onClick={() => handleResendInvite(inv)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
-                        >
-                          Kirim Ulang
-                        </button>
-                      )}
-                      {canModify && can('personalia', 'edit') && (
-                        <button
-                          type="button"
-                          onClick={() => handleExtendInvite(inv, 72)}
-                          className="px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30"
-                        >
-                          Perpanjang (+72j)
-                        </button>
-                      )}
-                      {canModify && can('personalia', 'edit') && (
-                        <button
-                          type="button"
-                          onClick={() => handleCancelInvite(inv)}
-                          className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 font-semibold"
-                        >
-                          Batalkan
-                        </button>
+                      {isExpiringSoon && (
+                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                          · Segera berakhir ({Math.ceil(hoursLeft!)} jam lagi)
+                        </span>
                       )}
                     </div>
+                    <p className="text-slate-600 dark:text-slate-300">
+                      {inv.email} · {inv.roleLabel || ROLE_LABELS[inv.role]} · {inv.provinceName || 'Nasional'}
+                      {inv.invitedByName ? ` · Diundang oleh ${inv.invitedByName}` : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      Dibuat: {formatTanggalIndonesia(inv.createdAt, true)} · Kirim ulang: {inv.resendCount}x · Perpanjangan: {inv.extendedCount ?? 0}x · Kedaluwarsa:{' '}
+                      {formatTanggalIndonesia(inv.expiresAt, true)}
+                      {inv.openedAt ? ` · Dibuka: ${formatTanggalIndonesia(inv.openedAt, true)}` : ''}
+                      {inv.usedAt ? ` · Diaktivasi: ${formatTanggalIndonesia(inv.usedAt, true)}` : ''}
+                    </p>
+                    {inv.lastError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                        Kendala pengiriman: {inv.lastError}
+                      </p>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <StatusIndicator status={inv.status} />
+                    {inv.deliveryStatus && <StatusIndicator status={inv.deliveryStatus} />}
+                    {canModify && can('personalia', 'create') && (inv.deliveryStatus === 'gagal' || inv.status === 'gagal_kirim') && (
+                      <button
+                        type="button"
+                        onClick={() => handleRetryInvite(inv)}
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                      >
+                        Coba Lagi
+                      </button>
+                    )}
+                    {canModify && can('personalia', 'create') && (
+                      <button
+                        type="button"
+                        onClick={() => handleResendInvite(inv)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                      >
+                        Kirim Ulang
+                      </button>
+                    )}
+                    {canModify && can('personalia', 'edit') && (
+                      <button
+                        type="button"
+                        onClick={() => handleExtendInvite(inv, 72)}
+                        className="px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/30"
+                      >
+                        Perpanjang (+72j)
+                      </button>
+                    )}
+                    {canModify && can('personalia', 'edit') && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelInvite(inv)}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 font-semibold"
+                      >
+                        Batalkan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      Undangan Aktif &amp; Perlu Tindak Lanjut ({activeInvitations.length})
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Diurutkan prioritas gagal/kedaluwarsa &amp; terbaru (WIB)
+                    </span>
+                  </div>
+                  {activeInvitations.length === 0 ? (
+                    <p className="py-4 text-slate-500">
+                      Tidak ada undangan aktif atau terkendala saat ini.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {activeInvitations.map(renderInvitationRow)}
+                    </div>
+                  )}
+                </div>
+
+                {archivedInvitations.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedInvites((v) => !v)}
+                      className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0284C7] cursor-pointer"
+                    >
+                      <span>{showArchivedInvites ? '▾' : '▸'}</span>
+                      <span>Selesai / Arsip Undangan ({archivedInvitations.length})</span>
+                    </button>
+                    {showArchivedInvites && (
+                      <div className="mt-2 divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {archivedInvitations.map(renderInvitationRow)}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </GlassCard>
       )}
 

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   ExternalLink,
+  FileArchive,
   FileSpreadsheet,
   Play,
   RefreshCw,
@@ -16,6 +18,7 @@ import {
 } from '../../lib/documentVerify';
 import { formatTanggalIndonesia } from '../../lib/rbac';
 import type {
+  BulkPdfUploadInspectItem,
   DocumentBatchItemRecord,
   DocumentBatchRecord,
   DocumentTemplateRecord,
@@ -53,6 +56,7 @@ export function BulkCertificatesTab({
     [templates]
   );
 
+  const [bulkMode, setBulkMode] = useState<'spreadsheet' | 'pdf_zip'>('spreadsheet');
   const [batches, setBatches] = useState<DocumentBatchRecord[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(true);
   const [selectedBatchDetail, setSelectedBatchDetail] = useState<{
@@ -61,7 +65,7 @@ export function BulkCertificatesTab({
   } | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
 
-  // Import & Mapping state
+  // Import & Mapping state (Spreadsheet)
   const [parsing, setParsing] = useState(false);
   const [parsedFileName, setParsedFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
@@ -76,6 +80,23 @@ export function BulkCertificatesTab({
     signerTitle: '',
     notes: '',
   });
+
+  // Pre-made PDF / ZIP Upload state
+  const [inspectingPdfs, setInspectingPdfs] = useState(false);
+  const [committingPdfs, setCommittingPdfs] = useState(false);
+  const [pdfDefaultCategory, setPdfDefaultCategory] = useState('Pelatihan & Kepemimpinan');
+  const [pdfDefaultIssuedDate, setPdfDefaultIssuedDate] = useState(
+    `${jakarta.year}-${String(jakarta.month).padStart(2, '0')}-${String(jakarta.day).padStart(2, '0')}`
+  );
+  const [pdfSummary, setPdfSummary] = useState<{
+    totalFiles: number;
+    mappedCount: number;
+    unmappedCount: number;
+    duplicateCount: number;
+    invalidCount: number;
+    needsReviewCount: number;
+  } | null>(null);
+  const [pdfItems, setPdfItems] = useState<(BulkPdfUploadInspectItem & { included: boolean })[]>([]);
 
   const [batchForm, setBatchForm] = useState({
     title: 'Sertifikat Apresiasi Duta Pelajar Berbudaya 2026',
@@ -152,6 +173,85 @@ export function BulkCertificatesTab({
       notify(err instanceof Error ? err.message : 'Gagal mengimpor file sertifikat.', 'error');
     } finally {
       setParsing(false);
+    }
+  };
+
+  const handleInspectPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    e.target.value = '';
+    setInspectingPdfs(true);
+    try {
+      const fd = new FormData();
+      for (const f of files) {
+        fd.append('files', f);
+      }
+      fd.append('defaultCategory', pdfDefaultCategory);
+      fd.append('defaultIssuedDate', pdfDefaultIssuedDate);
+      const res = await fetch(apiUrl('/api/doc-center/bulk-certificates/inspect-upload'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'SATU-DPBI' },
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Gagal memeriksa berkas PDF/ZIP.');
+      const inspected = ((json.items || []) as BulkPdfUploadInspectItem[]).map((item) => ({
+        ...item,
+        included:
+          item.mappingStatus !== 'invalid_file' &&
+          item.mappingStatus !== 'duplicate' &&
+          Boolean(item.stagedFileId),
+      }));
+      setPdfSummary(json.summary || null);
+      setPdfItems(inspected);
+      notify(
+        `Berhasil memeriksa ${inspected.length} berkas sertifikat PDF (${json.summary?.mappedCount || 0} terpetakan otomatis).`,
+        'success'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memeriksa berkas PDF/ZIP.', 'error');
+    } finally {
+      setInspectingPdfs(false);
+    }
+  };
+
+  const handleCommitPdfUpload = async () => {
+    const selected = pdfItems.filter(
+      (i) => i.included && i.stagedFileId && i.mappingStatus !== 'invalid_file' && i.recipientName.trim().length >= 2
+    );
+    if (selected.length === 0) {
+      notify('Pilih minimal 1 sertifikat PDF yang memiliki nama penerima valid sebelum menyimpan.', 'error');
+      return;
+    }
+    setCommittingPdfs(true);
+    try {
+      const res = await apiPost<{ ok: boolean; savedCount: number; skippedCount: number }>(
+        '/api/doc-center/bulk-certificates/commit-upload',
+        {
+          items: selected.map((i) => ({
+            fileName: i.fileName,
+            stagedFileId: i.stagedFileId,
+            recipientName: i.recipientName.trim(),
+            certificateNumber: i.certificateNumber?.trim() || null,
+            category: i.category.trim() || pdfDefaultCategory,
+            issuedDate: i.issuedDate || pdfDefaultIssuedDate,
+            matchedPersonnelId: i.matchedPersonnelId || null,
+          })),
+        }
+      );
+      notify(
+        `${res.savedCount} sertifikat PDF jadi berhasil disimpan${res.skippedCount > 0 ? ` (${res.skippedCount} dilewati)` : ''}.`,
+        'success'
+      );
+      setPdfItems([]);
+      setPdfSummary(null);
+      await onRefreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan sertifikat PDF massal.', 'error');
+    } finally {
+      setCommittingPdfs(false);
     }
   };
 
@@ -295,212 +395,466 @@ export function BulkCertificatesTab({
     }
   };
 
+  const selectedPdfCount = useMemo(
+    () => pdfItems.filter((i) => i.included && i.stagedFileId && i.mappingStatus !== 'invalid_file' && i.recipientName.trim().length >= 2).length,
+    [pdfItems]
+  );
+
   return (
     <div className="space-y-5">
       {canCreateBatch && (
         <Card className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                Impor &amp; Generator Sertifikat Massal (.CSV / .XLSX)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Format penomoran resmi: <span className="font-mono">DPBI/SERT/[JENIS]/[ANGKATAN]/[TAHUN]/[001]</span>.
-                Setiap sertifikat mendapat ID Verifikasi &amp; QR berlogo DPBI unik, lalu dibungkus ZIP privat setelah
-                disetujui Super Admin.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div className="inline-flex p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+              <button
+                type="button"
+                onClick={() => setBulkMode('spreadsheet')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                  bulkMode === 'spreadsheet'
+                    ? 'bg-white dark:bg-slate-950 text-[#0284C7] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Spreadsheet (.CSV / .XLSX)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkMode('pdf_zip')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                  bulkMode === 'pdf_zip'
+                    ? 'bg-white dark:bg-slate-950 text-[#0284C7] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <FileArchive className="w-3.5 h-3.5" />
+                <span>Unggah Sertifikat PDF Jadi (.ZIP / Multi-PDF)</span>
+              </button>
             </div>
-            <Button size="sm" variant="outline" onClick={loadSampleCsv}>
-              Muat Contoh 3 Penerima
-            </Button>
+            {bulkMode === 'spreadsheet' && (
+              <Button size="sm" variant="outline" onClick={loadSampleCsv}>
+                Muat Contoh 3 Penerima
+              </Button>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="flex items-center justify-center gap-2 px-4 py-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0284C7] cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors">
-              <Upload className="w-4 h-4 text-[#0284C7]" />
-              {parsing ? 'Membaca Spreadsheet...' : 'Unggah Daftar Penerima (.csv atau .xlsx)'}
-              <input type="file" accept=".csv,.xlsx" onChange={handleUploadSpreadsheet} className="hidden" />
-            </label>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3.5 text-xs space-y-1">
-              <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" />
-                {parsedFileName ? `Berkas Aktif: ${parsedFileName}` : 'Belum ada file dipilih'}
-              </p>
-              <p className="text-slate-500 tabular-nums">
-                {rawRows.length > 0
-                  ? `${validation.validRows.length} valid · ${validation.duplicateRows.length} duplikat · ${validation.invalidRows.length} tidak valid`
-                  : 'Unggah CSV/XLSX atau klik tombol "Muat Contoh 3 Penerima" untuk simulasi langsung.'}
-              </p>
-            </div>
-          </div>
+          {bulkMode === 'pdf_zip' ? (
+            <div className="space-y-4">
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Unggah Massal Sertifikat PDF Jadi (.ZIP atau Multi-PDF)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Unggah hingga 50 berkas PDF sertifikat atau 1 arsip .ZIP. Sistem memeriksa keabsahan PDF, mencocokkan
+                  nama/nomor anggota ke database personalia, mendeteksi PDF hasil scan agar diisi manual dengan akurat,
+                  serta menolak nomor sertifikat duplikat.
+                </p>
+              </div>
 
-          <form onSubmit={handleCreateBatch} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <Input
-                label="Judul Batch / Kegiatan Sertifikat *"
-                required
-                value={batchForm.title}
-                onChange={(e) => setBatchForm({ ...batchForm, title: e.target.value })}
-              />
-              <Select
-                label="Templat Sertifikat Resmi"
-                value={batchForm.templateId}
-                onChange={(e) => setBatchForm({ ...batchForm, templateId: e.target.value })}
-              >
-                {certTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} (v{t.version})
-                  </option>
-                ))}
-              </Select>
-              <Select
-                label="Kode Jenis Sertifikat"
-                value={batchForm.certTypeCode}
-                onChange={(e) => setBatchForm({ ...batchForm, certTypeCode: e.target.value })}
-              >
-                {certTypeOptions.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.label}
-                  </option>
-                ))}
-              </Select>
-              <Input
-                label="Kode Angkatan / Batch *"
-                required
-                value={batchForm.batchCode}
-                onChange={(e) => setBatchForm({ ...batchForm, batchCode: e.target.value.toUpperCase() })}
-                placeholder="Mis. A4"
-              />
-              <Input
-                label="Tahun Terbit"
-                type="number"
-                value={batchForm.year}
-                onChange={(e) => setBatchForm({ ...batchForm, year: Number(e.target.value) || jakarta.year })}
-              />
-              <Select
-                label="Pejabat Penandatangan"
-                value={batchForm.signerUserId}
-                onChange={(e) => {
-                  const found = signerCandidates.find((s) => s.userId === e.target.value);
-                  setBatchForm({
-                    ...batchForm,
-                    signerUserId: e.target.value,
-                    signerName: found?.fullName || batchForm.signerName,
-                    signerTitle: found?.positionTitle || batchForm.signerTitle,
-                  });
-                }}
-              >
-                {signerCandidates.map((s) => (
-                  <option key={s.userId} value={s.userId}>
-                    {s.fullName} — {s.positionTitle}
-                  </option>
-                ))}
-              </Select>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <Input
+                  label="Kategori Kegiatan Default"
+                  value={pdfDefaultCategory}
+                  onChange={(e) => setPdfDefaultCategory(e.target.value)}
+                  placeholder="Pelatihan & Kepemimpinan"
+                />
+                <Input
+                  label="Tanggal Terbit Default"
+                  type="date"
+                  value={pdfDefaultIssuedDate}
+                  onChange={(e) => setPdfDefaultIssuedDate(e.target.value)}
+                />
+              </div>
 
-            {headers.length > 0 && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">Pemetaan Kolom Data Penerima</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="flex flex-col items-center justify-center gap-2 px-4 py-6 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0284C7] cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors">
+                <Upload className="w-5 h-5 text-[#0284C7]" />
+                <span>
+                  {inspectingPdfs
+                    ? 'Memeriksa dan mencocokkan berkas PDF...'
+                    : 'Pilih 1 Berkas .ZIP atau Beberapa Berkas .PDF (Maks. 50 File)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".zip,.pdf"
+                  multiple
+                  onChange={handleInspectPdfUpload}
+                  className="hidden"
+                />
+              </label>
+
+              {pdfSummary && (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs tabular-nums">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                    <p className="text-slate-500">Total Berkas</p>
+                    <p className="font-mono text-base font-bold text-slate-900 dark:text-white">{pdfSummary.totalFiles}</p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-3">
+                    <p className="text-emerald-700 dark:text-emerald-300">Terpetakan</p>
+                    <p className="font-mono text-base font-bold text-emerald-700 dark:text-emerald-300">{pdfSummary.mappedCount}</p>
+                  </div>
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 p-3">
+                    <p className="text-amber-700 dark:text-amber-300">Perlu Tinjauan</p>
+                    <p className="font-mono text-base font-bold text-amber-700 dark:text-amber-300">{pdfSummary.needsReviewCount + pdfSummary.unmappedCount}</p>
+                  </div>
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/20 p-3">
+                    <p className="text-rose-700 dark:text-rose-300">Duplikat</p>
+                    <p className="font-mono text-base font-bold text-rose-700 dark:text-rose-300">{pdfSummary.duplicateCount}</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                    <p className="text-slate-500">File Tidak Valid</p>
+                    <p className="font-mono text-base font-bold text-slate-900 dark:text-white">{pdfSummary.invalidCount}</p>
+                  </div>
+                </div>
+              )}
+
+              {pdfItems.length > 0 && (
+                <div className="space-y-3">
+                  <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                    <table className="w-full text-left text-xs tabular-nums">
+                      <thead className="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-3">Pilih</th>
+                          <th className="py-2.5 px-3">Nama File &amp; Status</th>
+                          <th className="py-2.5 px-3">Nama Penerima *</th>
+                          <th className="py-2.5 px-3">Nomor Sertifikat</th>
+                          <th className="py-2.5 px-3">Kategori</th>
+                          <th className="py-2.5 px-3">Tanggal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {pdfItems.map((item, idx) => {
+                          const disabledRow = item.mappingStatus === 'invalid_file' || !item.stagedFileId;
+                          return (
+                            <tr key={item.itemKey} className={disabledRow ? 'opacity-60 bg-rose-50/30 dark:bg-rose-950/10' : ''}>
+                              <td className="py-2.5 px-3 align-top">
+                                <input
+                                  type="checkbox"
+                                  disabled={disabledRow}
+                                  checked={item.included}
+                                  onChange={(e) =>
+                                    setPdfItems((prev) =>
+                                      prev.map((row, rIdx) => (rIdx === idx ? { ...row, included: e.target.checked } : row))
+                                    )
+                                  }
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 align-top space-y-1 min-w-[200px]">
+                                <p className="font-semibold text-slate-900 dark:text-white break-all">{item.fileName}</p>
+                                <p className="text-[11px] font-semibold">
+                                  <span
+                                    className={
+                                      item.mappingStatus === 'mapped'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : item.mappingStatus === 'duplicate' || item.mappingStatus === 'invalid_file'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }
+                                  >
+                                    {item.mappingStatus === 'mapped'
+                                      ? `Terpetakan (${item.confidenceScore}%)`
+                                      : item.mappingStatus === 'duplicate'
+                                      ? 'Duplikat Nomor'
+                                      : item.mappingStatus === 'invalid_file'
+                                      ? 'Bukan PDF Valid'
+                                      : item.mappingStatus === 'needs_review'
+                                      ? 'Perlu Pemeriksaan'
+                                      : 'Isi Manual'}
+                                  </span>
+                                  {item.matchedMemberNumber ? ` · ${item.matchedMemberNumber}` : ''}
+                                </p>
+                                {(item.isScanned || item.errorReason) && (
+                                  <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-1">
+                                    <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                                    <span>{item.errorReason || 'PDF scan; isi nama & nomor sertifikat manual.'}</span>
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 align-top min-w-[180px]">
+                                <input
+                                  disabled={disabledRow}
+                                  value={item.recipientName}
+                                  placeholder="Nama lengkap penerima *"
+                                  onChange={(e) =>
+                                    setPdfItems((prev) =>
+                                      prev.map((row, rIdx) => (rIdx === idx ? { ...row, recipientName: e.target.value } : row))
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 align-top min-w-[180px]">
+                                <input
+                                  disabled={disabledRow}
+                                  value={item.certificateNumber || ''}
+                                  placeholder="Opsional / isi nomor surat"
+                                  onChange={(e) =>
+                                    setPdfItems((prev) =>
+                                      prev.map((row, rIdx) =>
+                                        rIdx === idx ? { ...row, certificateNumber: e.target.value } : row
+                                      )
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 align-top min-w-[150px]">
+                                <input
+                                  disabled={disabledRow}
+                                  value={item.category}
+                                  onChange={(e) =>
+                                    setPdfItems((prev) =>
+                                      prev.map((row, rIdx) => (rIdx === idx ? { ...row, category: e.target.value } : row))
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 align-top min-w-[130px]">
+                                <input
+                                  type="date"
+                                  disabled={disabledRow}
+                                  value={item.issuedDate}
+                                  onChange={(e) =>
+                                    setPdfItems((prev) =>
+                                      prev.map((row, rIdx) => (rIdx === idx ? { ...row, issuedDate: e.target.value } : row))
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setPdfItems([]);
+                        setPdfSummary(null);
+                      }}
+                    >
+                      Bersihkan Daftar
+                    </Button>
+                    <Button
+                      type="button"
+                      loading={committingPdfs}
+                      disabled={selectedPdfCount === 0}
+                      onClick={handleCommitPdfUpload}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Simpan &amp; Terbitkan {selectedPdfCount} Sertifikat PDF</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Impor &amp; Generator Sertifikat Massal (.CSV / .XLSX)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Format penomoran resmi: <span className="font-mono">DPBI/SERT/[JENIS]/[ANGKATAN]/[TAHUN]/[001]</span>.
+                  Setiap sertifikat mendapat ID Verifikasi &amp; QR berlogo DPBI unik, lalu dibungkus ZIP privat setelah
+                  disetujui Super Admin.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="flex items-center justify-center gap-2 px-4 py-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0284C7] cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors">
+                  <Upload className="w-4 h-4 text-[#0284C7]" />
+                  {parsing ? 'Membaca Spreadsheet...' : 'Unggah Daftar Penerima (.csv atau .xlsx)'}
+                  <input type="file" accept=".csv,.xlsx" onChange={handleUploadSpreadsheet} className="hidden" />
+                </label>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3.5 text-xs space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" />
+                    {parsedFileName ? `Berkas Aktif: ${parsedFileName}` : 'Belum ada file dipilih'}
+                  </p>
+                  <p className="text-slate-500 tabular-nums">
+                    {rawRows.length > 0
+                      ? `${validation.validRows.length} valid · ${validation.duplicateRows.length} duplikat · ${validation.invalidRows.length} tidak valid`
+                      : 'Unggah CSV/XLSX atau klik tombol "Muat Contoh 3 Penerima" untuk simulasi langsung.'}
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleCreateBatch} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <Input
+                    label="Judul Batch / Kegiatan Sertifikat *"
+                    required
+                    value={batchForm.title}
+                    onChange={(e) => setBatchForm({ ...batchForm, title: e.target.value })}
+                  />
                   <Select
-                    label="Kolom Nama Penerima *"
-                    value={mapping.recipientName}
-                    onChange={(e) => setMapping({ ...mapping, recipientName: e.target.value })}
+                    label="Templat Sertifikat Resmi"
+                    value={batchForm.templateId}
+                    onChange={(e) => setBatchForm({ ...batchForm, templateId: e.target.value })}
                   >
-                    <option value="">-- Pilih Kolom --</option>
-                    {headers.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
+                    {certTemplates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} (v{t.version})
                       </option>
                     ))}
                   </Select>
                   <Select
-                    label="Kolom Nama Kegiatan (Opsional)"
-                    value={mapping.activityName}
-                    onChange={(e) => setMapping({ ...mapping, activityName: e.target.value })}
+                    label="Kode Jenis Sertifikat"
+                    value={batchForm.certTypeCode}
+                    onChange={(e) => setBatchForm({ ...batchForm, certTypeCode: e.target.value })}
                   >
-                    <option value="">Gunakan Judul Batch</option>
-                    {headers.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
+                    {certTypeOptions.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} — {c.label}
                       </option>
                     ))}
                   </Select>
+                  <Input
+                    label="Kode Angkatan / Batch *"
+                    required
+                    value={batchForm.batchCode}
+                    onChange={(e) => setBatchForm({ ...batchForm, batchCode: e.target.value.toUpperCase() })}
+                    placeholder="Mis. A4"
+                  />
+                  <Input
+                    label="Tahun Terbit"
+                    type="number"
+                    value={batchForm.year}
+                    onChange={(e) => setBatchForm({ ...batchForm, year: Number(e.target.value) || jakarta.year })}
+                  />
                   <Select
-                    label="Kolom Angkatan (Opsional)"
-                    value={mapping.batchCode}
-                    onChange={(e) => setMapping({ ...mapping, batchCode: e.target.value })}
+                    label="Pejabat Penandatangan"
+                    value={batchForm.signerUserId}
+                    onChange={(e) => {
+                      const found = signerCandidates.find((s) => s.userId === e.target.value);
+                      setBatchForm({
+                        ...batchForm,
+                        signerUserId: e.target.value,
+                        signerName: found?.fullName || batchForm.signerName,
+                        signerTitle: found?.positionTitle || batchForm.signerTitle,
+                      });
+                    }}
                   >
-                    <option value="">Gunakan Default Batch ({batchForm.batchCode})</option>
-                    {headers.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select
-                    label="Kolom Catatan / Keterangan (Opsional)"
-                    value={mapping.notes}
-                    onChange={(e) => setMapping({ ...mapping, notes: e.target.value })}
-                  >
-                    <option value="">Kosongkan</option>
-                    {headers.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
+                    {signerCandidates.map((s) => (
+                      <option key={s.userId} value={s.userId}>
+                        {s.fullName} — {s.positionTitle}
                       </option>
                     ))}
                   </Select>
                 </div>
 
-                {validation.validRows.length > 0 && (
-                  <div className="overflow-x-auto pt-2">
-                    <table className="w-full text-left text-xs tabular-nums">
-                      <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
-                        <tr>
-                          <th className="py-2 pr-3">Baris</th>
-                          <th className="py-2 pr-3">Nama Penerima</th>
-                          <th className="py-2 pr-3">Jenis · Angkatan</th>
-                          <th className="py-2 pr-3">Kegiatan</th>
-                          <th className="py-2">Pratinjau Nomor Sertifikat</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {validation.validRows.slice(0, 6).map((r, i) => (
-                          <tr key={`${r.rowIndex}-${r.recipientName}`}>
-                            <td className="py-2 pr-3 font-mono">{r.rowIndex}</td>
-                            <td className="py-2 pr-3 font-semibold text-slate-900 dark:text-white">
-                              {r.recipientName}
-                            </td>
-                            <td className="py-2 pr-3 font-mono">
-                              {r.certTypeCode} · {r.batchCode}
-                            </td>
-                            <td className="py-2 pr-3 max-w-xs truncate">{r.activityName}</td>
-                            <td className="py-2 font-mono text-[#0284C7]">
-                              DPBI/SERT/{r.certTypeCode}/{r.batchCode}/{r.year}/{String(i + 1).padStart(3, '0')}
-                            </td>
-                          </tr>
+                {headers.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Pemetaan Kolom Data Penerima</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <Select
+                        label="Kolom Nama Penerima *"
+                        value={mapping.recipientName}
+                        onChange={(e) => setMapping({ ...mapping, recipientName: e.target.value })}
+                      >
+                        <option value="">-- Pilih Kolom --</option>
+                        {headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
                         ))}
-                      </tbody>
-                    </table>
+                      </Select>
+                      <Select
+                        label="Kolom Nama Kegiatan (Opsional)"
+                        value={mapping.activityName}
+                        onChange={(e) => setMapping({ ...mapping, activityName: e.target.value })}
+                      >
+                        <option value="">Gunakan Judul Batch</option>
+                        {headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        label="Kolom Angkatan (Opsional)"
+                        value={mapping.batchCode}
+                        onChange={(e) => setMapping({ ...mapping, batchCode: e.target.value })}
+                      >
+                        <option value="">Gunakan Default Batch ({batchForm.batchCode})</option>
+                        {headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        label="Kolom Catatan / Keterangan (Opsional)"
+                        value={mapping.notes}
+                        onChange={(e) => setMapping({ ...mapping, notes: e.target.value })}
+                      >
+                        <option value="">Kosongkan</option>
+                        {headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+
+                    {validation.validRows.length > 0 && (
+                      <div className="overflow-x-auto pt-2">
+                        <table className="w-full text-left text-xs tabular-nums">
+                          <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-3">Baris</th>
+                              <th className="py-2 pr-3">Nama Penerima</th>
+                              <th className="py-2 pr-3">Jenis · Angkatan</th>
+                              <th className="py-2 pr-3">Kegiatan</th>
+                              <th className="py-2">Pratinjau Nomor Sertifikat</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {validation.validRows.slice(0, 6).map((r, i) => (
+                              <tr key={`${r.rowIndex}-${r.recipientName}`}>
+                                <td className="py-2 pr-3 font-mono">{r.rowIndex}</td>
+                                <td className="py-2 pr-3 font-semibold text-slate-900 dark:text-white">
+                                  {r.recipientName}
+                                </td>
+                                <td className="py-2 pr-3 font-mono">
+                                  {r.certTypeCode} · {r.batchCode}
+                                </td>
+                                <td className="py-2 pr-3 max-w-xs truncate">{r.activityName}</td>
+                                <td className="py-2 font-mono text-[#0284C7]">
+                                  DPBI/SERT/{r.certTypeCode}/{r.batchCode}/{r.year}/{String(i + 1).padStart(3, '0')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={batchForm.submitImmediately}
-                  onChange={(e) => setBatchForm({ ...batchForm, submitImmediately: e.target.checked })}
-                />
-                <span>Langsung ajukan ke Super Admin untuk persetujuan penerbitan massal</span>
-              </label>
-              <Button type="submit" loading={creating} disabled={validation.validRows.length === 0}>
-                <CheckCircle2 className="w-4 h-4" /> Buat Batch Sertifikat ({validation.validRows.length} Penerima)
-              </Button>
-            </div>
-          </form>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={batchForm.submitImmediately}
+                      onChange={(e) => setBatchForm({ ...batchForm, submitImmediately: e.target.checked })}
+                    />
+                    <span>Langsung ajukan ke Super Admin untuk persetujuan penerbitan massal</span>
+                  </label>
+                  <Button type="submit" loading={creating} disabled={validation.validRows.length === 0}>
+                    <CheckCircle2 className="w-4 h-4" /> Buat Batch Sertifikat ({validation.validRows.length} Penerima)
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
         </Card>
       )}
 

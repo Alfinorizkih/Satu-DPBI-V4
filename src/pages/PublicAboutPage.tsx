@@ -61,7 +61,7 @@ export function PublicAboutPage() {
         />
 
         {orgProfile && (orgProfile.title || orgProfile.body) && (
-          <GlassCard className="p-5 sm:p-6 border-l-4 border-l-[#0284C7] space-y-1.5">
+          <GlassCard className="p-5 sm:p-6 border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 space-y-1.5">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7]">
               Profil Resmi Organisasi
             </p>

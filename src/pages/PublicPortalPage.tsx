@@ -13,6 +13,8 @@ import {
   Copy,
   Eye,
   EyeOff,
+  FileText,
+  FolderOpen,
   Globe,
   Handshake,
   HelpCircle,
@@ -806,83 +808,97 @@ export function PublicPortalPage({
             onNavigate={navigate}
           />
 
-          {/* Government-Grade Single-Door Portal Hero */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-10 lg:pt-12 lg:pb-14">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-              <div className="lg:col-span-6 space-y-5">
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
-                  SATU DPBI · Portal Terpadu 38 Provinsi
-                </p>
-                <h1 className="font-display text-2xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.15] [text-wrap:balance]">
-                  {heroHeadline}
-                </h1>
-                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                  {heroSubtitle}
-                </p>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/login')}
-                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold shadow-xs cursor-pointer"
-                  >
-                    <span>Masuk Portal Internal</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/verify')}
-                    className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0284C7] hover:text-[#0284C7] text-sm font-semibold cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
-                    <span>Verifikasi Dokumen</span>
-                  </button>
+          {/* Institutional Navy Hero + Bento Showcase */}
+          <section className="bg-[#0A192F] text-white border-b border-slate-800/80">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+                <div className="lg:col-span-6 space-y-5">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-400">
+                    SATU DPBI · Portal Terpadu 38 Provinsi
+                  </p>
+                  <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.15] [text-wrap:balance]">
+                    {heroHeadline}
+                  </h1>
+                  <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+                    {heroSubtitle}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/login')}
+                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold shadow-sm cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Masuk Portal Internal</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/verify')}
+                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-sky-300" />
+                      <span>Verifikasi Dokumen</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/pustaka-dokumen')}
+                      className="motion-cta inline-flex items-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <FolderOpen className="w-4 h-4 text-amber-300" />
+                      <span>Pustaka Dokumen &amp; SOP</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div className="lg:col-span-6">
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm bg-slate-900 aspect-[16/9]">
-                  <picture className="block w-full h-full">
-                    <source type="image/webp" srcSet={heroBudayaWebp} />
-                    <img
-                      src={heroBudayaImg}
-                      alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
-                      width={1280}
-                      height={720}
-                      fetchPriority="high"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </picture>
-                  <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent px-5 pt-8 pb-3 text-white">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                        38 Provinsi Indonesia
-                      </p>
-                      <p className="text-sm font-bold leading-snug">
-                        Satu Sistem, Satu Data, Satu Koordinasi
-                      </p>
+                <div className="lg:col-span-6">
+                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-lg">
+                    <div className="relative aspect-[16/9] overflow-hidden">
+                      <picture className="block w-full h-full">
+                        <source type="image/webp" srcSet={heroBudayaWebp} />
+                        <img
+                          src={heroBudayaImg}
+                          alt="Pelajar Indonesia berkolaborasi dalam literasi budaya Nusantara"
+                          width={1280}
+                          height={720}
+                          fetchPriority="high"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </picture>
+                      <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-transparent px-5 pt-8 pb-3 text-white">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                            38 Provinsi Indonesia
+                          </p>
+                          <p className="text-sm font-bold leading-snug">
+                            Satu Sistem, Satu Data, Satu Koordinasi
+                          </p>
+                        </div>
+                        <img
+                          src="/assets/optimized/assets-sayhai_01bf1f0f.webp"
+                          alt="Maskot sapaan pelajar DPBI"
+                          width={56}
+                          height={56}
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-14 w-auto object-contain object-bottom -mb-3 shrink-0"
+                        />
+                      </div>
                     </div>
-                    <img
-                      src="/assets/optimized/assets-sayhai_01bf1f0f.webp"
-                      alt="Maskot sapaan pelajar DPBI"
-                      width={56}
-                      height={56}
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="h-14 w-auto object-contain object-bottom -mb-3 shrink-0"
-                    />
                   </div>
                 </div>
               </div>
             </div>
+          </section>
 
-            {/* Concise 4-Metric Aggregate Strip */}
+          {/* Concise 4-Metric Bento Strip */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-8 space-y-8">
             {overview?.statsApproved && stats && (
-              <div className="mt-7 grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <GlassCard className="p-4 sm:p-5 motion-card">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Provinsi Aktif</p>
-                  <p className="font-mono text-2xl font-bold text-[#0284C7] tabular-nums mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Provinsi Aktif</p>
+                  <p className="font-mono text-2xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums mt-1">
                     {stats.activeProvinces}
                     <span className="text-sm font-normal text-slate-400">/{stats.totalProvinces}</span>
                   </p>
@@ -892,7 +908,7 @@ export function PublicPortalPage({
                 </GlassCard>
 
                 <GlassCard className="p-4 sm:p-5 motion-card">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Kabupaten / Kota</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Kabupaten / Kota</p>
                   <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
                     {stats.coveredRegencies ?? 0}
                     <span className="text-sm font-normal text-slate-400">/{stats.totalRegencies ?? 514}</span>
@@ -901,7 +917,7 @@ export function PublicPortalPage({
                 </GlassCard>
 
                 <GlassCard className="p-4 sm:p-5 motion-card">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Kegiatan Terverifikasi</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Kegiatan Terverifikasi</p>
                   <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
                     {stats.approvedActivities}
                   </p>
@@ -909,7 +925,7 @@ export function PublicPortalPage({
                 </GlassCard>
 
                 <GlassCard className="p-4 sm:p-5 motion-card">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Duta &amp; Pengurus</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Duta &amp; Pengurus</p>
                   <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
                     {stats.activePersonnel !== null ? stats.activePersonnel : 'Terdaftar'}
                   </p>
@@ -919,109 +935,129 @@ export function PublicPortalPage({
                 </GlassCard>
               </div>
             )}
-          </section>
 
-          {/* Service Access Cards */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-800/80">
-              <div>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                  {servicesHeading}
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">{servicesIntro}</p>
+            {/* Service Access Cards */}
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-800/80">
+                <div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                    {servicesHeading}
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">{servicesIntro}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/tentang')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start sm:self-auto cursor-pointer"
+                >
+                  <span>Profil &amp; Tata Kelola Organisasi</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/tentang')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start sm:self-auto cursor-pointer"
-              >
-                <span>Profil &amp; Tata Kelola Organisasi</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                {
-                  title: 'Verifikasi Dokumen Resmi',
-                  desc: 'Periksa keaslian SK, Surat Tugas, Undangan, dan Sertifikat DPBI via nomor atau pindai QR.',
-                  action: 'Buka Verifikasi',
-                  path: '/verify',
-                  icon: ShieldCheck,
-                },
-                {
-                  title: 'Direktori 38 Provinsi',
-                  desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja kabupaten/kota DPBI.',
-                  action: 'Buka Peta Wilayah',
-                  path: '/wilayah',
-                  icon: MapPin,
-                },
-                {
-                  title: 'Program Unggulan',
-                  desc: 'Kenali 3 program prioritas literasi budaya pelajar dan capaian dampak nasional.',
-                  action: 'Lihat Program',
-                  path: '/program',
-                  icon: Sparkles,
-                },
-                {
-                  title: 'Aktivasi & Bantuan',
-                  desc: 'Panduan aktivasi undangan resmi, OTP, peran internal, dan bantuan pengguna baru.',
-                  action: 'Buka Panduan',
-                  path: '/bantuan',
-                  icon: BookOpen,
-                },
-              ].map((svc) => {
-                const Icon = svc.icon;
-                return (
-                  <button
-                    key={svc.path}
-                    type="button"
-                    onClick={() => navigate(svc.path)}
-                    className="motion-card text-left glass-surface rounded-xl p-5 hover:border-[#0284C7] flex flex-col justify-between gap-4 group cursor-pointer"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="w-10 h-10 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-900/70 text-[#0284C7] dark:text-sky-400 inline-flex items-center justify-center">
-                        <Icon className="w-5 h-5" aria-hidden="true" />
-                      </div>
-                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7] transition-colors">
-                        {svc.title}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {svc.desc}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-sky-400 whitespace-nowrap">
-                      <span>{svc.action}</span>
-                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="glass-surface rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs">
-                <span className="font-bold text-slate-900 dark:text-white">Kanal Publik &amp; Kolaborasi DPBI:</span>{' '}
-                <span className="text-slate-500 dark:text-slate-400">Informasi terbuka &amp; partisipasi mitra</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[
-                  { label: 'Berita Resmi', path: '/berita' },
-                  { label: 'Artikel', path: '/artikel' },
-                  { label: 'Opini Publik', path: '/opini' },
-                  { label: 'Galeri Nusantara', path: '/galeri' },
-                  { label: 'Formulir Kegiatan', path: '/formulir' },
-                  { label: 'Portal Kemitraan', path: '/mitra' },
-                ].map((link) => (
-                  <button
-                    key={link.path}
-                    type="button"
-                    onClick={() => navigate(link.path)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7] hover:text-[#0284C7] transition-colors cursor-pointer"
-                  >
-                    {link.label}
-                  </button>
-                ))}
+                  {
+                    title: 'Verifikasi Dokumen Resmi',
+                    desc: 'Periksa keaslian SK, Surat Tugas, Undangan, dan Sertifikat DPBI via nomor atau pindai QR.',
+                    action: 'Buka Verifikasi',
+                    path: '/verify',
+                    icon: ShieldCheck,
+                    tone: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200/80 dark:border-sky-900/70 text-[#0284C7] dark:text-sky-400',
+                  },
+                  {
+                    title: 'Pustaka Dokumen & SOP',
+                    desc: 'Akses langsung dokumen resmi publik, pedoman tata kelola, dan SOP organisasi berlaku.',
+                    action: 'Buka Pustaka',
+                    path: '/pustaka-dokumen',
+                    icon: FolderOpen,
+                    tone: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/70 text-amber-700 dark:text-amber-300',
+                  },
+                  {
+                    title: 'Standar Operasional (SOP)',
+                    desc: 'Direktori khusus SOP aktif, versi efektif, serta unit penerbit untuk koordinasi daerah.',
+                    action: 'Lihat Pustaka SOP',
+                    path: '/pustaka-sop',
+                    icon: FileText,
+                    tone: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-300',
+                  },
+                  {
+                    title: 'Direktori 38 Provinsi',
+                    desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja kabupaten/kota DPBI.',
+                    action: 'Buka Peta Wilayah',
+                    path: '/wilayah',
+                    icon: MapPin,
+                    tone: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200/80 dark:border-sky-900/70 text-[#0284C7] dark:text-sky-400',
+                  },
+                  {
+                    title: 'Program Unggulan',
+                    desc: 'Kenali program prioritas literasi budaya pelajar dan capaian dampak nasional.',
+                    action: 'Lihat Program',
+                    path: '/program',
+                    icon: Sparkles,
+                    tone: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-900/70 text-amber-700 dark:text-amber-300',
+                  },
+                  {
+                    title: 'Aktivasi & Bantuan',
+                    desc: 'Panduan aktivasi undangan resmi, OTP, peran internal, dan bantuan pengguna baru.',
+                    action: 'Buka Panduan',
+                    path: '/bantuan',
+                    icon: BookOpen,
+                    tone: 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200',
+                  },
+                ].map((svc) => {
+                  const Icon = svc.icon;
+                  return (
+                    <button
+                      key={svc.path}
+                      type="button"
+                      onClick={() => navigate(svc.path)}
+                      className="motion-card text-left glass-surface rounded-2xl p-5 hover:border-[#0284C7] flex flex-col justify-between gap-4 group cursor-pointer"
+                    >
+                      <div className="space-y-2.5">
+                        <div className={`w-10 h-10 rounded-xl border inline-flex items-center justify-center ${svc.tone}`}>
+                          <Icon className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#0284C7] transition-colors">
+                          {svc.title}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {svc.desc}
+                        </p>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-sky-400 whitespace-nowrap">
+                        <span>{svc.action}</span>
+                        <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="glass-surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 dark:text-white">Kanal Publik &amp; Kolaborasi DPBI:</span>{' '}
+                  <span className="text-slate-500 dark:text-slate-400">Publikasi editorial &amp; partisipasi mitra</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  {[
+                    { label: 'Berita Resmi', path: '/berita' },
+                    { label: 'Artikel', path: '/artikel' },
+                    { label: 'Opini Publik', path: '/opini' },
+                    { label: 'Galeri Nusantara', path: '/galeri' },
+                    { label: 'Formulir Kegiatan', path: '/formulir' },
+                    { label: 'Portal Kemitraan', path: '/mitra' },
+                  ].map((link) => (
+                    <button
+                      key={link.path}
+                      type="button"
+                      onClick={() => navigate(link.path)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7] hover:text-[#0284C7] transition-colors cursor-pointer"
+                    >
+                      {link.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </section>

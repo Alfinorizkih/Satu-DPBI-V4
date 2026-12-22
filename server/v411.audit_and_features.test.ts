@@ -801,27 +801,26 @@ test('Priority 7: Automation Rules Center, manual trigger, execution log & hones
   assert.equal(hostRes.json?.readiness?.timezone, 'Asia/Jakarta');
   assert.equal(typeof hostRes.json?.readiness?.smtpConfigured, 'boolean');
   assert.equal(typeof hostRes.json?.readiness?.passengerDetected, 'boolean');
-  assert.equal(hostRes.json?.readiness?.callInfrastructure?.turnConfigured, false);
-  assert.equal(hostRes.json?.readiness?.callInfrastructure?.sfuConfigured, false);
+  assert.equal(typeof hostRes.json?.readiness?.binaries?.pdftotext, 'boolean');
+  assert.equal(typeof hostRes.json?.readiness?.binaries?.ghostscript, 'boolean');
 });
 
-test('Section F: WebRTC capabilities, P2P DM calls, SFU group block, expiring location, statuses, scheduled group msgs & Evidence Hold', async () => {
+test('Section F: Decommissioned WebRTC calls (410 Gone + table preserved), expiring location, statuses, scheduled group msgs & Evidence Hold', async () => {
   const adminCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const korwilCookie = await loginAs('korwil.jabar@simulasi.dpbi.or.id');
   const dutaJabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
   const dutaJatengCookie = await loginAs('duta.jateng@simulasi.dpbi.or.id');
   const db = getDb();
 
-  // 1. Honest Call Capabilities (no TURN/SFU env configured -> honest false)
+  // 1. Decommissioned WebRTC endpoints return 410 Gone while preserving historical chat_call_sessions table
   const capRes = await requestApi('/api/chat/call-capabilities', { cookie: adminCookie });
-  assert.equal(capRes.status, 200, capRes.text);
-  assert.equal(capRes.json?.capabilities?.signalingReady, true);
-  assert.equal(capRes.json?.capabilities?.turnConfigured, false);
-  assert.equal(capRes.json?.capabilities?.sfuConfigured, false);
-  assert.equal(capRes.json?.capabilities?.p2pAudioVideoStatus, 'terbatas_stun_p2p');
-  assert.equal(capRes.json?.capabilities?.groupCallStatus, 'memerlukan_sfu');
+  assert.equal(capRes.status, 410, capRes.text);
+  assert.equal(capRes.json?.gone, true);
 
-  // 2. Create Group & verify Group Call is honestly blocked (HTTP 422) when SFU is unconfigured
+  const histRowCount = db.prepare('SELECT COUNT(*) AS cnt FROM chat_call_sessions').get() as { cnt: number };
+  assert.ok(Number.isFinite(Number(histRowCount.cnt)));
+
+  // 2. Create Group & verify call endpoint is also 410 Gone
   const grpRes = await requestApi('/api/chat/rooms', {
     method: 'POST',
     cookie: adminCookie,
@@ -840,9 +839,9 @@ test('Section F: WebRTC capabilities, P2P DM calls, SFU group block, expiring lo
     cookie: adminCookie,
     body: { callType: 'video' },
   });
-  assert.equal(groupCallFail.status, 422, groupCallFail.text);
+  assert.equal(groupCallFail.status, 410, groupCallFail.text);
 
-  // 3. 1-on-1 DM WebRTC Call Lifecycle (start -> signal -> accept -> end)
+  // 3. DM call & signaling endpoints strictly return 410 Gone
   const dmRes = await requestApi('/api/chat/dm', {
     method: 'POST',
     cookie: adminCookie,
@@ -856,44 +855,21 @@ test('Section F: WebRTC capabilities, P2P DM calls, SFU group block, expiring lo
     cookie: adminCookie,
     body: { callType: 'audio' },
   });
-  assert.equal(dmCallRes.status, 201, dmCallRes.text);
-  assert.ok(dmCallRes.json?.call?.initiatorUserId, 'Call creation must return initiatorUserId');
-  assert.ok(dmCallRes.json?.call?.initiatorName, 'Call creation must return initiatorName');
-  const callId = String(dmCallRes.json?.call?.id);
+  assert.equal(dmCallRes.status, 410, dmCallRes.text);
 
-  const sigRes = await requestApi(`/api/chat/calls/${callId}/signal`, {
+  const sigRes = await requestApi('/api/chat/calls/legacy-id/signal', {
     method: 'POST',
     cookie: adminCookie,
     body: { signalType: 'offer', payload: { type: 'offer', sdp: 'v=0\r\n' } },
   });
-  assert.equal(sigRes.status, 200, sigRes.text);
+  assert.equal(sigRes.status, 410, sigRes.text);
 
-  // Callee can replay buffered offer signal even before opening modal; non-participant denied 403
-  const replayDenied = await requestApi(`/api/chat/calls/${callId}/signals`, { cookie: dutaJatengCookie });
-  assert.equal(replayDenied.status, 403);
-  const replayOk = await requestApi(`/api/chat/calls/${callId}/signals`, { cookie: dutaJabarCookie });
-  assert.equal(replayOk.status, 200, replayOk.text);
-  assert.ok(replayOk.json?.signals?.some((s: any) => s.signalType === 'offer'));
-
-  const accRes = await requestApi(`/api/chat/calls/${callId}/respond`, {
+  const accRes = await requestApi('/api/chat/calls/legacy-id/respond', {
     method: 'POST',
     cookie: dutaJabarCookie,
     body: { action: 'accept' },
   });
-  assert.equal(accRes.status, 200, accRes.text);
-  assert.equal(accRes.json?.status, 'active');
-
-  const endRes = await requestApi(`/api/chat/calls/${callId}/respond`, {
-    method: 'POST',
-    cookie: adminCookie,
-    body: { action: 'end' },
-  });
-  assert.equal(endRes.status, 200, endRes.text);
-  assert.equal(endRes.json?.status, 'ended');
-
-  const afterEndSignals = await requestApi(`/api/chat/calls/${callId}/signals`, { cookie: dutaJabarCookie });
-  assert.equal(afterEndSignals.status, 200);
-  assert.equal(afterEndSignals.json?.signals?.length, 0, 'Call signal buffer must be cleared after call ends');
+  assert.equal(accRes.status, 410, accRes.text);
 
   // 4. Voluntary Location Sharing with consent, time limit & early stop
   const locDenied = await requestApi(`/api/chat/rooms/${groupId}/messages`, {

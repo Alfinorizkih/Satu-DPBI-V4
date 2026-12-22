@@ -178,18 +178,30 @@ test('v4.9.0 S2: Separated Berita (5W+1H) vs Artikel, categories/tags CRUD, auth
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const dutaCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
 
-  // 1. Berita without 5W+1H / source rejected cleanly on submission
-  const invalidNews = await requestApi('/api/v49/editorial', {
+  // 1. Berita without title / too-short body still rejected cleanly (422), while fluent Berita without 5W+1H fields is allowed
+  const invalidShortNews = await requestApi('/api/v49/editorial', {
     method: 'POST',
     cookie: superCookie,
     body: {
       contentType: 'berita',
-      title: 'Berita Tanpa Sumber Dan Fakta Uji',
-      bodyMarkdown: 'Konten berita minimal dua puluh karakter tetapi belum memuat fakta ataupun sumber informasi resmi.',
+      title: 'Pendek',
+      bodyMarkdown: 'Terlalu singkat.',
       status: 'diterbitkan',
     },
   });
-  assert.equal(invalidNews.status, 422);
+  assert.equal(invalidShortNews.status, 422);
+
+  const freeformNews = await requestApi('/api/v49/editorial', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      contentType: 'berita',
+      title: 'Berita Alur Bebas Gaya Blogger DPBI',
+      bodyMarkdown: 'Konten berita mengalir bebas lebih dari dua puluh karakter tanpa paksaan isian formulir 5W+1H kaku.',
+      status: 'diterbitkan',
+    },
+  });
+  assert.equal(freeformNews.status, 201, freeformNews.text);
 
   // 2. Valid Berita Faktual 5W+1H published
   const okNews = await requestApi('/api/v49/editorial', {

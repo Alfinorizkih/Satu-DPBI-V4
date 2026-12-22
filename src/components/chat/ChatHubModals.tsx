@@ -24,16 +24,11 @@ import {
   Lock,
   LogOut,
   MapPin,
-  Mic,
-  MicOff,
-  Phone,
-  PhoneOff,
   Pin,
   Plus,
   QrCode,
   Radio,
   RotateCcw,
-  Server,
   Settings,
   Share2,
   ShieldAlert,
@@ -44,8 +39,7 @@ import {
   UserMinus,
   UserPlus,
   Users,
-  Video,
-  VideoOff,
+  Volume2,
   X,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiUrl } from '../../lib/api';
@@ -55,8 +49,6 @@ import { Badge, Modal } from '../ui';
 import { Button } from '../ui/Button';
 import type {
   AdminCommsOverview,
-  CallCapabilitiesInfo,
-  ChatCallSessionItem,
   ChatCommunityItem,
   ChatDirectoryUser,
   ChatMemberItem,
@@ -157,6 +149,12 @@ export function RoomInfoDrawer({
   >([]);
   const [confirmDeleteRoom, setConfirmDeleteRoom] = useState(false);
   const [confirmDeleteDm, setConfirmDeleteDm] = useState(false);
+  const [pendingMemberAction, setPendingMemberAction] = useState<
+    | { type: 'role'; userId: string; fullName: string; nextRole: 'admin' | 'moderator' | 'anggota' }
+    | { type: 'transfer'; userId: string; fullName: string }
+    | { type: 'kick'; userId: string; fullName: string }
+    | null
+  >(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
 
   useEffect(() => {
@@ -856,6 +854,36 @@ export function RoomInfoDrawer({
               </div>
             )}
 
+            {pendingMemberAction && (
+              <div className="p-2.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 space-y-2 text-[11px]">
+                <p className="font-semibold text-amber-900 dark:text-amber-200">
+                  {pendingMemberAction.type === 'kick'
+                    ? `Keluarkan ${pendingMemberAction.fullName} dari ruang ini? Riwayat sebelum keluar tetap bertahan untuk arsip.`
+                    : pendingMemberAction.type === 'transfer'
+                    ? `Alihkan kepemilikan ruang kepada ${pendingMemberAction.fullName}? Tindakan ini mengubah pemilik utama ruang.`
+                    : `Ubah peran ${pendingMemberAction.fullName} menjadi ${pendingMemberAction.nextRole}?`}
+                </p>
+                <div className="flex items-center justify-end gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => setPendingMemberAction(null)}>
+                    Batal
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={pendingMemberAction.type === 'kick' ? 'danger' : 'primary'}
+                    onClick={async () => {
+                      const act = pendingMemberAction;
+                      setPendingMemberAction(null);
+                      if (act.type === 'kick') await handleKickMember(act.userId, act.fullName);
+                      else if (act.type === 'transfer') await handleTransferOwner(act.userId, act.fullName);
+                      else await handleMemberRole(act.userId, act.nextRole);
+                    }}
+                  >
+                    Ya, Lanjutkan
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               {members.map((m) => (
                 <div key={m.userId} className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2">
@@ -872,7 +900,12 @@ export function RoomInfoDrawer({
                       <select
                         aria-label={`Ubah peran ${m.fullName}`}
                         value={m.memberRole}
-                        onChange={(e) => handleMemberRole(m.userId, e.target.value as 'admin' | 'moderator' | 'anggota')}
+                        onChange={(e) => {
+                          const nextRole = e.target.value as 'admin' | 'moderator' | 'anggota';
+                          if (nextRole !== m.memberRole) {
+                            setPendingMemberAction({ type: 'role', userId: m.userId, fullName: m.fullName, nextRole });
+                          }
+                        }}
                         className="px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px]"
                       >
                         <option value="anggota">Anggota</option>
@@ -883,7 +916,7 @@ export function RoomInfoDrawer({
                         <button
                           type="button"
                           title="Alihkan kepemilikan grup"
-                          onClick={() => handleTransferOwner(m.userId, m.fullName)}
+                          onClick={() => setPendingMemberAction({ type: 'transfer', userId: m.userId, fullName: m.fullName })}
                           className="p-1 rounded text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
@@ -892,7 +925,7 @@ export function RoomInfoDrawer({
                       <button
                         type="button"
                         title="Keluarkan dari ruang"
-                        onClick={() => handleKickMember(m.userId, m.fullName)}
+                        onClick={() => setPendingMemberAction({ type: 'kick', userId: m.userId, fullName: m.fullName })}
                         className="p-1 rounded text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                       >
                         <UserMinus className="w-3.5 h-3.5" />
@@ -1037,8 +1070,8 @@ export function RoomInfoDrawer({
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px]">
                           <span className="font-semibold truncate flex items-center gap-1">
-                            <Mic className="w-3 h-3 text-[#0284C7] shrink-0" />
-                            {m.fileName}
+                            <Volume2 className="w-3 h-3 text-[#0284C7] shrink-0" />
+                            {m.fileName} (Arsip historis)
                           </span>
                           <span className="text-slate-400 shrink-0">{m.senderName.split(' ')[0]}</span>
                         </div>
@@ -1619,7 +1652,7 @@ export function OrgGroupCreatorModal({
     e.preventDefault();
     setCreating(true);
     try {
-      const res = await apiPost<{ ok: boolean; roomId: string }>('/api/chat/rooms/org-create', {
+      const res = await apiPost<{ ok: boolean; id?: string; roomId?: string }>('/api/chat/rooms/org-create', {
         scopeType,
         batchId: batchId || undefined,
         provinceCode: provinceCode || undefined,
@@ -1631,7 +1664,7 @@ export function OrgGroupCreatorModal({
       });
       onToast('Grup organisasi berhasil dibuat dengan anggota tersinkronisasi.');
       onClose();
-      await onCreated(res.roomId);
+      await onCreated(res.id || res.roomId || '');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal membuat grup organisasi.', true);
     } finally {
@@ -2164,376 +2197,6 @@ export function StatusViewerModal({
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={onClose}>Tutup</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-export function WebRtcCallModal({
-  open,
-  room,
-  currentUserId,
-  capabilities,
-  activeCall,
-  incomingSignals,
-  onClearSignals,
-  onCallUpdated,
-  onClose,
-  onToast,
-}: {
-  open: boolean;
-  room: ChatRoomSummary | null;
-  currentUserId: string;
-  capabilities: CallCapabilitiesInfo | null;
-  activeCall: ChatCallSessionItem | null;
-  incomingSignals: Array<{ id?: string; callId: string; fromUserId: string; signalType: 'offer' | 'answer' | 'ice_candidate'; payload: unknown }>;
-  onClearSignals: (callId: string) => void;
-  onCallUpdated: (call: ChatCallSessionItem | null) => void;
-  onClose: () => void;
-  onToast: (msg: string, isErr?: boolean) => void;
-}) {
-  const [recentCalls, setRecentCalls] = useState<ChatCallSessionItem[]>([]);
-  const [starting, setStarting] = useState(false);
-  const [micMuted, setMicMuted] = useState(false);
-  const [camOff, setCamOff] = useState(false);
-  const [rtcState, setRtcState] = useState<string>('siap');
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteMediaRef = useRef<HTMLVideoElement | null>(null);
-  const processedSignalsRef = useRef<Set<string>>(new Set());
-
-  const cleanupPeer = () => {
-    if (pcRef.current) {
-      pcRef.current.onicecandidate = null;
-      pcRef.current.ontrack = null;
-      pcRef.current.close();
-      pcRef.current = null;
-    }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    processedSignalsRef.current.clear();
-    setMicMuted(false);
-    setCamOff(false);
-    setRtcState('siap');
-  };
-
-  useEffect(() => {
-    if (!open || !room) return;
-    apiGet<{ calls: ChatCallSessionItem[] }>(`/api/chat/rooms/${room.id}/calls`)
-      .then((res) => setRecentCalls(res.calls || []))
-      .catch(() => {});
-  }, [open, room?.id, activeCall?.id, activeCall?.status]);
-
-  useEffect(() => {
-    if (!activeCall || activeCall.status === 'ended' || activeCall.status === 'declined') {
-      cleanupPeer();
-    }
-    return () => {
-      if (!open) cleanupPeer();
-    };
-  }, [activeCall?.id, activeCall?.status, open]);
-
-  const applySignals = async (
-    pc: RTCPeerConnection,
-    callId: string,
-    sigs: Array<{ id?: string; fromUserId: string; signalType: 'offer' | 'answer' | 'ice_candidate'; payload: unknown }>
-  ) => {
-    const ordered = [...sigs].sort((a, b) => {
-      const rank = (t: string) => (t === 'offer' || t === 'answer' ? 0 : 1);
-      return rank(a.signalType) - rank(b.signalType);
-    });
-    for (const sig of ordered) {
-      const sigKey = sig.id || `${sig.fromUserId}:${sig.signalType}:${JSON.stringify(sig.payload)}`;
-      if (processedSignalsRef.current.has(sigKey)) continue;
-      processedSignalsRef.current.add(sigKey);
-      try {
-        if (sig.signalType === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as RTCSessionDescriptionInit));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await apiPost(`/api/chat/calls/${callId}/signal`, {
-            signalType: 'answer',
-            payload: answer,
-          });
-          setRtcState('terhubung');
-        } else if (sig.signalType === 'answer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as RTCSessionDescriptionInit));
-          setRtcState('terhubung');
-        } else if (sig.signalType === 'ice_candidate') {
-          await pc.addIceCandidate(new RTCIceCandidate(sig.payload as RTCIceCandidateInit));
-        }
-      } catch {
-        // ignore stale candidate ordering
-      }
-    }
-  };
-
-  const setupPeerConnection = async (call: ChatCallSessionItem, isInitiator: boolean) => {
-    if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      onToast('Browser Anda belum mendukung WebRTC atau izin perangkat media tidak tersedia.', true);
-      return null;
-    }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: call.callType === 'video',
-    });
-    localStreamRef.current = stream;
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = stream;
-    }
-
-    const pc = new RTCPeerConnection({
-      iceServers: capabilities?.iceServers?.length ? capabilities.iceServers : [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
-    pcRef.current = pc;
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate) {
-        apiPost(`/api/chat/calls/${call.id}/signal`, {
-          signalType: 'ice_candidate',
-          payload: ev.candidate.toJSON(),
-        }).catch(() => {});
-      }
-    };
-    pc.ontrack = (ev) => {
-      if (remoteMediaRef.current && ev.streams[0]) {
-        remoteMediaRef.current.srcObject = ev.streams[0];
-      }
-    };
-    pc.onconnectionstatechange = () => {
-      setRtcState(pc.connectionState);
-    };
-
-    if (isInitiator) {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await apiPost(`/api/chat/calls/${call.id}/signal`, {
-        signalType: 'offer',
-        payload: offer,
-      });
-      setRtcState('menghubungi');
-    }
-    return pc;
-  };
-
-  useEffect(() => {
-    if (!activeCall || !pcRef.current || incomingSignals.length === 0) return;
-    const relevant = incomingSignals.filter((s) => s.callId === activeCall.id && s.fromUserId !== currentUserId);
-    if (relevant.length === 0) return;
-
-    const pc = pcRef.current;
-    const process = async () => {
-      await applySignals(pc, activeCall.id, relevant);
-      onClearSignals(activeCall.id);
-    };
-    void process();
-  }, [incomingSignals, activeCall?.id, rtcState, currentUserId]);
-
-  if (!room) return null;
-  const isDm = room.roomKind === 'dm';
-  const groupCallBlocked = !isDm && !capabilities?.sfuConfigured;
-
-  const handleStartCall = async (callType: 'audio' | 'video') => {
-    setStarting(true);
-    try {
-      const res = await apiPost<{ ok: boolean; call: ChatCallSessionItem }>(`/api/chat/rooms/${room.id}/calls`, { callType });
-      onCallUpdated(res.call);
-      await setupPeerConnection(res.call, true);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal memulai panggilan.', true);
-    } finally {
-      setStarting(false);
-    }
-  };
-
-  const handleAcceptCall = async () => {
-    if (!activeCall) return;
-    try {
-      await apiPost(`/api/chat/calls/${activeCall.id}/respond`, { action: 'accept' });
-      onCallUpdated({ ...activeCall, status: 'active' });
-      const pc = await setupPeerConnection(activeCall, false);
-      if (pc) {
-        const queued = incomingSignals.filter((s) => s.callId === activeCall.id && s.fromUserId !== currentUserId);
-        const replayed = await apiGet<{
-          signals: Array<{ id?: string; fromUserId: string; signalType: 'offer' | 'answer' | 'ice_candidate'; payload: unknown }>;
-        }>(`/api/chat/calls/${activeCall.id}/signals`).catch(() => ({ signals: [] }));
-        const combined = [...(replayed.signals || []), ...queued];
-        if (combined.length > 0) {
-          await applySignals(pc, activeCall.id, combined);
-          onClearSignals(activeCall.id);
-        }
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal menjawab panggilan.', true);
-    }
-  };
-
-  const handleRespondEnd = async (action: 'decline' | 'end') => {
-    if (!activeCall) return;
-    try {
-      await apiPost(`/api/chat/calls/${activeCall.id}/respond`, { action });
-    } catch {
-      // ignore
-    }
-    cleanupPeer();
-    onCallUpdated(null);
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} title={`Panggilan Suara & Video · ${room.name}`} maxWidth="max-w-xl">
-      <div className="space-y-3 text-xs">
-        {/* Honest Infrastructure Diagnostics */}
-        {capabilities && (
-          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 space-y-1.5">
-            <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-[#0284C7]" /> Status Infrastruktur WebRTC &amp; Media Server
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-              <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
-                <p className="font-semibold text-slate-500">Panggilan 1-on-1 (WebRTC P2P)</p>
-                <p className={`font-bold ${capabilities.turnConfigured ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
-                  {capabilities.p2pAudioVideoLabel}
-                </p>
-              </div>
-              <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700">
-                <p className="font-semibold text-slate-500">Panggilan Grup (&gt;2 Peserta)</p>
-                <p className={`font-bold ${capabilities.sfuConfigured ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
-                  {capabilities.groupCallLabel}
-                </p>
-              </div>
-            </div>
-            {!capabilities.turnConfigured && (
-              <p className="text-[10px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span>
-                  TURN Server belum diset (<code className="font-mono">TURN_SERVER_URL</code>) — panggilan P2P berjalan langsung via STUN pada jaringan yang kompatibel.
-                </span>
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Active Call Canvas or Start Call Actions */}
-        {activeCall && activeCall.roomId === room.id ? (
-          <div className="p-4 rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="font-bold text-sm text-slate-900 dark:text-white">
-                  {activeCall.callType === 'video' ? 'Panggilan Video' : 'Panggilan Suara'} ({activeCall.status.toUpperCase()})
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Pemrakarsa: {activeCall.initiatorName} · Koneksi ICE: <span className="font-mono font-semibold">{rtcState}</span>
-                </p>
-              </div>
-              <Badge tone={activeCall.status === 'active' ? 'emerald' : 'amber'}>{activeCall.status}</Badge>
-            </div>
-
-            <div className={`grid gap-2 ${activeCall.callType === 'video' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              <video
-                ref={remoteMediaRef}
-                autoPlay
-                playsInline
-                className={`w-full rounded-xl bg-slate-900 object-cover ${activeCall.callType === 'video' ? 'h-40' : 'h-10'}`}
-              />
-              {activeCall.callType === 'video' && (
-                <video
-                  ref={localVideoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className="w-full h-40 rounded-xl bg-slate-800 object-cover border border-slate-700"
-                />
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {activeCall.status === 'ringing' && activeCall.initiatorUserId !== currentUserId && (
-                <>
-                  <Button size="sm" onClick={handleAcceptCall}>
-                    <Phone className="w-3.5 h-3.5" /> Terima Panggilan
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => handleRespondEnd('decline')}>
-                    <PhoneOff className="w-3.5 h-3.5" /> Tolak
-                  </Button>
-                </>
-              )}
-              {(activeCall.status === 'active' || activeCall.initiatorUserId === currentUserId) && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      const next = !micMuted;
-                      setMicMuted(next);
-                      localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
-                    }}
-                  >
-                    {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                    {micMuted ? 'Nyalakan Mikrofon' : 'Bisukan Mikrofon'}
-                  </Button>
-                  {activeCall.callType === 'video' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        const next = !camOff;
-                        setCamOff(next);
-                        localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = !next; });
-                      }}
-                    >
-                      {camOff ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
-                      {camOff ? 'Nyalakan Kamera' : 'Matikan Kamera'}
-                    </Button>
-                  )}
-                  <Button size="sm" variant="danger" onClick={() => handleRespondEnd('end')}>
-                    <PhoneOff className="w-3.5 h-3.5" /> Akhiri Panggilan
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
-        ) : groupCallBlocked ? (
-          <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 space-y-1.5">
-            <p className="font-bold text-amber-900 dark:text-amber-200">
-              Panggilan Grup Memerlukan Konfigurasi Server SFU
-            </p>
-            <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-              Demi kejujuran kapasitas infrastruktur, panggilan suara/video grup (&gt;2 peserta) dinonaktifkan sampai server SFU eksternal dikonfigurasi pada variabel lingkungan server (<code className="font-mono">SFU_WS_URL</code> atau <code className="font-mono">SFU_API_URL</code>). Panggilan suara &amp; video P2P 1-on-1 tetap tersedia pada ruang Obrolan Pribadi (DM).
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" loading={starting} disabled={!room.canPost} onClick={() => handleStartCall('audio')} className="flex-1">
-              <Phone className="w-3.5 h-3.5" /> Mulai Panggilan Suara
-            </Button>
-            <Button size="sm" variant="secondary" loading={starting} disabled={!room.canPost} onClick={() => handleStartCall('video')} className="flex-1">
-              <Video className="w-3.5 h-3.5" /> Mulai Panggilan Video
-            </Button>
-          </div>
-        )}
-
-        {/* Recent Call Sessions */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-          <p className="font-bold text-slate-800 dark:text-slate-200">Riwayat Sesi Panggilan Ruang</p>
-          {recentCalls.length === 0 ? (
-            <p className="text-[11px] text-slate-500">Belum ada sesi panggilan di ruang ini.</p>
-          ) : (
-            <div className="max-h-36 overflow-y-auto space-y-1">
-              {recentCalls.map((c) => (
-                <div key={c.id} className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
-                  <span>
-                    {c.callType === 'video' ? 'Video' : 'Suara'} · {c.initiatorName} ({c.topology})
-                  </span>
-                  <span className="text-slate-500">{c.status} · {formatShortWib(c.startedAt)}</span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </Modal>

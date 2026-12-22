@@ -281,37 +281,3 @@ export interface ChatStatusItem {
   myViewed: boolean;
   viewers?: Array<{ userName: string; viewedAt: string }>;
 }
-
-export interface CallCapabilitiesInfo {
-  signalingReady: boolean;
-  signalingTransport: string;
-  mediaStorageReady: boolean;
-  mediaStorageMode: string;
-  stunConfigured: boolean;
-  turnConfigured: boolean;
-  turnServerLabel: string | null;
-  sfuConfigured: boolean;
-  sfuProvider: string | null;
-  p2pAudioVideoStatus: 'siap_penuh_turn' | 'terbatas_stun_p2p';
-  p2pAudioVideoLabel: string;
-  groupCallStatus: 'siap_sfu' | 'memerlukan_sfu';
-  groupCallLabel: string;
-  iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }>;
-}
-
-export interface ChatCallSessionItem {
-  id: string;
-  roomId: string;
-  roomName?: string;
-  callType: 'audio' | 'video';
-  topology: 'p2p' | 'sfu_group';
-  initiatorUserId: string;
-  initiatorName: string;
-  status: 'ringing' | 'active' | 'declined' | 'ended';
-  turnConfigured?: boolean;
-  sfuConfigured?: boolean;
-  startedAt: string;
-  answeredAt?: string | null;
-  endedAt?: string | null;
-  endReason?: string | null;
-}

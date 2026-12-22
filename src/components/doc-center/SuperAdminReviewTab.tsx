@@ -1,32 +1,60 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Ban,
   CheckCircle2,
   Download,
   ExternalLink,
   FileSearch,
+  Hash,
   Lock,
+  Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Trash2,
+  Users,
   XCircle,
 } from 'lucide-react';
-import { apiGet, apiPatch, apiPost, apiUrl } from '../../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUrl } from '../../lib/api';
 import { formatTanggalIndonesia } from '../../lib/rbac';
 import type {
   DocumentStampMode,
+  NumberingSummaryCategory,
   OfficialDocumentRecord,
   SignaturePlacementDto,
   SignatureTrustLevelDto,
 } from '../../lib/types';
 import { Button, Card, EmptyState, Input, StatusIndicator, Textarea } from '../ui';
 
+interface SignerCandidateItem {
+  userId: string;
+  fullName: string;
+  role: string;
+  positionTitle: string;
+}
+
+interface DraftSignerItem {
+  signerOrder: number;
+  signerUserId: string;
+  signerName: string;
+  signerTitle: string;
+  page: number;
+  sigX: number;
+  sigY: number;
+  stampMode: DocumentStampMode;
+  trustLevel: SignatureTrustLevelDto;
+}
+
 interface SuperAdminReviewTabProps {
   documents: OfficialDocumentRecord[];
   canApprove: boolean;
   canRevoke?: boolean;
+  canManageNumbering?: boolean;
   approvalScope?: string | null;
+  signerCandidates?: SignerCandidateItem[];
   onRefresh: () => Promise<void>;
   notify: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => string;
   onOpenVerify: (verificationId: string) => void;
@@ -36,7 +64,9 @@ export function SuperAdminReviewTab({
   documents,
   canApprove,
   canRevoke = false,
+  canManageNumbering = false,
   approvalScope,
+  signerCandidates = [],
   onRefresh,
   notify,
   onOpenVerify,
@@ -62,6 +92,7 @@ export function SuperAdminReviewTab({
   const [inspectedPreview, setInspectedPreview] = useState(false);
   const [publicRevokeReason, setPublicRevokeReason] = useState('');
   const [internalRevokeReason, setInternalRevokeReason] = useState('');
+  const [confirmRevokeStep, setConfirmRevokeStep] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'real_page' | 'canvas' | 'pdf'>('real_page');
   const [pageMeta, setPageMeta] = useState<{
@@ -73,6 +104,25 @@ export function SuperAdminReviewTab({
   const [auditItems, setAuditItems] = useState<
     { id: string; action: string; actorName: string; note: string; createdAt: string }[]
   >([]);
+
+  // Penomoran Telemetry & Review state
+  const [showNumberSummary, setShowNumberSummary] = useState(false);
+  const [numberingSummary, setNumberingSummary] = useState<{
+    timezone: string;
+    dateIso: string;
+    year: string;
+    categories: NumberingSummaryCategory[];
+  } | null>(null);
+  const [numberReviewNote, setNumberReviewNote] = useState('');
+  const [cancelNumberOpen, setCancelNumberOpen] = useState(false);
+  const [cancelNumberReason, setCancelNumberReason] = useState('');
+  const [softDeleteOpen, setSoftDeleteOpen] = useState(false);
+  const [softDeleteReason, setSoftDeleteReason] = useState('');
+
+  // Multi-Signer TTE state
+  const [multiSignerEditorOpen, setMultiSignerEditorOpen] = useState(false);
+  const [signingMode, setSigningMode] = useState<'sequential' | 'parallel'>('sequential');
+  const [draftSigners, setDraftSigners] = useState<DraftSignerItem[]>([]);
 
   const filteredDocs = documents.filter((d) => {
     if (filterMode === 'pending') return d.status === 'menunggu_persetujuan_super_admin';
@@ -88,6 +138,23 @@ export function SuperAdminReviewTab({
 
   const selectedDoc = filteredDocs.find((d) => d.id === selectedId) || null;
 
+  const loadNumberingSummary = () => {
+    apiGet<{
+      timezone: string;
+      dateIso: string;
+      year: string;
+      categories: NumberingSummaryCategory[];
+    }>('/api/doc-center/numbering-summary', true)
+      .then((res) => {
+        if (res?.categories) setNumberingSummary(res);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadNumberingSummary();
+  }, []);
+
   useEffect(() => {
     if (!selectedDoc) return;
     setPlacement(selectedDoc.placement);
@@ -100,6 +167,57 @@ export function SuperAdminReviewTab({
     setInspectedPreview(false);
     setPublicRevokeReason('');
     setInternalRevokeReason('');
+    setConfirmRevokeStep(false);
+    setNumberReviewNote('');
+    setCancelNumberOpen(false);
+    setCancelNumberReason('');
+    setSoftDeleteOpen(false);
+    setSoftDeleteReason('');
+    setSigningMode(selectedDoc.signingMode === 'parallel' ? 'parallel' : 'sequential');
+    if (selectedDoc.signers && selectedDoc.signers.length > 0) {
+      setDraftSigners(
+        selectedDoc.signers.map((s) => ({
+          signerOrder: s.signerOrder,
+          signerUserId: s.signerUserId || '',
+          signerName: s.signerName,
+          signerTitle: s.signerTitle,
+          page: s.placement?.page || selectedDoc.placement?.page || 1,
+          sigX: s.placement?.sigX ?? 340,
+          sigY: s.placement?.sigY ?? 96,
+          stampMode: s.stampMode || 'qr_and_tte',
+          trustLevel: s.trustLevel || 'satu_dpbi_internal_tte',
+        }))
+      );
+      setMultiSignerEditorOpen(true);
+    } else {
+      const firstCand = signerCandidates[0];
+      const secondCand = signerCandidates[1];
+      setDraftSigners([
+        {
+          signerOrder: 1,
+          signerUserId: selectedDoc.signerUserId || firstCand?.userId || '',
+          signerName: selectedDoc.signerName || firstCand?.fullName || 'Super Admin SATU DPBI',
+          signerTitle: selectedDoc.signerTitle || firstCand?.positionTitle || 'Ketua Umum DPBI',
+          page: selectedDoc.placement?.page || 1,
+          sigX: 60,
+          sigY: 96,
+          stampMode: 'qr_and_tte',
+          trustLevel: 'satu_dpbi_internal_tte',
+        },
+        {
+          signerOrder: 2,
+          signerUserId: secondCand?.userId || '',
+          signerName: secondCand?.fullName || 'Sekretaris Jenderal DPBI',
+          signerTitle: secondCand?.positionTitle || 'Sekretaris Jenderal',
+          page: selectedDoc.placement?.page || 1,
+          sigX: 320,
+          sigY: 96,
+          stampMode: 'qr_and_tte',
+          trustLevel: 'satu_dpbi_internal_tte',
+        },
+      ]);
+      setMultiSignerEditorOpen(false);
+    }
     setPagePreviewNonce((n) => n + 1);
     apiGet<{
       pageCount: number;
@@ -249,12 +367,161 @@ export function SuperAdminReviewTab({
         internalReason: internalRevokeReason.trim() || publicRevokeReason.trim(),
       });
       notify(`Dokumen ${selectedDoc.documentNumber || selectedDoc.verificationId} telah dicabut.`, 'warning');
+      setConfirmRevokeStep(false);
       await onRefresh();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mencabut dokumen resmi.', 'error');
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleReviewNumber = async (decision: 'disetujui' | 'perlu_revisi') => {
+    if (!selectedDoc) return;
+    if (decision === 'perlu_revisi' && numberReviewNote.trim().length < 5) {
+      notify('Isi catatan revisi penomoran minimal 5 karakter.', 'error');
+      return;
+    }
+    setBusyAction(`num-${decision}`);
+    try {
+      const res = await apiPost<{ previewNumber: string; numberReviewStatus: string }>(
+        `/api/doc-center/documents/${selectedDoc.id}/review-number`,
+        { decision, note: numberReviewNote.trim() || undefined }
+      );
+      notify(
+        decision === 'disetujui'
+          ? `Nomor kandidat (${res.previewNumber}) disetujui dan bebas bentrokan.`
+          : 'Penomoran dokumen dikembalikan untuk revisi pengaju.',
+        decision === 'disetujui' ? 'success' : 'info'
+      );
+      loadNumberingSummary();
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memproses peninjauan nomor.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCancelNumber = async () => {
+    if (!selectedDoc) return;
+    if (cancelNumberReason.trim().length < 5) {
+      notify('Alasan pembatalan nomor wajib diisi minimal 5 karakter.', 'error');
+      return;
+    }
+    setBusyAction('cancel-number');
+    try {
+      const res = await apiPost<{ cancelledNumber: string }>(
+        `/api/doc-center/documents/${selectedDoc.id}/cancel-number`,
+        { reason: cancelNumberReason.trim() }
+      );
+      notify(
+        `Nomor ${res.cancelledNumber} dicatat batal permanen dan tidak akan pernah digunakan ulang.`,
+        'warning'
+      );
+      setCancelNumberOpen(false);
+      setCancelNumberReason('');
+      loadNumberingSummary();
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membatalkan nomor dokumen.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveMultiSigners = async () => {
+    if (!selectedDoc) return;
+    if (draftSigners.some((s) => !s.signerName.trim())) {
+      notify('Setiap penandatangan wajib memiliki nama.', 'error');
+      return;
+    }
+    setBusyAction('save-signers');
+    try {
+      await apiPut(`/api/doc-center/documents/${selectedDoc.id}/signers`, {
+        signingMode,
+        signers: draftSigners.map((s, idx) => ({
+          signerOrder: idx + 1,
+          signerUserId: s.signerUserId || null,
+          signerName: s.signerName.trim(),
+          signerTitle: s.signerTitle.trim() || 'Pejabat DPBI',
+          stampMode: s.stampMode,
+          trustLevel: s.trustLevel,
+          placement: {
+            ...placement,
+            page: Math.max(1, s.page || 1),
+            sigX: Number(s.sigX) || 60,
+            sigY: Number(s.sigY) || 96,
+          },
+        })),
+      });
+      notify(
+        `Konfigurasi ${draftSigners.length} penandatangan (${signingMode === 'parallel' ? 'Paralel' : 'Berurutan'}) disimpan.`,
+        'success'
+      );
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan daftar multi-penandatangan.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExecuteSignStep = async (signerId: string) => {
+    if (!selectedDoc) return;
+    setBusyAction(`sign-step-${signerId}`);
+    try {
+      const res = await apiPost<{ completed: boolean; documentNumber?: string }>(
+        `/api/doc-center/documents/${selectedDoc.id}/sign-step`,
+        { signerId, note: decisionNote.trim() || undefined }
+      );
+      notify(
+        res.completed
+          ? `Seluruh TTE selesai! Dokumen terbit dengan nomor ${res.documentNumber || selectedDoc.documentNumber}.`
+          : 'Langkah TTE Anda berhasil dibubuhkan. Penandatangan berikutnya telah diberi notifikasi.',
+        'success'
+      );
+      loadNumberingSummary();
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengeksekusi langkah TTE.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSoftDeleteDraft = async () => {
+    if (!selectedDoc) return;
+    if (softDeleteReason.trim().length < 5) {
+      notify('Alasan penghapusan draf wajib diisi minimal 5 karakter.', 'error');
+      return;
+    }
+    setBusyAction('soft-delete');
+    try {
+      await apiDelete(`/api/doc-center/documents/${selectedDoc.id}`, {
+        reason: softDeleteReason.trim(),
+      });
+      notify(`Draf "${selectedDoc.title}" dipindahkan ke arsip terhapus (audit trail terjaga).`, 'info');
+      setSoftDeleteOpen(false);
+      setSoftDeleteReason('');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus draf dokumen.', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const moveDraftSigner = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= draftSigners.length) return;
+    setDraftSigners((prev) => {
+      const next = [...prev];
+      const temp = next[index];
+      next[index] = next[target];
+      next[target] = temp;
+      return next.map((item, idx) => ({ ...item, signerOrder: idx + 1 }));
+    });
   };
 
   const isIssuedOrFinal = selectedDoc ? ['diterbitkan', 'dicabut', 'ditolak'].includes(selectedDoc.status) : false;
@@ -316,16 +583,68 @@ export function SuperAdminReviewTab({
             </button>
           ))}
         </div>
-        {!canApprove ? (
-          <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-            Mode Baca: pengesahan penomoran dan Pengesahan Digital hanya dilakukan pejabat berwenang.
-          </p>
-        ) : approvalScope && approvalScope !== 'nasional' ? (
-          <p className="text-xs text-sky-700 dark:text-sky-300 font-medium">
-            Kewenangan Korwil ({approvalScope}): menyetujui/merevisi dokumen wilayah ini. Dokumen nasional ditangani Super Admin.
-          </p>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setShowNumberSummary((v) => !v);
+              if (!numberingSummary) loadNumberingSummary();
+            }}
+          >
+            <Hash className="w-3.5 h-3.5" />
+            {showNumberSummary ? 'Tutup Ringkasan Nomor (WIB)' : 'Ringkasan Nomor Aktif (WIB)'}
+          </Button>
+          {!canApprove ? (
+            <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
+              Mode Baca: pengesahan penomoran dan Pengesahan Digital hanya dilakukan pejabat berwenang.
+            </p>
+          ) : approvalScope && approvalScope !== 'nasional' ? (
+            <p className="text-xs text-sky-700 dark:text-sky-300 font-medium">
+              Kewenangan Korwil ({approvalScope}): menyetujui/merevisi dokumen wilayah ini. Dokumen nasional ditangani Super Admin.
+            </p>
+          ) : null}
+        </div>
       </div>
+
+      {showNumberSummary && numberingSummary && (
+        <Card className="p-4 space-y-3 border-sky-200 dark:border-sky-900/70 bg-sky-50/30 dark:bg-sky-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <p className="font-bold text-slate-900 dark:text-white">
+                Telemetri Penomoran Tahunan ({numberingSummary.timezone} · Tahun {numberingSummary.year})
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Penomoran berjalan berurutan berkelanjutan tanpa batas kuota tetap per tahun; nomor terbit atau dibatalkan tidak pernah dipakai ulang.
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-[#0284C7] tabular-nums">{numberingSummary.dateIso} WIB</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs tabular-nums">
+            {numberingSummary.categories.map((cat) => (
+              <div
+                key={cat.categoryKey}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white">{cat.label}</span>
+                  <span className="font-mono text-[11px] font-bold text-[#0284C7]">{cat.categoryKey}</span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Terpakai tahun ini: <strong className="text-slate-900 dark:text-white">{cat.usedCount}</strong> · Batal:{' '}
+                  <strong>{cat.cancellations.length}</strong>
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                  Terakhir: <span className="font-mono">{cat.lastUsedNumber || 'Belum ada terbitan'}</span>
+                </p>
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 truncate">
+                  Berikutnya: <span className="font-mono font-semibold">{cat.nextAvailableNumber}</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {filteredDocs.length === 0 ? (
         <EmptyState
@@ -872,6 +1191,350 @@ export function SuperAdminReviewTab({
                   </div>
                 )}
 
+                {/* Peninjauan Nomor & Multi-Signer TTE + Keputusan Pengesahan */}
+                {!isIssuedOrFinal && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <Hash className="w-4 h-4 text-[#0284C7]" />
+                          Peninjauan Penomoran Dokumen
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Status review nomor:{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {selectedDoc.numberReviewStatus === 'disetujui'
+                              ? 'Disetujui'
+                              : selectedDoc.numberReviewStatus === 'perlu_revisi'
+                              ? 'Perlu Revisi'
+                              : selectedDoc.numberReviewStatus === 'dibatalkan'
+                              ? 'Nomor Dibatalkan Permanen'
+                              : 'Belum Direview'}
+                          </strong>
+                          {selectedDoc.numberReviewedBy ? ` · oleh ${selectedDoc.numberReviewedBy}` : ''}
+                        </p>
+                      </div>
+                      {(canDecideSelected || canManageNumbering) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            loading={busyAction === 'num-disetujui'}
+                            onClick={() => handleReviewNumber('disetujui')}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Setujui Nomor
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            loading={busyAction === 'num-perlu_revisi'}
+                            onClick={() => handleReviewNumber('perlu_revisi')}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 text-amber-600" /> Revisi Nomor
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setCancelNumberOpen((v) => !v)}
+                          >
+                            <Ban className="w-3.5 h-3.5 text-rose-600" /> Batalkan Nomor
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {(canDecideSelected || canManageNumbering) && (
+                      <Input
+                        label="Catatan Peninjauan Penomoran (Wajib min. 5 karakter bila Revisi)"
+                        value={numberReviewNote}
+                        onChange={(e) => setNumberReviewNote(e.target.value)}
+                        placeholder="Mis. Kode surat disesuaikan menjadi SK sebelum diterbitkan..."
+                      />
+                    )}
+                    {cancelNumberOpen && (
+                      <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 p-3 space-y-2">
+                        <p className="font-semibold text-rose-800 dark:text-rose-200">
+                          Pembatalan Nomor Permanen: nomor yang dibatalkan dicatat ke registri permanen dan tidak akan pernah dipakai ulang.
+                        </p>
+                        <Input
+                          label="Alasan Pembatalan Nomor *"
+                          value={cancelNumberReason}
+                          onChange={(e) => setCancelNumberReason(e.target.value)}
+                          placeholder="Minimal 5 karakter alasan pembatalan nomor..."
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={busyAction === 'cancel-number'}
+                            onClick={handleCancelNumber}
+                          >
+                            Konfirmasi Batalkan Nomor Permanen
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => setCancelNumberOpen(false)}>
+                            Batal
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Multi-Signer TTE Configuration & Step Signing */}
+                {!isIssuedOrFinal && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-[#0284C7]" />
+                          Multi-Penandatangan TTE Internal ({selectedDoc.signers?.length || 0} Penandatangan Aktif)
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Gunakan mode ini bila dokumen ditandatangani &ge; 2 pejabat (Berurutan atau Paralel) dengan koordinat halaman masing-masing.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setMultiSignerEditorOpen((v) => !v)}
+                      >
+                        {multiSignerEditorOpen ? 'Sembunyikan Multi-Signer' : 'Atur Multi-Signer (>= 2)'}
+                      </Button>
+                    </div>
+
+                    {selectedDoc.signers && selectedDoc.signers.length > 0 && (
+                      <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            Alur Aktif: {selectedDoc.signingMode === 'parallel' ? 'Paralel (Bebas Urutan)' : 'Berurutan (#1 → Berikutnya)'}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                            {selectedDoc.signers.filter((s) => s.signingStatus === 'sudah_ttd').length} / {selectedDoc.signers.length} Selesai TTE
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                          {selectedDoc.signers.map((s) => (
+                            <div key={s.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 dark:text-white">
+                                  #{s.signerOrder} · {s.signerName}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {s.signerTitle} · Hal {s.placement?.page || 1} ({s.placement?.sigX ?? 0}, {s.placement?.sigY ?? 0} pt)
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {s.signingStatus === 'sudah_ttd' ? (
+                                  <span className="px-2 py-1 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px]">
+                                    Sudah TTE {s.signedAt ? `· ${formatTanggalIndonesia(s.signedAt, true)}` : ''}
+                                  </span>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    loading={busyAction === `sign-step-${s.id}`}
+                                    onClick={() => handleExecuteSignStep(s.id)}
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Tanda Tangani Langkah #{s.signerOrder}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {multiSignerEditorOpen && (
+                      <div className="space-y-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                            <input
+                              type="radio"
+                              name={`signingMode-${selectedDoc.id}`}
+                              checked={signingMode === 'sequential'}
+                              onChange={() => setSigningMode('sequential')}
+                            />
+                            Berurutan (Sequential #1 → #2)
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                            <input
+                              type="radio"
+                              name={`signingMode-${selectedDoc.id}`}
+                              checked={signingMode === 'parallel'}
+                              onChange={() => setSigningMode('parallel')}
+                            />
+                            Paralel (Siapa saja lebih dulu)
+                          </label>
+                        </div>
+
+                        <div className="space-y-2">
+                          {draftSigners.map((ds, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-white dark:bg-slate-950/50"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-[#0284C7]">Penandatangan #{idx + 1}</span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => moveDraftSigner(idx, -1)}
+                                    className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                                    title="Naikkan Urutan"
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === draftSigners.length - 1}
+                                    onClick={() => moveDraftSigner(idx, 1)}
+                                    className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                                    title="Turunkan Urutan"
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                  </button>
+                                  {draftSigners.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDraftSigners((prev) =>
+                                          prev.filter((_, i) => i !== idx).map((x, n) => ({ ...x, signerOrder: n + 1 }))
+                                        )
+                                      }
+                                      className="p-1 rounded border border-rose-200 text-rose-600"
+                                      title="Hapus Baris Penandatangan"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                {signerCandidates.length > 0 && (
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                      Pilih Akun Pejabat
+                                    </label>
+                                    <select
+                                      value={ds.signerUserId}
+                                      onChange={(e) => {
+                                        const found = signerCandidates.find((c) => c.userId === e.target.value);
+                                        setDraftSigners((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...row,
+                                                  signerUserId: e.target.value,
+                                                  signerName: found ? found.fullName : row.signerName,
+                                                  signerTitle: found ? found.positionTitle : row.signerTitle,
+                                                }
+                                              : row
+                                          )
+                                        );
+                                      }}
+                                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs"
+                                    >
+                                      <option value="">-- Kustom / Manual --</option>
+                                      {signerCandidates.map((c) => (
+                                        <option key={c.userId} value={c.userId}>
+                                          {c.fullName} ({c.positionTitle})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+                                <Input
+                                  label="Nama Penandatangan *"
+                                  value={ds.signerName}
+                                  onChange={(e) =>
+                                    setDraftSigners((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, signerName: e.target.value } : row))
+                                    )
+                                  }
+                                />
+                                <Input
+                                  label="Jabatan *"
+                                  value={ds.signerTitle}
+                                  onChange={(e) =>
+                                    setDraftSigners((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, signerTitle: e.target.value } : row))
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="grid grid-cols-3 gap-2">
+                                <Input
+                                  label="Halaman"
+                                  type="number"
+                                  min={1}
+                                  value={ds.page}
+                                  onChange={(e) =>
+                                    setDraftSigners((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, page: Number(e.target.value) || 1 } : row))
+                                    )
+                                  }
+                                />
+                                <Input
+                                  label="Koordinat X (pt)"
+                                  type="number"
+                                  value={ds.sigX}
+                                  onChange={(e) =>
+                                    setDraftSigners((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, sigX: Number(e.target.value) || 0 } : row))
+                                    )
+                                  }
+                                />
+                                <Input
+                                  label="Koordinat Y (pt)"
+                                  type="number"
+                                  value={ds.sigY}
+                                  onChange={(e) =>
+                                    setDraftSigners((prev) =>
+                                      prev.map((row, i) => (i === idx ? { ...row, sigY: Number(e.target.value) || 0 } : row))
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setDraftSigners((prev) => [
+                                ...prev,
+                                {
+                                  signerOrder: prev.length + 1,
+                                  signerUserId: '',
+                                  signerName: '',
+                                  signerTitle: 'Pejabat DPBI',
+                                  page: placement.page || 1,
+                                  sigX: Math.max(40, 60 + prev.length * 160),
+                                  sigY: 96,
+                                  stampMode: 'qr_and_tte',
+                                  trustLevel: 'satu_dpbi_internal_tte',
+                                },
+                              ])
+                            }
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Tambah Penandatangan
+                          </Button>
+                          <Button
+                            size="sm"
+                            loading={busyAction === 'save-signers'}
+                            onClick={handleSaveMultiSigners}
+                          >
+                            Simpan Konfigurasi Multi-Signer
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Approval & Pengesahan Digital Controls (Super Admin nasional / Korwil wilayah) */}
                 {!canDecideSelected && !isIssuedOrFinal && canApprove && (
                   <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 text-xs text-amber-800 dark:text-amber-300">
@@ -1047,6 +1710,46 @@ export function SuperAdminReviewTab({
                   </div>
                 )}
 
+                {/* Controlled Soft Delete (Hanya untuk draf/revisi/ditolak tanpa nomor resmi) */}
+                {!['diterbitkan', 'dicabut'].includes(selectedDoc.status) && !selectedDoc.documentNumber && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white">Penghapusan Terbatas Draf</p>
+                        <p className="text-[11px] text-slate-500">
+                          Hanya draf/pengajuan yang belum diterbitkan dan belum bernomor resmi yang dapat dihapus (soft-delete dengan jejak audit).
+                        </p>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => setSoftDeleteOpen((v) => !v)}>
+                        <Trash2 className="w-3.5 h-3.5 text-rose-600" /> Hapus Draf
+                      </Button>
+                    </div>
+                    {softDeleteOpen && (
+                      <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/30 p-3 space-y-2">
+                        <Input
+                          label="Alasan Penghapusan Draf *"
+                          value={softDeleteReason}
+                          onChange={(e) => setSoftDeleteReason(e.target.value)}
+                          placeholder="Minimal 5 karakter alasan penghapusan draf..."
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={busyAction === 'soft-delete'}
+                            onClick={handleSoftDeleteDraft}
+                          >
+                            Konfirmasi Hapus Draf
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => setSoftDeleteOpen(false)}>
+                            Batal
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Super Admin Revoke Control for Published Docs */}
                 {canRevokeSelected && selectedDoc.status === 'diterbitkan' && (
                   <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 p-4 space-y-3 text-xs">
@@ -1056,9 +1759,7 @@ export function SuperAdminReviewTab({
                           <Ban className="w-4 h-4" /> Pencabutan Keabsahan Dokumen Terbit
                         </h3>
                         <p className="text-slate-600 dark:text-slate-300 mt-0.5">
-                          Mencabut dokumen akan langsung menandai status verifikasi publik menjadi <strong>Dicabut</strong>
-                          . Nomor dokumen ({selectedDoc.documentNumber}) tetap tercatat permanen dan tidak pernah dipakai
-                          ulang.
+                          Mencabut dokumen akan langsung menandai status verifikasi publik menjadi <strong>Dicabut</strong>. Nomor dokumen ({selectedDoc.documentNumber}) tetap tercatat permanen dan tidak pernah dipakai ulang.
                         </p>
                       </div>
                       {selectedDoc.finalPdfSha256 && (
@@ -1081,9 +1782,35 @@ export function SuperAdminReviewTab({
                         placeholder="Hanya terlihat pada audit log internal"
                       />
                     </div>
-                    <Button variant="danger" size="sm" loading={busyAction === 'revoke'} onClick={handleRevoke}>
-                      <Ban className="w-3.5 h-3.5" /> Cabut Dokumen Resmi
-                    </Button>
+                    {!confirmRevokeStep ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          if (publicRevokeReason.trim().length < 5) {
+                            notify('Alasan pencabutan untuk publik wajib diisi minimal 5 karakter.', 'error');
+                            return;
+                          }
+                          setConfirmRevokeStep(true);
+                        }}
+                      >
+                        <Ban className="w-3.5 h-3.5" /> Cabut Dokumen Resmi
+                      </Button>
+                    ) : (
+                      <div className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                        <p className="font-bold text-rose-700 dark:text-rose-300">
+                          Konfirmasi Akhir: Dokumen {selectedDoc.documentNumber || selectedDoc.verificationId} akan ditandai DICABUT di halaman verifikasi publik.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="danger" size="sm" loading={busyAction === 'revoke'} onClick={handleRevoke}>
+                            Ya, Cabut Permanen Sekarang
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={() => setConfirmRevokeStep(false)}>
+                            Batal
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -415,14 +415,27 @@ test('v4.10.0 Channels: Verify RBAC (Super Admin Only), Anti-Leak Private Share,
   const korwilCookie = await loginAs('korwil.jabar@simulasi.dpbi.or.id');
   const jabarCookie = await loginAs('duta.jabar@simulasi.dpbi.or.id');
 
-  // Korwil creates a private channel & an open public group
-  const privChanRes = await requestApi('/api/chat/rooms', {
+  // Korwil is forbidden from creating channels (403), while still allowed to create groups (201)
+  const korwilChanDeny = await requestApi('/api/chat/rooms', {
     method: 'POST',
     cookie: korwilCookie,
     body: {
       roomKind: 'channel',
-      name: 'Saluran Internal Evaluasi Jabar',
-      description: 'Khusus pengelola & undangan wilayah',
+      name: 'Saluran Ilegal Korwil',
+      description: 'Harus ditolak RBAC v4.11',
+      isPrivate: true,
+    },
+  });
+  assert.equal(korwilChanDeny.status, 403);
+
+  // National Super Admin creates a private channel & Korwil creates an open public group
+  const privChanRes = await requestApi('/api/chat/rooms', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      roomKind: 'channel',
+      name: 'Saluran Internal Evaluasi Nasional',
+      description: 'Khusus pengelola & undangan nasional',
       isPrivate: true,
     },
   });
@@ -462,14 +475,14 @@ test('v4.10.0 Channels: Verify RBAC (Super Admin Only), Anti-Leak Private Share,
   // Post a channel update & try sharing private channel into non-private group -> blocked 403!
   const updRes = await requestApi(`/api/chat/rooms/${encodeURIComponent(privChanId)}/messages`, {
     method: 'POST',
-    cookie: korwilCookie,
-    body: { body: 'Laporan internal khusus Jabar.' },
+    cookie: superCookie,
+    body: { body: 'Laporan internal khusus Nasional.' },
   });
   assert.equal(updRes.status, 201);
 
   const leakShare = await requestApi(`/api/chat/channels/${encodeURIComponent(privChanId)}/share`, {
     method: 'POST',
-    cookie: korwilCookie,
+    cookie: superCookie,
     body: { targetRoomId: openGroupId, messageId: updRes.json?.id },
   });
   assert.equal(leakShare.status, 403, 'Private channel must not be shareable to open non-private group');
@@ -478,7 +491,7 @@ test('v4.10.0 Channels: Verify RBAC (Super Admin Only), Anti-Leak Private Share,
   const pastIso = new Date(Date.now() - 60_000).toISOString();
   const schedMsgRes = await requestApi(`/api/chat/rooms/${encodeURIComponent(privChanId)}/messages`, {
     method: 'POST',
-    cookie: korwilCookie,
+    cookie: superCookie,
     body: {
       body: 'Rilis terjadwal otomatis saluran resmi.',
       publishStatus: 'scheduled',
@@ -537,33 +550,49 @@ test('v4.10.0 Media & Voice Note Security: Magic-byte validation + DM attachment
   });
   const dmRoomId = dmRes.json?.room?.id as string;
 
-  // Reject spoofed MZ binary disguised as voice_note.ogg
+  // Reject spoofed MZ binary disguised as PNG attachment
   const spoofFd = new FormData();
   spoofFd.append(
     'file',
-    new Blob([Buffer.from('MZ\x90\x00\x03\x00\x00\x00malicious-payload')], { type: 'audio/ogg' }),
-    'voice_note.ogg'
+    new Blob([Buffer.from('MZ\x90\x00\x03\x00\x00\x00malicious-payload')], { type: 'image/png' }),
+    'lampiran.png'
   );
   const spoofRes = await requestApi(`/api/chat/rooms/${encodeURIComponent(dmRoomId)}/upload`, {
     method: 'POST',
     cookie: jabarCookie,
     formData: spoofFd,
   });
-  assert.equal(spoofRes.status, 400, 'Spoofed executable header in .ogg upload must be rejected with 400');
+  assert.equal(spoofRes.status, 400, 'Spoofed executable header in attachment upload must be rejected with 400');
 
-  // Accept genuine OggS voice note
+  // New audio upload & voice_note message creation return 410 Gone
   const oggBytes = Buffer.concat([Buffer.from('OggS\x00\x02'), Buffer.alloc(64, 0x41)]);
-  const validFd = new FormData();
-  validFd.append('file', new Blob([oggBytes], { type: 'audio/ogg' }), 'catatan-suara.ogg');
-  const uploadRes = await requestApi(`/api/chat/rooms/${encodeURIComponent(dmRoomId)}/upload`, {
+  const audioFd = new FormData();
+  audioFd.append('file', new Blob([oggBytes], { type: 'audio/ogg' }), 'catatan-suara.ogg');
+  const audioUploadRes = await requestApi(`/api/chat/rooms/${encodeURIComponent(dmRoomId)}/upload`, {
     method: 'POST',
     cookie: jabarCookie,
-    formData: validFd,
+    formData: audioUploadResOrCheck(),
   });
-  assert.equal(uploadRes.status, 201, uploadRes.text);
-  const fileId = uploadRes.json?.fileId as string;
+  function audioUploadResOrCheck() {
+    return audioFd;
+  }
+  assert.equal(audioUploadRes.status, 410, 'New audio upload must return 410 Gone');
 
-  // Attach voice note message in DM
+  // Seed historical voice_note file & message directly in DB to verify playback + DM isolation still work
+  const db = getDb();
+  const { PRIVATE_STORAGE_DIR } = await import('./db');
+  const fsSync = await import('node:fs');
+  const pathMod = await import('node:path');
+  fsSync.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+  const fileId = `hist-vn-file-${Date.now()}`;
+  const storedName = `hist-${fileId}.ogg`;
+  fsSync.writeFileSync(pathMod.resolve(PRIVATE_STORAGE_DIR, storedName), oggBytes);
+  db.prepare(
+    `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+     VALUES (?, 'catatan-suara.ogg', ?, 'audio/ogg', ?, 'deadbeef', 'obrolan_organisasi', 'usr-duta-jabar', 0, ?)`
+  ).run(fileId, storedName, oggBytes.length, new Date().toISOString());
+
+  // Creating NEW voice_note message is decommissioned (410 Gone)
   const voiceMsg = await requestApi(`/api/chat/rooms/${encodeURIComponent(dmRoomId)}/messages`, {
     method: 'POST',
     cookie: jabarCookie,
@@ -575,11 +604,24 @@ test('v4.10.0 Media & Voice Note Security: Magic-byte validation + DM attachment
       mediaDurationSec: 5,
     },
   });
-  assert.equal(voiceMsg.status, 201);
+  assert.equal(voiceMsg.status, 410);
+
+  // Historical voice_note record remains readable in DB & DM attachment isolation holds
+  const histMsgId = `hist-vn-${Date.now()}`;
+  db.prepare(
+    `INSERT INTO chat_messages (id, room_id, sender_user_id, sender_name, sender_role, message_type, body, attachment_file_id, attachment_name, attachment_mime, media_duration_sec, publish_status, created_at)
+     VALUES (?, ?, 'usr-duta-jabar', 'Duta Jabar', 'duta', 'voice_note', '', ?, 'catatan-suara.ogg', 'audio/ogg', 5, 'published', ?)`
+  ).run(histMsgId, dmRoomId, fileId, new Date().toISOString());
+
+  const histList = await requestApi(`/api/chat/rooms/${encodeURIComponent(dmRoomId)}/messages`, {
+    cookie: jatengCookie,
+  });
+  assert.equal(histList.status, 200);
+  assert.ok((histList.json?.messages as Array<{ id: string; messageType: string }>).some((m) => m.id === histMsgId && m.messageType === 'voice_note'));
 
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
 
-  // DM participant CAN fetch attachment
+  // DM participant CAN fetch historical attachment
   const jatengFetch = await requestApi(`/api/files/${encodeURIComponent(fileId)}/preview`, {
     cookie: jatengCookie,
   });

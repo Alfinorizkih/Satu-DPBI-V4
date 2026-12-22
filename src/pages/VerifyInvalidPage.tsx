@@ -201,13 +201,16 @@ export function VerifyInvalidPage({ documentId }: { documentId: string }) {
                               </div>
                             )}
                           </dl>
-                          {granularStatus === 'dicabut' && result.revocationReasonPublic && (
-                            <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                              <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                                Alasan Pencabutan Publik
+                          {granularStatus === 'dicabut' && (
+                            <div className="pt-2.5 border-t border-rose-200 dark:border-rose-800 space-y-1.5 bg-rose-50/70 dark:bg-rose-950/30 rounded-lg p-3">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                DICABUT — TIDAK BERLAKU LAGI
                               </p>
-                              <p className="text-slate-700 dark:text-slate-200 mt-0.5">
-                                {result.revocationReasonPublic}
+                              <p className="text-slate-800 dark:text-slate-100 font-medium">
+                                Alasan Pencabutan: {result.revocationReasonPublic || 'Dicabut melalui keputusan pengesah resmi DPBI.'}
+                              </p>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                Nomor dokumen tetap disimpan di registri audit dan tidak pernah diterbitkan ulang untuk dokumen lain.
                               </p>
                             </div>
                           )}

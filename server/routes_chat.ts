@@ -25,20 +25,16 @@ const chatUpload = multer({
 });
 
 const ELEVATED_CHAT_MODERATORS = new Set(['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'penanggung_jawab']);
+const CHANNEL_CREATOR_ROLES = new Set([
+  'super_admin',
+  'wakil_super_admin',
+  'penanggung_jawab',
+  'pengurus_nasional',
+  'sekretariat_nasional',
+]);
 
 // In-process SSE connection hub keyed by userId
 const sseConnections = new Map<string, Set<Response>>();
-
-type BufferedCallSignal = {
-  id: string;
-  callId: string;
-  roomId: string;
-  fromUserId: string;
-  signalType: 'offer' | 'answer' | 'ice_candidate';
-  payload: unknown;
-  createdAt: string;
-};
-const callSignalsBuffer = new Map<string, BufferedCallSignal[]>();
 
 function writeSseEvent(res: Response, eventName: string, data: unknown): void {
   try {
@@ -335,57 +331,6 @@ function ensureRegionalRoomForUser(db: DatabaseSync, user: NonNullable<Authentic
     now,
     now
   );
-}
-
-export function getCallInfrastructureCapabilities() {
-  const stunRaw = String(process.env.STUN_SERVER_URLS || 'stun:stun.l.google.com:19302').trim();
-  const stunUrls = stunRaw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const turnUrl = String(process.env.TURN_SERVER_URL || '').trim();
-  const turnUsername = String(process.env.TURN_USERNAME || '').trim();
-  const turnCredential = String(process.env.TURN_CREDENTIAL || '').trim();
-  const turnConfigured = Boolean(turnUrl);
-
-  const sfuProvider = String(process.env.SFU_PROVIDER || '').trim();
-  const sfuWsUrl = String(process.env.SFU_WS_URL || '').trim();
-  const sfuApiUrl = String(process.env.SFU_API_URL || '').trim();
-  const sfuConfigured = Boolean(sfuWsUrl || sfuApiUrl);
-
-  const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [];
-  if (stunUrls.length > 0) {
-    iceServers.push({ urls: stunUrls.length === 1 ? stunUrls[0] : stunUrls });
-  }
-  if (turnConfigured) {
-    iceServers.push({
-      urls: turnUrl,
-      ...(turnUsername ? { username: turnUsername } : {}),
-      ...(turnCredential ? { credential: turnCredential } : {}),
-    });
-  }
-
-  return {
-    signalingReady: true,
-    signalingTransport: 'sse_rest_self_hosted',
-    mediaStorageReady: true,
-    mediaStorageMode: 'private_local_storage',
-    stunConfigured: stunUrls.length > 0,
-    turnConfigured,
-    turnServerLabel: turnConfigured ? turnUrl.replace(/:\/\/([^@]+@)?/, '://') : null,
-    sfuConfigured,
-    sfuProvider: sfuConfigured ? sfuProvider || 'eksternal' : null,
-    p2pAudioVideoStatus: turnConfigured ? 'siap_penuh_turn' : 'terbatas_stun_p2p',
-    p2pAudioVideoLabel: turnConfigured
-      ? 'P2P Suara & Video Siap Penuh (STUN + TURN Relay Aktif)'
-      : 'P2P Suara & Video Terbatas (Hanya STUN/Lokal — TURN Server belum dikonfigurasi)',
-    groupCallStatus: sfuConfigured ? 'siap_sfu' : 'memerlukan_sfu',
-    groupCallLabel: sfuConfigured
-      ? `Panggilan Grup SFU Aktif (${sfuProvider || 'SFU Eksternal'})`
-      : 'Panggilan Grup (>2 peserta) Belum Aktif — Memerlukan server SFU (SFU_WS_URL / SFU_API_URL)',
-    iceServers,
-  };
 }
 
 export function publishDueScheduledChannelUpdates(db: DatabaseSync, nowIso: string): number {
@@ -943,8 +888,11 @@ export function registerChatRoutes(app: Express): void {
     const roomKind = b.roomKind === 'channel' ? 'channel' : 'group';
 
     if (roomKind === 'channel') {
-      if (!['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role)) {
-        res.status(403).json({ error: 'Anda tidak berwenang membuat channel baru.' });
+      if (!CHANNEL_CREATOR_ROLES.has(user.role)) {
+        res.status(403).json({
+          error:
+            'Hanya Super Admin, Wakil Super Admin, Penanggung Jawab, Pengurus Nasional, atau Sekretariat Nasional yang berwenang membuat Channel resmi.',
+        });
         return;
       }
     } else {
@@ -1205,8 +1153,13 @@ export function registerChatRoutes(app: Express): void {
       res.status(403).json({ error: 'Anda tidak berwenang membuat grup berbasis struktur organisasi.' });
       return;
     }
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (b.roomKind === 'channel' && !CHANNEL_CREATOR_ROLES.has(user.role)) {
+      res.status(403).json({ error: 'Anda tidak berwenang membuat Channel organisasi.' });
+      return;
+    }
     const db = getDb();
-    const preview = resolveOrgGroupTargets(db, user, (req.body ?? {}) as Record<string, unknown>);
+    const preview = resolveOrgGroupTargets(db, user, b);
     res.json({ ok: true, preview });
   });
 
@@ -1218,14 +1171,20 @@ export function registerChatRoutes(app: Express): void {
     }
     const db = getDb();
     const b = (req.body ?? {}) as Record<string, unknown>;
+    const roomKind = b.roomKind === 'channel' ? 'channel' : 'group';
+    if (roomKind === 'channel' && !CHANNEL_CREATOR_ROLES.has(user.role)) {
+      res.status(403).json({
+        error:
+          'Hanya Super Admin, Wakil Super Admin, Penanggung Jawab, Pengurus Nasional, atau Sekretariat Nasional yang berwenang membuat Channel organisasi.',
+      });
+      return;
+    }
     const preview = resolveOrgGroupTargets(db, user, b);
     const name = String(b.name || preview.suggestedName).trim();
     if (name.length < 3) {
       res.status(422).json({ error: 'Nama grup minimal 3 karakter.' });
       return;
     }
-
-    const roomKind = b.roomKind === 'channel' ? 'channel' : 'group';
     const roomTypeMap: Record<string, string> = {
       angkatan: 'organisasi',
       provinsi: 'wilayah',
@@ -2685,10 +2644,17 @@ export function registerChatRoutes(app: Express): void {
         res.status(400).json({ error: 'Pilih berkas untuk diunggah.' });
         return;
       }
+      if (String(file.mimetype || '').toLowerCase().startsWith('audio/') || req.body?.isVoiceNote === 'true') {
+        res.status(410).json({
+          error: 'Fitur pesan suara (voice note) dan unggahan audio baru telah dinonaktifkan pada SATU DPBI.',
+          gone: true,
+        });
+        return;
+      }
       const magic = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
         allowOfficeDocs: true,
         allowVideo: true,
-        allowAudio: true,
+        allowAudio: false,
       });
       if (!magic.valid) {
         res.status(400).json({ error: magic.reason || 'Format berkas tidak valid.' });
@@ -2795,15 +2761,20 @@ export function registerChatRoutes(app: Express): void {
     }
 
     const canAnnounce = canUserModerateRoom(db, user, room);
-    const isVoice = b.messageType === 'voice_note' || String(b.attachmentMime || '').startsWith('audio/');
+    const isVoice = b.messageType === 'voice_note' || String(b.attachmentMime || '').toLowerCase().startsWith('audio/');
+    if (isVoice) {
+      res.status(410).json({
+        error: 'Fitur pesan suara (voice note) baru telah dinonaktifkan pada SATU DPBI. Pesan suara historis tetap dapat dibaca.',
+        gone: true,
+      });
+      return;
+    }
     const messageType = isPoll
       ? 'poll'
       : isLocation
       ? 'location'
       : b.messageType === 'announcement' && canAnnounce
       ? 'announcement'
-      : isVoice && attachmentFileId
-      ? 'voice_note'
       : attachmentFileId && !body
       ? 'attachment'
       : 'text';
@@ -3613,244 +3584,18 @@ export function registerChatRoutes(app: Express): void {
   });
 
   // =========================================================================
-  // WEBRTC CALLS & HONEST INFRASTRUCTURE DIAGNOSTICS (TURN / SFU)
+  // DECOMMISSIONED WEBRTC CALLS (410 Gone — chat_call_sessions table preserved)
   // =========================================================================
-  app.get('/api/chat/call-capabilities', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
-    res.json({ capabilities: getCallInfrastructureCapabilities() });
-  });
-
-  app.get('/api/chat/rooms/:roomId/calls', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDb();
-    const user = req.authUser!;
-    const roomId = String(req.params.roomId);
-    const room = db.prepare('SELECT * FROM chat_rooms WHERE id = ? LIMIT 1').get(roomId) as Record<string, unknown> | undefined;
-    if (!room || !canUserAccessRoom(db, user, room)) {
-      res.status(403).json({ error: 'Akses ruang obrolan ditolak.' });
-      return;
-    }
-    const calls = db
-      .prepare('SELECT * FROM chat_call_sessions WHERE room_id = ? ORDER BY started_at DESC LIMIT 20')
-      .all(roomId) as Record<string, unknown>[];
-    res.json({
-      calls: calls.map((c) => ({
-        id: String(c.id),
-        roomId: String(c.room_id),
-        callType: String(c.call_type),
-        topology: String(c.topology),
-        initiatorUserId: String(c.initiator_user_id),
-        initiatorName: String(c.initiator_name),
-        status: String(c.status),
-        turnConfigured: Number(c.turn_configured) === 1,
-        sfuConfigured: Number(c.sfu_configured) === 1,
-        startedAt: String(c.started_at),
-        answeredAt: c.answered_at ? String(c.answered_at) : null,
-        endedAt: c.ended_at ? String(c.ended_at) : null,
-        endReason: c.end_reason ? String(c.end_reason) : null,
-      })),
+  const respondCallsDecommissioned = (_req: AuthenticatedRequest, res: Response) => {
+    res.status(410).json({
+      error: 'Fitur panggilan suara/video WebRTC dan voice note telah dinonaktifkan pada SATU DPBI.',
+      gone: true,
     });
-  });
-
-  app.post('/api/chat/rooms/:roomId/calls', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDb();
-    const user = req.authUser!;
-    const roomId = String(req.params.roomId);
-    const room = db.prepare('SELECT * FROM chat_rooms WHERE id = ? LIMIT 1').get(roomId) as Record<string, unknown> | undefined;
-    if (!room || !canUserPostInRoom(db, user, room)) {
-      res.status(403).json({ error: 'Anda tidak dapat memulai panggilan pada ruang ini.' });
-      return;
-    }
-    const caps = getCallInfrastructureCapabilities();
-    const callType = (req.body ?? {}).callType === 'video' ? 'video' : 'audio';
-    const isDm = String(room.room_kind) === 'dm';
-    const topology = isDm ? 'p2p' : 'sfu_group';
-
-    if (!isDm && !caps.sfuConfigured) {
-      res.status(422).json({
-        error: 'Panggilan grup (>2 peserta) membutuhkan server SFU (SFU_WS_URL / SFU_API_URL) yang belum dikonfigurasi pada server.',
-        capabilities: caps,
-      });
-      return;
-    }
-
-    const callId = `call-${crypto.randomUUID().slice(0, 10)}`;
-    const now = new Date().toISOString();
-    const members = db
-      .prepare("SELECT user_id FROM chat_room_members WHERE room_id = ? AND COALESCE(status, 'active') = 'active'")
-      .all(roomId) as { user_id: string }[];
-    const peerIds = members.map((m) => m.user_id).filter((uid) => uid !== user.id);
-
-    db.prepare(
-      `INSERT INTO chat_call_sessions
-       (id, room_id, call_type, topology, initiator_user_id, initiator_name, status, turn_configured, sfu_configured, participants_json, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'ringing', ?, ?, ?, ?)`
-    ).run(
-      callId,
-      roomId,
-      callType,
-      topology,
-      user.id,
-      user.fullName,
-      caps.turnConfigured ? 1 : 0,
-      caps.sfuConfigured ? 1 : 0,
-      JSON.stringify([user.id]),
-      now
-    );
-
-    emitChatEventToUsers(peerIds, 'call_invite', {
-      callId,
-      roomId,
-      roomName: String(room.name),
-      callType,
-      topology,
-      initiatorUserId: user.id,
-      initiatorName: user.fullName,
-      startedAt: now,
-    });
-    writeAuditLog(db, user, 'START_WEBRTC_CALL', 'chat_call', callId, 'berhasil', `${callType} (${topology}) di ruang ${roomId}`);
-    res.status(201).json({
-      ok: true,
-      call: {
-        id: callId,
-        roomId,
-        callType,
-        topology,
-        initiatorUserId: user.id,
-        initiatorName: user.fullName,
-        status: 'ringing',
-        turnConfigured: caps.turnConfigured,
-        sfuConfigured: caps.sfuConfigured,
-        startedAt: now,
-      },
-      capabilities: caps,
-    });
-  });
-
-  app.get('/api/chat/calls/:callId/signals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDb();
-    const user = req.authUser!;
-    const callId = String(req.params.callId);
-    const call = db.prepare('SELECT * FROM chat_call_sessions WHERE id = ?').get(callId) as Record<string, unknown> | undefined;
-    if (!call) {
-      res.status(404).json({ error: 'Sesi panggilan tidak ditemukan.' });
-      return;
-    }
-    const roomId = String(call.room_id);
-    if (!getActiveMember(db, roomId, user.id)) {
-      res.status(403).json({ error: 'Hanya peserta ruang yang dapat membaca sinyal WebRTC.' });
-      return;
-    }
-    const signals = (callSignalsBuffer.get(callId) || []).filter((s) => s.fromUserId !== user.id);
-    res.json({ signals });
-  });
-
-  app.post('/api/chat/calls/:callId/signal', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDb();
-    const user = req.authUser!;
-    const callId = String(req.params.callId);
-    const call = db.prepare('SELECT * FROM chat_call_sessions WHERE id = ?').get(callId) as Record<string, unknown> | undefined;
-    if (!call) {
-      res.status(404).json({ error: 'Sesi panggilan tidak ditemukan.' });
-      return;
-    }
-    const roomId = String(call.room_id);
-    if (!getActiveMember(db, roomId, user.id)) {
-      res.status(403).json({ error: 'Hanya peserta ruang yang dapat mengirim sinyal WebRTC.' });
-      return;
-    }
-    const b = req.body ?? {};
-    const signalType = ['offer', 'answer', 'ice_candidate'].includes(String(b.signalType))
-      ? (String(b.signalType) as 'offer' | 'answer' | 'ice_candidate')
-      : '';
-    if (!signalType || !b.payload) {
-      res.status(422).json({ error: 'Sinyal WebRTC (signalType & payload) wajib diisi.' });
-      return;
-    }
-    const signalEntry: BufferedCallSignal = {
-      id: crypto.randomUUID(),
-      callId,
-      roomId,
-      fromUserId: user.id,
-      signalType,
-      payload: b.payload,
-      createdAt: new Date().toISOString(),
-    };
-    const buf = callSignalsBuffer.get(callId) || [];
-    buf.push(signalEntry);
-    if (buf.length > 60) buf.splice(0, buf.length - 60);
-    callSignalsBuffer.set(callId, buf);
-
-    const peers = (
-      db
-        .prepare("SELECT user_id FROM chat_room_members WHERE room_id = ? AND COALESCE(status, 'active') = 'active' AND user_id != ?")
-        .all(roomId, user.id) as { user_id: string }[]
-    ).map((m) => m.user_id);
-
-    emitChatEventToUsers(peers, 'call_signal', signalEntry);
-    res.json({ ok: true, id: signalEntry.id });
-  });
-
-  app.post('/api/chat/calls/:callId/respond', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const db = getDb();
-    const user = req.authUser!;
-    const callId = String(req.params.callId);
-    const call = db.prepare('SELECT * FROM chat_call_sessions WHERE id = ?').get(callId) as Record<string, unknown> | undefined;
-    if (!call) {
-      res.status(404).json({ error: 'Sesi panggilan tidak ditemukan.' });
-      return;
-    }
-    const roomId = String(call.room_id);
-    if (!getActiveMember(db, roomId, user.id)) {
-      res.status(403).json({ error: 'Akses sesi panggilan ditolak.' });
-      return;
-    }
-    const action = ['accept', 'decline', 'end'].includes(String((req.body ?? {}).action)) ? String((req.body ?? {}).action) : 'end';
-    const now = new Date().toISOString();
-    let participants: string[] = [];
-    try {
-      participants = JSON.parse(String(call.participants_json || '[]'));
-    } catch {
-      participants = [];
-    }
-    if (action === 'accept' && !participants.includes(user.id)) participants.push(user.id);
-
-    const nextStatus = action === 'accept' ? 'active' : action === 'decline' ? 'declined' : 'ended';
-    db.prepare(
-      `UPDATE chat_call_sessions
-       SET status = ?,
-           participants_json = ?,
-           answered_at = CASE WHEN ? = 'active' AND answered_at IS NULL THEN ? ELSE answered_at END,
-           ended_at = CASE WHEN ? IN ('declined', 'ended') THEN ? ELSE ended_at END,
-           end_reason = CASE WHEN ? IN ('declined', 'ended') THEN ? ELSE end_reason END
-       WHERE id = ?`
-    ).run(
-      nextStatus,
-      JSON.stringify(participants),
-      nextStatus,
-      now,
-      nextStatus,
-      now,
-      nextStatus,
-      action === 'decline' ? `Ditolak oleh ${user.fullName}` : `Diakhiri oleh ${user.fullName}`,
-      callId
-    );
-
-    if (nextStatus === 'declined' || nextStatus === 'ended') {
-      callSignalsBuffer.delete(callId);
-    }
-
-    const peers = (
-      db
-        .prepare("SELECT user_id FROM chat_room_members WHERE room_id = ? AND COALESCE(status, 'active') = 'active'")
-        .all(roomId) as { user_id: string }[]
-    ).map((m) => m.user_id);
-
-    emitChatEventToUsers(peers, 'call_state', {
-      callId,
-      roomId,
-      status: nextStatus,
-      actorUserId: user.id,
-      actorName: user.fullName,
-    });
-    res.json({ ok: true, status: nextStatus });
-  });
+  };
+  app.get('/api/chat/call-capabilities', requireAuth, respondCallsDecommissioned);
+  app.get('/api/chat/rooms/:roomId/calls', requireAuth, respondCallsDecommissioned);
+  app.post('/api/chat/rooms/:roomId/calls', requireAuth, respondCallsDecommissioned);
+  app.get('/api/chat/calls/:callId/signals', requireAuth, respondCallsDecommissioned);
+  app.post('/api/chat/calls/:callId/signal', requireAuth, respondCallsDecommissioned);
+  app.post('/api/chat/calls/:callId/respond', requireAuth, respondCallsDecommissioned);
 }

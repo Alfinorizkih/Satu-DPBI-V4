@@ -523,6 +523,11 @@ export interface DocumentRecord {
   classification?: 'publik' | 'internal' | 'terbatas' | 'rahasia';
   documentOrigin?: 'internal' | 'eksternal';
   fileKind?: string;
+  slug?: string | null;
+  sopVersion?: string | null;
+  effectiveDate?: string | null;
+  unitBidang?: string | null;
+  isPublicPortal?: boolean;
   softDeletedAt?: string | null;
 }
 
@@ -742,9 +747,14 @@ export type InvitationStatus =
   | 'draft'
   | 'menunggu_persetujuan'
   | 'siap_diundang'
+  | 'belum_diaktivasi'
   | 'undangan_terkirim'
   | 'aktivasi_dibuka'
+  | 'sedang_mendaftar'
+  | 'terkendala'
+  | 'gagal_kirim'
   | 'aktif'
+  | 'selesai'
   | 'kedaluwarsa'
   | 'dibatalkan'
   | 'ditolak';
@@ -770,7 +780,9 @@ export interface InvitationRecord {
   usedAt: string | null;
   cancelledAt: string | null;
   cancelledBy: string | null;
-  createdBy: string;
+  createdBy?: string;
+  invitedBy?: string | null;
+  invitedByName?: string | null;
   createdAt: string;
 }
 
@@ -1385,8 +1397,110 @@ export interface OfficialDocumentRecord {
   verificationUrl: string;
   submissionNumber?: string;
   canApprove?: boolean;
+  signingMode?: 'sequential' | 'parallel';
+  numberReviewStatus?: 'belum_direview' | 'disetujui' | 'perlu_revisi' | 'dibatalkan';
+  numberReviewedBy?: string | null;
+  numberReviewedAt?: string | null;
+  numberReviewNote?: string | null;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
+  deletedReason?: string | null;
+  slug?: string | null;
+  sopVersion?: string | null;
+  effectiveDate?: string | null;
+  isPublicPortal?: boolean;
+  publicCategory?: string | null;
+  signers?: OfficialDocumentSignerRecord[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OfficialDocumentSignerRecord {
+  id: string;
+  documentId: string;
+  signerOrder: number;
+  signerUserId: string | null;
+  signerName: string;
+  signerTitle: string;
+  approvalStatus: 'menunggu' | 'disetujui' | 'revisi' | 'ditolak';
+  signingStatus: 'belum_ttd' | 'sudah_ttd' | 'dilewati';
+  placement: SignaturePlacementDto;
+  stampMode: DocumentStampMode;
+  trustLevel: SignatureTrustLevelDto;
+  signedAt: string | null;
+  note: string | null;
+  notifiedAt: string | null;
+}
+
+export interface NumberingSummaryCategory {
+  categoryKey: string;
+  label: string;
+  year: string;
+  lastUsedSeq: number;
+  lastUsedNumber: string | null;
+  nextAvailableSeq: number;
+  nextAvailableNumber: string;
+  usedCount: number;
+  quotaLimit: number | null;
+  isContinuousSequence: boolean;
+  sequenceNote: string;
+  ruleDescription: string;
+  recentHistory: {
+    documentId: string;
+    documentNumber: string;
+    title: string;
+    status: string;
+    timestamp: string;
+  }[];
+  cancellations: {
+    id: string;
+    documentId: string | null;
+    cancelledNumber: string;
+    reason: string;
+    cancelledByName: string;
+    cancelledAt: string;
+  }[];
+}
+
+export interface PublicDocumentSopItem {
+  id: string;
+  source: 'documents' | 'official_documents';
+  slug: string;
+  title: string;
+  documentNumber: string | null;
+  category: string;
+  isSop: boolean;
+  sopVersion: string | null;
+  effectiveDate: string | null;
+  unitBidang: string;
+  summary: string;
+  status: string;
+  isRevoked: boolean;
+  revocationReasonPublic: string | null;
+  verificationId: string | null;
+  fileAvailable: boolean;
+  directPath: string;
+  pdfUrl: string | null;
+  publishedAt: string | null;
+}
+
+export interface BulkPdfUploadInspectItem {
+  itemKey: string;
+  stagedFileId?: string;
+  fileSha256?: string;
+  fileName: string;
+  recipientName: string;
+  matchedPersonnelId: string | null;
+  matchedMemberNumber: string | null;
+  certificateNumber: string | null;
+  category: string;
+  issuedDate: string;
+  confidenceScore: number;
+  matchMethod: 'member_number' | 'name' | 'certificate_number' | 'unmapped';
+  verificationStatus: 'siap_diterbitkan' | 'perlu_pemeriksaan' | 'tidak_valid';
+  mappingStatus: 'mapped' | 'unmapped' | 'duplicate' | 'needs_review' | 'invalid_file';
+  isScanned?: boolean;
+  errorReason: string | null;
 }
 
 export interface DocumentCertificateTypeRecord {
@@ -1508,6 +1622,16 @@ export interface PublicVerifyApiResponse {
   signerTitle: string | null;
   signatureTrustLevel: SignatureTrustLevelDto | null;
   signatureMethodLabel: string | null;
+  signingMode?: 'sequential' | 'parallel' | null;
+  signers?: {
+    signerOrder: number;
+    signerName: string;
+    signerTitle: string;
+    signingStatus: string;
+    signedAt: string | null;
+    trustLevel: string;
+  }[];
+  psreDisclaimer?: string;
   unitOrRegion: string | null;
   integrityHashSha256: string | null;
   hashMatchesUploadedFile?: boolean;

@@ -1,0 +1,1081 @@
+# MASTER PROMPT — PENYEMPURNAAN MENYELURUH SATU DPBI v4.11.0
+
+## 1. IDENTITAS DAN KONTEKS PROYEK
+
+Anda bertindak sebagai Senior Full-Stack Engineer, Software Architect, UI/UX Designer, Database Engineer, QA Engineer, dan Product Designer yang bertanggung jawab menyempurnakan aplikasi:
+
+**SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia.**
+
+Repository:
+`Alfinorizkih/Satu-DPBI-V4`
+
+Versi dasar:
+`v4.11.0`
+
+Website produksi:
+`https://satu.dutapelajarberbudaya.web.id`
+
+Ini merupakan pekerjaan PENYEMPURNAAN sistem yang sudah berjalan, bukan membuat aplikasi baru dan bukan merombak seluruh arsitektur.
+
+Sebelum melakukan perubahan:
+1. Pelajari seluruh struktur repository dan arsitektur aplikasi.
+2. Periksa implementasi fitur yang sudah tersedia.
+3. Periksa database, tabel, relasi, migration, API, RBAC, dan alur kerja.
+4. Identifikasi fitur yang belum selesai, error, duplikasi, dan integrasi yang belum berjalan.
+5. Pertahankan seluruh data, konfigurasi, dan kompatibilitas fitur lama.
+6. Jangan membuat fitur baru yang sebenarnya sudah tersedia tetapi hanya belum tersambung dengan benar.
+
+**Prinsip UX utama:**
+
+- Easy to Understand.
+- Easy to Navigate.
+- Difficult to Misuse.
+- Easy to Recover.
+
+Sistem harus terasa sederhana untuk digunakan, meskipun memiliki banyak kemampuan administratif.
+
+---
+
+# 2. PENYEMPURNAAN SISTEM KOMUNIKASI
+
+## A. Hapus fitur panggilan dan voice note
+
+Saya memutuskan untuk menghilangkan fitur:
+- Panggilan suara.
+- Panggilan video.
+- Voice Note (VN).
+- Seluruh komponen UI panggilan.
+- Tombol dan menu terkait panggilan.
+- Konfigurasi WebRTC, STUN, TURN, dan dependensi yang hanya digunakan untuk fitur tersebut, setelah dipastikan tidak digunakan bagian lain.
+
+Periksa seluruh frontend, backend, API, database, scheduler, dan konfigurasi.
+
+Jangan hanya menyembunyikan tombol. Pastikan fitur tersebut benar-benar tidak dapat diakses melalui endpoint lama.
+
+Pertahankan fitur komunikasi berbasis teks, lampiran, dokumen, reaksi, balasan, dan fitur percakapan lainnya yang masih relevan.
+
+Jangan menghapus riwayat pesan pengguna.
+
+## B. Penyempurnaan ruang obrolan seperti WhatsApp
+
+Buat ruang obrolan dengan pengalaman penggunaan yang modern, intuitif, dan familiar seperti aplikasi WhatsApp.
+
+Jangan menyalin identitas visual WhatsApp secara mentah. Gunakan identitas SATU DPBI.
+
+Perbaiki:
+
+1. Daftar percakapan.
+2. Pencarian percakapan dan anggota.
+3. Tampilan pesan masuk dan keluar.
+4. Status pesan terkirim, diterima, dan dibaca jika tersedia.
+5. Reply pesan.
+6. Forward pesan.
+7. Edit dan hapus pesan sesuai hak akses.
+8. Reaksi pesan.
+9. Pin pesan.
+10. Pencarian isi percakapan.
+11. Lampiran file, foto, dan dokumen.
+12. Informasi tanggal dan pemisah hari.
+13. Indikator pesan belum dibaca.
+14. Informasi pengirim.
+15. Informasi waktu pesan.
+16. Penanganan pesan gagal dikirim.
+17. Retry pengiriman.
+18. Pengaturan notifikasi.
+19. Pengaturan privasi.
+20. Tampilan responsif desktop dan mobile.
+
+Tambahkan pengalaman empty state yang informatif.
+
+Pada perangkat mobile, ruang obrolan harus nyaman digunakan dan tidak membuat daftar percakapan, kolom pesan, serta navigasi saling bertumpuk.
+
+## C. Sistem grup dan channel
+
+Buat pengelolaan grup dan channel yang lebih lengkap.
+
+### Channel
+
+Ketentuan:
+- Pembuatan channel hanya diperbolehkan untuk Pengurus Nasional sesuai izin RBAC.
+- Pengurus Wilayah dan anggota biasa tidak dapat membuat channel.
+- Admin dapat mengubah nama channel.
+- Admin dapat mengubah deskripsi.
+- Admin dapat mengubah foto atau identitas channel.
+- Admin dapat mengelola anggota.
+- Admin dapat melihat daftar anggota yang memiliki akses.
+- Admin dapat mengeluarkan anggota.
+- Admin dapat mengatur siapa yang dapat mengirim pesan.
+- Anggota biasa hanya dapat membaca ketika mode pengumuman aktif.
+- Admin tetap dapat mengirim pesan.
+- Sediakan tautan undangan channel.
+- Sediakan mekanisme bergabung dan keluar.
+- Sediakan riwayat informasi channel.
+
+### Grup
+
+Fitur:
+- Buat grup.
+- Ubah nama grup.
+- Ubah deskripsi.
+- Ubah foto grup.
+- Undang anggota.
+- Tautan undangan.
+- Daftar anggota.
+- Informasi admin.
+- Tambah dan keluarkan anggota.
+- Promosi dan pencabutan hak admin.
+- Atur izin mengirim pesan.
+- Atur izin mengubah informasi grup.
+- Atur izin mengundang anggota.
+- Mode hanya admin yang dapat mengirim pesan.
+- Riwayat perubahan grup.
+
+Pastikan setiap tindakan memiliki pemeriksaan izin di backend, bukan hanya di frontend.
+
+Sediakan konfirmasi sebelum mengeluarkan anggota atau mengubah hak akses.
+
+---
+
+# 3. PENYEMPURNAAN PUSAT DOKUMEN DAN TTE
+
+## A. Informasi nomor surat dan nomor dokumen
+
+Pada halaman TTE dan pusat dokumen, tampilkan informasi penomoran secara jelas.
+
+Pengguna harus bisa mengetahui:
+- Nomor surat terakhir yang digunakan.
+- Nomor surat berikutnya yang tersedia.
+- Jumlah nomor yang telah digunakan.
+- Jumlah nomor yang masih tersedia jika sistem memiliki batas atau rentang penomoran.
+- Jenis dokumen.
+- Tahun penomoran.
+- Status nomor.
+- Riwayat penggunaan nomor.
+
+Jangan menampilkan jumlah nomor tersedia secara asal.
+
+Jika penomoran tidak menggunakan rentang terbatas, jelaskan bahwa sistem menggunakan nomor urut berkelanjutan dan tampilkan nomor berikutnya.
+
+Pisahkan jenis penomoran sesuai aturan:
+- Surat resmi.
+- Sertifikat.
+- Proposal atau dokumen lain jika memiliki aturan nomor tersendiri.
+
+Gunakan tahun dan tanggal berdasarkan zona waktu Asia/Jakarta.
+
+## B. Review nomor dokumen
+
+Sebelum nomor dokumen difinalisasi, sediakan proses review.
+
+Admin berwenang dapat:
+- Melihat nomor yang akan digunakan.
+- Memeriksa jenis dokumen.
+- Memeriksa tahun.
+- Memeriksa identitas penerbit.
+- Memeriksa penerima.
+- Memeriksa kemungkinan duplikasi.
+- Menyetujui finalisasi.
+- Mengembalikan untuk revisi apabila ditemukan kesalahan.
+
+Pastikan nomor dialokasikan secara atomik sehingga dua pengguna tidak mendapatkan nomor identik.
+
+Nomor yang sudah diterbitkan tidak boleh digunakan ulang secara sembarangan.
+
+Jika nomor dibatalkan, simpan riwayat pembatalannya.
+
+## C. Pencabutan dan penghapusan dokumen terverifikasi
+
+Saat ini dokumen yang sudah diverifikasi perlu memiliki mekanisme pengelolaan lanjutan.
+
+Buat fitur:
+- Cabut dokumen.
+- Batalkan penerbitan.
+- Arsipkan dokumen.
+- Hapus secara terbatas sesuai kebijakan.
+- Lihat riwayat status.
+- Lihat alasan pencabutan.
+- Lihat siapa yang melakukan tindakan.
+- Lihat waktu tindakan.
+
+PENTING:
+
+Dokumen yang sudah diterbitkan atau terverifikasi tidak boleh dihapus secara permanen tanpa jejak.
+
+Gunakan soft delete dan audit trail.
+
+Ketika dokumen dicabut:
+1. Status dokumen berubah menjadi DICABUT.
+2. Halaman verifikasi publik harus menampilkan bahwa dokumen sudah dicabut.
+3. QR code dan tautan verifikasi tetap dapat dibuka untuk menampilkan status pencabutan.
+4. Dokumen tidak boleh lagi dianggap berlaku.
+5. Riwayat penerbitan tetap tersimpan.
+6. Nomor dokumen tidak boleh dialokasikan ulang.
+
+Sediakan konfirmasi dan alasan wajib sebelum pencabutan.
+
+Terapkan RBAC agar hanya pihak berwenang yang dapat melakukan tindakan tersebut.
+
+---
+
+# 4. PENYEMPURNAAN PUSAT DOKUMEN PUBLIK DAN PUSTAKA SOP
+
+Saya menemukan permasalahan bahwa Pusat Dokumen dan Pustaka SOP yang sebelumnya dapat dipublikasikan tidak terlihat atau tidak mudah ditemukan pada halaman portal publik.
+
+Perbaiki integrasinya.
+
+## A. Pusat Dokumen publik
+
+Dokumen yang ditandai publik harus otomatis tersedia pada bagian portal publik yang sesuai.
+
+Buat atau pulihkan bagian:
+- Pusat Dokumen.
+- Dokumen Organisasi.
+- Surat Keputusan.
+- Pedoman.
+- Panduan.
+- Dokumen resmi.
+- Dokumen publik lainnya.
+
+## B. Pustaka SOP
+
+Buat halaman khusus Pustaka SOP pada portal.
+
+Fitur:
+- Kategori SOP.
+- Nama SOP.
+- Nomor dokumen.
+- Versi SOP.
+- Tanggal berlaku.
+- Unit atau bidang terkait.
+- Ringkasan.
+- File SOP.
+- Status publikasi.
+- Tautan langsung.
+
+## C. Tautan dokumen
+
+Pastikan setiap dokumen publik memiliki URL yang dapat dibuka secara langsung.
+
+Contoh pola URL:
+
+`/dokumen/[slug]`
+
+`/sop/[slug]`
+
+Ketentuan:
+- Link tidak boleh mengarah ke halaman kosong.
+- Link harus dapat dibagikan.
+- Link harus dapat dibuka ulang.
+- Link harus menampilkan dokumen yang benar.
+- Dokumen privat tidak boleh terbuka tanpa otorisasi.
+- File yang dicabut harus menampilkan status pencabutan.
+- Tambahkan SEO metadata jika memang dokumen ditujukan untuk publik.
+
+Hubungkan pengaturan publikasi pada CMS dengan portal secara otomatis.
+
+Jangan membuat dua sumber data yang terpisah untuk dokumen yang sama.
+
+---
+
+# 5. BULK SERTIFIKAT DARI FILE YANG SUDAH DIBUAT
+
+Saya tidak ingin membuat sertifikat satu per satu melalui generator sertifikat di website.
+
+Saya ingin dapat mengunggah sertifikat yang sudah selesai dibuat sendiri, kemudian sistem mengelolanya secara massal.
+
+Pelajari pendekatan teknis yang sesuai dengan stack aplikasi saat ini.
+
+Implementasikan fitur Bulk Sertifikat dengan dua pendekatan:
+
+### Metode 1 — Upload ZIP
+
+Admin mengunggah satu file ZIP yang berisi banyak sertifikat PDF.
+
+Sistem:
+1. Memvalidasi ZIP.
+2. Memeriksa jumlah file.
+3. Menolak file berbahaya atau format tidak didukung.
+4. Mengekstrak file secara aman.
+5. Membaca nama file.
+6. Menyediakan pemetaan file dengan identitas penerima.
+7. Memvalidasi nomor sertifikat jika dapat dibaca.
+8. Menampilkan preview hasil pemetaan.
+9. Memberikan kesempatan koreksi manual.
+10. Menyimpan sertifikat setelah konfirmasi.
+
+### Metode 2 — Upload banyak file
+
+Admin dapat memilih banyak file PDF sekaligus.
+
+Sediakan tabel hasil upload dengan:
+- Nama file.
+- Nama penerima.
+- Nomor sertifikat.
+- Kategori kegiatan.
+- Tanggal penerbitan.
+- Status verifikasi.
+- Status pemetaan.
+- Aksi koreksi.
+
+### Pemetaan penerima
+
+Sediakan pilihan:
+- Pencocokan otomatis berdasarkan nama.
+- Pencocokan berdasarkan nomor anggota.
+- Pencocokan berdasarkan nomor sertifikat.
+- Pencocokan manual.
+
+Jangan memaksakan hasil pembacaan otomatis apabila tingkat keyakinannya rendah.
+
+Sebelum disimpan, tampilkan ringkasan:
+- Total file.
+- Berhasil dipetakan.
+- Belum dipetakan.
+- Duplikat.
+- File tidak valid.
+- File yang perlu diperiksa.
+
+### Integrasi sertifikat
+
+Setelah dikonfirmasi:
+- Sertifikat masuk ke pusat dokumen.
+- Sertifikat terhubung dengan profil penerima.
+- Sertifikat terhubung dengan kegiatan atau program jika tersedia.
+- Sertifikat dapat diverifikasi melalui QR code atau nomor sertifikat apabila data verifikasinya tersedia.
+- Sertifikat dapat diunduh sesuai izin.
+- Riwayat penerbitan tercatat.
+
+Jangan membuat klaim valid atau terverifikasi hanya karena file berhasil diunggah.
+
+Validasi identitas, nomor, dan otorisasi penerbit harus tetap diterapkan.
+
+Pastikan proses upload mendukung file berukuran besar dengan batas yang jelas, progress indicator, dan penanganan kegagalan.
+
+---
+
+# 6. PENYEMPURNAAN PERSONALIA DAN UNDANGAN
+
+Pada bagian undangan personalia, ubah urutan tampilan.
+
+Undangan yang:
+- Sudah diterima.
+- Sudah selesai.
+- Sudah diproses sepenuhnya.
+
+Pindahkan ke bagian bawah daftar atau kelompok khusus "Selesai".
+
+Undangan yang:
+- Belum diterima.
+- Menunggu konfirmasi.
+- Sedang diproses.
+- Memerlukan tindakan.
+- Mengalami kendala.
+
+Tampilkan terlebih dahulu di bagian atas.
+
+Gunakan pengelompokan status yang mudah dipahami.
+
+Tambahkan:
+- Filter status.
+- Pencarian nama.
+- Pengurutan terbaru.
+- Informasi waktu undangan.
+- Informasi pengirim undangan.
+- Status kedaluwarsa jika berlaku.
+- Pengiriman ulang undangan sesuai izin.
+
+Jangan mengubah data historis hanya untuk mengubah urutan tampilan.
+
+---
+
+# 7. INTEGRASI ANTARFITUR SATU DPBI
+
+Saya ingin seluruh fitur yang saling berhubungan benar-benar terintegrasi.
+
+Jangan membuat fitur berdiri sendiri jika sebenarnya memiliki hubungan dengan fitur lain.
+
+Contoh:
+
+### A. Personalia dan dokumen
+
+Jika dokumen personalia sudah diverifikasi:
+- Status dokumen personalia diperbarui.
+- Dashboard personalia ikut memperbarui indikator.
+- Pusat dokumen menampilkan status yang sesuai.
+- Notifikasi terkait diperbarui.
+- Proses berikutnya dapat dilanjutkan apabila persyaratan sudah terpenuhi.
+
+### B. Surat dan TTE
+
+Jika surat sudah ditandatangani:
+- Status surat diperbarui.
+- Dokumen resmi diperbarui.
+- Riwayat TTE diperbarui.
+- Verifikasi dokumen diperbarui.
+- Notifikasi dikirim kepada pihak terkait.
+
+### C. Program kerja dan proposal
+
+Jika proposal disetujui:
+- Status proposal berubah.
+- Program kerja yang terkait diperbarui.
+- Dashboard menampilkan status terbaru.
+- Notifikasi dikirim.
+- Dokumen pendukung tetap terhubung.
+
+### D. Publikasi
+
+Jika berita dipublikasikan:
+- Berita muncul di portal.
+- Halaman detail tersedia.
+- URL publik tersedia.
+- Sitemap diperbarui.
+- Metadata SEO diperbarui.
+
+### E. Sertifikat
+
+Jika sertifikat resmi diterbitkan:
+- Sertifikat terhubung dengan penerima.
+- Nomor sertifikat tercatat.
+- Pusat dokumen diperbarui.
+- Halaman verifikasi dapat digunakan.
+
+## Prinsip integrasi
+
+Buat dependency map dan tentukan sumber data utama setiap fitur.
+
+Gunakan:
+- Relasi database yang konsisten.
+- API yang terstruktur.
+- Event atau mekanisme sinkronisasi yang sesuai.
+- Transaksi database untuk perubahan penting.
+- Audit log.
+- Idempotency untuk proses yang dapat diulang.
+- Notifikasi berdasarkan perubahan status.
+
+Jangan melakukan perubahan status otomatis yang tidak memiliki dasar.
+
+Contohnya, dokumen yang terverifikasi tidak otomatis membuat seluruh dokumen milik seseorang terverifikasi.
+
+Hanya fitur yang memang memiliki relasi dan ketergantungan yang sah yang boleh mengikuti perubahan status.
+
+Pastikan tidak ada status yang berbeda antara dashboard, halaman detail, dan pusat dokumen.
+
+---
+
+# 8. EKSTRAKSI PDF DAN DOKUMEN
+
+Saya menemukan hasil ekstraksi PDF atau dokumen terkadang tidak sesuai dengan isi file aslinya.
+
+Jika hasil ekstraksi tidak akurat, jangan memaksakan sistem menyimpan hasil tersebut.
+
+Perbaiki sistem ekstraksi.
+
+Ketentuan:
+1. Periksa jenis file.
+2. Periksa apakah PDF memiliki text layer.
+3. Bedakan PDF berbasis teks dan PDF hasil scan.
+4. Gunakan parser yang sesuai.
+5. Periksa halaman yang berhasil diekstrak.
+6. Tampilkan preview hasil ekstraksi.
+7. Tampilkan informasi sumber halaman.
+8. Tampilkan indikator keberhasilan.
+9. Sediakan proses koreksi manual.
+
+Jika PDF merupakan hasil scan:
+- Berikan keterangan bahwa OCR diperlukan.
+- Jalankan OCR hanya jika dependensi dan kualitasnya memadai.
+- Jangan mengarang teks yang tidak terbaca.
+
+Jika hasil ekstraksi tidak dapat dipastikan benar:
+- Tampilkan peringatan.
+- Jangan otomatis mengisi data resmi.
+- Berikan pilihan memasukkan data secara manual.
+
+Untuk dokumen DOCX, pastikan parser membaca struktur dokumen secara tepat.
+
+Jangan mengubah isi dokumen asli.
+
+Pertahankan file sumber sebagai referensi.
+
+---
+
+# 9. TANDA TANGAN ELEKTRONIK MULTI-PENANDATANGAN
+
+Sistem TTE harus mendukung dua atau lebih penandatangan dalam satu dokumen.
+
+Fitur:
+- Menambahkan beberapa penandatangan.
+- Mengatur urutan penandatangan.
+- Menentukan posisi tanda tangan.
+- Menentukan jabatan.
+- Menentukan identitas penandatangan.
+- Menentukan status persetujuan.
+- Menentukan status penandatanganan.
+- Melihat siapa yang sudah menandatangani.
+- Melihat siapa yang belum menandatangani.
+- Melihat riwayat proses.
+- Mengirim notifikasi kepada penandatangan berikutnya.
+
+Dukung:
+- Penandatangan berurutan.
+- Penandatangan paralel jika kebijakan mengizinkan.
+- Lebih dari dua tanda tangan.
+- Posisi tanda tangan yang berbeda dalam satu halaman atau beberapa halaman.
+
+Pastikan sistem membedakan tanda tangan elektronik internal dengan tanda tangan elektronik tersertifikasi oleh PSrE.
+
+Jangan menyatakan tanda tangan internal sebagai tanda tangan elektronik tersertifikasi apabila tidak didukung layanan PSrE.
+
+Dokumen final harus memiliki riwayat penandatanganan yang dapat diperiksa.
+
+---
+
+# 10. CMS BERITA DAN ARTIKEL SEPERTI BLOGGER
+
+Saya ingin proses pembuatan berita dan artikel jauh lebih mudah.
+
+Jangan membuat pengguna harus mengisi semua unsur 5W+1H satu per satu melalui banyak kolom.
+
+Buat editor berita dan artikel dengan pengalaman sederhana seperti Blogger.
+
+## A. Editor utama
+
+Sediakan:
+- Judul.
+- Isi berita.
+- Editor teks kaya.
+- Upload gambar utama.
+- Galeri gambar.
+- Kategori.
+- Tag.
+- Penulis.
+- Status publikasi.
+- Preview.
+- Simpan draft.
+- Jadwalkan publikasi.
+- Publikasikan.
+
+## B. Bantuan otomatis
+
+Sistem boleh membantu mengidentifikasi:
+- What.
+- Who.
+- When.
+- Where.
+- Why.
+- How.
+
+Tetapi tampilkan sebagai bantuan editorial, bukan enam formulir wajib.
+
+Alur yang diinginkan:
+
+Pengguna cukup menulis atau menempelkan berita.
+
+Sistem kemudian dapat:
+1. Membaca isi berita.
+2. Mengusulkan judul.
+3. Mengusulkan kategori.
+4. Mengusulkan tag.
+5. Mengidentifikasi unsur 5W+1H.
+6. Mengusulkan ringkasan.
+7. Mengusulkan slug URL.
+8. Menghitung estimasi waktu baca.
+9. Mengusulkan metadata SEO.
+10. Memeriksa informasi yang mungkin belum lengkap.
+
+Pengguna tetap dapat mengedit seluruh hasil otomatis.
+
+Jangan mengarang fakta, nama, jabatan, lokasi, tanggal, angka, atau kutipan.
+
+Jika informasi tidak tersedia, biarkan kosong atau tandai perlu konfirmasi.
+
+## C. Struktur berita faktual
+
+Sediakan pemeriksaan editorial yang membantu:
+- Kejelasan sumber informasi.
+- Konsistensi nama.
+- Konsistensi tanggal.
+- Konsistensi lokasi.
+- Konsistensi jabatan.
+- Validitas kutipan.
+- Potensi informasi yang belum didukung sumber.
+
+Jangan mewajibkan pengguna mengisi satu per satu apabila informasi sudah tercantum di isi berita.
+
+## D. Perbedaan berita dan artikel
+
+Berita:
+- Fokus pada peristiwa faktual.
+- Menampilkan tanggal publikasi.
+- Memiliki penulis.
+- Memiliki kategori.
+- Memiliki sumber informasi jika diperlukan.
+
+Artikel:
+- Fokus pada gagasan, opini, edukasi, atau pembahasan.
+- Dapat menggunakan struktur editorial yang berbeda.
+- Dapat memiliki kategori dan tag.
+
+## E. Fitur tambahan
+
+- Draft otomatis.
+- Autosave.
+- Riwayat revisi.
+- Preview desktop dan mobile.
+- Penjadwalan publikasi.
+- Pengelolaan komentar.
+- Moderasi komentar.
+- Estimasi waktu baca.
+- SEO.
+- URL yang ramah pencarian.
+- Featured content.
+- Artikel terkait.
+- Arsip publikasi.
+
+Buat proses publikasi sesederhana mungkin.
+
+---
+
+# 11. OTOMATISASI TANGGAL DAN JAM
+
+Semua fitur yang berhubungan dengan waktu harus menggunakan otomatisasi yang konsisten.
+
+Zona waktu utama:
+
+**Asia/Jakarta (WIB).**
+
+Perbaiki:
+- Tanggal pembuatan.
+- Tanggal pembaruan.
+- Waktu pengiriman pesan.
+- Waktu undangan.
+- Waktu persetujuan.
+- Waktu penandatanganan.
+- Tanggal surat.
+- Tanggal penerbitan sertifikat.
+- Tanggal publikasi.
+- Jadwal kegiatan.
+- Batas pengumpulan.
+- Waktu notifikasi.
+- Riwayat audit.
+
+Ketentuan:
+1. Gunakan timestamp server sebagai sumber utama.
+2. Simpan waktu secara konsisten di database.
+3. Tampilkan waktu dalam Asia/Jakarta.
+4. Jangan meminta pengguna mengisi waktu yang sebenarnya dapat diambil otomatis.
+5. Pengguna tetap dapat mengubah tanggal jika memang merupakan tanggal dokumen atau kegiatan yang berbeda.
+6. Bedakan tanggal kejadian, tanggal input, dan tanggal publikasi.
+7. Perhatikan perubahan tanggal di sekitar tengah malam.
+8. Jangan menggunakan waktu browser sebagai sumber otoritatif untuk audit.
+
+Tambahkan label waktu yang mudah dimengerti seperti:
+- Hari ini.
+- Kemarin.
+- 2 hari lalu.
+- 10.30 WIB.
+
+---
+
+# 12. PENYEMPURNAAN DESAIN PORTAL PUBLIK
+
+Gunakan gambar referensi yang dilampirkan sebagai inspirasi visual.
+
+Saya ingin portal publik SATU DPBI menjadi lebih modern, profesional, menarik, dan memiliki kualitas desain website institusional modern.
+
+Namun, jangan merombak keseluruhan identitas portal.
+
+## A. Konsep visual referensi
+
+Analisis unsur visual gambar:
+- Hero section besar dengan background gradient biru.
+- Container dengan sudut membulat.
+- Navigasi minimalis.
+- Headline besar dan jelas.
+- Subheadline pendek.
+- Tombol CTA yang menonjol.
+- Elemen visual mengambang.
+- Kartu informasi dengan perspektif.
+- Logo atau identitas mitra dalam bar horizontal.
+- About section dengan tipografi besar.
+- Bento grid untuk statistik.
+- Perpaduan kartu putih, abu-abu, biru, dan warna aksen.
+- Spacing yang luas.
+- Komposisi visual yang tidak sesak.
+
+Terapkan pendekatan tersebut dengan identitas SATU DPBI:
+
+- Navy.
+- Putih.
+- Emas.
+- Biru sebagai aksen visual yang relevan.
+
+Jangan menyalin logo, nama, tulisan, ilustrasi, atau identitas merek pada gambar referensi.
+
+## B. Hero section
+
+Perbaiki hero portal:
+- Headline yang jelas.
+- Deskripsi singkat.
+- CTA pendaftaran atau informasi sesuai status program.
+- Visual utama yang relevan dengan pendidikan, pelajar, kebudayaan, dan Indonesia.
+- Elemen visual yang seimbang.
+- Responsif pada perangkat mobile.
+
+Jangan menempatkan terlalu banyak tombol.
+
+## C. Floating cards
+
+Gunakan floating cards untuk menampilkan informasi seperti:
+- Program DPBI.
+- Jangkauan wilayah.
+- Kegiatan pelajar.
+- Informasi organisasi.
+- Statistik partisipasi.
+- Informasi publikasi.
+
+Setiap kartu harus memiliki tujuan informasi yang jelas.
+
+## D. About section
+
+Buat bagian tentang organisasi yang lebih menarik dengan:
+- Headline editorial.
+- Penjelasan singkat.
+- Statistik organisasi.
+- Informasi kegiatan.
+- Identitas organisasi.
+
+## E. Bento grid
+
+Gunakan kartu statistik yang modern dan konsisten.
+
+Contoh:
+- Jumlah provinsi.
+- Program aktif.
+- Kegiatan terlaksana.
+- Informasi publikasi.
+- Capaian organisasi.
+
+Semua angka harus berasal dari data aktual sistem.
+
+Jangan menggunakan angka dummy sebagai statistik resmi.
+
+## F. Elemen visual dan aset
+
+Audit ulang seluruh aset gambar dan ilustrasi.
+
+Periksa:
+- Foto orang.
+- Ilustrasi pelajar.
+- Logo.
+- Ikon.
+- Gambar kegiatan.
+- Banner.
+- Ornamen.
+- Background.
+
+Pastikan penempatan elemen sesuai makna ikon atau gambar.
+
+Contoh:
+- Ilustrasi orang tidak boleh ditempatkan secara acak sehingga terlihat tidak berhubungan dengan konten.
+- Ikon dokumen harus digunakan untuk informasi dokumen.
+- Ikon organisasi harus digunakan untuk informasi organisasi.
+- Foto kegiatan harus ditempatkan pada bagian kegiatan.
+- Aset dekoratif tidak boleh menghalangi teks.
+- Gambar harus memiliki rasio yang sesuai.
+- Hindari gambar terpotong secara tidak wajar.
+
+Audit juga seluruh aset yang sudah ada sebelum memutuskan menggantinya.
+
+Jangan mengganti foto asli yang relevan hanya demi estetika.
+
+---
+
+# 13. PENYEMPURNAAN UX SELURUH SISTEM
+
+Jangan hanya memperbaiki halaman yang disebutkan.
+
+Lakukan audit UX menyeluruh.
+
+Cari:
+- Tombol yang tidak berfungsi.
+- Formulir terlalu panjang.
+- Formulir dengan kolom tidak perlu.
+- Dialog yang terlalu banyak.
+- Informasi berulang.
+- Status yang membingungkan.
+- Navigasi yang tidak konsisten.
+- Halaman kosong.
+- Tautan rusak.
+- Loading yang tidak informatif.
+- Error yang tidak menjelaskan penyebab.
+- Aksi penting tanpa konfirmasi.
+- Tidak adanya petunjuk setelah pengguna menyelesaikan tugas.
+
+## Otomatisasi formulir
+
+Jika informasi sudah tersedia dari database, isi otomatis.
+
+Jika informasi bisa ditentukan dari konteks, berikan saran otomatis.
+
+Jika informasi tidak wajib, jangan memaksakan pengguna mengisinya.
+
+Gunakan:
+- Default value yang aman.
+- Autofill.
+- Dropdown berdasarkan data yang tersedia.
+- Date picker.
+- Validasi langsung.
+- Autosave.
+- Draft.
+- Preview.
+- Petunjuk singkat.
+- Ringkasan sebelum finalisasi.
+
+Jangan membuat semua fitur otomatis tanpa kendali pengguna.
+
+Pengguna harus tetap dapat mengoreksi hasil sistem.
+
+## Konsistensi antarmuka
+
+Pertahankan:
+- Navbar.
+- Sidebar.
+- Bottom navigation mobile.
+- Floating card.
+- Glassmorphism yang proporsional.
+- Tipografi.
+- Spacing.
+- Warna.
+- Komponen.
+- Pola interaksi.
+
+Jangan membuat setiap halaman memiliki desain yang berbeda.
+
+---
+
+# 14. KEAMANAN, AUDIT, DAN PERLINDUNGAN DATA
+
+Semua fitur baru wajib mengikuti sistem keamanan aplikasi.
+
+Periksa:
+- RBAC.
+- Validasi backend.
+- Sanitasi input.
+- CSRF.
+- XSS.
+- SQL injection.
+- Validasi upload.
+- Magic-byte file.
+- Batas ukuran file.
+- Akses dokumen.
+- Privasi percakapan.
+- Keamanan tautan undangan.
+- Audit log.
+- Session management.
+
+Tindakan penting harus memiliki catatan:
+- Siapa yang melakukan.
+- Apa yang diubah.
+- Kapan dilakukan.
+- Status sebelum.
+- Status sesudah.
+- Alasan tindakan jika diperlukan.
+
+Jangan menampilkan data pribadi kepada publik.
+
+Jangan menghapus riwayat penting.
+
+Jangan mengubah hak akses Super Admin tanpa persetujuan.
+
+---
+
+# 15. DATABASE DAN MIGRASI
+
+Sebelum mengubah database:
+1. Periksa skema yang ada.
+2. Periksa relasi.
+3. Periksa migration terakhir.
+4. Periksa data lama.
+5. Identifikasi potensi konflik.
+6. Buat migration baru jika memang diperlukan.
+
+Jangan:
+- Menghapus tabel lama tanpa alasan.
+- Mengganti nama kolom secara sembarangan.
+- Menghapus data pengguna.
+- Menghapus riwayat dokumen.
+- Menghapus percakapan.
+- Menghapus histori audit.
+- Mereset database produksi.
+- Mengubah nomor dokumen yang telah diterbitkan.
+
+Migration harus:
+- Aman.
+- Idempotent.
+- Memiliki validasi.
+- Memiliki mekanisme pemulihan.
+- Kompatibel dengan data lama.
+
+Pertahankan kompatibilitas dengan SQLite dan lingkungan hosting yang digunakan saat ini.
+
+---
+
+# 16. TESTING DAN KRITERIA KELULUSAN
+
+Jangan menyatakan pekerjaan selesai hanya karena halaman berhasil dibuka.
+
+Lakukan pengujian menyeluruh.
+
+### A. Pengujian komunikasi
+- Fitur call dan VN sudah tidak tersedia.
+- Chat teks berfungsi.
+- Upload file berfungsi.
+- Grup berfungsi.
+- Channel hanya dapat dibuat pihak berwenang.
+- Daftar anggota berfungsi.
+- Kick anggota berfungsi.
+- Pembatasan pengiriman pesan berfungsi.
+- Hak admin benar-benar diterapkan di backend.
+
+### B. Pengujian dokumen
+- Penomoran tidak duplikat.
+- Nomor berikutnya benar.
+- Review nomor berfungsi.
+- TTE multi-penandatangan berfungsi.
+- Pencabutan dokumen berfungsi.
+- Verifikasi publik menunjukkan status yang benar.
+- Riwayat tetap tersedia.
+
+### C. Pengujian dokumen publik
+- Pusat Dokumen tampil di portal.
+- Pustaka SOP tampil di portal.
+- Link langsung dapat dibuka.
+- Dokumen privat tetap terlindungi.
+
+### D. Pengujian sertifikat
+- Upload ZIP berhasil.
+- Upload banyak PDF berhasil.
+- Pemetaan penerima dapat dikoreksi.
+- File duplikat terdeteksi.
+- Sertifikat terhubung dengan penerima yang benar.
+- Verifikasi tidak dilakukan secara otomatis tanpa dasar.
+
+### E. Pengujian CMS
+- Berita dapat dibuat.
+- Artikel dapat dibuat.
+- Autosave berfungsi.
+- Preview berfungsi.
+- Publikasi berfungsi.
+- Penjadwalan berfungsi.
+- Informasi 5W+1H tidak menjadi enam formulir wajib.
+
+### F. Pengujian UX
+- Desktop.
+- Tablet.
+- Mobile.
+- Navigasi.
+- Formulir.
+- Loading.
+- Error state.
+- Empty state.
+- Aksesibilitas.
+
+### G. Pengujian sistem
+- TypeScript lint.
+- Unit test.
+- Integration test.
+- API test.
+- Build production.
+- Database migration test.
+- Security test.
+
+Jangan menghapus atau melemahkan test yang sudah ada hanya agar test baru lulus.
+
+---
+
+# 17. CARA PENGERJAAN
+
+Kerjakan secara bertahap tetapi dalam satu arah penyempurnaan yang konsisten.
+
+Urutan prioritas:
+
+**PRIORITAS 1 — Keamanan dan data**
+- Pencabutan dokumen.
+- Review penomoran.
+- TTE multi-penandatangan.
+- Validasi akses.
+- Audit trail.
+
+**PRIORITAS 2 — Komunikasi**
+- Penghapusan call dan VN.
+- Penyempurnaan chat.
+- Grup.
+- Channel.
+- Manajemen anggota.
+
+**PRIORITAS 3 — Integrasi**
+- Pusat Dokumen.
+- Pustaka SOP.
+- Personalia.
+- Undangan.
+- Dashboard.
+- Sinkronisasi status.
+
+**PRIORITAS 4 — Publikasi dan sertifikat**
+- Bulk sertifikat.
+- CMS berita.
+- CMS artikel.
+- Ekstraksi PDF.
+- Otomatisasi metadata.
+
+**PRIORITAS 5 — UI/UX**
+- Portal publik.
+- Floating cards.
+- Bento grid.
+- Aset visual.
+- Responsivitas.
+- Konsistensi seluruh halaman.
+
+Sebelum mengerjakan setiap bagian, identifikasi dependensi dan dampaknya terhadap fitur lain.
+
+Jangan melakukan perubahan setengah jadi.
+
+Jangan membuat tombol yang hanya terlihat aktif tetapi tidak memiliki fungsi.
+
+Jangan menggunakan data dummy untuk menyamarkan fitur yang belum selesai.
+
+Jangan membuat mock API sebagai pengganti integrasi backend produksi.
+
+Jangan menghapus fitur lama yang masih dibutuhkan.
+
+---
+
+# 18. HASIL AKHIR YANG WAJIB DIBERIKAN
+
+Setelah selesai, berikan laporan teknis:
+
+1. Daftar file yang diubah.
+2. Daftar fitur yang disempurnakan.
+3. Daftar fitur yang dihapus.
+4. Daftar fitur baru.
+5. Daftar API yang diubah.
+6. Daftar migration.
+7. Penjelasan relasi antarfitur.
+8. Hasil pengujian.
+9. Hasil build.
+10. Hasil audit keamanan.
+11. Catatan fitur yang memerlukan layanan eksternal.
+12. Catatan fitur yang belum dapat diselesaikan.
+13. Panduan konfigurasi jika diperlukan.
+
+Pastikan seluruh pekerjaan benar-benar diterapkan pada repository yang aktif.
+
+**TARGET AKHIR:**
+
+SATU DPBI harus menjadi sistem administrasi organisasi yang modern, terintegrasi, aman, mudah digunakan, dan memiliki pengalaman portal publik yang profesional.
+
+Jangan hanya membuat tampilan lebih bagus.
+
+Pastikan sistem benar-benar bekerja, datanya konsisten, alurnya jelas, dan setiap tindakan memiliki hasil yang dapat dipertanggungjawabkan.

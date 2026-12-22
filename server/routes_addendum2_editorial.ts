@@ -1346,19 +1346,6 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       return;
     }
 
-    // For factual Berita submission (non-draft), require at least basic event/source accountability
-    if (contentType === 'berita' && finalStatus !== 'draft') {
-      const hasBasicFact = Boolean(
-        String(b.sourceReferences || '').trim() ||
-        String(b.whatText || '').trim() ||
-        String(b.eventLocation || '').trim()
-      );
-      if (!hasBasicFact) {
-        res.status(422).json({ error: 'Berita faktual wajib menyertakan minimal sumber informasi atau lokasi/inti peristiwa (5W+1H) sebelum diajukan atau diterbitkan.' });
-        return;
-      }
-    }
-
     const tags = Array.isArray(b.tags)
       ? b.tags.map((t: unknown) => String(t || '').trim()).filter(Boolean)
       : String(b.tags || '').split(',').map((t) => t.trim()).filter(Boolean);

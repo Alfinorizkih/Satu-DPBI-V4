@@ -654,59 +654,6 @@ export function registerCoreRoutes(app: Express): void {
     });
   });
 
-  app.get('/api/public/documents', (_req, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    const db = getDb();
-    const docRows = db
-      .prepare(
-        `SELECT id, document_number, title, category, issued_date, version, source_type, external_url, file_kind, created_at
-         FROM documents
-         WHERE COALESCE(classification, 'internal') = 'publik'
-           AND status = 'berlaku'
-           AND verification_status = 'terverifikasi'
-           AND soft_deleted_at IS NULL
-         ORDER BY issued_date DESC, created_at DESC
-         LIMIT 50`
-      )
-      .all() as Record<string, unknown>[];
-    const officialRows = db
-      .prepare(
-        `SELECT id, verification_id, document_number, document_kind, title, subject, issued_date, unit_or_region, document_origin
-         FROM official_documents
-         WHERE COALESCE(classification, 'internal') = 'publik'
-           AND status = 'diterbitkan'
-           AND public_preview_allowed = 1
-         ORDER BY issued_date DESC, updated_at DESC
-         LIMIT 50`
-      )
-      .all() as Record<string, unknown>[];
-    res.json({
-      documents: docRows.map((d) => ({
-        id: String(d.id),
-        documentNumber: String(d.document_number),
-        title: String(d.title),
-        category: String(d.category),
-        issuedDate: String(d.issued_date),
-        version: String(d.version || '1.0'),
-        sourceType: String(d.source_type || 'file'),
-        externalUrl: d.external_url ? String(d.external_url) : null,
-        fileKind: String(d.file_kind || 'pdf'),
-      })),
-      officialDocuments: officialRows.map((o) => ({
-        id: String(o.id),
-        verificationId: String(o.verification_id),
-        documentNumber: o.document_number ? String(o.document_number) : null,
-        documentKind: String(o.document_kind),
-        title: String(o.title),
-        subject: String(o.subject || ''),
-        issuedDate: String(o.issued_date || ''),
-        unitOrRegion: String(o.unit_or_region || 'Nasional'),
-        documentOrigin: String(o.document_origin || 'internal'),
-      })),
-    });
-  });
-
   app.get('/api/public/files/:id', (req, res: Response) => {
     const db = getDb();
     const fileId = String(req.params.id).replace(/[^a-zA-Z0-9-]/g, '');
@@ -5189,38 +5136,62 @@ export function registerCoreRoutes(app: Express): void {
   app.get('/api/invitations', requireAuth, requirePermission('personalia', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
-    let sql = 'SELECT * FROM invitations WHERE 1=1';
+    let sql = `SELECT i.*, inviter.full_name AS invited_by_name
+               FROM invitations i
+               LEFT JOIN users inviter ON inviter.id = i.created_by
+               WHERE 1=1`;
     const params: string[] = [];
     if (user.role === 'koordinator_wilayah' && user.provinceCode) {
-      sql += ' AND province_code = ?';
+      sql += ' AND i.province_code = ?';
       params.push(user.provinceCode);
     }
-    sql += ' ORDER BY created_at DESC LIMIT 100';
+    sql += ` ORDER BY
+      CASE
+        WHEN i.used_at IS NOT NULL OR i.status IN ('aktif', 'selesai', 'dibatalkan', 'ditolak') THEN 2
+        WHEN i.delivery_status = 'gagal' OR i.status IN ('kedaluwarsa', 'gagal_kirim', 'terkendala') THEN 0
+        ELSE 1
+      END ASC,
+      COALESCE(i.last_sent_at, i.created_at) DESC
+      LIMIT 250`;
     const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+    const nowMs = Date.now();
     res.json({
-      invitations: rows.map((r) => ({
-        id: String(r.id),
-        email: String(r.email),
-        fullName: String(r.full_name),
-        role: String(r.role) as RoleCode,
-        roleLabel: ROLE_LABELS[r.role as RoleCode] ?? String(r.role),
-        provinceCode: r.province_code ? String(r.province_code) : null,
-        provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? String(r.province_code) : 'Nasional',
-        batchId: String(r.batch_id || 'batch-3'),
-        personnelId: r.personnel_id ? String(r.personnel_id) : null,
-        status: r.used_at ? 'selesai' : String(r.status || 'undangan_terkirim'),
-        resendCount: Number(r.resend_count || 0),
-        extendedCount: Number(r.extended_count || 0),
-        deliveryStatus: r.delivery_status ? String(r.delivery_status) : 'terantre_outbox',
-        lastError: r.last_error ? String(r.last_error) : null,
-        lastSentAt: r.last_sent_at ? String(r.last_sent_at) : String(r.created_at),
-        openedAt: r.opened_at ? String(r.opened_at) : null,
-        expiresAt: String(r.expires_at),
-        usedAt: r.used_at ? String(r.used_at) : null,
-        cancelledAt: r.cancelled_at ? String(r.cancelled_at) : null,
-        cancelledBy: r.cancelled_by ? String(r.cancelled_by) : null,
-        createdAt: String(r.created_at),
-      })),
+      invitations: rows.map((r) => {
+        const rawStatus = String(r.status || 'undangan_terkirim');
+        const expMs = Date.parse(String(r.expires_at || ''));
+        const isDone = Boolean(r.used_at) || ['aktif', 'selesai', 'dibatalkan', 'ditolak'].includes(rawStatus);
+        const computedStatus = r.used_at
+          ? 'selesai'
+          : !isDone && Number.isFinite(expMs) && expMs < nowMs
+          ? 'kedaluwarsa'
+          : rawStatus;
+        return {
+          id: String(r.id),
+          email: String(r.email),
+          fullName: String(r.full_name),
+          role: String(r.role) as RoleCode,
+          roleLabel: ROLE_LABELS[r.role as RoleCode] ?? String(r.role),
+          provinceCode: r.province_code ? String(r.province_code) : null,
+          provinceName: r.province_code ? PROVINCE_BY_CODE.get(String(r.province_code))?.name ?? String(r.province_code) : 'Nasional',
+          batchId: String(r.batch_id || 'batch-3'),
+          personnelId: r.personnel_id ? String(r.personnel_id) : null,
+          status: computedStatus,
+          resendCount: Number(r.resend_count || 0),
+          extendedCount: Number(r.extended_count || 0),
+          deliveryStatus: r.delivery_status ? String(r.delivery_status) : 'terantre_outbox',
+          lastError: r.last_error ? String(r.last_error) : null,
+          lastSentAt: r.last_sent_at ? String(r.last_sent_at) : String(r.created_at),
+          openedAt: r.opened_at ? String(r.opened_at) : null,
+          expiresAt: String(r.expires_at),
+          usedAt: r.used_at ? String(r.used_at) : null,
+          cancelledAt: r.cancelled_at ? String(r.cancelled_at) : null,
+          cancelledBy: r.cancelled_by ? String(r.cancelled_by) : null,
+          createdBy: r.created_by ? String(r.created_by) : null,
+          invitedBy: r.created_by ? String(r.created_by) : null,
+          invitedByName: r.invited_by_name ? String(r.invited_by_name) : 'Administrator',
+          createdAt: String(r.created_at),
+        };
+      }),
     });
   });
 

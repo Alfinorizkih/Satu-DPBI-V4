@@ -23,9 +23,7 @@ import {
   MapPin,
   Megaphone,
   MessageSquare,
-  Mic,
   Paperclip,
-  Phone,
   Pin,
   Plus,
   Radio,
@@ -37,11 +35,10 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Smile,
-  Square,
   Star,
   Trash2,
   Users,
-  Video,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -61,11 +58,8 @@ import {
   StarredMessagesModal,
   StatusComposerModal,
   StatusViewerModal,
-  WebRtcCallModal,
 } from '../components/chat/ChatHubModals';
 import type {
-  CallCapabilitiesInfo,
-  ChatCallSessionItem,
   ChatCommunityItem,
   ChatDirectoryUser,
   ChatMemberItem,
@@ -300,8 +294,6 @@ export function ChatPage({
     fileId: string;
     fileName: string;
     mimeType: string;
-    isVoiceNote?: boolean;
-    durationSec?: number;
   } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -310,12 +302,11 @@ export function ChatPage({
       localId: string;
       roomId: string;
       body: string;
-      messageType: 'text' | 'announcement' | 'attachment' | 'voice_note' | 'poll';
+      messageType: 'text' | 'announcement' | 'attachment' | 'poll';
       replyToMessageId: string | null;
       attachmentFileId: string | null;
       attachmentName: string | null;
       attachmentMime: string | null;
-      mediaDurationSec: number | null;
       publishStatus: 'published' | 'draft' | 'scheduled';
       scheduledFor: string | null;
       poll?: { question: string; options: string[] } | null;
@@ -328,15 +319,6 @@ export function ChatPage({
 
   // @mention autocomplete
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-
-  // Voice Note MediaRecorder
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordChunksRef = useRef<Blob[]>([]);
-  const recordTimerRef = useRef<number | null>(null);
-  const recordStartRef = useRef<number>(0);
-  const recordCancelledRef = useRef<boolean>(false);
 
   // Poll composer modal
   const [pollOpen, setPollOpen] = useState(false);
@@ -378,16 +360,10 @@ export function ChatPage({
   const [editHistoryMsgId, setEditHistoryMsgId] = useState<string | null>(null);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
 
-  // Audience-scoped Statuses & WebRTC Calls
+  // Audience-scoped Statuses
   const [statuses, setStatuses] = useState<ChatStatusItem[]>([]);
   const [statusComposerOpen, setStatusComposerOpen] = useState(false);
   const [activeStatus, setActiveStatus] = useState<ChatStatusItem | null>(null);
-  const [callCapabilities, setCallCapabilities] = useState<CallCapabilitiesInfo | null>(null);
-  const [callModalOpen, setCallModalOpen] = useState(false);
-  const [activeCall, setActiveCall] = useState<ChatCallSessionItem | null>(null);
-  const [incomingSignals, setIncomingSignals] = useState<
-    Array<{ id?: string; callId: string; fromUserId: string; signalType: 'offer' | 'answer' | 'ice_candidate'; payload: unknown }>
-  >([]);
 
   const showToast = useCallback((msg: string, isErr = false) => {
     setToast({ msg, isErr });
@@ -398,8 +374,9 @@ export function ChatPage({
     user && ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional', 'koordinator_wilayah', 'duta'].includes(user.role)
   );
   const canCreateChannel = Boolean(
-    user && ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user.role)
+    user && ['super_admin', 'wakil_super_admin', 'penanggung_jawab', 'pengurus_nasional', 'sekretariat_nasional'].includes(user.role)
   );
+  const canCreateOrgGroup = Boolean(canCreateChannel || user?.role === 'koordinator_wilayah');
   const isElevatedMod = Boolean(user && ELEVATED_MODS.has(user.role));
 
   const fetchStatuses = useCallback(async () => {
@@ -413,18 +390,16 @@ export function ChatPage({
 
   const fetchRoomsAndDir = useCallback(async () => {
     try {
-      const [roomRes, userRes, statusRes, capsRes] = await Promise.all([
+      const [roomRes, userRes, statusRes] = await Promise.all([
         apiGet<{ rooms: ChatRoomSummary[]; communities: ChatCommunityItem[] }>('/api/chat/rooms'),
         apiGet<{ users: ChatDirectoryUser[] }>('/api/chat/users').catch(() => ({ users: [] })),
         apiGet<{ statuses: ChatStatusItem[] }>('/api/chat/statuses').catch(() => ({ statuses: [] })),
-        apiGet<{ capabilities: CallCapabilitiesInfo }>('/api/chat/call-capabilities').catch(() => ({ capabilities: null })),
       ]);
       const list = roomRes.rooms || [];
       setRooms(list);
       setCommunities(roomRes.communities || []);
       setDirectoryUsers(userRes.users || []);
       setStatuses(statusRes.statuses || []);
-      if (capsRes.capabilities) setCallCapabilities(capsRes.capabilities);
 
       if (initialChannelSlug) {
         try {
@@ -543,71 +518,6 @@ export function ChatPage({
       es.addEventListener('status_update', () => {
         void fetchStatuses();
       });
-      es.addEventListener('call_invite', (e) => {
-        try {
-          const payload = JSON.parse((e as MessageEvent).data || '{}') as {
-            callId: string;
-            roomId: string;
-            roomName?: string;
-            callType: 'audio' | 'video';
-            topology: 'p2p' | 'sfu_group';
-            initiatorUserId: string;
-            initiatorName: string;
-            startedAt: string;
-          };
-          if (payload.callId && payload.initiatorUserId !== user.id) {
-            setActiveCall({
-              id: payload.callId,
-              roomId: payload.roomId,
-              roomName: payload.roomName,
-              callType: payload.callType,
-              topology: payload.topology,
-              initiatorUserId: payload.initiatorUserId,
-              initiatorName: payload.initiatorName,
-              status: 'ringing',
-              startedAt: payload.startedAt,
-            });
-            showToast(`Panggilan ${payload.callType === 'video' ? 'Video' : 'Suara'} masuk dari ${payload.initiatorName}`);
-          }
-        } catch {
-          // ignore
-        }
-      });
-      es.addEventListener('call_signal', (e) => {
-        try {
-          const payload = JSON.parse((e as MessageEvent).data || '{}') as {
-            id?: string;
-            callId: string;
-            fromUserId: string;
-            signalType: 'offer' | 'answer' | 'ice_candidate';
-            payload: unknown;
-          };
-          if (payload.callId && payload.fromUserId !== user.id) {
-            setIncomingSignals((prev) => [...prev, payload]);
-          }
-        } catch {
-          // ignore
-        }
-      });
-      es.addEventListener('call_state', (e) => {
-        try {
-          const payload = JSON.parse((e as MessageEvent).data || '{}') as {
-            callId: string;
-            status: 'ringing' | 'active' | 'declined' | 'ended';
-            actorName?: string;
-          };
-          setActiveCall((prev) => {
-            if (!prev || prev.id !== payload.callId) return prev;
-            if (payload.status === 'ended' || payload.status === 'declined') {
-              showToast(payload.status === 'declined' ? `Panggilan ditolak (${payload.actorName || ''}).` : 'Panggilan berakhir.');
-              return null;
-            }
-            return { ...prev, status: payload.status };
-          });
-        } catch {
-          // ignore
-        }
-      });
       es.addEventListener('typing', (e) => {
         try {
           const payload = JSON.parse((e as MessageEvent).data || '{}') as {
@@ -715,78 +625,6 @@ export function ChatPage({
     }
   };
 
-  const startVoiceRecording = async () => {
-    if (!selectedRoomId || isRecording) return;
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showToast('Perangkat atau browser Anda belum mendukung perekaman suara.', true);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'];
-      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recordChunksRef.current = [];
-      recordCancelledRef.current = false;
-      recordStartRef.current = Date.now();
-      setRecordSeconds(0);
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
-      };
-
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
-        setIsRecording(false);
-        if (recordCancelledRef.current || recordChunksRef.current.length === 0) return;
-
-        const durationSec = Math.max(1, Math.round((Date.now() - recordStartRef.current) / 1000));
-        const finalMime = recorder.mimeType || mimeType || 'audio/webm';
-        const ext = finalMime.includes('ogg') ? 'ogg' : finalMime.includes('mp4') ? 'm4a' : 'webm';
-        const blob = new Blob(recordChunksRef.current, { type: finalMime });
-        const file = new File([blob], `pesan-suara-${Date.now()}.${ext}`, { type: finalMime.split(';')[0] });
-        setUploading(true);
-        try {
-          const fd = new FormData();
-          fd.append('file', file);
-          const up = await apiPostFormData<{ fileId: string; fileName: string; mimeType: string }>(
-            `/api/chat/rooms/${selectedRoomId}/upload`,
-            fd
-          );
-          setPendingAttachment({
-            fileId: up.fileId,
-            fileName: up.fileName,
-            mimeType: up.mimeType,
-            isVoiceNote: true,
-            durationSec,
-          });
-          showToast(`Pesan suara (${durationSec} detik) siap dikirim.`);
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Gagal mengunggah rekaman suara.', true);
-        } finally {
-          setUploading(false);
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-      recordTimerRef.current = window.setInterval(() => {
-        setRecordSeconds(Math.round((Date.now() - recordStartRef.current) / 1000));
-      }, 400);
-    } catch {
-      showToast('Izin mikrofon ditolak atau tidak tersedia.', true);
-    }
-  };
-
-  const stopVoiceRecording = (cancel = false) => {
-    recordCancelledRef.current = cancel;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-  };
-
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeRoom || (!draftBody.trim() && !pendingAttachment)) return;
@@ -794,18 +632,12 @@ export function ChatPage({
       showToast('Tentukan tanggal dan waktu terbit terjadwal (WIB).', true);
       return;
     }
-    const msgType: 'text' | 'announcement' | 'attachment' | 'voice_note' = pendingAttachment?.isVoiceNote
-      ? 'voice_note'
-      : pendingAttachment
+    const msgType: 'text' | 'announcement' | 'attachment' = pendingAttachment
       ? 'attachment'
       : asAnnouncement
       ? 'announcement'
       : 'text';
-    const bodyText =
-      draftBody.trim() ||
-      (pendingAttachment?.isVoiceNote
-        ? `Pesan Suara (${pendingAttachment.durationSec || 1} detik)`
-        : pendingAttachment?.fileName || 'Lampiran');
+    const bodyText = draftBody.trim() || pendingAttachment?.fileName || 'Lampiran';
     const resolvedStatus: 'published' | 'draft' | 'scheduled' =
       activeRoom.roomKind === 'channel' ? publishStatus : publishStatus === 'scheduled' ? 'scheduled' : 'published';
     const payload = {
@@ -815,7 +647,6 @@ export function ChatPage({
       attachmentFileId: pendingAttachment?.fileId || null,
       attachmentName: pendingAttachment?.fileName || null,
       attachmentMime: pendingAttachment?.mimeType || null,
-      mediaDurationSec: pendingAttachment?.durationSec || null,
       publishStatus: resolvedStatus,
       scheduledFor: resolvedStatus === 'scheduled' ? new Date(scheduledFor).toISOString() : null,
     };
@@ -870,7 +701,6 @@ export function ChatPage({
         attachmentFileId: item.attachmentFileId,
         attachmentName: item.attachmentName,
         attachmentMime: item.attachmentMime,
-        mediaDurationSec: item.mediaDurationSec,
         publishStatus: item.publishStatus,
         scheduledFor: item.scheduledFor,
         ...(item.poll ? { poll: item.poll } : {}),
@@ -921,7 +751,6 @@ export function ChatPage({
           attachmentFileId: null,
           attachmentName: null,
           attachmentMime: null,
-          mediaDurationSec: null,
           publishStatus: 'published',
           scheduledFor: null,
           poll: { question: qText, options: opts },
@@ -1066,7 +895,7 @@ export function ChatPage({
       <div className={mobileShowThread ? 'hidden lg:block' : ''}>
         <PageHeader
           title="Pusat Komunikasi & Obrolan Organisasi"
-          description="Pesan pribadi (DM), grup koordinasi, komunitas, saluran resmi terverifikasi, catatan suara, jajak pendapat & tautan undangan."
+          description="Pesan pribadi (DM), grup koordinasi, komunitas, saluran resmi terverifikasi, jajak pendapat, berbagi lokasi & tautan undangan."
           actions={
             <div className="flex flex-wrap items-center gap-1.5">
               <Button size="sm" variant="secondary" onClick={handleOpenDiscover}>
@@ -1108,41 +937,7 @@ export function ChatPage({
         </div>
       )}
 
-      {/* Incoming Call Banner */}
-      {activeCall && activeCall.status === 'ringing' && activeCall.initiatorUserId !== user?.id && (
-        <div className="px-4 py-2.5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 font-semibold text-emerald-900 dark:text-emerald-200">
-            <Phone className="w-4 h-4 animate-pulse" />
-            <span>
-              Panggilan {activeCall.callType === 'video' ? 'Video' : 'Suara'} masuk dari {activeCall.initiatorName} ({activeCall.roomName || 'Ruang'})
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                setSelectedRoomId(activeCall.roomId);
-                setMobileShowThread(true);
-                setCallModalOpen(true);
-              }}
-            >
-              Buka &amp; Jawab
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={async () => {
-                await apiPost(`/api/chat/calls/${activeCall.id}/respond`, { action: 'decline' }).catch(() => {});
-                setActiveCall(null);
-              }}
-            >
-              Tolak
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Audience-Scoped Short Statuses & Call Readiness Bar */}
+      {/* Audience-Scoped Short Statuses Bar */}
       <div className={`${mobileShowThread ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-2 px-3 py-2 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 overflow-x-auto`}>
         <div className="flex items-center gap-2 min-w-0">
           <Button size="sm" variant="secondary" onClick={() => setStatusComposerOpen(true)} className="shrink-0">
@@ -1171,15 +966,6 @@ export function ChatPage({
             </div>
           )}
         </div>
-        {callCapabilities && (
-          <span
-            className="hidden xl:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
-            title={`${callCapabilities.p2pAudioVideoLabel} · ${callCapabilities.groupCallLabel}`}
-          >
-            <Phone className="w-3 h-3 text-[#0284C7]" />
-            {callCapabilities.turnConfigured ? 'WebRTC TURN Aktif' : 'WebRTC P2P STUN'} · {callCapabilities.sfuConfigured ? 'SFU Grup Aktif' : 'SFU Grup Belum Diset'}
-          </span>
-        )}
       </div>
 
       {/* 3-Pane WhatsApp-inspired Shell */}
@@ -1215,7 +1001,7 @@ export function ChatPage({
               >
                 <MessageSquare className="w-3.5 h-3.5" />
               </button>
-              {canCreateChannel && (
+              {canCreateOrgGroup && (
                 <button
                   type="button"
                   onClick={() => setOrgGroupOpen(true)}
@@ -1233,8 +1019,8 @@ export function ChatPage({
                     setNewRoomKind('group');
                     setCreateRoomOpen(true);
                   }}
-                  title="Buat Grup atau Channel"
-                  aria-label="Buat Grup atau Channel"
+                  title={canCreateChannel ? 'Buat Grup atau Channel' : 'Buat Grup Diskusi'}
+                  aria-label={canCreateChannel ? 'Buat Grup atau Channel' : 'Buat Grup Diskusi'}
                   className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7] shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1340,7 +1126,7 @@ export function ChatPage({
                     }}
                     className={`w-full text-left px-3.5 py-2.5 flex items-start gap-2.5 transition-colors ${
                       selected
-                        ? 'bg-sky-50/90 dark:bg-sky-950/35 border-l-4 border-[#0284C7]'
+                        ? 'bg-sky-50/90 dark:bg-sky-950/35 ring-1 ring-inset ring-[#0284C7]/35'
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
@@ -1463,40 +1249,6 @@ export function ChatPage({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {activeRoom.roomKind !== 'channel' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setCallModalOpen(true)}
-                        title={
-                          activeRoom.roomKind === 'dm'
-                            ? 'Panggilan Suara WebRTC (1-on-1)'
-                            : callCapabilities?.sfuConfigured
-                            ? 'Panggilan Suara Grup (SFU)'
-                            : 'Info Kapasitas & Panggilan Suara Grup (Memerlukan SFU)'
-                        }
-                        aria-label="Panggilan Suara"
-                        className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Phone className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCallModalOpen(true)}
-                        title={
-                          activeRoom.roomKind === 'dm'
-                            ? 'Panggilan Video WebRTC (1-on-1)'
-                            : callCapabilities?.sfuConfigured
-                            ? 'Panggilan Video Grup (SFU)'
-                            : 'Info Kapasitas & Panggilan Video Grup (Memerlukan SFU)'
-                        }
-                        aria-label="Panggilan Video"
-                        className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Video className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
                   {activeRoom.roomKind === 'channel' && (
                     <>
                       <Button
@@ -1837,6 +1589,10 @@ export function ChatPage({
                                 />
                               ) : isAudio ? (
                                 <div className={`p-2 rounded-xl border ${isMine ? 'bg-sky-700/40 border-white/30' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'} space-y-1`}>
+                                  <p className="text-[10px] font-semibold flex items-center gap-1 opacity-90">
+                                    <Volume2 className="w-3 h-3 shrink-0" />
+                                    Pesan suara historis (arsip baca-saja)
+                                  </p>
                                   <audio controls preload="metadata" src={apiUrl(`/api/files/${m.attachmentFileId}/preview`)} className="h-8 max-w-full" />
                                   {m.mediaDurationSec && (
                                     <p className="text-[10px] opacity-80 tabular-nums">Durasi: {m.mediaDurationSec} detik</p>
@@ -2134,13 +1890,11 @@ export function ChatPage({
                       </div>
                     )}
 
-                    {/* Pending Attachment / Voice Note */}
+                    {/* Pending Attachment */}
                     {pendingAttachment && (
                       <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2 text-xs">
                         <span className="truncate font-medium text-emerald-800 dark:text-emerald-200">
-                          {pendingAttachment.isVoiceNote
-                            ? `Pesan Suara siap dikirim (${pendingAttachment.durationSec || 1} detik)`
-                            : `Lampiran: ${pendingAttachment.fileName}`}
+                          Lampiran: {pendingAttachment.fileName}
                         </span>
                         <button type="button" onClick={() => setPendingAttachment(null)} className="p-1 text-rose-600">
                           <X className="w-3.5 h-3.5" />
@@ -2172,29 +1926,12 @@ export function ChatPage({
                       </div>
                     )}
 
-                    {isRecording ? (
-                      <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800">
-                        <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-                          <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
-                          Merekam Catatan Suara... <span className="tabular-nums">{recordSeconds}d</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button size="sm" variant="ghost" onClick={() => stopVoiceRecording(true)}>
-                            Batal
-                          </Button>
-                          <Button size="sm" variant="danger" onClick={() => stopVoiceRecording(false)}>
-                            <Square className="w-3 h-3" />
-                            Selesai Rekam
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <form onSubmit={handleSendMessage} className="flex items-end gap-1.5">
+                    <form onSubmit={handleSendMessage} className="flex items-end gap-1.5">
                         <input
                           ref={fileInputRef}
                           type="file"
                           onChange={handleFilePick}
-                          accept="image/*,application/pdf,.docx,.xlsx,.pptx,video/mp4,video/webm,audio/*"
+                          accept="image/*,application/pdf,.docx,.xlsx,.pptx,video/mp4,video/webm"
                           className="hidden"
                         />
                         <button
@@ -2206,16 +1943,6 @@ export function ChatPage({
                           className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] shrink-0"
                         >
                           <Paperclip className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={uploading}
-                          onClick={startVoiceRecording}
-                          title="Rekam Catatan Suara"
-                          aria-label="Rekam Catatan Suara"
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] shrink-0"
-                        >
-                          <Mic className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
@@ -2268,8 +1995,7 @@ export function ChatPage({
                           Kirim
                         </Button>
                       </form>
-                    )}
-                  </>
+                    </>
                 )}
               </footer>
             </>
@@ -2629,19 +2355,6 @@ export function ChatPage({
         canModerate={isElevatedMod}
         onClose={() => setActiveStatus(null)}
         onChanged={fetchStatuses}
-        onToast={showToast}
-      />
-
-      <WebRtcCallModal
-        open={callModalOpen}
-        room={activeRoom}
-        currentUserId={user?.id || ''}
-        capabilities={callCapabilities}
-        activeCall={activeCall}
-        incomingSignals={incomingSignals}
-        onClearSignals={(callId) => setIncomingSignals((prev) => prev.filter((s) => s.callId !== callId))}
-        onCallUpdated={setActiveCall}
-        onClose={() => setCallModalOpen(false)}
         onToast={showToast}
       />
     </div>

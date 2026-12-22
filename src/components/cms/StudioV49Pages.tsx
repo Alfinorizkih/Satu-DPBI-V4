@@ -56,11 +56,11 @@ import {
   FORM_VISIBILITY_LABELS,
   NEWS_CATEGORIES,
   OPINI_CATEGORIES,
+  analyzeEditorialDraftFactualHints,
   calculateReadingMinutes,
   computeSimpleTextDiff,
   formatEditorialWib,
   isFieldVisibleByBranching,
-  validateNewsFiveWOneH,
   type ArticleKind,
   type EditorialContentType,
   type EditorialStatus,
@@ -105,6 +105,8 @@ export function EditorialStudioPanel({
   // Full-page Inline Editor State
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [advancedMetaOpen, setAdvancedMetaOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
@@ -474,21 +476,12 @@ export function EditorialStudioPanel({
     });
   }, [items, subTab, statusFilter, search]);
 
-  const fiveWLive = useMemo(
-    () =>
-      validateNewsFiveWOneH({
-        whoText: form.whoText,
-        whatText: form.whatText,
-        whenText: form.whenText,
-        whereText: form.whereText,
-        whyText: form.whyText,
-        howText: form.howText,
-        sourceReferences: form.sourceReferences,
-      }),
-    [form.whoText, form.whatText, form.whenText, form.whereText, form.whyText, form.howText, form.sourceReferences]
+  const draftHints = useMemo(
+    () => analyzeEditorialDraftFactualHints(form.title || '', form.bodyMarkdown || ''),
+    [form.title, form.bodyMarkdown]
   );
 
-  const liveReadMin = useMemo(() => calculateReadingMinutes(form.bodyMarkdown || ''), [form.bodyMarkdown]);
+  const liveReadMin = draftHints.readingMinutes;
 
   const activeCategoryChoices = useMemo(() => {
     const list = categories.filter((c) => c.contentType === form.contentType && c.status === 'aktif').map((c) => c.name);
@@ -535,7 +528,7 @@ export function EditorialStudioPanel({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold hover:bg-[#0369A1] whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            {subTab === 'artikel' ? 'Tulis Artikel Baru' : subTab === 'opini' ? 'Tulis Opini Baru' : 'Tulis Berita Faktual (5W+1H)'}
+            {subTab === 'artikel' ? 'Tulis Artikel Baru' : subTab === 'opini' ? 'Tulis Opini Baru' : 'Tulis Berita Baru'}
           </button>
         )}
       </div>
@@ -579,16 +572,13 @@ export function EditorialStudioPanel({
                           {EDITORIAL_STATUS_LABELS[row.status as EditorialStatus] || row.status}
                         </Badge>
                         <Badge tone="neutral">{row.category || 'Umum'}</Badge>
-                        {row.contentType === 'berita' && row.fiveWOneH && (
-                          <Badge tone={row.fiveWOneH.score >= 85 ? 'emerald' : 'amber'}>
-                            5W+1H {row.fiveWOneH.score}%
-                          </Badge>
-                        )}
-                        {(row.contentType === 'artikel' || row.contentType === 'opini') && (
+                        {row.readingMinutes ? (
                           <Badge tone="sky">
-                            {ARTICLE_KIND_LABELS[row.articleKind as ArticleKind] || row.articleKind || 'Opini'} · {row.readingMinutes} mnt baca
+                            {row.contentType === 'berita'
+                              ? `Berita · ${row.readingMinutes} mnt baca`
+                              : `${ARTICLE_KIND_LABELS[row.articleKind as ArticleKind] || row.articleKind || 'Tulisan'} · ${row.readingMinutes} mnt baca`}
                           </Badge>
-                        )}
+                        ) : null}
                         {row.isFeatured && <Badge tone="amber">Unggulan</Badge>}
                       </div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{row.title}</p>
@@ -872,7 +862,7 @@ export function EditorialStudioPanel({
                   ? 'Tulis Artikel Mendalam Baru'
                   : form.contentType === 'opini'
                   ? 'Tulis Opini Publik Baru'
-                  : 'Tulis Berita Faktual Baru (5W+1H)'}
+                  : 'Tulis Berita Baru'}
               </h3>
             </div>
             <Badge tone="sky">Estimasi Baca: {liveReadMin} menit</Badge>
@@ -973,66 +963,139 @@ export function EditorialStudioPanel({
             </div>
           </div>
 
-          {form.contentType === 'berita' ? (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Newspaper className="w-4 h-4 text-[#C9972C]" /> Struktur Berita Faktual 5W+1H &amp; Verifikasi Fakta
-                </p>
-                <Badge tone={fiveWLive.score >= 85 ? 'emerald' : 'amber'}>Kelengkapan 5W+1H: {fiveWLive.score}%</Badge>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input placeholder="Siapa (Who)..." value={form.whoText} onChange={(e) => setForm({ ...form, whoText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Apa (What) *" value={form.whatText} onChange={(e) => setForm({ ...form, whatText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Kapan (When)..." value={form.whenText} onChange={(e) => setForm({ ...form, whenText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Di mana (Where)..." value={form.whereText} onChange={(e) => setForm({ ...form, whereText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Mengapa (Why)..." value={form.whyText} onChange={(e) => setForm({ ...form, whyText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Bagaimana (How)..." value={form.howText} onChange={(e) => setForm({ ...form, howText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input placeholder="Lokasi Kejadian" value={form.eventLocation} onChange={(e) => setForm({ ...form, eventLocation: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input type="datetime-local" value={form.eventDate} onChange={(e) => setForm({ ...form, eventDate: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Reporter / Peliput" value={form.reporterName} onChange={(e) => setForm({ ...form, reporterName: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input placeholder="Sumber Informasi Utama (mis. Siaran Pers DPBI) *" value={form.sourceReferences} onChange={(e) => setForm({ ...form, sourceReferences: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Narasumber (pisahkan koma)" value={form.interviewees} onChange={(e) => setForm({ ...form, interviewees: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Nama & Jabatan Penutur Kutipan" value={form.quoteSpeaker} onChange={(e) => setForm({ ...form, quoteSpeaker: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Kutipan Langsung Narasumber" value={form.quoteText} onChange={(e) => setForm({ ...form, quoteText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Referensi Dokumen Pendukung (No. SK / Surat)" value={form.supportingDocRefs} onChange={(e) => setForm({ ...form, supportingDocRefs: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input placeholder="Catatan Verifikasi Fakta Editor" value={form.factCheckNotes} onChange={(e) => setForm({ ...form, factCheckNotes: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-              </div>
+          {/* Asisten Editorial Otomatis (Opsional & Berbasis Fakta Naskah) */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setAssistantOpen((prev) => !prev)}
+                className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#0284C7]" />
+                <span>Asisten Editorial (Analisis Draf Otomatis)</span>
+                <span className="text-[11px] font-normal text-slate-500 ml-1">
+                  {assistantOpen ? '· Tutup' : '· Buka Bantuan Penulisan (Opsional)'}
+                </span>
+              </button>
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {draftHints.wordCount} kata · {draftHints.readingMinutes} mnt baca
+              </span>
             </div>
-          ) : (
-            <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <BookOpen className="w-4 h-4 text-[#0284C7]" /> Struktur Artikel, Opini &amp; Gagasan Pelajar
+
+            {assistantOpen && (
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3 text-[11px] text-slate-600 dark:text-slate-300">
+                <p>
+                  Ringkasan analisis otomatis di bawah ini diambil langsung dari teks yang Anda tulis tanpa mengarang
+                  fakta, nama, tanggal, atau kutipan baru.
                 </p>
-                <Badge tone="sky">Estimasi Waktu Baca: {liveReadMin} menit</Badge>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold mb-1">Jenis Tulisan Artikel</label>
-                  <select value={form.articleKind} onChange={(e) => setForm({ ...form, articleKind: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5">
-                    {Object.entries(ARTICLE_KIND_LABELS).map(([k, lbl]) => (
-                      <option key={k} value={k}>
-                        {lbl}
-                      </option>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-1">
+                    <p className="font-semibold text-slate-900 dark:text-white">Saran Slug &amp; Meta Deskripsi</p>
+                    <p className="font-mono text-[#0284C7] truncate">{draftHints.suggestedSlug || '—'}</p>
+                    <p className="line-clamp-2">{draftHints.suggestedExcerpt || 'Tulis isi artikel untuk saran teras.'}</p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-1">
+                    <p className="font-semibold text-slate-900 dark:text-white">Deteksi Struktur &amp; Konsistensi</p>
+                    <p>
+                      Tanggal ditemukan: {draftHints.detectedDates.length > 0 ? draftHints.detectedDates.join(', ') : 'Tidak ada'}
+                    </p>
+                    <p>
+                      Subjudul terdeteksi: {draftHints.detectedHeadings.length} · Kutipan: {draftHints.detectedQuotes.length}
+                    </p>
+                  </div>
+                </div>
+                {draftHints.consistencyNotes.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-amber-700 dark:text-amber-300">
+                    {draftHints.consistencyNotes.map((note, idx) => (
+                      <li key={idx}>{note}</li>
                     ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Biografi Singkat Penulis</label>
-                  <input value={form.authorBio} onChange={(e) => setForm({ ...form, authorBio: e.target.value })} placeholder="Duta Pelajar / Peneliti Muda..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                  </ul>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev: any) => ({
+                        ...prev,
+                        slug: prev.slug || draftHints.suggestedSlug,
+                        excerpt: prev.excerpt || draftHints.suggestedExcerpt,
+                        seoTitle: prev.seoTitle || draftHints.suggestedSeoTitle,
+                        seoDescription: prev.seoDescription || draftHints.suggestedSeoDescription,
+                        tags: prev.tags || draftHints.suggestedTags.join(', '),
+                      }))
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold cursor-pointer"
+                  >
+                    Terapkan Saran Slug, Ringkasan &amp; Tag
+                  </button>
                 </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Daftar Pustaka / Referensi Pendukung</label>
-                <textarea rows={2} value={form.bibliography} onChange={(e) => setForm({ ...form, bibliography: e.target.value })} placeholder="Cantumkan buku, jurnal, atau dokumen rujukan..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+            )}
+          </div>
+
+          {/* Metadata Redaksi Lanjutan (Opsional & Dapat Dilipat) */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3.5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setAdvancedMetaOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 font-bold text-slate-900 dark:text-white cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                {form.contentType === 'berita' ? (
+                  <Newspaper className="w-4 h-4 text-[#C9972C]" />
+                ) : (
+                  <BookOpen className="w-4 h-4 text-[#0284C7]" />
+                )}
+                <span>Metadata Redaksi Lanjutan (Opsional)</span>
+              </span>
+              <span className="text-[11px] font-normal text-slate-500">
+                {advancedMetaOpen ? 'Tutup Rincian' : 'Tambahkan Narasumber / Kutipan / Referensi'}
+              </span>
+            </button>
+
+            {advancedMetaOpen && (
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                {form.contentType === 'berita' ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input placeholder="Lokasi Kejadian (Opsional)" value={form.eventLocation} onChange={(e) => setForm({ ...form, eventLocation: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      <input type="datetime-local" value={form.eventDate} onChange={(e) => setForm({ ...form, eventDate: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      <input placeholder="Reporter / Penulis (Opsional)" value={form.reporterName} onChange={(e) => setForm({ ...form, reporterName: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input placeholder="Sumber Rujukan (Opsional)" value={form.sourceReferences} onChange={(e) => setForm({ ...form, sourceReferences: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      <input placeholder="Narasumber (pisahkan koma)" value={form.interviewees} onChange={(e) => setForm({ ...form, interviewees: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      <input placeholder="Nama & Jabatan Penutur Kutipan" value={form.quoteSpeaker} onChange={(e) => setForm({ ...form, quoteSpeaker: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      <input placeholder="Kutipan Langsung Narasumber" value={form.quoteText} onChange={(e) => setForm({ ...form, quoteText: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block font-semibold mb-1">Jenis Tulisan Artikel</label>
+                        <select value={form.articleKind} onChange={(e) => setForm({ ...form, articleKind: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5">
+                          {Object.entries(ARTICLE_KIND_LABELS).map(([k, lbl]) => (
+                            <option key={k} value={k}>
+                              {lbl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Biografi Singkat Penulis</label>
+                        <input value={form.authorBio} onChange={(e) => setForm({ ...form, authorBio: e.target.value })} placeholder="Duta Pelajar / Penulis..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Daftar Pustaka / Referensi Pendukung (Opsional)</label>
+                      <textarea rows={2} value={form.bibliography} onChange={(e) => setForm({ ...form, bibliography: e.target.value })} placeholder="Cantumkan buku, jurnal, atau dokumen rujukan..." className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <div>
             <label className="block font-semibold mb-1">Ringkasan / Teras Singkat</label>

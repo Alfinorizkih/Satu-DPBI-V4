@@ -67,8 +67,8 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       appVer: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 37);
-    assert.equal(parsed.migs2.maxVer, 37);
+    assert.equal(parsed.migs1.maxVer, 38);
+    assert.equal(parsed.migs2.maxVer, 38);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
@@ -91,6 +91,8 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'emergency_contacts',
       'two_person_approvals',
       'official_documents',
+      'official_document_signers',
+      'official_number_cancellations',
       'document_templates',
       'document_verifications',
       'document_batches',

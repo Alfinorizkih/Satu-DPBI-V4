@@ -8,6 +8,8 @@ const PUBLIC_LINKS = [
   { label: 'Artikel', path: '/artikel' },
   { label: 'Galeri', path: '/galeri' },
   { label: 'Program', path: '/program' },
+  { label: 'Dokumen', path: '/pustaka-dokumen' },
+  { label: 'SOP', path: '/pustaka-sop' },
   { label: 'Verifikasi', path: '/verify' },
   { label: 'Mitra', path: '/mitra' },
 ];
@@ -180,6 +182,12 @@ export function PublicFooter({
             <div className="grid grid-cols-2 gap-y-2 gap-x-4">
               <button type="button" onClick={() => navigate('/verify')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Verifikasi Dokumen
+              </button>
+              <button type="button" onClick={() => navigate('/pustaka-dokumen')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Pustaka Dokumen
+              </button>
+              <button type="button" onClick={() => navigate('/pustaka-sop')} className="text-left hover:text-[#0284C7] cursor-pointer">
+                Pustaka SOP
               </button>
               <button type="button" onClick={() => navigate('/program')} className="text-left hover:text-[#0284C7] cursor-pointer">
                 Program Unggulan

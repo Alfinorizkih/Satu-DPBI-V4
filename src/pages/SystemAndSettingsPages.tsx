@@ -206,12 +206,6 @@ export function SystemAdminPage({
       pdftotext: boolean;
       ghostscript: boolean;
     };
-    callInfrastructure?: {
-      turnConfigured: boolean;
-      sfuConfigured: boolean;
-      p2pAudioVideoLabel: string;
-      groupCallLabel: string;
-    };
     timezone: string;
   } | null>(null);
   const [automationBusy, setAutomationBusy] = useState(false);
@@ -2182,22 +2176,6 @@ export function SystemAdminPage({
                         {hostingReadiness.binaries?.ghostscript ? 'ada' : 'tidak ada'}
                       </span>
                     </div>
-                    {hostingReadiness.callInfrastructure && (
-                      <>
-                        <div className="py-2 flex items-center justify-between gap-2">
-                          <span>WebRTC Relay TURN (P2P NAT)</span>
-                          <Badge tone={hostingReadiness.callInfrastructure.turnConfigured ? 'emerald' : 'amber'}>
-                            {hostingReadiness.callInfrastructure.p2pAudioVideoLabel}
-                          </Badge>
-                        </div>
-                        <div className="py-2 flex items-center justify-between gap-2">
-                          <span>Server SFU Panggilan Grup</span>
-                          <Badge tone={hostingReadiness.callInfrastructure.sfuConfigured ? 'emerald' : 'rose'}>
-                            {hostingReadiness.callInfrastructure.groupCallLabel}
-                          </Badge>
-                        </div>
-                      </>
-                    )}
                   </div>
                 </div>
               )}

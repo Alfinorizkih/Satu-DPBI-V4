@@ -67,6 +67,7 @@ const GalleryAdminPage = lazy(() => import('./components/cms/StudioV49Pages').th
 const PartnerAdminPage = lazy(() => import('./components/cms/StudioV49Pages').then((m) => ({ default: m.PartnerAdminPage })));
 const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
 const ChatInviteJoinPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatInviteJoinPage })));
+const PublicDocsPortalPage = lazy(() => import('./pages/PublicDocsAndSopPages').then((m) => ({ default: m.PublicDocsPortalPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -281,6 +282,28 @@ function renderVerifyRoute(normalizedPath: string): React.ReactNode | null {
   if (normalizedPath.startsWith('/v/')) {
     const vid = decodeURIComponent(normalizedPath.slice('/v/'.length));
     return <VerifyLookupPage initialQuery={vid} />;
+  }
+  return null;
+}
+
+function renderPublicDocsRoute(normalizedPath: string, includeDokumenSlug: boolean): React.ReactNode | null {
+  if (normalizedPath === '/pustaka-dokumen') {
+    return <PublicDocsPortalPage initialMode="dokumen" />;
+  }
+  if (normalizedPath.startsWith('/pustaka-dokumen/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/pustaka-dokumen/'.length)).split('/')[0];
+    return <PublicDocsPortalPage initialMode="dokumen" slug={slug || undefined} />;
+  }
+  if (normalizedPath === '/pustaka-sop' || normalizedPath === '/sop') {
+    return <PublicDocsPortalPage initialMode="sop" />;
+  }
+  if (normalizedPath.startsWith('/sop/')) {
+    const slug = decodeURIComponent(normalizedPath.slice('/sop/'.length)).split('/')[0];
+    return <PublicDocsPortalPage initialMode="sop" slug={slug || undefined} />;
+  }
+  if (includeDokumenSlug && normalizedPath.startsWith('/dokumen/') && normalizedPath !== '/dokumen/baru') {
+    const slug = decodeURIComponent(normalizedPath.slice('/dokumen/'.length)).split('/')[0];
+    return <PublicDocsPortalPage initialMode="dokumen" slug={slug || undefined} />;
   }
   return null;
 }
@@ -587,6 +610,10 @@ function AppRouter() {
     if (verifyUnauthView) {
       return verifyUnauthView;
     }
+    const docsUnauthView = renderPublicDocsRoute(normalizedPath, true);
+    if (docsUnauthView) {
+      return docsUnauthView;
+    }
     if (normalizedPath === '/login' || normalizedPath === '/masuk') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
     }
@@ -639,6 +666,10 @@ function AppRouter() {
   const communityAuthView = renderPublicCommunityRoute(normalizedPath);
   if (communityAuthView) {
     return communityAuthView;
+  }
+  const docsAuthView = renderPublicDocsRoute(normalizedPath, false);
+  if (docsAuthView) {
+    return docsAuthView;
   }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {

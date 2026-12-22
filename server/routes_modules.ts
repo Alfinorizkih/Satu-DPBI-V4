@@ -627,6 +627,15 @@ export function registerModuleRoutes(app: Express): void {
     return null;
   };
 
+  const toDocPortalSlug = (raw: string): string =>
+    String(raw || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 72) || `doc-${crypto.randomBytes(3).toString('hex')}`;
+
   app.get('/api/documents', requireAuth, requirePermission('dokumen', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
@@ -668,6 +677,14 @@ export function registerModuleRoutes(app: Express): void {
         verificationStatus: d.verification_status ? String(d.verification_status) : 'terverifikasi',
         verifiedBy: d.verified_by ? String(d.verified_by) : null,
         verifiedAt: d.verified_at ? String(d.verified_at) : null,
+        slug: d.slug ? String(d.slug) : null,
+        sopVersion: d.sop_version ? String(d.sop_version) : null,
+        effectiveDate: d.effective_date ? String(d.effective_date) : null,
+        unitBidang: d.unit_bidang ? String(d.unit_bidang) : 'Sekretariat Nasional',
+        isPublicPortal:
+          Number(d.is_public_portal || 0) === 1 ||
+          String(d.access_level || '') === 'publik' ||
+          String(d.classification || '') === 'publik',
       })),
     });
   });
@@ -688,7 +705,14 @@ export function registerModuleRoutes(app: Express): void {
       }
       externalUrl = urlCheck.normalized;
     }
-    const classification = String(b.classification || (b.accessLevel === 'pribadi' ? 'terbatas' : 'internal')).toLowerCase();
+    const isAdminPublisher = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
+    const wantsPublic = b.isPublicPortal === true || String(b.classification || '').toLowerCase() === 'publik' || String(b.accessLevel || '').toLowerCase() === 'publik';
+    if (wantsPublic && !isAdminPublisher) {
+      res.status(403).json({ error: 'Hanya Pengurus Nasional, Sekretariat Nasional, atau Super Admin yang dapat memublikasikan dokumen ke portal publik.', code: 403 });
+      return;
+    }
+    const classification = wantsPublic ? 'publik' : String(b.classification || (b.accessLevel === 'pribadi' ? 'terbatas' : 'internal')).toLowerCase();
+    const accessLevel = wantsPublic ? 'publik' : String(b.accessLevel || 'internal_semua');
     const documentOrigin = b.documentOrigin === 'eksternal' ? 'eksternal' : 'internal';
     const fileKind = sourceType === 'gdrive_link' ? 'gdrive' : detectDocumentFileKind(b.fileName, b.fileKind);
     const guardError = validateDocClassification(classification, fileKind, String(b.title), String(b.category), b.fileName);
@@ -701,21 +725,33 @@ export function registerModuleRoutes(app: Express): void {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const parentDocId = b.parentDocumentId ? String(b.parentDocumentId) : null;
-    const isAdminPublisher = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
     const verificationStatus = isAdminPublisher ? 'terverifikasi' : 'menunggu_verifikasi';
 
+    const rawSlug = toDocPortalSlug(String(b.slug || `${String(b.title)}-${docNo.slice(-4)}`));
+    const slugConflict = db.prepare('SELECT id FROM documents WHERE slug = ? LIMIT 1').get(rawSlug);
+    const finalSlug = slugConflict ? `${rawSlug}-${id.slice(0, 6)}` : rawSlug;
+    const isSopCat = String(b.category || '').toLowerCase().includes('sop') || ['Pedoman', 'Pedoman Program', 'Juknis', 'AD/ART'].includes(String(b.category));
+    const sopVersion = b.sopVersion ? String(b.sopVersion).trim() : (isSopCat ? String(b.version || '1.0') : null);
+    const effectiveDate = b.effectiveDate ? String(b.effectiveDate).trim() : String(b.issuedDate || now.slice(0, 10));
+    const unitBidang = String(b.unitBidang || 'Sekretariat Nasional').trim();
+
     db.prepare(
-      `INSERT INTO documents (id, document_number, title, category, owner_name, issuer_name, issued_date, status, version, access_level, classification, document_origin, file_kind, file_id, file_name, file_size_bytes, notes, expires_at, parent_document_id, program_id, source_type, external_url, verification_status, verified_by, verified_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO documents (
+        id, document_number, title, category, owner_name, issuer_name, issued_date, status, version,
+        access_level, classification, document_origin, file_kind, file_id, file_name, file_size_bytes,
+        notes, expires_at, parent_document_id, program_id, source_type, external_url,
+        verification_status, verified_by, verified_at, slug, sop_version, effective_date, unit_bidang, is_public_portal, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'berlaku', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id, docNo, String(b.title).trim(), String(b.category), String(b.ownerName || req.authUser!.fullName),
       req.authUser!.fullName, String(b.issuedDate || now.slice(0, 10)), String(b.version || '1.0'),
-      String(b.accessLevel || 'internal_semua'), classification, documentOrigin, fileKind,
+      accessLevel, classification, documentOrigin, fileKind,
       sourceType === 'file' && b.fileId ? String(b.fileId) : null,
       sourceType === 'file' && b.fileName ? String(b.fileName) : null,
       sourceType === 'file' ? Number(b.fileSizeBytes || 0) : 0, String(b.notes || ''), b.expiresAt ? String(b.expiresAt) : null,
       parentDocId, b.programId ? String(b.programId) : null, sourceType, externalUrl, verificationStatus,
-      isAdminPublisher ? req.authUser!.fullName : null, isAdminPublisher ? now : null, now
+      isAdminPublisher ? req.authUser!.fullName : null, isAdminPublisher ? now : null,
+      finalSlug, sopVersion, effectiveDate, unitBidang, wantsPublic ? 1 : 0, now
     );
     if (parentDocId) {
       db.prepare("UPDATE documents SET status = 'diarsipkan', replaced_by_id = ? WHERE id = ?").run(id, parentDocId);
@@ -724,7 +760,7 @@ export function registerModuleRoutes(app: Express): void {
     logDocHistory(db, id, 'DITERBITKAN', req.authUser!.fullName, req.authUser!.role, `${classification.toUpperCase()} (${fileKind.toUpperCase()})`);
     writeAuditLog(db, req.authUser!, 'PUBLISH_DOCUMENT', 'document', docNo, 'berhasil', parentDocId ? `Menggantikan dokumen ${parentDocId}` : `Klasifikasi: ${classification}`);
     writeActivityTimeline(db, 'Dokumen', `Dokumen ${docNo} Diterbitkan`, `${b.title} (${b.category}) diterbitkan.`, req.authUser!.fullName, null, null, '/dokumen');
-    res.status(201).json({ ok: true, id, documentNumber: docNo, classification, documentOrigin, fileKind });
+    res.status(201).json({ ok: true, id, documentNumber: docNo, slug: finalSlug, classification, documentOrigin, fileKind, isPublicPortal: wantsPublic });
   });
 
   app.patch('/api/documents/:id', requireAuth, requirePermission('dokumen', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -749,12 +785,25 @@ export function registerModuleRoutes(app: Express): void {
       nextExternalUrl = null;
     }
 
+    const isAdminPublisher = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(req.authUser!.role);
     const nextTitle = b.title ? String(b.title).trim() : String(existing.title);
     const nextCategory = b.category ? String(b.category) : String(existing.category);
     const nextFileName = b.fileName !== undefined ? (b.fileName ? String(b.fileName) : null) : (existing.file_name ? String(existing.file_name) : null);
-    const nextClassification = b.classification !== undefined
+    const nextIsPublic = b.isPublicPortal !== undefined
+      ? Boolean(b.isPublicPortal)
+      : (b.classification !== undefined ? String(b.classification).toLowerCase() === 'publik' : Number(existing.is_public_portal || 0) === 1 || String(existing.access_level || '') === 'publik');
+    if (nextIsPublic && Number(existing.is_public_portal || 0) !== 1 && String(existing.access_level || '') !== 'publik' && !isAdminPublisher) {
+      res.status(403).json({ error: 'Hanya Pengurus Nasional, Sekretariat Nasional, atau Super Admin yang dapat memublikasikan dokumen ke portal publik.', code: 403 });
+      return;
+    }
+    const nextClassification = nextIsPublic
+      ? 'publik'
+      : b.classification !== undefined
       ? String(b.classification).toLowerCase()
-      : String(existing.classification || 'internal');
+      : (String(existing.classification || 'internal') === 'publik' ? 'internal' : String(existing.classification || 'internal'));
+    const nextAccessLevel = nextIsPublic
+      ? 'publik'
+      : (b.accessLevel ? String(b.accessLevel) : (String(existing.access_level || '') === 'publik' ? 'internal_semua' : String(existing.access_level || 'internal_semua')));
     const nextOrigin = b.documentOrigin !== undefined
       ? (b.documentOrigin === 'eksternal' ? 'eksternal' : 'internal')
       : String(existing.document_origin || 'internal');
@@ -767,13 +816,20 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
 
+    let nextSlug = existing.slug ? String(existing.slug) : toDocPortalSlug(nextTitle);
+    if (b.slug !== undefined && String(b.slug).trim()) {
+      const candidate = toDocPortalSlug(String(b.slug));
+      const conflict = db.prepare('SELECT id FROM documents WHERE slug = ? AND id != ? LIMIT 1').get(candidate, id);
+      nextSlug = conflict ? `${candidate}-${id.slice(0, 6)}` : candidate;
+    }
+
     db.prepare(
       `UPDATE documents SET
          title = ?,
          category = ?,
          status = COALESCE(?, status),
          version = COALESCE(?, version),
-         access_level = COALESCE(?, access_level),
+         access_level = ?,
          classification = ?,
          document_origin = ?,
          file_kind = ?,
@@ -782,14 +838,19 @@ export function registerModuleRoutes(app: Express): void {
          file_name = COALESCE(?, file_name),
          file_size_bytes = COALESCE(?, file_size_bytes),
          source_type = ?,
-         external_url = ?
+         external_url = ?,
+         slug = ?,
+         sop_version = COALESCE(?, sop_version),
+         effective_date = COALESCE(?, effective_date),
+         unit_bidang = COALESCE(?, unit_bidang),
+         is_public_portal = ?
        WHERE id = ?`
     ).run(
       nextTitle,
       nextCategory,
       b.status ? String(b.status) : null,
       b.version ? String(b.version) : null,
-      b.accessLevel ? String(b.accessLevel) : null,
+      nextAccessLevel,
       nextClassification,
       nextOrigin,
       nextFileKind,
@@ -799,11 +860,16 @@ export function registerModuleRoutes(app: Express): void {
       b.fileSizeBytes !== undefined ? Number(b.fileSizeBytes) : null,
       nextSourceType,
       nextExternalUrl,
+      nextSlug,
+      b.sopVersion !== undefined ? (b.sopVersion ? String(b.sopVersion) : null) : null,
+      b.effectiveDate !== undefined ? (b.effectiveDate ? String(b.effectiveDate) : null) : null,
+      b.unitBidang !== undefined ? (b.unitBidang ? String(b.unitBidang) : null) : null,
+      nextIsPublic ? 1 : 0,
       id
     );
     logDocHistory(db, id, 'DIPERBARUI', req.authUser!.fullName, req.authUser!.role, String(b.changeNote || 'Pembaruan metadata atau berkas dokumen'));
     writeAuditLog(db, req.authUser!, 'UPDATE_DOCUMENT', 'document', String(existing.document_number));
-    res.json({ ok: true });
+    res.json({ ok: true, slug: nextSlug, isPublicPortal: nextIsPublic });
   });
 
   app.post('/api/documents/:id/verify', requireAuth, requirePermission('dokumen', 'publish'), (req: AuthenticatedRequest, res: Response) => {

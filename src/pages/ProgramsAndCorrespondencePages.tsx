@@ -310,7 +310,7 @@ export function ProgramsPage({
         }
       />
       {(isPublicMode || !user) && !detailSlug && cms.activities_intro && (
-        <GlassCard className="p-4 sm:p-5 border-l-4 border-l-[#0284C7]">
+        <GlassCard className="p-4 sm:p-5 border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20">
           <p className="text-xs font-semibold text-[#0284C7]">{cms.activities_intro.title}</p>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
             {cms.activities_intro.body}

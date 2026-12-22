@@ -3892,6 +3892,138 @@ function initSchema(db: DatabaseSync): void {
   ).run(migNow);
 
   migStmt.run(37, 'v411_final_release_version_and_audit', migNow);
+
+  // Migration 38: Multi-signer TTE, numbering review & cancellation log, soft-delete audit metadata, & public Doc/SOP slugs
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS official_document_signers (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      signer_order INTEGER NOT NULL DEFAULT 1,
+      signing_mode TEXT NOT NULL DEFAULT 'sequential',
+      signer_user_id TEXT,
+      signer_name TEXT NOT NULL,
+      signer_title TEXT NOT NULL,
+      role_code TEXT,
+      approval_status TEXT NOT NULL DEFAULT 'menunggu',
+      signing_status TEXT NOT NULL DEFAULT 'belum_ttd',
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      placement_json TEXT NOT NULL DEFAULT '{}',
+      stamp_mode TEXT NOT NULL DEFAULT 'qr_and_tte',
+      trust_level TEXT NOT NULL DEFAULT 'satu_dpbi_internal_tte',
+      signed_at TEXT,
+      reauth_verified INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      notified_at TEXT,
+      signature_hash TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (document_id) REFERENCES official_documents(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_official_doc_signers_doc_order
+      ON official_document_signers(document_id, signer_order ASC);
+
+    CREATE TABLE IF NOT EXISTS official_number_cancellations (
+      id TEXT PRIMARY KEY,
+      document_id TEXT,
+      document_number TEXT NOT NULL DEFAULT '',
+      cancelled_number TEXT NOT NULL DEFAULT '',
+      category_key TEXT NOT NULL,
+      period_key TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      cancelled_by_id TEXT NOT NULL,
+      cancelled_by_name TEXT NOT NULL,
+      cancelled_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_official_num_cancel_scope
+      ON official_number_cancellations(category_key, period_key, cancelled_at DESC);
+  `);
+
+  addColumnIfMissing('official_document_signers', 'approval_status', "TEXT DEFAULT 'menunggu'");
+  addColumnIfMissing('official_document_signers', 'signing_status', "TEXT DEFAULT 'belum_ttd'");
+  addColumnIfMissing('official_document_signers', 'notified_at', 'TEXT');
+  addColumnIfMissing('official_number_cancellations', 'cancelled_number', "TEXT DEFAULT ''");
+
+  addColumnIfMissing('official_documents', 'signing_mode', "TEXT DEFAULT 'sequential'");
+  addColumnIfMissing('official_documents', 'number_review_status', "TEXT DEFAULT 'belum_direview'");
+  addColumnIfMissing('official_documents', 'number_reviewed_by', 'TEXT');
+  addColumnIfMissing('official_documents', 'number_reviewed_at', 'TEXT');
+  addColumnIfMissing('official_documents', 'number_review_note', 'TEXT');
+  addColumnIfMissing('official_documents', 'deleted_at', 'TEXT');
+  addColumnIfMissing('official_documents', 'deleted_by', 'TEXT');
+  addColumnIfMissing('official_documents', 'deleted_reason', 'TEXT');
+  addColumnIfMissing('official_documents', 'slug', 'TEXT');
+  addColumnIfMissing('official_documents', 'sop_version', 'TEXT');
+  addColumnIfMissing('official_documents', 'effective_date', 'TEXT');
+  addColumnIfMissing('official_documents', 'is_public_portal', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('official_documents', 'public_category', 'TEXT');
+
+  addColumnIfMissing('documents', 'slug', 'TEXT');
+  addColumnIfMissing('documents', 'sop_version', 'TEXT');
+  addColumnIfMissing('documents', 'effective_date', 'TEXT');
+  addColumnIfMissing('documents', 'unit_bidang', 'TEXT');
+  addColumnIfMissing('documents', 'summary', 'TEXT');
+  addColumnIfMissing('documents', 'is_public_portal', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('documents', 'deleted_at', 'TEXT');
+  addColumnIfMissing('documents', 'deleted_by', 'TEXT');
+  addColumnIfMissing('documents', 'deleted_reason', 'TEXT');
+
+  const toSlugSafe = (raw: string, fallbackPrefix = 'dokumen'): string => {
+    const cleaned = String(raw || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 72);
+    return cleaned || fallbackPrefix;
+  };
+
+  // Backfill unique slugs & default public portal flags for legacy public SOPs/docs idempotently
+  const legacyDocsWithoutSlug = db
+    .prepare("SELECT id, title, category, access_level, status FROM documents WHERE slug IS NULL OR slug = ''")
+    .all() as { id: string; title: string; category?: string; access_level?: string; status?: string }[];
+  const updateLegacyDocSlug = db.prepare(
+    'UPDATE documents SET slug = ?, is_public_portal = COALESCE(is_public_portal, ?), sop_version = COALESCE(sop_version, ?) WHERE id = ?'
+  );
+  for (const d of legacyDocsWithoutSlug) {
+    const base = toSlugSafe(d.title, 'sop-dpbi');
+    let candidate = base;
+    for (let i = 0; i < 20; i += 1) {
+      const taken = db.prepare('SELECT id FROM documents WHERE slug = ? AND id != ? LIMIT 1').get(candidate, d.id);
+      if (!taken) break;
+      candidate = `${base}-${i + 2}`;
+    }
+    const pubFlag = d.access_level === 'publik' && d.status === 'berlaku' ? 1 : 0;
+    const defaultSopVer = String(d.category || '').toUpperCase().includes('SOP') ? '1.0' : null;
+    updateLegacyDocSlug.run(candidate, pubFlag, defaultSopVer, d.id);
+  }
+
+  const officialDocsWithoutSlug = db
+    .prepare("SELECT id, title, verification_id, classification FROM official_documents WHERE slug IS NULL OR slug = ''")
+    .all() as { id: string; title: string; verification_id: string; classification?: string }[];
+  const updateOfficialSlug = db.prepare(
+    'UPDATE official_documents SET slug = ?, is_public_portal = COALESCE(is_public_portal, ?) WHERE id = ?'
+  );
+  for (const od of officialDocsWithoutSlug) {
+    const base = toSlugSafe(od.title, String(od.verification_id || 'dokumen').toLowerCase());
+    let candidate = base;
+    for (let i = 0; i < 20; i += 1) {
+      const taken = db.prepare('SELECT id FROM official_documents WHERE slug = ? AND id != ? LIMIT 1').get(candidate, od.id);
+      if (!taken) break;
+      candidate = `${base}-${i + 2}`;
+    }
+    const pubFlag = od.classification === 'publik' ? 1 : 0;
+    updateOfficialSlug.run(candidate, pubFlag, od.id);
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_documents_slug_pub ON documents(slug, is_public_portal, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_official_documents_slug_pub ON official_documents(slug, is_public_portal, deleted_at);
+  `);
+
+  migStmt.run(38, 'v411_audit_multisign_numberreview_publicdocs_sop', migNow);
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

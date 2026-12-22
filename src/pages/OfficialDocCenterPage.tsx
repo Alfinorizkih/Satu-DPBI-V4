@@ -44,6 +44,7 @@ import type {
   DocumentCertificateTypeRecord,
   DocumentTemplateRecord,
   LetterheadConfigRecord,
+  NumberingSummaryCategory,
   OfficialDocumentRecord,
 } from '../lib/types';
 import { SuperAdminReviewTab } from '../components/doc-center/SuperAdminReviewTab';
@@ -138,7 +139,16 @@ export function OfficialDocCenterPage({
   const [documents, setDocuments] = useState<OfficialDocumentRecord[]>([]);
   const [templates, setTemplates] = useState<DocumentTemplateRecord[]>([]);
   const [numbering, setNumbering] = useState<NumberingResponse | null>(null);
+  const [numberingSummary, setNumberingSummary] = useState<{
+    timezone: string;
+    dateIso: string;
+    year: string;
+    categories: NumberingSummaryCategory[];
+  } | null>(null);
   const [docTypes, setDocTypes] = useState<OfficialDocumentTypeRecord[]>([]);
+  const [detailDeleteOpen, setDetailDeleteOpen] = useState(false);
+  const [detailDeleteReason, setDetailDeleteReason] = useState('');
+  const [deletingDetailDoc, setDeletingDetailDoc] = useState(false);
 
   // Create Doc state
   const [createForm, setCreateForm] = useState({
@@ -382,11 +392,17 @@ export function OfficialDocCenterPage({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, docsRes, tplsRes, numRes, lhRes, bootRes] = await Promise.all([
+      const [ov, docsRes, tplsRes, numRes, numSumRes, lhRes, bootRes] = await Promise.all([
         apiGet<OverviewResponse>('/api/doc-center/overview'),
         apiGet<{ documents: OfficialDocumentRecord[] }>('/api/doc-center/documents'),
         apiGet<{ templates: DocumentTemplateRecord[] }>('/api/doc-center/templates'),
         apiGet<NumberingResponse>('/api/doc-center/numbering'),
+        apiGet<{
+          timezone: string;
+          dateIso: string;
+          year: string;
+          categories: NumberingSummaryCategory[];
+        }>('/api/doc-center/numbering-summary', true).catch(() => null),
         apiGet<{ defaultLetterhead?: LetterheadConfigRecord; letterheads?: LetterheadConfigRecord[] }>(
           '/api/doc-center/letterheads'
         ).catch(() => ({
@@ -398,6 +414,9 @@ export function OfficialDocCenterPage({
         })),
       ]);
       setOverview(ov);
+      if (numSumRes?.categories) {
+        setNumberingSummary(numSumRes);
+      }
       if (bootRes?.documentTypes && bootRes.documentTypes.length > 0) {
         setDocTypes(bootRes.documentTypes);
       }
@@ -1565,6 +1584,94 @@ export function OfficialDocCenterPage({
                     </Button>
                   </form>
                 )}
+
+                {docDetail.document.signers && docDetail.document.signers.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3.5 space-y-2">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      Status Multi-Penandatangan ({docDetail.document.signingMode === 'parallel' ? 'Paralel' : 'Berurutan'})
+                    </p>
+                    <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                      {docDetail.document.signers.map((sig) => (
+                        <div key={sig.id} className="py-1.5 flex items-center justify-between gap-2">
+                          <span>
+                            #{sig.signerOrder} · <strong>{sig.signerName}</strong> ({sig.signerTitle})
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              sig.signingStatus === 'sudah_ttd'
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {sig.signingStatus === 'sudah_ttd' ? 'Sudah TTE' : 'Menunggu TTE'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {docDetail.canEdit &&
+                  !['diterbitkan', 'dicabut'].includes(docDetail.document.status) &&
+                  !docDetail.document.documentNumber && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          Penghapusan Terbatas Draf (Soft Delete)
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setDetailDeleteOpen((v) => !v)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-600" /> Hapus Draf
+                        </Button>
+                      </div>
+                      {detailDeleteOpen && (
+                        <div className="space-y-2 pt-1">
+                          <Input
+                            label="Alasan Penghapusan Draf *"
+                            value={detailDeleteReason}
+                            onChange={(e) => setDetailDeleteReason(e.target.value)}
+                            placeholder="Minimal 5 karakter..."
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              loading={deletingDetailDoc}
+                              onClick={async () => {
+                                if (detailDeleteReason.trim().length < 5) {
+                                  notify('Alasan penghapusan minimal 5 karakter.', 'error');
+                                  return;
+                                }
+                                setDeletingDetailDoc(true);
+                                try {
+                                  await apiDelete(`/api/doc-center/documents/${docDetail.document.id}`, {
+                                    reason: detailDeleteReason.trim(),
+                                  });
+                                  notify('Draf dokumen berhasil dihapus secara terbatas (audit terjaga).', 'info');
+                                  setDetailDeleteOpen(false);
+                                  setDetailDeleteReason('');
+                                  closeDocumentDetail();
+                                  await loadAll();
+                                } catch (err) {
+                                  notify(err instanceof Error ? err.message : 'Gagal menghapus draf.', 'error');
+                                } finally {
+                                  setDeletingDetailDoc(false);
+                                }
+                              }}
+                            >
+                              Konfirmasi Hapus Draf
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => setDetailDeleteOpen(false)}>
+                              Batal
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col items-center gap-2 bg-slate-50 dark:bg-slate-900/50">
@@ -1863,7 +1970,9 @@ export function OfficialDocCenterPage({
           documents={documents}
           canApprove={overview.capabilities.canApproveDocs}
           canRevoke={overview.capabilities.canRevokeDocs}
+          canManageNumbering={overview.capabilities.canManageNumbering}
           approvalScope={overview.capabilities.approvalScope}
+          signerCandidates={overview.signerCandidates}
           onRefresh={loadAll}
           notify={notify}
           onOpenVerify={(vid) => {
@@ -3581,6 +3690,47 @@ export function OfficialDocCenterPage({
       {/* TAB 7: PENOMORAN & COLLISION TEST */}
       {activeTab === 'penomoran' && numbering && (
         <div className="space-y-5">
+          {numberingSummary && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs tabular-nums">
+              {numberingSummary.categories.map((cat) => (
+                <Card key={cat.categoryKey} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900 dark:text-white text-sm">{cat.label}</p>
+                      <p className="text-[11px] text-slate-500">{cat.ruleDescription}</p>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-[#0284C7]">{cat.categoryKey}</span>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                    <p>
+                      Terpakai Tahun {cat.year} (WIB): <strong className="text-slate-900 dark:text-white">{cat.usedCount}</strong> · Nomor Batal:{' '}
+                      <strong className="text-rose-600">{cat.cancellations.length}</strong>
+                    </p>
+                    <p className="truncate">
+                      Nomor Terakhir: <strong className="font-mono">{cat.lastUsedNumber || 'Belum ada'}</strong>
+                    </p>
+                    <p className="truncate text-emerald-700 dark:text-emerald-300">
+                      Nomor Berikutnya: <strong className="font-mono">{cat.nextAvailableNumber}</strong>
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">{cat.sequenceNote}</p>
+                  {cat.cancellations.length > 0 && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                      <p className="font-semibold text-rose-700 dark:text-rose-300">
+                        Registri Pembatalan Permanen ({cat.cancellations.length})
+                      </p>
+                      {cat.cancellations.slice(0, 3).map((c) => (
+                        <p key={c.id} className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                          <span className="font-mono font-semibold">{c.cancelledNumber}</span> — {c.reason}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+
           <Card className="p-5 space-y-4">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">

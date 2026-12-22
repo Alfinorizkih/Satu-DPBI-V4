@@ -1005,10 +1005,10 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
 
                             {m.replyToMessageId && (
                               <div
-                                className={`mb-2 rounded-lg border-l-4 px-2.5 py-1.5 text-[11px] ${
+                                className={`mb-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
                                   isOwn && !m.isInternal
-                                    ? 'bg-sky-700/60 border-sky-200 text-sky-50'
-                                    : 'bg-slate-100 dark:bg-slate-800 border-[#0284C7] text-slate-600 dark:text-slate-300'
+                                    ? 'bg-sky-700/60 border-sky-300/60 text-sky-50'
+                                    : 'bg-slate-100 dark:bg-slate-800 border-sky-300/80 dark:border-sky-700 text-slate-600 dark:text-slate-300'
                                 }`}
                               >
                                 <p className="font-bold truncate">{m.replyToSenderName || 'Pesan sebelumnya'}</p>
@@ -1068,7 +1068,7 @@ export function SupportCenterPage({ initialTicketId }: { initialTicketId?: strin
             {/* Composer Area */}
             <form onSubmit={handleSendReply} className="p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 text-xs">
               {replyToMessage && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border-l-4 border-[#0284C7] px-3 py-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 px-3 py-2">
                   <div className="min-w-0">
                     <p className="font-bold text-[#0284C7] dark:text-sky-300 truncate">
                       Membalas {replyToMessage.senderName}

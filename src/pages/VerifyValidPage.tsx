@@ -225,25 +225,74 @@ export function VerifyValidPage({ documentId }: { documentId: string }) {
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-slate-500 dark:text-slate-400">Tanggal Penerbitan</dt>
+                        <dt className="text-xs text-slate-500 dark:text-slate-400">Tanggal Penerbitan (WIB)</dt>
                         <dd className="font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
                           {result.issuedAt ? formatTanggalIndonesia(result.issuedAt, true) : '-'}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-slate-500 dark:text-slate-400">Waktu Pemeriksaan Terakhir</dt>
+                        <dt className="text-xs text-slate-500 dark:text-slate-400">Waktu Pemeriksaan Terakhir (WIB)</dt>
                         <dd className="font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
                           {formatTanggalIndonesia(result.checkedAt || new Date().toISOString(), true)}
                         </dd>
                       </div>
                     </dl>
 
-                    <div className="rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 p-3.5 text-xs text-sky-900 dark:text-sky-100">
+                    {result.signers && result.signers.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            Rantai Penandatangan TTE Internal ({result.signers.length} Pejabat ·{' '}
+                            {result.signingMode === 'parallel' ? 'Paralel' : 'Berurutan'})
+                          </p>
+                          <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300 font-semibold">
+                            Terverifikasi SHA-256
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                          {result.signers.map((sig) => (
+                            <div
+                              key={`${sig.signerOrder}-${sig.signerName}`}
+                              className="py-2 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900 dark:text-white">
+                                  #{sig.signerOrder} · {sig.signerName}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">{sig.signerTitle}</p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p
+                                  className={`font-semibold text-[11px] ${
+                                    sig.signingStatus === 'sudah_ttd'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-amber-700 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {sig.signingStatus === 'sudah_ttd' ? 'Sudah Ditandatangani' : 'Menunggu TTE'}
+                                </p>
+                                {sig.signedAt && (
+                                  <p className="font-mono text-[10px] tabular-nums text-slate-500">
+                                    {formatTanggalIndonesia(sig.signedAt, true)}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="rounded-lg bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 p-3.5 text-xs text-sky-900 dark:text-sky-100 space-y-1">
                       <p className="font-semibold flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-[#0284C7]" /> Ketentuan Keabsahan Real-Time
                       </p>
-                      <p className="mt-1 leading-relaxed">
+                      <p className="leading-relaxed">
                         Status valid ini hanya berlaku tepat pada saat pemeriksaan dilakukan ({formatTanggalIndonesia(result.checkedAt || new Date().toISOString(), true)}). Apabila dokumen dicabut di kemudian hari, hasil pemeriksaan berikutnya langsung memperbarui statusnya.
+                      </p>
+                      <p className="text-[11px] text-sky-800/90 dark:text-sky-200/80 pt-1">
+                        {result.psreDisclaimer ||
+                          'Catatan: Verifikasi ini memeriksa keabsahan TTE Internal & QR Organisasi SATU DPBI (bukan sertifikat PSrE tersertifikasi Komdigi/BSrE eksternal).'}
                       </p>
                     </div>
                   </Card>
