@@ -4,6 +4,24 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.12.0] — Finalisasi Integrasi Lintas Modul, Ketepatan Otomatisasi & Kesiapan Rilis Produksi
+
+**Tanggal Rilis:** 23 Desember 2026
+**Upgrade:** `4.11.0` → `4.12.0` (Minor release, kompatibel penuh ke belakang melalui Migrasi 38–39)
+
+### Integrasi Lintas Modul & Ketepatan Otomatisasi
+- **Keterhubungan Sertifikat, Personalia & Profil Pribadi (`db.ts`, `routes_doc_verify.ts`, `routes_addendum.ts`, `routes.ts`, `ProfilePage.tsx`, `PersonnelPage.tsx`)**:
+  - Menambahkan kolom `recipient_personnel_id` pada `official_documents` & `document_batch_items` serta indeks pendukung melalui **Migrasi 39** (`system_settings.app_version = '4.12.0'`) tanpa mengubah nomor dokumen lama maupun menebak identitas saat ada duplikasi nama.
+  - Penautan deterministik pada penerbitan sertifikat tunggal, batch ZIP, dan Multi-PDF terunggah ke `recipient_personnel_id`, `owner_user_id`, notifikasi idempoten penerima, tab **Riwayat** pada `/personalia`, kartu **Sertifikat & Piagam Resmi Saya** pada `/profil`, ringkasan Dashboard personal, dan portal verifikasi `/verify/:id`.
+- **Proposal ↔ Program Kerja ↔ LKL ↔ Evaluasi & Jabatan Organisasi (`workflow.ts`, `routes_modules.ts`, `routes.ts`)**:
+  - Persetujuan Proposal otomatis mengaktifkan status program kerja terhubung (`draft`/`diajukan`/`disetujui` → `aktif`) dan mencatat jejak audit `SYNC_PROPOSAL_TO_PROGRAM`; persetujuan LKL memperbarui timestamp program kerja; pengiriman Evaluasi otomatis memberi notifikasi idempoten kepada personel yang dinilai; penugasan jabatan organisasi menyinkronkan `position_title` dan `bidang` personel terkait.
+- **Verifikasi Dokumen Personalia & Keselarasan Validasi (`routes.ts`)**:
+  - Menyamakan aturan verifikasi dokumen tunggal dengan verifikasi massal (wajib catatan penolakan/revisi minimal 4 karakter, pencatatan `revision_requested_reason` & `verified_by_id`), serta menjaga konsistensi status verifikasi di Dashboard dan profil.
+- **Komunikasi, RBAC, CMS & Zona Waktu Server**:
+  - Menjaga penonaktifan WebRTC panggilan dan voice note baru (`HTTP 410 Gone`) sambil mempertahankan histori lama tetap terlindungi, menjaga isolasi RBAC kanal/grup/DM di backend, penomoran berbasis WIB (`Asia/Jakarta`), dan pratinjau PDF Ghostscript.
+
+---
+
 ## [4.11.0] — Audit & Penyempurnaan Menyeluruh Pusat Komunikasi, Personalia, Dokumen Resmi, Otomatisasi & Rute `/masuk`
 
 **Tanggal Rilis:** 21 Desember 2026

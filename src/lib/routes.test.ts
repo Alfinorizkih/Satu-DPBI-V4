@@ -26,6 +26,8 @@ test('isPublicWebsitePath recognizes all v4.8.0 public community, nested form, a
   assert.equal(isPublicWebsitePath('/login'), true);
   assert.equal(isPublicWebsitePath('/masuk'), true);
   assert.equal(normalizePathname('/masuk/'), '/masuk');
+  assert.equal(isPublicWebsitePath('/direktori'), true);
+  assert.equal(isPublicWebsitePath('/direktori/lampung'), true);
   assert.equal(isPublicWebsitePath('/studio-konten'), false);
 });
 
@@ -36,6 +38,8 @@ test('matchPrivateRoute resolves studio-konten, cms settings, approvals, and rej
   });
   assert.equal(matchPrivateRoute('/pengaturan/cms')?.kind, 'settings');
   assert.equal((matchPrivateRoute('/pengaturan/cms') as { initialTab?: string } | null)?.initialTab, 'cms');
+  assert.equal(matchPrivateRoute('/pengaturan/integrasi')?.kind, 'api_integrations');
+  assert.equal(matchPrivateRoute('/pengurus-wilayah')?.kind, 'regional_board');
   assert.equal(matchPrivateRoute('/cms')?.kind, 'settings');
   assert.equal(matchPrivateRoute('/persetujuan')?.kind, 'approval_center');
   assert.equal(matchPrivateRoute('/pengumuman/detail/ann-1')?.kind, 'announcements');
@@ -46,6 +50,8 @@ test('matchPrivateRoute resolves studio-konten, cms settings, approvals, and rej
 test('resolveBaseNavPath maps sub-routes to stable sidebar keys', () => {
   assert.equal(resolveBaseNavPath('/studio-konten'), '/studio-konten');
   assert.equal(resolveBaseNavPath('/pengaturan/cms'), '/pengaturan/cms');
+  assert.equal(resolveBaseNavPath('/pengaturan/integrasi'), '/pengaturan/integrasi');
+  assert.equal(resolveBaseNavPath('/pengurus-wilayah'), '/pengurus-wilayah');
   assert.equal(resolveBaseNavPath('/cms'), '/pengaturan/cms');
   assert.equal(resolveBaseNavPath('/pengumuman/ann-1/ubah'), '/pengumuman');
   assert.equal(resolveBaseNavPath('/pusat-bantuan'), '/bantuan');

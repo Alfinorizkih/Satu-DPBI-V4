@@ -18,7 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { ApiError, apiGet, apiUrl } from '../lib/api';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import type { HttpErrorCode, PublicDocumentSopItem } from '../lib/types';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { EmptyState, ErrorView, GlassCard, LoadingSkeleton } from '../components/ui';
 
 export function PublicDocsPortalPage({
@@ -336,47 +336,41 @@ export function PublicDocsPortalPage({
       <PublicNavbar />
 
       <main className="flex-1 motion-page-enter">
-        {/* Clean Navy Institutional Header */}
-        <section className="bg-[#0A192F] text-white border-b border-slate-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-12 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-2 max-w-2xl">
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-amber-400">
-                  Transparansi &amp; Tata Kelola Organisasi
-                </p>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                  {activeTab === 'sop'
-                    ? 'Pustaka SOP & Pedoman Resmi DPBI'
-                    : 'Pustaka Dokumen Resmi Publik'}
-                </h1>
-                <p className="text-sm text-slate-300 leading-relaxed">
-                  {activeTab === 'sop'
-                    ? 'Standar Operasional Prosedur, pedoman organisasi, dan petunjuk teknis berlaku lintas wilayah Indonesia.'
-                    : 'Repositori dokumen resmi berklasifikasi publik, surat keputusan terbuka, pedoman, serta tautan verifikasi keaslian.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+        <PublicPageBanner
+          eyebrow="Transparansi & Tata Kelola Organisasi"
+          title={activeTab === 'sop' ? 'Pustaka SOP & Pedoman Resmi DPBI' : 'Pustaka Dokumen Resmi Publik'}
+          subtitle={
+            activeTab === 'sop'
+              ? 'Standar Operasional Prosedur, pedoman organisasi, dan petunjuk teknis berlaku lintas wilayah Indonesia.'
+              : 'Repositori dokumen resmi berklasifikasi publik, surat keputusan terbuka, pedoman, serta tautan verifikasi keaslian.'
+          }
+          breadcrumbs={[
+            { label: 'Beranda', path: '/' },
+            { label: activeTab === 'sop' ? 'Pustaka SOP' : 'Pustaka Dokumen' },
+          ]}
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/verify')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ShieldCheck className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                <span>Cek QR / Verifikasi</span>
+              </button>
+              {!user && (
                 <button
                   type="button"
-                  onClick={() => navigate('/verify')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  onClick={() => navigate('/login')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <ShieldCheck className="w-4 h-4 text-sky-300" aria-hidden="true" />
-                  <span>Cek QR / Verifikasi</span>
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <span>Masuk Portal Internal</span>
                 </button>
-                {!user && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/login')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <LogIn className="w-4 h-4" aria-hidden="true" />
-                    <span>Masuk Portal Internal</span>
-                  </button>
-                )}
-              </div>
+              )}
             </div>
-
+          }
+          bottomSlot={
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
@@ -413,10 +407,10 @@ export function PublicDocsPortalPage({
                 <span>Pustaka SOP Berlaku</span>
               </button>
             </div>
-          </div>
-        </section>
+          }
+        />
 
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 -mt-3 space-y-6">
           {/* Search & Filters */}
           <GlassCard className="p-4 sm:p-5">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">

@@ -287,3 +287,75 @@
   }
 }
 
+/* ==================== UNIFIED DEEP NAVY INSTITUTIONAL HEADER SYSTEM ==================== */
+.dpbi-header-canvas {
+  position: relative;
+  background-color: #071224;
+  background-image:
+    radial-gradient(62% 72% at 86% 8%, rgba(2, 132, 199, 0.28), transparent 72%),
+    radial-gradient(48% 58% at 12% 0%, rgba(14, 165, 233, 0.14), transparent 70%),
+    linear-gradient(180deg, #071224 0%, #0A1B33 58%, #0E2546 100%);
+  color: #FFFFFF;
+}
+
+.dpbi-header-fade {
+  height: 44px;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(14, 37, 70, 0) 0%, #F8FAFC 100%);
+  pointer-events: none;
+}
+
+.dark .dpbi-header-fade {
+  background: linear-gradient(180deg, rgba(14, 37, 70, 0) 0%, #090D16 100%);
+}
+
+/* ==================== PARTNER & COMMUNITY MARQUEE ==================== */
+@keyframes dpbi-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.partner-marquee-viewport {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  mask-image: linear-gradient(to right, transparent, #000 3%, #000 97%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 3%, #000 97%, transparent);
+}
+
+.partner-marquee-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.partner-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  animation: dpbi-marquee-scroll 42s linear infinite;
+  will-change: transform;
+}
+
+.partner-marquee-viewport:hover .partner-marquee-track,
+.partner-marquee-viewport:focus-within .partner-marquee-track,
+.partner-marquee-viewport.partner-marquee-paused .partner-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .partner-marquee-track {
+    animation: none !important;
+    width: auto;
+    flex-wrap: wrap;
+    transform: none !important;
+  }
+  .partner-marquee-clone {
+    display: none !important;
+  }
+}
+

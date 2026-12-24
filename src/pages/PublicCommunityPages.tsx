@@ -54,7 +54,8 @@ import {
   type ExtendedFormField,
 } from '../lib/editorial';
 import { SafeMarkdownView } from '../components/cms/MarkdownRenderer';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PartnerLogoMarquee, type MarqueePartnerItem } from '../components/public/PartnerLogoMarquee';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { Badge, EmptyState, ErrorView, GlassCard, LoadingSkeleton, Modal, SearchBar, StatusIndicator } from '../components/ui';
 import { Button } from '../components/ui/Button';
 
@@ -292,7 +293,88 @@ export function PublicNewsPage({
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+      <PublicPageBanner
+        eyebrow={
+          isOpini
+            ? 'Kolom Opini, Gagasan & Sudut Pandang'
+            : isArticle
+            ? 'Ruang Gagasan & Kajian Mendalam'
+            : 'Liputan Faktual & Informasi Resmi'
+        }
+        title={
+          slug && detail
+            ? detail.title
+            : isOpini
+            ? 'Portal Opini Publik DPBI'
+            : isArticle
+            ? 'Portal Artikel & Kajian DPBI'
+            : 'Portal Berita & Warta DPBI'
+        }
+        subtitle={
+          slug && detail
+            ? `${detail.category || typeLabel} · ${detail.authorName || 'Redaksi SATU DPBI'}${detail.publishedAt ? ` · ${formatTanggalIndonesia(detail.publishedAt)}` : ''}`
+            : isOpini
+            ? 'Kolom opini pelajar, refleksi kepemimpinan budaya, dan gagasan kontributif lintas provinsi.'
+            : isArticle
+            ? 'Analisis mendalam, edukasi literasi budaya Nusantara, dan esai terkurasi.'
+            : 'Pelaporan kegiatan faktual terverifikasi 5W+1H dari Sekretariat Nasional dan 38 provinsi.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          ...(slug
+            ? [{ label: isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita', path: baseRoute }, { label: detail?.title || 'Baca Publikasi' }]
+            : [{ label: isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita' }]),
+        ]}
+        rightSlot={
+          !slug ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/berita')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  !isArticleOrOpini
+                    ? 'bg-[#0284C7] text-white'
+                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                }`}
+              >
+                <Newspaper className="w-3.5 h-3.5" /> Berita Faktual
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/artikel')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  isArticle
+                    ? 'bg-[#0284C7] text-white'
+                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" /> Artikel
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/opini')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  isOpini
+                    ? 'bg-[#0284C7] text-white'
+                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" /> Opini
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate(baseRoute)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal {isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita'}
+            </button>
+          )
+        }
+        compact={Boolean(slug)}
+      />
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
         {slug ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -642,35 +724,6 @@ export function PublicNewsPage({
           </>
         ) : (
           <>
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-                  {isOpini ? 'Kolom Opini, Gagasan & Sudut Pandang' : isArticle ? 'Ruang Gagasan & Kajian Mendalam' : 'Liputan Faktual & Informasi Resmi'}
-                </p>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                  {isOpini ? 'Portal Opini Publik DPBI' : isArticle ? 'Portal Artikel & Kajian DPBI' : 'Portal Berita & Warta DPBI'}
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  {isOpini
-                    ? 'Kolom opini pelajar, refleksi kepemimpinan budaya, dan gagasan kontributif lintas provinsi.'
-                    : isArticle
-                    ? 'Analisis mendalam, edukasi literasi budaya Nusantara, dan esai terkurasi.'
-                    : 'Pelaporan kegiatan faktual terverifikasi 5W+1H dari Sekretariat Nasional dan 38 provinsi.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant={!isArticleOrOpini ? 'primary' : 'outline'} onClick={() => navigate('/berita')}>
-                  <Newspaper className="w-3.5 h-3.5" /> Berita Faktual
-                </Button>
-                <Button size="sm" variant={isArticle ? 'primary' : 'outline'} onClick={() => navigate('/artikel')}>
-                  <BookOpen className="w-3.5 h-3.5" /> Artikel
-                </Button>
-                <Button size="sm" variant={isOpini ? 'primary' : 'outline'} onClick={() => navigate('/opini')}>
-                  <MessageSquare className="w-3.5 h-3.5" /> Opini
-                </Button>
-              </div>
-            </div>
-
             <GlassCard className="p-4 flex flex-wrap items-center gap-3">
               <SearchBar
                 value={search}
@@ -801,14 +854,31 @@ export function PublicAuthorPage({ authorKey }: { authorKey: string }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <button
-          type="button"
-          onClick={() => navigate('/berita')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal Media DPBI
-        </button>
+      <PublicPageBanner
+        eyebrow="Profil Kontributor Resmi"
+        title={author ? author.name : 'Profil Penulis Publik'}
+        subtitle={
+          author
+            ? `${author.roleLabel} · ${author.provinceName}${author.positionTitle ? ` · ${author.positionTitle}` : ''}`
+            : 'Rekam publikasi kontributor terverifikasi SATU DPBI.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          { label: 'Berita', path: '/berita' },
+          { label: author?.name || 'Penulis' },
+        ]}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => navigate('/berita')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal Media
+          </button>
+        }
+        compact
+      />
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
 
         {loading ? (
           <LoadingSkeleton rows={4} />
@@ -907,23 +977,18 @@ export function PublicGalleryPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Dokumentasi Resmi Terkurasi</p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Galeri Budaya &amp; Dokumentasi Nusantara
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Dokumentasi kegiatan pelajar Indonesia dari 38 provinsi dengan penyaringan privasi dan unduhan ber-watermark resmi DPBI.
-            </p>
-          </div>
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 self-start">
+      <PublicPageBanner
+        eyebrow="Dokumentasi Resmi Terkurasi"
+        title="Galeri Budaya & Dokumentasi Nusantara"
+        subtitle="Dokumentasi kegiatan pelajar Indonesia dari 38 provinsi dengan penyaringan privasi dan unduhan ber-watermark resmi DPBI."
+        breadcrumbs={[{ label: 'Beranda', path: '/' }, { label: 'Galeri Nusantara' }]}
+        rightSlot={
+          <div className="inline-flex rounded-lg border border-white/20 bg-white/10 p-1">
             <button
               type="button"
               onClick={() => setLayoutMode('grid')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
-                layoutMode === 'grid' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                layoutMode === 'grid' ? 'bg-[#0284C7] text-white' : 'text-sky-100 hover:text-white'
               }`}
             >
               <Grid className="w-3.5 h-3.5" /> Grid
@@ -931,15 +996,16 @@ export function PublicGalleryPage() {
             <button
               type="button"
               onClick={() => setLayoutMode('masonry')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
-                layoutMode === 'masonry' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                layoutMode === 'masonry' ? 'bg-[#0284C7] text-white' : 'text-sky-100 hover:text-white'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" /> Masonry
             </button>
           </div>
-        </div>
-
+        }
+      />
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
         <GlassCard className="p-4 flex flex-wrap items-center gap-3">
           <SearchBar value={search} onChange={setSearch} placeholder="Cari dokumentasi, kegiatan, lokasi..." className="flex-1 min-w-[180px]" />
           {albums.length > 0 && (
@@ -1240,7 +1306,21 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+      <PublicPageBanner
+        eyebrow="Pendaftaran & Partisipasi Publik"
+        title={slug && activeForm ? activeForm.title : 'Formulir Kegiatan & Seleksi DPBI'}
+        subtitle={
+          slug && activeForm
+            ? activeForm.description
+            : 'Formulir pendaftaran Duta, survei resmi, dan partisipasi kegiatan budaya yang dikelola Sekretariat DPBI.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          ...(slug ? [{ label: 'Formulir', path: '/formulir' }, { label: activeForm?.title || 'Isi Formulir' }] : [{ label: 'Formulir Publik' }]),
+        ]}
+        compact={Boolean(slug)}
+      />
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
         {slug ? (
           <>
             <button
@@ -1535,10 +1615,6 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
           </>
         ) : (
           <>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Pendaftaran &amp; Partisipasi Publik</p>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">Formulir Kegiatan &amp; Seleksi DPBI</h1>
-            </div>
             {loading ? (
               <LoadingSkeleton rows={4} />
             ) : forms.length === 0 ? (
@@ -1685,6 +1761,23 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
   const [trackCode, setTrackCode] = useState('');
   const [trackToken, setTrackToken] = useState('');
   const [tracked, setTracked] = useState<any | null>(null);
+
+  // Public Categorized Partners & Communities Showcase (/mitra & /mitra/:slug)
+  const [dirCategories, setDirCategories] = useState<
+    Array<{ id: string; slug: string; name: string; description: string; sortOrder: number; count: number }>
+  >([]);
+  const [dirItems, setDirItems] = useState<any[]>([]);
+  const [dirMarquee, setDirMarquee] = useState<MarqueePartnerItem[]>([]);
+  const [dirStats, setDirStats] = useState<{ totalPublished: number; officialPartnersCount: number; communitiesCount: number }>({
+    totalPublished: 0,
+    officialPartnersCount: 0,
+    communitiesCount: 0,
+  });
+  const [dirCategoryFilter, setDirCategoryFilter] = useState('semua');
+  const [dirSearch, setDirSearch] = useState('');
+  const [dirLoading, setDirLoading] = useState(false);
+  const [slugPartnerDetail, setSlugPartnerDetail] = useState<any | null>(null);
+  const [slugPartnerLoading, setSlugPartnerLoading] = useState(false);
 
   const loadPartnerSession = async () => {
     try {
@@ -2057,41 +2150,140 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
   };
 
   const cleanSub = subPath.replace(/^\/+|\/+$/g, '').toLowerCase();
+  const isReservedPartnerSubpath = useMemo(
+    () => new Set(['masuk', 'daftar', 'lupa-sandi', 'reset-sandi', 'status', 'dashboard', 'profil']).has(cleanSub),
+    [cleanSub]
+  );
+  const isPartnerSlugDetail = cleanSub !== '' && !isReservedPartnerSubpath;
+
+  useEffect(() => {
+    if (cleanSub === '') {
+      setDirLoading(true);
+      apiGet<{
+        categories?: any[];
+        items?: any[];
+        marqueeItems?: MarqueePartnerItem[];
+        stats?: { totalPublished: number; officialPartnersCount: number; communitiesCount: number };
+      }>('/api/public/partners-directory', true)
+        .then((res) => {
+          setDirCategories(res.categories || []);
+          setDirItems(res.items || []);
+          setDirMarquee(res.marqueeItems || []);
+          if (res.stats) setDirStats(res.stats);
+        })
+        .catch(() => {
+          setDirItems([]);
+        })
+        .finally(() => setDirLoading(false));
+    } else if (isPartnerSlugDetail) {
+      setSlugPartnerLoading(true);
+      setSlugPartnerDetail(null);
+      apiGet<{ partner: any }>(`/api/public/partners-directory/${encodeURIComponent(cleanSub)}`, true)
+        .then((res) => setSlugPartnerDetail(res.partner || null))
+        .catch(() => setSlugPartnerDetail(null))
+        .finally(() => setSlugPartnerLoading(false));
+    }
+  }, [cleanSub, isPartnerSlugDetail]);
+
+  const filteredDirItems = useMemo(() => {
+    const q = dirSearch.trim().toLowerCase();
+    return dirItems.filter((item) => {
+      if (dirCategoryFilter !== 'semua' && String(item.categorySlug || '').toLowerCase() !== dirCategoryFilter) {
+        return false;
+      }
+      if (
+        q &&
+        ![item.name, item.shortName, item.description, item.relatedPrograms, item.provinceName, item.categoryName]
+          .some((v) => String(v || '').toLowerCase().includes(q))
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [dirItems, dirCategoryFilter, dirSearch]);
+
+  const bannerTitle = isPartnerSlugDetail
+    ? slugPartnerDetail?.name || 'Detail Mitra & Komunitas DPBI'
+    : cleanSub === 'masuk'
+    ? 'Masuk Portal Akun Mitra'
+    : cleanSub === 'daftar'
+    ? 'Pendaftaran Mitra Resmi (4 Tahap)'
+    : cleanSub === 'dashboard'
+    ? `Dashboard Mitra — ${partner?.organizationName || 'SATU DPBI'}`
+    : 'Mitra, Komunitas & Jejaring Kolaborasi';
+
+  const bannerSubtitle = isPartnerSlugDetail
+    ? `${slugPartnerDetail?.categoryName || 'Mitra DPBI'} · ${slugPartnerDetail?.provinceName || 'Nasional'}${slugPartnerDetail?.cooperationPeriod ? ` · Periode ${slugPartnerDetail.cooperationPeriod}` : ''}`
+    : 'Direktori terkurasi mitra strategis, komunitas budaya, media partner, support partner, kolaborator, serta portal kolaborasi resmi DPBI.';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">Portal Eksternal Terisolasi Mitra DPBI</p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              Portal Kemitraan &amp; Kolaborasi Eksternal
-            </h1>
-          </div>
+      <PublicPageBanner
+        eyebrow="Portal Kemitraan & Jejaring Resmi"
+        title={bannerTitle}
+        subtitle={bannerSubtitle}
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          ...(cleanSub ? [{ label: 'Mitra', path: '/mitra' }, { label: slugPartnerDetail?.shortName || cleanSub }] : [{ label: 'Mitra & Komunitas' }]),
+        ]}
+        rightSlot={
           <div className="flex flex-wrap gap-2 text-xs">
-            <Button size="sm" variant={!cleanSub ? 'primary' : 'outline'} onClick={() => navigate('/mitra')}>Beranda Mitra</Button>
+            <button
+              type="button"
+              onClick={() => navigate('/mitra')}
+              className={`px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
+                !cleanSub ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+              }`}
+            >
+              Direktori Mitra
+            </button>
             {partner ? (
               <>
-                <Button size="sm" variant={cleanSub === 'dashboard' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/dashboard')}>
+                <button
+                  type="button"
+                  onClick={() => navigate('/mitra/dashboard')}
+                  className={`px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
+                    cleanSub === 'dashboard' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                  }`}
+                >
                   Dashboard ({partner.organizationName})
-                </Button>
-                <Button size="sm" variant="outline" onClick={handleLogoutPartner}>
-                  <LogOut className="w-3.5 h-3.5" /> Keluar Mitra
-                </Button>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogoutPartner}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15 font-semibold cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Keluar
+                </button>
               </>
             ) : (
               <>
-                <Button size="sm" variant={cleanSub === 'masuk' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/masuk')}>
+                <button
+                  type="button"
+                  onClick={() => navigate('/mitra/masuk')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
+                    cleanSub === 'masuk' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                  }`}
+                >
                   <LogIn className="w-3.5 h-3.5" /> Masuk Mitra
-                </Button>
-                <Button size="sm" variant={cleanSub === 'daftar' ? 'primary' : 'outline'} onClick={() => navigate('/mitra/daftar')}>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/mitra/daftar')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
+                    cleanSub === 'daftar' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                  }`}
+                >
                   <UserPlus className="w-3.5 h-3.5" /> Daftar Akun Mitra
-                </Button>
+                </button>
               </>
             )}
           </div>
-        </div>
+        }
+        compact={Boolean(cleanSub)}
+      />
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-10 -mt-4 relative z-10 space-y-6 motion-page-enter">
 
         {cleanSub === 'masuk' && !partner && (
           <GlassCard className="p-6 max-w-md mx-auto space-y-4">
@@ -3026,45 +3218,247 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
           </div>
         )}
 
-        {!cleanSub && !partner && authChecked && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <GlassCard className="p-6 space-y-3">
-              <Handshake className="w-8 h-8 text-[#0284C7]" />
-              <h2 className="font-display text-xl font-bold">Bergabung sebagai Mitra Resmi DPBI</h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Lembaga pendidikan, komunitas budaya, media, dan mitra strategis dapat mendaftarkan akun terverifikasi melalui formulir 4-tahap untuk mengajukan proposal kerja sama, mengunggah legalitas/MoU, serta memantau evaluasi bersama Sekretariat Nasional.
-              </p>
-              <div className="flex flex-wrap gap-2 pt-2">
-                <Button size="sm" onClick={() => navigate('/mitra/daftar')}>Daftar Akun Mitra (4 Tahap)</Button>
-                <Button size="sm" variant="outline" onClick={() => navigate('/mitra/masuk')}>Masuk Akun Mitra</Button>
-              </div>
-            </GlassCard>
+        {isPartnerSlugDetail && (
+          <div className="space-y-5">
+            <button
+              type="button"
+              onClick={() => navigate('/mitra')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Direktori Mitra &amp; Komunitas
+            </button>
 
-            <GlassCard className="p-6 space-y-3 text-xs">
-              <h2 className="font-display text-lg font-bold">Lacak Cepat Kode Proposal Lama</h2>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    const res = await apiGet<{ proposal: any }>(`/api/public/partner/status?code=${encodeURIComponent(trackCode)}&token=${encodeURIComponent(trackToken)}`, true);
-                    setTracked(res.proposal);
-                  } catch (err) {
-                    notify(err instanceof Error ? err.message : 'Kode tidak cocok.', 'error');
-                  }
-                }}
-                className="space-y-2.5"
-              >
-                <input required placeholder="Kode Pelacakan (DPBI-MTR-...)" value={trackCode} onChange={(e) => setTrackCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-                <input required placeholder="Token Akses" value={trackToken} onChange={(e) => setTrackToken(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-                <Button type="submit" size="sm">Lacak Progres</Button>
-              </form>
-              {tracked && (
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1">
-                  <p className="font-bold">{tracked.title} ({tracked.status})</p>
-                  <p className="text-slate-500">{tracked.progressNote}</p>
+            {slugPartnerLoading ? (
+              <LoadingSkeleton rows={4} />
+            ) : !slugPartnerDetail ? (
+              <EmptyState
+                title="Profil Mitra atau Komunitas Tidak Ditemukan"
+                description="Entri mungkin telah diarsipkan atau belum disetujui untuk penayangan publik."
+              />
+            ) : (
+              <GlassCard className="p-6 sm:p-8 space-y-5">
+                <div className="flex flex-wrap items-start gap-5 border-b border-slate-200 dark:border-slate-800 pb-5">
+                  {slugPartnerDetail.logoUrl ? (
+                    <div className="w-20 h-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-white p-2 flex items-center justify-center shrink-0">
+                      <img
+                        src={apiUrl(slugPartnerDetail.logoUrl)}
+                        alt={`Logo ${slugPartnerDetail.name}`}
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-20 h-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] flex items-center justify-center font-display font-bold text-xl shrink-0">
+                      {String(slugPartnerDetail.shortName || slugPartnerDetail.name || 'DP').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge tone="sky">{slugPartnerDetail.categoryName}</Badge>
+                      <Badge tone="emerald">{slugPartnerDetail.cooperationStatusLabel || 'Aktif'}</Badge>
+                    </div>
+                    <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                      {slugPartnerDetail.name}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {slugPartnerDetail.provinceName || 'Nasional'}
+                      {slugPartnerDetail.cooperationPeriod ? ` · Periode Kerja Sama ${slugPartnerDetail.cooperationPeriod}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {slugPartnerDetail.description && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Profil &amp; Ruang Lingkup Kolaborasi</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                      {slugPartnerDetail.description}
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {slugPartnerDetail.relatedPrograms && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                      <p className="text-slate-500">Program / Inisiatif Terkait</p>
+                      <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{slugPartnerDetail.relatedPrograms}</p>
+                    </div>
+                  )}
+                  {slugPartnerDetail.website && /^https?:\/\//i.test(slugPartnerDetail.website) && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                      <p className="text-slate-500">Situs Resmi</p>
+                      <a
+                        href={slugPartnerDetail.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-[#0284C7] hover:underline inline-flex items-center gap-1 mt-0.5 break-all"
+                      >
+                        {slugPartnerDetail.website} <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </GlassCard>
+            )}
+          </div>
+        )}
+
+        {!cleanSub && (
+          <div className="space-y-6">
+            {/* Marquee Logos Resmi */}
+            {dirMarquee.length > 0 && (
+              <GlassCard className="p-5 sm:p-6">
+                <PartnerLogoMarquee
+                  items={dirMarquee}
+                  onNavigate={navigate}
+                  title="Jejaring Mitra, Komunitas & Media Partner Terverifikasi"
+                  subtitle="Logo resmi lembaga mitra, komunitas daerah, media partner, dan support partner DPBI."
+                />
+              </GlassCard>
+            )}
+
+            {/* Filter Kategori & Pencarian */}
+            <GlassCard className="p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar -mb-3 pb-0">
+                  <button
+                    type="button"
+                    onClick={() => setDirCategoryFilter('semua')}
+                    className={`px-3 py-2.5 border-b-2 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                      dirCategoryFilter === 'semua'
+                        ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                        : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Semua ({dirStats.totalPublished || dirItems.length})
+                  </button>
+                  {dirCategories.map((catItem) => {
+                    const active = dirCategoryFilter === catItem.slug.toLowerCase();
+                    return (
+                      <button
+                        key={catItem.id}
+                        type="button"
+                        onClick={() => setDirCategoryFilter(catItem.slug.toLowerCase())}
+                        className={`px-3 py-2.5 border-b-2 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+                          active
+                            ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                            : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {catItem.name} ({catItem.count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <SearchBar
+                  value={dirSearch}
+                  onChange={setDirSearch}
+                  placeholder="Cari mitra atau komunitas..."
+                  className="lg:w-72"
+                />
+              </div>
+
+              {dirLoading ? (
+                <LoadingSkeleton rows={4} />
+              ) : filteredDirItems.length === 0 ? (
+                <EmptyState
+                  title="Belum Ada Mitra atau Komunitas pada Kategori Ini"
+                  description="Coba ubah filter kategori atau kata kunci pencarian."
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredDirItems.map((item) => (
+                    <GlassCard key={item.id} className="p-5 flex flex-col justify-between gap-4 motion-card">
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          {item.logoUrl ? (
+                            <div className="w-12 h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white p-1.5 flex items-center justify-center shrink-0">
+                              <img
+                                src={apiUrl(item.logoUrl)}
+                                alt={`Logo ${item.name}`}
+                                className="max-w-full max-h-full object-contain"
+                                loading="lazy"
+                              />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] flex items-center justify-center font-display font-bold text-sm shrink-0">
+                              {String(item.shortName || item.name || 'DP').slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <span className="text-[11px] font-semibold text-[#0284C7] uppercase tracking-wider text-right">
+                            {item.categoryName}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white leading-snug">
+                            {item.name}
+                          </h3>
+                          <p className="text-[11px] text-slate-500">
+                            {item.provinceName || 'Nasional'} · Periode {item.cooperationPeriod || 'Aktif'}
+                          </p>
+                          {item.description && (
+                            <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">
+                              {item.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                          {item.cooperationStatusLabel || 'Aktif'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/mitra/${encodeURIComponent(item.slug)}`)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                        >
+                          Detail <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </GlassCard>
+                  ))}
                 </div>
               )}
             </GlassCard>
+
+            {/* Partner Account Entry & Legacy Proposal Tracking */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <GlassCard className="p-6 space-y-3">
+                <Handshake className="w-8 h-8 text-[#0284C7]" />
+                <h2 className="font-display text-xl font-bold">Bergabung sebagai Mitra Resmi DPBI</h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Lembaga pendidikan, komunitas budaya, media, dan mitra strategis dapat mendaftarkan akun terverifikasi melalui formulir 4-tahap untuk mengajukan proposal kerja sama, mengunggah legalitas/MoU, serta memantau evaluasi bersama Sekretariat Nasional.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button size="sm" onClick={() => navigate('/mitra/daftar')}>Daftar Akun Mitra (4 Tahap)</Button>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/mitra/masuk')}>Masuk Akun Mitra</Button>
+                </div>
+              </GlassCard>
+
+              <GlassCard className="p-6 space-y-3 text-xs">
+                <h2 className="font-display text-lg font-bold">Lacak Cepat Kode Proposal Lama</h2>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      const res = await apiGet<{ proposal: any }>(`/api/public/partner/status?code=${encodeURIComponent(trackCode)}&token=${encodeURIComponent(trackToken)}`, true);
+                      setTracked(res.proposal);
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'Kode tidak cocok.', 'error');
+                    }
+                  }}
+                  className="space-y-2.5"
+                >
+                  <input required placeholder="Kode Pelacakan (DPBI-MTR-...)" value={trackCode} onChange={(e) => setTrackCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                  <input required placeholder="Token Akses" value={trackToken} onChange={(e) => setTrackToken(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                  <Button type="submit" size="sm">Lacak Progres</Button>
+                </form>
+                {tracked && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1">
+                    <p className="font-bold">{tracked.title} ({tracked.status})</p>
+                    <p className="text-slate-500">{tracked.progressNote}</p>
+                  </div>
+                )}
+              </GlassCard>
+            </div>
           </div>
         )}
       </main>
@@ -3093,7 +3487,31 @@ export function PublicPartnerProfilePage({ partnerId }: { partnerId: string }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+      <PublicPageBanner
+        eyebrow="Mitra Resmi SATU DPBI"
+        title={partner ? partner.organizationName : 'Profil Mitra Terpublikasi'}
+        subtitle={
+          partner
+            ? `${partner.provinceName}${partner.regency ? ` · ${partner.regency}` : ''} · Periode ${partner.cooperationPeriod}`
+            : 'Profil organisasi mitra yang telah diverifikasi Sekretariat Nasional DPBI.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          { label: 'Mitra', path: '/mitra' },
+          { label: partner?.shortName || 'Profil Mitra' },
+        ]}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => navigate('/mitra')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Direktori Mitra
+          </button>
+        }
+        compact
+      />
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
         <button type="button" onClick={() => navigate('/')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline">
           <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Beranda Portal
         </button>

@@ -4,6 +4,7 @@ import { apiGet, apiPatch, apiPost, apiPostFormData, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { ConfirmDialog, Modal } from '../components/ui';
 import { GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui/Primitives';
+import { FormalPhotoCropper } from '../components/FormalPhotoCropper';
 import { PageShellHeader } from '../components/ui/PageScaffold';
 import type { BatchRecord, BatchStatus, ModuleCode, PermissionAction, PersonnelRecord } from '../lib/types';
 import { formatTanggalIndonesia, isRecordRelevantToBidang, OFFICIAL_BIDANGS } from '../lib/rbac';
@@ -21,6 +22,16 @@ export function OrganizationPage() {
   const [delOpen, setDelOpen] = useState(false);
   const [assignTarget, setAssignTarget] = useState<Record<string, unknown> | null>(null);
   const [assignForm, setAssignForm] = useState({ holderName: '', skNumber: '', isVacant: false, changeReason: 'Penetapan pejabat posisi organisasi' });
+  const [profileTarget, setProfileTarget] = useState<Record<string, unknown> | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    photoFileId: '',
+    photoPreviewUrl: '',
+    tier: 'pengurus_nasional',
+    termLabel: '2026–2027',
+    bioShort: '',
+    isPublic: true,
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
   const [confirmRevokeDel, setConfirmRevokeDel] = useState<{ id: string; name: string } | null>(null);
 
   const [posForm, setPosForm] = useState<{ title: string; bidang: string; level: string; holderName: string; skNumber: string }>({
@@ -114,6 +125,45 @@ export function OrganizationPage() {
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memperbarui jabatan.', 'error');
+    }
+  };
+
+  const canEditNationalProfiles = ['super_admin', 'wakil_super_admin', 'pengurus_nasional', 'sekretariat_nasional'].includes(
+    user?.role || ''
+  );
+
+  const openProfileModal = (p: Record<string, unknown>) => {
+    const fileId = p.photo_file_id ? String(p.photo_file_id) : '';
+    setProfileTarget(p);
+    setProfileForm({
+      photoFileId: fileId,
+      photoPreviewUrl: fileId ? `/api/org-board/photo/preview/${encodeURIComponent(fileId)}` : '',
+      tier: String(p.tier || 'pengurus_nasional'),
+      termLabel: String(p.term_label || '2026–2027'),
+      bioShort: String(p.bio_short || ''),
+      isPublic: p.is_public === undefined ? true : Boolean(p.is_public),
+    });
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profileTarget) return;
+    setSavingProfile(true);
+    try {
+      await apiPatch(`/api/organization/positions/${encodeURIComponent(String(profileTarget.id))}/profile`, {
+        photoFileId: profileForm.photoFileId || null,
+        bioShort: profileForm.bioShort.trim(),
+        termLabel: profileForm.termLabel.trim(),
+        tier: profileForm.tier,
+        isPublic: profileForm.isPublic,
+      });
+      notify('Profil & pas-foto resmi untuk Direktori Publik berhasil disimpan.', 'success');
+      setProfileTarget(null);
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan profil publik posisi nasional.', 'error');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -434,23 +484,34 @@ export function OrganizationPage() {
                             </p>
                             {Boolean(p.sk_number) && <p className="font-mono text-[10px] text-slate-400">SK: {String(p.sk_number)}</p>}
                           </div>
-                          {can('organisasi', 'assign') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAssignTarget(p);
-                                setAssignForm({
-                                  holderName: String(p.holder_name || ''),
-                                  skNumber: String(p.sk_number || ''),
-                                  isVacant: vacant,
-                                  changeReason: 'Penetapan / rotasi pejabat organisasi',
-                                });
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold shrink-0 no-print"
-                            >
-                              <UserCog className="w-3 h-3" /> Kelola
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 no-print">
+                            {canEditNationalProfiles && (
+                              <button
+                                type="button"
+                                onClick={() => openProfileModal(p)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] hover:bg-sky-50 font-semibold"
+                              >
+                                <Eye className="w-3 h-3" /> Foto &amp; Direktori
+                              </button>
+                            )}
+                            {can('organisasi', 'assign') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssignTarget(p);
+                                  setAssignForm({
+                                    holderName: String(p.holder_name || ''),
+                                    skNumber: String(p.sk_number || ''),
+                                    isVacant: vacant,
+                                    changeReason: 'Penetapan / rotasi pejabat organisasi',
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                              >
+                                <UserCog className="w-3 h-3" /> Kelola
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -569,6 +630,92 @@ export function OrganizationPage() {
           </div>
         </GlassCard>
       </div>
+
+      <Modal
+        open={Boolean(profileTarget)}
+        onClose={() => setProfileTarget(null)}
+        title={`Profil & Foto Resmi Direktori Publik — ${String(profileTarget?.title || '')}`}
+        maxWidth="max-w-4xl"
+      >
+        {profileTarget && (
+          <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Tingkatan Publikasi</label>
+                <select
+                  value={profileForm.tier}
+                  onChange={(e) => setProfileForm({ ...profileForm, tier: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="founder">Pendiri (Founder)</option>
+                  <option value="co_founder">Wakil Pendiri (Co-Founder)</option>
+                  <option value="pengurus_nasional">Pengurus Nasional</option>
+                  <option value="sekretariat_nasional">Sekretariat Nasional</option>
+                  <option value="bidang">Pimpinan Bidang</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Periode Kepengurusan</label>
+                <input
+                  value={profileForm.termLabel}
+                  onChange={(e) => setProfileForm({ ...profileForm, termLabel: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+              </div>
+              <div className="flex items-end pb-1">
+                <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={profileForm.isPublic}
+                    onChange={(e) => setProfileForm({ ...profileForm, isPublic: e.target.checked })}
+                  />
+                  <span>Tampilkan di Direktori Publik (/direktori)</span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold mb-1">Biografi Singkat Resmi (Maks 400 karakter)</label>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={profileForm.bioShort}
+                onChange={(e) => setProfileForm({ ...profileForm, bioShort: e.target.value })}
+                placeholder="Mandat utama dan fokus pengabdian di tingkat nasional..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+
+            <FormalPhotoCropper
+              currentPreviewUrl={profileForm.photoPreviewUrl}
+              subjectName={String(profileTarget.holder_name || profileTarget.title || '')}
+              subjectRoleTitle={String(profileTarget.title || '')}
+              subjectProvince="Nasional DPBI"
+              onUploaded={(res) => {
+                setProfileForm((prev) => ({
+                  ...prev,
+                  photoFileId: res.fileId,
+                  photoPreviewUrl: res.previewUrl,
+                }));
+                notify('Pas-foto resmi posisi nasional berhasil diunggah. Klik Simpan Profil Publik untuk menerapkannya.', 'success');
+              }}
+            />
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button type="button" onClick={() => setProfileTarget(null)} className="px-4 py-2 rounded-xl border font-semibold">
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50"
+              >
+                {savingProfile ? 'Menyimpan...' : 'Simpan Profil Publik'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(confirmRevokeDel)}

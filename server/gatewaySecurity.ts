@@ -1,0 +1,421 @@
+import crypto from 'node:crypto';
+
+export const PUBLIC_API_SCOPES = [
+  'public:organization:read',
+  'public:regions:read',
+  'public:coordinators:read',
+  'public:directory:read',
+  'public:partners:read',
+  'public:communities:read',
+  'public:programs:read',
+  'public:news:read',
+  'public:announcements:read',
+  'public:documents:read',
+] as const;
+
+export type PublicApiScope = (typeof PUBLIC_API_SCOPES)[number];
+
+export const PUBLIC_API_SCOPE_META: Record<PublicApiScope, { label: string; description: string }> = {
+  'public:organization:read': {
+    label: 'Organisasi & Kepemimpinan',
+    description: 'Membaca profil organisasi nasional, struktur hierarki unit, dan pimpinan nasional yang dipublikasikan.',
+  },
+  'public:regions:read': {
+    label: 'Data 38 Wilayah Provinsi',
+    description: 'Membaca daftar 38 provinsi, slug wilayah, status pembentukan, dan ringkasan kegiatan wilayah.',
+  },
+  'public:coordinators:read': {
+    label: 'Koordinator Wilayah',
+    description: 'Membaca identitas resmi Koordinator Wilayah yang telah disahkan per provinsi.',
+  },
+  'public:directory:read': {
+    label: 'Direktori Pengurus Publik',
+    description: 'Membaca daftar pengurus nasional & wilayah berstatus dipublikasikan beserta URL foto terotorisasi.',
+  },
+  'public:partners:read': {
+    label: 'Mitra & Kolaborator',
+    description: 'Membaca daftar mitra resmi, media partner, support partner, dan detail kerja sama publik.',
+  },
+  'public:communities:read': {
+    label: 'Jaringan Komunitas',
+    description: 'Membaca direktori komunitas pelajar, pendidikan, budaya, dan sosial yang terhubung dengan DPBI.',
+  },
+  'public:programs:read': {
+    label: 'Program Unggulan',
+    description: 'Membaca program kerja publik beserta agregasi partisipasi non-pribadi.',
+  },
+  'public:news:read': {
+    label: 'Berita & Artikel Publik',
+    description: 'Membaca daftar berita resmi dan artikel editorial yang sudah diterbitkan.',
+  },
+  'public:announcements:read': {
+    label: 'Pengumuman Resmi',
+    description: 'Membaca pengumuman publik yang aktif dan telah terbit.',
+  },
+  'public:documents:read': {
+    label: 'Dokumen & SOP Publik',
+    description: 'Membaca metadata dokumen resmi & SOP berkategori publik (bukan dokumen terbatas/personalia).',
+  },
+};
+
+export function hashApiKey(rawKey: string): string {
+  return crypto.createHash('sha256').update(String(rawKey || ''), 'utf8').digest('hex');
+}
+
+export function timingSafeHexEquals(aHex: string, bHex: string): boolean {
+  if (!aHex || !bHex || aHex.length !== bHex.length) return false;
+  try {
+    const a = Buffer.from(aHex, 'hex');
+    const b = Buffer.from(bHex, 'hex');
+    if (a.length === 0 || a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export function generateHighEntropyApiKey(environment: 'development' | 'production' = 'production'): {
+  plaintextKey: string;
+  keyPrefix: string;
+  keyHash: string;
+} {
+  const envTag = environment === 'development' ? 'dev' : 'live';
+  const prefixRaw = crypto.randomBytes(4).toString('hex'); // 8 hex chars
+  const secretRaw = crypto.randomBytes(24).toString('base64url'); // high-entropy CSPRNG (>=192 bits)
+  const keyPrefix = `dpbi_${envTag}_${prefixRaw}`;
+  const plaintextKey = `${keyPrefix}.${secretRaw}`;
+  const keyHash = hashApiKey(plaintextKey);
+  return { plaintextKey, keyPrefix, keyHash };
+}
+
+export function extractBearerToken(authHeader: string | undefined): string | null {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const trimmed = authHeader.trim();
+  const match = /^Bearer\s+([^\s]+)$/i.exec(trimmed);
+  if (!match || !match[1]) return null;
+  const token = match[1].trim();
+  if (token.length < 24 || token.length > 256) return null;
+  return token;
+}
+
+export function normalizeAllowedScopes(rawScopes: unknown): PublicApiScope[] {
+  if (!Array.isArray(rawScopes)) return [];
+  const validSet = new Set<string>(PUBLIC_API_SCOPES);
+  const out: PublicApiScope[] = [];
+  for (const s of rawScopes) {
+    const candidate = String(s || '').trim();
+    if (validSet.has(candidate) && !out.includes(candidate as PublicApiScope)) {
+      out.push(candidate as PublicApiScope);
+    }
+  }
+  return out;
+}
+
+export function computeApiKeyExpiryIso(validityChoice: string | number | null | undefined): string | null {
+  if (validityChoice === null || validityChoice === undefined || validityChoice === '' || validityChoice === 'never' || validityChoice === 'no_expiry') {
+    return null;
+  }
+  const days = Number(validityChoice);
+  if (!Number.isFinite(days) || days <= 0 || days > 3650) {
+    throw new Error('Masa berlaku API key tidak valid.');
+  }
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function isApiKeyExpired(expiresAt: string | null | undefined, nowMs = Date.now()): boolean {
+  if (!expiresAt) return false;
+  const parsed = Date.parse(expiresAt);
+  if (!Number.isFinite(parsed)) return false;
+  return parsed <= nowMs;
+}
+
+export class SlidingWindowKeyRateLimiter {
+  private readonly hits = new Map<string, number[]>();
+
+  public checkAndRecord(
+    keyId: string,
+    limitPerWindow: number,
+    windowMs = 60_000,
+    nowMs = Date.now()
+  ): { allowed: boolean; limit: number; remaining: number; resetAtEpochSec: number; retryAfterSec: number } {
+    const safeLimit = Math.max(1, Math.min(10000, Math.floor(limitPerWindow || 60)));
+    const prev = this.hits.get(keyId) ?? [];
+    const active = prev.filter((ts) => nowMs - ts < windowMs);
+    const oldest = active[0] ?? nowMs;
+    const resetAtEpochSec = Math.ceil((oldest + windowMs) / 1000);
+
+    if (active.length >= safeLimit) {
+      this.hits.set(keyId, active);
+      const retryAfterSec = Math.max(1, Math.ceil((windowMs - (nowMs - oldest)) / 1000));
+      return {
+        allowed: false,
+        limit: safeLimit,
+        remaining: 0,
+        resetAtEpochSec,
+        retryAfterSec,
+      };
+    }
+
+    active.push(nowMs);
+    this.hits.set(keyId, active);
+    return {
+      allowed: true,
+      limit: safeLimit,
+      remaining: Math.max(0, safeLimit - active.length),
+      resetAtEpochSec,
+      retryAfterSec: 0,
+    };
+  }
+
+  public clear(keyId?: string): void {
+    if (keyId) {
+      this.hits.delete(keyId);
+    } else {
+      this.hits.clear();
+    }
+  }
+}
+
+export function maskClientIp(rawIp: string | undefined): string {
+  const s = String(rawIp || '').trim();
+  if (!s) return 'unknown';
+  if (s.includes('.')) {
+    const parts = s.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.${parts[2]}.0`;
+    }
+  }
+  if (s.includes(':')) {
+    const segs = s.split(':').slice(0, 3);
+    return `${segs.join(':')}::/48`;
+  }
+  return 'masked';
+}
+
+export interface ParsedImageDimensions {
+  valid: boolean;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | null;
+  width: number;
+  height: number;
+  aspectRatio: number;
+  reason?: string;
+}
+
+/**
+ * Inspects image headers from raw bytes (PNG IHDR, JPEG SOF0-SOF15, WebP VP8/VP8L/VP8X)
+ * so the backend catches corrupt, spoofed, or undersized image uploads without native binaries.
+ */
+export function parseImageDimensionsFromBuffer(buf: Buffer): ParsedImageDimensions {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) {
+    return { valid: false, mimeType: null, width: 0, height: 0, aspectRatio: 0, reason: 'Berkas gambar kosong atau terlalu kecil.' };
+  }
+
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A + IHDR
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a &&
+    buf.toString('ascii', 12, 16) === 'IHDR'
+  ) {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    if (width <= 0 || height <= 0 || width > 16000 || height > 16000) {
+      return { valid: false, mimeType: 'image/png', width: 0, height: 0, aspectRatio: 0, reason: 'Header dimensi PNG tidak valid atau rusak.' };
+    }
+    return { valid: true, mimeType: 'image/png', width, height, aspectRatio: Number((width / height).toFixed(4)) };
+  }
+
+  // JPEG signature: FF D8
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= buf.length) {
+      if (buf[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      const marker = buf[offset + 1];
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2;
+        continue;
+      }
+      if (offset + 4 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset + 2);
+      if (segLen < 2 || offset + 2 + segLen > buf.length) break;
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf);
+      if (isSof && offset + 9 <= buf.length) {
+        const height = buf.readUInt16BE(offset + 5);
+        const width = buf.readUInt16BE(offset + 7);
+        if (width <= 0 || height <= 0 || width > 16000 || height > 16000) {
+          return { valid: false, mimeType: 'image/jpeg', width: 0, height: 0, aspectRatio: 0, reason: 'Dimensi JPEG tidak valid.' };
+        }
+        return { valid: true, mimeType: 'image/jpeg', width, height, aspectRatio: Number((width / height).toFixed(4)) };
+      }
+      offset += 2 + segLen;
+    }
+    return { valid: false, mimeType: 'image/jpeg', width: 0, height: 0, aspectRatio: 0, reason: 'Berkas JPEG rusak atau tidak memiliki frame dimensi (SOF).' };
+  }
+
+  // WebP RIFF....WEBP
+  if (
+    buf.length >= 30 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    const chunkHeader = buf.toString('ascii', 12, 16);
+    if (chunkHeader === 'VP8X' && buf.length >= 30) {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      return { valid: true, mimeType: 'image/webp', width, height, aspectRatio: Number((width / height).toFixed(4)) };
+    }
+    if (chunkHeader === 'VP8 ' && buf.length >= 30 && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      if (width > 0 && height > 0) {
+        return { valid: true, mimeType: 'image/webp', width, height, aspectRatio: Number((width / height).toFixed(4)) };
+      }
+    }
+    if (chunkHeader === 'VP8L' && buf.length >= 25 && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return { valid: true, mimeType: 'image/webp', width, height, aspectRatio: Number((width / height).toFixed(4)) };
+    }
+    return { valid: false, mimeType: 'image/webp', width: 0, height: 0, aspectRatio: 0, reason: 'Header WebP tidak valid atau rusak.' };
+  }
+
+  return { valid: false, mimeType: null, width: 0, height: 0, aspectRatio: 0, reason: 'Format gambar harus berupa PNG, JPEG, atau WebP yang sah.' };
+}
+
+export function validateFormalPortraitDimensions(
+  dims: ParsedImageDimensions,
+  options?: { minWidth?: number; minHeight?: number }
+): { ok: boolean; warning: string | null; error: string | null } {
+  const minW = options?.minWidth ?? 300;
+  const minH = options?.minHeight ?? 400;
+  if (!dims.valid) {
+    return { ok: false, warning: null, error: dims.reason || 'Berkas gambar rusak atau format tidak didukung.' };
+  }
+  if (dims.width < minW || dims.height < minH) {
+    return {
+      ok: false,
+      warning: null,
+      error: `Resolusi foto terlalu kecil (${dims.width}×${dims.height}px). Gunakan foto formal minimal ${minW}×${minH}px (rasio 3:4).`,
+    };
+  }
+  const ratioDiff = Math.abs(dims.aspectRatio - 0.75);
+  if (dims.aspectRatio > 0.9 || dims.aspectRatio < 0.55) {
+    return {
+      ok: false,
+      warning: null,
+      error: `Proporsi foto tidak sesuai standar pas foto formal 3:4 (terdeteksi ${dims.width}×${dims.height}px). Harap sesuaikan di cropper.`,
+    };
+  }
+  const warning = ratioDiff > 0.08
+    ? `Rasio gambar (${dims.aspectRatio.toFixed(2)}) sedikit menyimpang dari standar pas foto 3:4 (0.75). Pastikan kepala dan bahu tidak terpotong.`
+    : null;
+  return { ok: true, warning, error: null };
+}
+
+export function buildPublicApiEnvelope<T>(
+  data: T,
+  requestId: string,
+  extraMeta?: Record<string, unknown>
+): {
+  success: true;
+  data: T;
+  meta: {
+    version: 'v1';
+    request_id: string;
+    generated_at: string;
+    [key: string]: unknown;
+  };
+} {
+  return {
+    success: true,
+    data,
+    meta: {
+      version: 'v1',
+      request_id: requestId,
+      generated_at: new Date().toISOString(),
+      ...(extraMeta || {}),
+    },
+  };
+}
+
+export function slugifyProvinceOrEntity(raw: string, fallback = 'item'): string {
+  const cleaned = String(raw || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return cleaned || fallback;
+}
+
+const STRIPPED_PII_FIELDS = new Set([
+  'nik',
+  'nisn',
+  'npsn',
+  'full_address',
+  'fullAddress',
+  'address',
+  'alamat',
+  'alamat_rumah',
+  'birth_date',
+  'birthDate',
+  'tanggal_lahir',
+  'birth_place',
+  'birthPlace',
+  'phone',
+  'no_hp',
+  'telephone',
+  'guardian_phone',
+  'guardianPhone',
+  'guardian_name',
+  'guardianName',
+  'email',
+  'personal_email',
+  'password',
+  'password_hash',
+  'key_hash',
+  'secret',
+  'token',
+  'review_note',
+  'revision_reason',
+  'coaching_note',
+  'internal_note',
+  'submitted_by_user_id',
+  'reviewed_by_user_id',
+  'docs_checklist_json',
+]);
+
+/**
+ * Defense-in-depth sanitizer ensuring public responses and /api/v1 payloads never leak PII
+ * or internal fields even if extra keys accidentally appear on a source object.
+ */
+export function sanitizePublicRecord<T>(input: T): T {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input.map((item) => sanitizePublicRecord(item)) as unknown as T;
+  }
+  if (typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (STRIPPED_PII_FIELDS.has(k)) continue;
+      out[k] = sanitizePublicRecord(v);
+    }
+    return out as T;
+  }
+  return input;
+}

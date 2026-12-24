@@ -57,6 +57,7 @@ import {
   GaleriPanel,
   MitraPanel,
 } from '../components/cms/CmsCommunityPanels';
+import { ApiIntegrationCenterPage } from './ApiIntegrationCenterPage';
 import { BASE_ROLE_PERMISSIONS, formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import type {
   CmsContentHistoryRecord,
@@ -839,7 +840,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.11.0'}
+              v{data.version || '4.12.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -1224,7 +1225,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.11.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.12.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -2924,10 +2925,10 @@ export function SettingsPage({
   initialTab = 'profil',
   createUser = false,
 }: {
-  initialTab?: 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'preferensi' | 'hak_akses' | 'organisasi';
+  initialTab?: 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'integrasi' | 'preferensi' | 'hak_akses' | 'organisasi';
   createUser?: boolean;
 }) {
-  const mapTab = (t: typeof initialTab): 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' => {
+  const mapTab = (t: typeof initialTab): 'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'integrasi' => {
     if (t === 'preferensi') return 'tampilan';
     if (t === 'hak_akses') return 'rbac';
     if (t === 'organisasi') return 'sistem';
@@ -2949,7 +2950,7 @@ export function SettingsPage({
     toggleFavoritePath,
     setTourOpen,
   } = useAuth();
-  const [tab, setTab] = useState<'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms'>(
+  const [tab, setTab] = useState<'profil' | 'keamanan' | 'sesi' | 'tampilan' | 'notifikasi' | 'pengguna' | 'rbac' | 'sistem' | 'cms' | 'integrasi'>(
     mapTab(initialTab)
   );
   const canManageCms =
@@ -3651,6 +3652,7 @@ export function SettingsPage({
     { key: 'notifikasi', label: 'Preferensi Digest & Jam Tenang', icon: Bell },
     ...(can('pengaturan', 'manage') ? [{ key: 'pengguna', label: `Pengguna (${users.length})`, icon: Users }] : []),
     ...(canManageCms ? [{ key: 'cms', label: 'CMS Publik', icon: Globe }] : []),
+    ...(user?.role === 'super_admin' ? [{ key: 'integrasi', label: 'API Integration Center', icon: KeyRound }] : []),
     { key: 'rbac', label: 'Hak Akses', icon: Shield },
     { key: 'sistem', label: 'Organisasi & Sistem', icon: Building2 },
   ] as const;
@@ -5917,6 +5919,8 @@ export function SettingsPage({
           {cmsSubTab === 'faq' && <FaqPanel faqs={faqCandidates} onReload={loadCmsStudioExtras} />}
         </div>
       )}
+
+      {tab === 'integrasi' && user?.role === 'super_admin' && <ApiIntegrationCenterPage embedded />}
 
       <ConfirmDialog
         open={Boolean(confirmToggleUser)}

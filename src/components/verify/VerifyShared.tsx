@@ -193,9 +193,9 @@ export function VerifyHeroHeader({
   actionSlot?: React.ReactNode;
 }) {
   return (
-    <section className="bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white border-b border-slate-800">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2 max-w-3xl">
+    <section className="dpbi-header-canvas overflow-hidden">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-4 sm:pt-10 sm:pb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2.5 max-w-3xl">
           <div className="flex items-center gap-2.5">
             <img
               src="/assets/optimized/logotp_bf31c116.webp"
@@ -205,17 +205,18 @@ export function VerifyHeroHeader({
               decoding="async"
               className="w-8 h-8 object-contain rounded-lg bg-white/95 p-1 border border-white/25"
             />
-            <p className="text-xs font-semibold tracking-wide text-sky-200">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-amber-300">
               Duta Pelajar Berbudaya Indonesia · Portal Verifikasi Resmi
             </p>
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white [text-wrap:balance]">
             {title}
           </h1>
-          <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed max-w-2xl">{subtitle}</p>
+          <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed max-w-2xl">{subtitle}</p>
         </div>
         {actionSlot && <div className="flex flex-wrap items-center gap-2 shrink-0">{actionSlot}</div>}
       </div>
+      <div className="dpbi-header-fade" aria-hidden="true" />
     </section>
   );
 }

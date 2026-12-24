@@ -39,7 +39,8 @@ import type {
   RoleCode,
 } from '../lib/types';
 import { IndonesiaMap } from '../components/IndonesiaMap';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { AnnouncementBanner, PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
+import { PartnerLogoMarquee, type MarqueePartnerItem } from '../components/public/PartnerLogoMarquee';
 import { PublicPromoBanner } from '../components/public/PublicPromoBanner';
 import { DPBI_EASE } from '../components/ui/MotionPrimitives';
 import { GlassCard, StatusIndicator } from '../components/ui/Primitives';
@@ -205,21 +206,12 @@ export function PublicPortalPage({
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [publicPrograms, setPublicPrograms] = useState<FlagshipProgramRecord[]>([]);
-  const [publicPartners, setPublicPartners] = useState<
-    {
-      id: string;
-      organizationName: string;
-      organizationType: string;
-      provinceName: string;
-      cooperationFocus: string;
-      relationshipStatus: string;
-      cooperationPeriod: string;
-      publicSummary: string;
-      organizationProfile?: string;
-      logoUrl: string | null;
-    }[]
-  >([]);
-  const partnerCarouselRef = useRef<HTMLDivElement | null>(null);
+  const [marqueePartners, setMarqueePartners] = useState<MarqueePartnerItem[]>([]);
+  const [directoryStats, setDirectoryStats] = useState<{
+    activeChaptersCount: number;
+    publishedNationalCount: number;
+    publishedRegionalCount: number;
+  } | null>(null);
   const [loginMode, setLoginMode] = useState<'internal' | 'partner'>('internal');
   const [partnerStatusNotice, setPartnerStatusNotice] = useState<{
     message: string;
@@ -424,8 +416,28 @@ export function PublicPortalPage({
       apiGet<{ programs: FlagshipProgramRecord[] }>('/api/public/programs', true)
         .then((d) => setPublicPrograms(d.programs || []))
         .catch(() => {});
-      apiGet<{ partners: typeof publicPartners }>('/api/public/partners', true)
-        .then((d) => setPublicPartners(d.partners || []))
+      apiGet<{ marqueeItems?: MarqueePartnerItem[]; items?: MarqueePartnerItem[] }>('/api/public/partners-directory', true)
+        .then((d) => setMarqueePartners(d.marqueeItems?.length ? d.marqueeItems : d.items || []))
+        .catch(() => {
+          apiGet<{ partners: any[] }>('/api/public/partners', true)
+            .then((legacy) => {
+              setMarqueePartners(
+                (legacy.partners || []).map((p) => ({
+                  id: p.id,
+                  name: p.organizationName,
+                  categoryName: p.organizationType,
+                  provinceName: p.provinceName,
+                  logoUrl: p.logoUrl,
+                  profileUrl: `/mitra/profil/${encodeURIComponent(p.id)}`,
+                }))
+              );
+            })
+            .catch(() => {});
+        });
+      apiGet<{ stats?: { activeChaptersCount: number; publishedNationalCount: number; publishedRegionalCount: number } }>('/api/public/directory', true)
+        .then((d) => {
+          if (d.stats) setDirectoryStats(d.stats);
+        })
         .catch(() => {});
     }
   }, [mode]);
@@ -797,61 +809,76 @@ export function PublicPortalPage({
     const selectedProv = provincesList.find((p) => p.code === selectedCode) || null;
     const stats = overview?.publicStats;
 
+    const latestAnnouncement = overview?.publicAnnouncements?.[0];
+    const announcementStrip = latestAnnouncement
+      ? {
+          label: latestAnnouncement.scope === 'nasional' ? 'Pengumuman Nasional' : `Pengumuman · ${latestAnnouncement.scope}`,
+          title: latestAnnouncement.title,
+          path: `/pengumuman/${encodeURIComponent(latestAnnouncement.slug || latestAnnouncement.id)}`,
+        }
+      : null;
+
     return (
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
 
         <main className="flex-1 motion-page-enter">
-          {/* Admin-Managed Top Info Banner */}
-          <PublicPromoBanner
-            banners={overview?.publicBanners || []}
-            onNavigate={navigate}
-          />
+          {/* Unified Seamless Deep Navy Hero Canvas */}
+          <section className="dpbi-header-canvas overflow-hidden">
+            <AnnouncementBanner announcement={announcementStrip} />
 
-          {/* Institutional Navy Hero + Bento Showcase */}
-          <section className="bg-[#0A192F] text-white border-b border-slate-800/80">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16">
+            {/* Admin-Managed Visual Promo Banner (integrated cleanly inside canvas when configured) */}
+            {(overview?.publicBanners?.length || 0) > 0 && (
+              <div className="pt-2">
+                <PublicPromoBanner
+                  banners={overview?.publicBanners || []}
+                  onNavigate={navigate}
+                />
+              </div>
+            )}
+
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-9 pb-6 lg:pt-14 lg:pb-10">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-6 space-y-5">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-400">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-300">
                     SATU DPBI · Portal Terpadu 38 Provinsi
                   </p>
-                  <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.15] [text-wrap:balance]">
+                  <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.14] [text-wrap:balance]">
                     {heroHeadline}
                   </h1>
-                  <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+                  <p className="text-sm sm:text-base text-slate-200/90 leading-relaxed max-w-xl">
                     {heroSubtitle}
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
                       onClick={() => navigate('/login')}
-                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold shadow-sm cursor-pointer whitespace-nowrap"
+                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-sm font-semibold shadow-sm cursor-pointer whitespace-nowrap"
                     >
                       <span>Masuk Portal Internal</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/verify')}
+                      onClick={() => navigate('/direktori')}
                       className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      <ShieldCheck className="w-4 h-4 text-sky-300" />
-                      <span>Verifikasi Dokumen</span>
+                      <Building2 className="w-4 h-4 text-sky-300" />
+                      <span>Direktori Kepengurusan</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/pustaka-dokumen')}
-                      className="motion-cta inline-flex items-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-sm font-semibold cursor-pointer whitespace-nowrap"
+                      onClick={() => navigate('/verify')}
+                      className="motion-cta inline-flex items-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/15 text-sky-100 text-sm font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      <FolderOpen className="w-4 h-4 text-amber-300" />
-                      <span>Pustaka Dokumen &amp; SOP</span>
+                      <ShieldCheck className="w-4 h-4 text-sky-300" />
+                      <span>Verifikasi Dokumen</span>
                     </button>
                   </div>
                 </div>
 
                 <div className="lg:col-span-6">
-                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-lg">
+                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-2xl">
                     <div className="relative aspect-[16/9] overflow-hidden">
                       <picture className="block w-full h-full">
                         <source type="image/webp" srcSet={heroBudayaWebp} />
@@ -890,10 +917,12 @@ export function PublicPortalPage({
                 </div>
               </div>
             </div>
+
+            <div className="dpbi-header-fade" aria-hidden="true" />
           </section>
 
-          {/* Concise 4-Metric Bento Strip */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-8 space-y-8">
+          {/* Concise 4-Metric Bento Strip bridging smoothly into body */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-4 pb-8 space-y-8 relative z-10">
             {overview?.statsApproved && stats && (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <GlassCard className="p-4 sm:p-5 motion-card">
@@ -982,10 +1011,10 @@ export function PublicPortalPage({
                     tone: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-900/70 text-emerald-700 dark:text-emerald-300',
                   },
                   {
-                    title: 'Direktori 38 Provinsi',
-                    desc: 'Pantau peta keterwakilan provinsi dan sebaran wilayah kerja kabupaten/kota DPBI.',
-                    action: 'Buka Peta Wilayah',
-                    path: '/wilayah',
+                    title: 'Direktori Pengurus & 38 Provinsi',
+                    desc: 'Lihat susunan Founder, Pengurus Nasional, serta kepengurusan wilayah sah di 38 provinsi Indonesia.',
+                    action: 'Buka Direktori',
+                    path: '/direktori',
                     icon: MapPin,
                     tone: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200/80 dark:border-sky-900/70 text-[#0284C7] dark:text-sky-400',
                   },
@@ -1269,111 +1298,71 @@ export function PublicPortalPage({
             </GlassCard>
           </section>
 
-          {/* Official Partner Portfolio Horizontal Carousel */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-4">
-            <GlassCard className="p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7] flex items-center gap-1.5">
-                    <Handshake className="w-4 h-4" />
-                    <span>Portofolio Mitra Resmi DPBI</span>
+          {/* Categorized Partners & Communities Showcase */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-10 space-y-5">
+            {directoryStats && (
+              <GlassCard className="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 border-sky-200/80 dark:border-sky-800/70 bg-sky-50/45 dark:bg-sky-950/20">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7]">
+                    Transparansi Struktur Nasional &amp; Daerah
                   </p>
                   <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                    Jejaring Institusi &amp; Mitra Kolaborasi Terverifikasi
+                    Direktori Kepengurusan Resmi DPBI
                   </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                    <span className="tabular-nums font-semibold text-slate-900 dark:text-white">{directoryStats.activeChaptersCount} provinsi terbentuk</span> ·{' '}
+                    <span className="tabular-nums font-semibold text-slate-900 dark:text-white">{directoryStats.publishedNationalCount} jabatan nasional</span> ·{' '}
+                    <span className="tabular-nums font-semibold text-slate-900 dark:text-white">{directoryStats.publishedRegionalCount} pengurus wilayah terverifikasi</span>
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  {publicPartners.length > 0 && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Mitra sebelumnya"
-                        onClick={() => partnerCarouselRef.current?.scrollBy({ left: -320, behavior: 'smooth' })}
-                        className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7]"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Mitra berikutnya"
-                        onClick={() => partnerCarouselRef.current?.scrollBy({ left: 320, behavior: 'smooth' })}
-                        className="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7]"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/mitra/daftar')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
-                  >
-                    <span>Ajukan Kemitraan</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {publicPartners.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <span className="text-slate-600 dark:text-slate-300">
-                    Institusi pendidikan, komunitas budaya, media, dan dunia usaha dapat bergabung dalam jaringan mitra resmi DPBI.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/mitra')}
-                    className="px-3.5 py-2 rounded-lg bg-[#0284C7] text-white font-semibold"
-                  >
-                    Buka Portal Kemitraan
-                  </button>
-                </div>
-              ) : (
-                <div
-                  ref={partnerCarouselRef}
-                  className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2 -mx-1 px-1"
+                <button
+                  type="button"
+                  onClick={() => navigate('/direktori')}
+                  className="motion-cta inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shrink-0 self-start md:self-auto cursor-pointer whitespace-nowrap"
                 >
-                  {publicPartners.map((partner) => (
+                  <span>Jelajahi Direktori</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </GlassCard>
+            )}
+
+            <GlassCard className="p-6 space-y-5">
+              {marqueePartners.length > 0 ? (
+                <PartnerLogoMarquee
+                  items={marqueePartners}
+                  onNavigate={navigate}
+                  title="Jejaring Mitra Resmi, Komunitas &amp; Kolaborator"
+                  subtitle="Organisasi mitra, komunitas budaya pelajar, media partner, dan pendukung terverifikasi."
+                />
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#0284C7]">
+                      Ekosistem Kolaborasi DPBI
+                    </p>
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      Mitra Resmi &amp; Komunitas Terverifikasi
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                      Institusi pendidikan, komunitas budaya, media, dan dunia usaha dapat bergabung dan berkolaborasi bersama DPBI.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     <button
-                      key={partner.id}
                       type="button"
-                      onClick={() => navigate(`/mitra/profil/${encodeURIComponent(partner.id)}`)}
-                      className="snap-start shrink-0 w-[260px] sm:w-[290px] text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 hover:border-[#0284C7] p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer"
+                      onClick={() => navigate('/mitra')}
+                      className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7] cursor-pointer"
                     >
-                      <div className="space-y-2.5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
-                            {partner.logoUrl ? (
-                              <img
-                                src={apiUrl(partner.logoUrl)}
-                                alt={`Logo ${partner.organizationName}`}
-                                loading="lazy"
-                                className="w-full h-full object-contain p-1"
-                              />
-                            ) : (
-                              <Building2 className="w-5 h-5 text-[#0284C7]" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-semibold text-[#0284C7] truncate">{partner.organizationType}</p>
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                              {partner.organizationName}
-                            </h3>
-                          </div>
-                        </div>
-                        {(partner.organizationProfile || partner.publicSummary) && (
-                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
-                            {partner.organizationProfile || partner.publicSummary}
-                          </p>
-                        )}
-                      </div>
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <span className="truncate">{partner.provinceName || 'Nasional'}</span>
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          {partner.relationshipStatus || 'Mitra Aktif'}
-                        </span>
-                      </div>
+                      Lihat Direktori Mitra
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => navigate('/mitra/daftar')}
+                      className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Ajukan Kemitraan
+                    </button>
+                  </div>
                 </div>
               )}
             </GlassCard>
@@ -1443,16 +1432,15 @@ export function PublicPortalPage({
     return (
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 motion-page-enter">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Kembali ke Beranda Portal</span>
-            </button>
+        <PublicPageBanner
+          compact
+          eyebrow="Warta &amp; Pengumuman Resmi"
+          title={announcementDetail?.title || 'Detail Pengumuman Resmi Publik'}
+          breadcrumbs={[
+            { label: 'Beranda', path: '/' },
+            { label: 'Pengumuman Resmi' },
+          ]}
+          rightSlot={
             <button
               type="button"
               onClick={async () => {
@@ -1463,10 +1451,22 @@ export function PublicPortalPage({
                   notify('Salin tautan secara manual dari bilah alamat browser.', 'info');
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Copy className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Salin Tautan</span>
+            </button>
+          }
+        />
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pb-10 -mt-3 space-y-6 motion-page-enter">
+          <div>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kembali ke Beranda Portal</span>
             </button>
           </div>
 

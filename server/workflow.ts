@@ -268,6 +268,33 @@ export function onProposalApproved(
     });
   }
 
+  // 5. Sinkronkan status program kerja tertaut apabila masih perencanaan/draft (tanpa auto-complete)
+  if (programId) {
+    const linkedProg = db
+      .prepare('SELECT id, name, status FROM flagship_programs WHERE id = ? AND soft_deleted_at IS NULL LIMIT 1')
+      .get(programId) as { id: string; name: string; status: string } | undefined;
+    if (linkedProg) {
+      const prevProgStatus = String(linkedProg.status || '');
+      const shouldActivate = ['draft', 'diajukan', 'perencanaan', 'ditinjau', 'disetujui'].includes(prevProgStatus);
+      db.prepare('UPDATE flagship_programs SET status = ?, updated_at = ? WHERE id = ?').run(
+        shouldActivate ? 'aktif' : prevProgStatus,
+        now,
+        programId
+      );
+      if (shouldActivate) {
+        writeAuditLog(
+          db,
+          approver,
+          'SYNC_PROPOSAL_TO_PROGRAM',
+          'flagship_program',
+          programId,
+          'berhasil',
+          `Program "${linkedProg.name}" diaktifkan (${prevProgStatus} -> aktif) karena proposal ${refNo} disetujui.`
+        );
+      }
+    }
+  }
+
   writeAuditLog(
     db,
     approver,
@@ -381,6 +408,13 @@ export function onLklApproved(
       targetPath: `/laporan-kegiatan/${lklId}`,
       eventKey: `lkl_approved_${lklId}`,
     });
+  }
+
+  if (lklRow.program_id) {
+    db.prepare('UPDATE flagship_programs SET updated_at = ? WHERE id = ? AND soft_deleted_at IS NULL').run(
+      new Date().toISOString(),
+      String(lklRow.program_id)
+    );
   }
 
   writeActivityTimeline(

@@ -413,6 +413,46 @@ function loadDocumentSigners(
   }
 }
 
+function resolveExactCertificateRecipient(
+  db: DatabaseSync,
+  opts: { recipientPersonnelId?: string | null; recipientName?: string | null }
+): { personnelId: string | null; userId: string | null } {
+  const explicitPersId = opts.recipientPersonnelId ? String(opts.recipientPersonnelId).trim() : '';
+  if (explicitPersId) {
+    const pRow = db
+      .prepare('SELECT id, user_id FROM personnel WHERE id = ? AND soft_deleted_at IS NULL LIMIT 1')
+      .get(explicitPersId) as { id: string; user_id: string | null } | undefined;
+    if (pRow) {
+      let uid = pRow.user_id ? String(pRow.user_id) : null;
+      if (!uid) {
+        const u = db.prepare('SELECT id FROM users WHERE personnel_id = ? LIMIT 1').get(pRow.id) as { id: string } | undefined;
+        if (u) uid = u.id;
+      }
+      return { personnelId: pRow.id, userId: uid };
+    }
+  }
+  const cleanName = String(opts.recipientName || '').trim();
+  if (cleanName.length >= 3) {
+    const matches = db
+      .prepare(
+        `SELECT id, user_id FROM personnel
+         WHERE soft_deleted_at IS NULL
+           AND archived_at IS NULL
+           AND LOWER(TRIM(full_name)) = LOWER(TRIM(?))`
+      )
+      .all(cleanName) as Array<{ id: string; user_id: string | null }>;
+    if (matches.length === 1) {
+      let uid = matches[0].user_id ? String(matches[0].user_id) : null;
+      if (!uid) {
+        const u = db.prepare('SELECT id FROM users WHERE personnel_id = ? LIMIT 1').get(matches[0].id) as { id: string } | undefined;
+        if (u) uid = u.id;
+      }
+      return { personnelId: matches[0].id, userId: uid };
+    }
+  }
+  return { personnelId: null, userId: null };
+}
+
 function canUserAccessOfficialDoc(
   user: NonNullable<AuthenticatedRequest['authUser']>,
   row: Record<string, unknown>,
@@ -422,7 +462,8 @@ function canUserAccessOfficialDoc(
   if (
     String(row.issuer_user_id) === user.id ||
     String(row.owner_user_id || '') === user.id ||
-    String(row.signer_user_id || '') === user.id
+    String(row.signer_user_id || '') === user.id ||
+    (user.personnelId && String(row.recipient_personnel_id || '') === user.personnelId)
   ) {
     return true;
   }
@@ -525,6 +566,7 @@ function mapOfficialDocRow(
     unitOrRegion: String(row.unit_or_region || 'Nasional'),
     provinceCode: row.province_code ? String(row.province_code) : null,
     recipientName: String(row.recipient_name || ''),
+    recipientPersonnelId: row.recipient_personnel_id ? String(row.recipient_personnel_id) : null,
     batchCode: String(row.batch_code || ''),
     templateId: row.template_id ? String(row.template_id) : null,
     templateVersion: row.template_version ? Number(row.template_version) : null,
@@ -970,16 +1012,22 @@ export async function processCertificateBatchAsync(
 
           commitOfficialNumberSequence(db, previewAlloc.categoryKey, previewAlloc.periodKey, previewAlloc.seq);
 
+          const resolvedRecip = resolveExactCertificateRecipient(db, {
+            recipientPersonnelId: item.recipient_personnel_id ? String(item.recipient_personnel_id) : null,
+            recipientName,
+          });
+          const linkedOwnerUserId = resolvedRecip.userId || String(batch.created_by_id);
+
           db.prepare(
             `INSERT INTO official_documents (
               id, verification_id, document_number, document_kind, type_code, title, subject, description,
               issued_date, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
-              unit_or_region, recipient_name, batch_code, template_id, template_version, batch_id,
+              unit_or_region, recipient_name, recipient_personnel_id, batch_code, template_id, template_version, batch_id,
               status, current_version, active_file_id, active_file_name, active_file_sha256,
               final_file_id, final_file_name, final_pdf_sha256, signature_trust_level, signature_placement_json,
               inspection_status, inspection_report_json, public_preview_allowed, private_scope, owner_user_id,
               submitted_at, approved_by_id, approved_by_name, approved_at, signed_at, issued_at, created_at, updated_at
-            ) VALUES (?, ?, ?, 'sertifikat', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'diterbitkan', 1, ?, ?, ?, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, 1, 'organisasi', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, 'sertifikat', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'diterbitkan', 1, ?, ?, ?, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, 1, 'organisasi', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(
             docId,
             verificationId,
@@ -996,6 +1044,7 @@ export async function processCertificateBatchAsync(
             itemSignerTitle,
             unitOrRegion,
             recipientName,
+            resolvedRecip.personnelId,
             batchCode,
             String(batch.template_id),
             Number(batch.template_version || 1),
@@ -1009,7 +1058,7 @@ export async function processCertificateBatchAsync(
             JSON.stringify(placement),
             insp.status,
             JSON.stringify(insp),
-            String(batch.created_by_id),
+            linkedOwnerUserId,
             String(batch.created_at),
             batch.approved_by_id ? String(batch.approved_by_id) : signerUserId,
             batch.approved_by_name ? String(batch.approved_by_name) : signerName,
@@ -1019,6 +1068,17 @@ export async function processCertificateBatchAsync(
             nowIso,
             nowIso
           );
+
+          if (resolvedRecip.userId && resolvedRecip.userId !== String(batch.created_by_id)) {
+            createNotificationIdempotent(db, {
+              userId: resolvedRecip.userId,
+              title: 'Sertifikat Resmi Diterbitkan',
+              message: `Sertifikat "${activityName}" (${previewAlloc.documentNumber}) telah terbit dan terhubung ke profil Anda.`,
+              category: 'dokumen',
+              targetPath: '/profil',
+              eventKey: `cert-issued:${docId}:${resolvedRecip.userId}`,
+            });
+          }
 
           db.prepare(
             `INSERT INTO document_versions (id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final, inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at)
@@ -3367,15 +3427,24 @@ export function registerDocVerifyRoutes(app: Express): void {
         }
       : inspection;
 
+    const isCertKind = documentKind === 'sertifikat' || documentKind === 'piagam_penghargaan';
+    const resolvedDocRecipient = isCertKind || rawBody.recipientPersonnelId
+      ? resolveExactCertificateRecipient(db, {
+          recipientPersonnelId: rawBody.recipientPersonnelId ? String(rawBody.recipientPersonnelId) : null,
+          recipientName,
+        })
+      : { personnelId: null, userId: null };
+    const effectiveOwnerUserId = resolvedDocRecipient.userId || user.id;
+
     db.prepare(
       `INSERT INTO official_documents (
         id, verification_id, document_number, document_kind, type_code, activity_code, title, subject, description,
         issued_date, expires_at, issuer_user_id, issuer_name, signer_user_id, signer_name, signer_title,
-        unit_or_region, province_code, recipient_name, batch_code, template_id, template_version,
+        unit_or_region, province_code, recipient_name, recipient_personnel_id, batch_code, template_id, template_version,
         status, current_version, active_file_id, active_file_name, active_file_sha256,
         signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
         public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled, letterhead_id, extra_payload_json, owner_user_id, submitted_at, created_at, updated_at
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'satu_dpbi_internal_tte', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       docId,
       verificationId,
@@ -3395,6 +3464,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       unitOrRegion,
       provinceCode,
       recipientName,
+      resolvedDocRecipient.personnelId,
       batchCode,
       templateId,
       templateRow ? Number(templateRow.version || 1) : null,
@@ -3413,7 +3483,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       watermarkEnabled ? 1 : 0,
       matchedLetterhead.id,
       JSON.stringify(beritaAcaraData || {}),
-      user.id,
+      effectiveOwnerUserId,
       submitImmediately ? nowIso : null,
       nowIso,
       nowIso
@@ -4426,6 +4496,16 @@ export function registerDocVerifyRoutes(app: Express): void {
         targetPath: '/pusat-dokumen',
         eventKey: `doc-issued:${docId}`,
       });
+      if (row.owner_user_id && String(row.owner_user_id) !== String(row.issuer_user_id)) {
+        createNotificationIdempotent(db, {
+          userId: String(row.owner_user_id),
+          title: kind === 'sertifikat' || kind === 'piagam_penghargaan' ? 'Sertifikat Resmi Terbit' : 'Dokumen Resmi Terbit untuk Anda',
+          message: `"${String(row.title)}" (${allocatedNumber}) telah terbit dan tertaut ke profil Anda.`,
+          category: 'dokumen',
+          targetPath: '/profil',
+          eventKey: `doc-issued-owner:${docId}:${String(row.owner_user_id)}`,
+        });
+      }
 
       const issuerUser = db.prepare('SELECT email, full_name FROM users WHERE id = ?').get(String(row.issuer_user_id)) as
         | { email: string; full_name: string }
@@ -6467,7 +6547,9 @@ export function registerDocVerifyRoutes(app: Express): void {
       try {
         const db = getDb();
         const personnelRows = db
-          .prepare("SELECT id, full_name, member_number, province_code FROM personnel WHERE COALESCE(personnel_status, 'aktif') NOT IN ('berhenti', 'dikeluarkan')")
+          .prepare(
+            "SELECT id, full_name, member_number, province_code FROM personnel WHERE soft_deleted_at IS NULL AND archived_at IS NULL AND COALESCE(personnel_status, 'aktif') NOT IN ('berhenti', 'dikeluarkan')"
+          )
           .all() as { id: string; full_name: string; member_number: string | null; province_code: string | null }[];
         const existingCertNumbers = new Set(
           (
@@ -6740,25 +6822,23 @@ export function registerDocVerifyRoutes(app: Express): void {
           ? 'diterbitkan'
           : 'menunggu_persetujuan_super_admin';
 
-        let ownerUserId = user.id;
-        if (matchedPersonnelId) {
-          const uMatch = db.prepare('SELECT id FROM users WHERE personnel_id = ? LIMIT 1').get(matchedPersonnelId) as
-            | { id: string }
-            | undefined;
-          if (uMatch) ownerUserId = uMatch.id;
-        }
+        const resolvedBulkRecip = resolveExactCertificateRecipient(db, {
+          recipientPersonnelId: matchedPersonnelId,
+          recipientName,
+        });
+        const ownerUserId = resolvedBulkRecip.userId || user.id;
 
         db.prepare(
           `INSERT INTO official_documents (
             id, verification_id, document_number, document_kind, type_code, title, subject, description,
             issued_date, issuer_user_id, issuer_name, signer_name, signer_title,
-            unit_or_region, recipient_name, status, current_version,
+            unit_or_region, recipient_name, recipient_personnel_id, status, current_version,
             active_file_id, active_file_name, active_file_sha256,
             final_file_id, final_file_name, final_pdf_sha256,
             signature_trust_level, signature_placement_json, inspection_status, inspection_report_json,
             public_preview_allowed, private_scope, classification, document_origin, file_kind, watermark_enabled,
             owner_user_id, approved_by_id, approved_by_name, approved_at, issued_at, created_at, updated_at
-          ) VALUES (?, ?, ?, 'sertifikat', 'BULK', ?, ?, ?, ?, ?, ?, ?, ?, 'Nasional', ?, ?, 1, ?, ?, ?, ?, ?, ?, 'internal_approval', ?, ?, ?, ?, 'organisasi', 'internal', 'eksternal', 'pdf', 0, ?, ?, ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, 'sertifikat', 'BULK', ?, ?, ?, ?, ?, ?, ?, ?, 'Nasional', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'internal_approval', ?, ?, ?, ?, 'organisasi', 'internal', 'eksternal', 'pdf', 0, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           docId,
           verificationId,
@@ -6772,6 +6852,7 @@ export function registerDocVerifyRoutes(app: Express): void {
           user.fullName,
           user.roleLabel,
           recipientName,
+          resolvedBulkRecip.personnelId,
           lifecycleStatus,
           sfRow.id,
           fileName,
@@ -6791,6 +6872,17 @@ export function registerDocVerifyRoutes(app: Express): void {
           now,
           now
         );
+
+        if (verifiedReady && resolvedBulkRecip.userId && resolvedBulkRecip.userId !== user.id) {
+          createNotificationIdempotent(db, {
+            userId: resolvedBulkRecip.userId,
+            title: 'Sertifikat Resmi Tersedia di Profil',
+            message: `Sertifikat "${category}" (${certNo}) telah diverifikasi dan terhubung ke akun Anda.`,
+            category: 'dokumen',
+            targetPath: '/profil',
+            eventKey: `cert-bulk-issued:${docId}:${resolvedBulkRecip.userId}`,
+          });
+        }
 
         db.prepare(
           `INSERT INTO document_verifications (id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, created_at, updated_at)

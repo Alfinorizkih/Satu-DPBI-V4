@@ -25,7 +25,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiUploadFile } from '../lib/api'
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS } from '../lib/rbac';
 import type { BatchRecord, CorrespondenceRecord, FlagshipProgramRecord } from '../lib/types';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { ConfirmDialog, EmptyState, GlassCard, PageHeader, Skeleton, StatusIndicator } from '../components/ui/Primitives';
 import { FormActionFooter, InlineLeaveGuardBanner, PageShellHeader, useUnsavedChangesGuard } from '../components/ui/PageScaffold';
 import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
@@ -278,37 +278,34 @@ export function ProgramsPage({
 
   const selectedPublicProgram = detailSlug ? programs.find((p) => p.slug === detailSlug || p.id === detailSlug) || null : null;
 
+  const isPublicDisplay = isPublicMode || !user;
+  const programHeaderTitle = (isPublicDisplay ? cms.programs_intro?.title : '') || 'Program Unggulan Nasional DPBI';
+  const programHeaderDescription =
+    (isPublicDisplay ? cms.programs_intro?.body : '') ||
+    'Tiga pilar gerakan literasi dan pelestarian budaya Nusantara: Behind The Culture, Sedapnya Warisanku, dan Budaya Masuk Sekolah.';
+
   const content = (
     <div className="space-y-6">
-      <PageHeader
-        title={(isPublicMode || !user ? cms.programs_intro?.title : '') || 'Program Unggulan Nasional DPBI'}
-        description={
-          (isPublicMode || !user ? cms.programs_intro?.body : '') ||
-          'Tiga pilar gerakan literasi dan pelestarian budaya Nusantara: Behind The Culture, Sedapnya Warisanku, dan Budaya Masuk Sekolah.'
-        }
-        actions={
-          detailSlug ? (
-            <button
-              type="button"
-              onClick={() => {
-                setDetailSlug(null);
-                navigate('/program');
-              }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Semua Program Unggulan
-            </button>
-          ) : !user ? (
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
-            >
-              Masuk Portal Internal <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          ) : null
-        }
-      />
+      {!isPublicDisplay && (
+        <PageHeader
+          title={programHeaderTitle}
+          description={programHeaderDescription}
+          actions={
+            detailSlug ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailSlug(null);
+                  navigate('/program');
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Semua Program Unggulan
+              </button>
+            ) : null
+          }
+        />
+      )}
       {(isPublicMode || !user) && !detailSlug && cms.activities_intro && (
         <GlassCard className="p-4 sm:p-5 border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20">
           <p className="text-xs font-semibold text-[#0284C7]">{cms.activities_intro.title}</p>
@@ -954,7 +951,41 @@ export function ProgramsPage({
     return (
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 motion-page-enter">{content}</main>
+        <PublicPageBanner
+          eyebrow="Gerakan Budaya & Pendidikan Pelajar"
+          title={detailSlug && selectedPublicProgram ? selectedPublicProgram.name : programHeaderTitle}
+          subtitle={detailSlug && selectedPublicProgram ? selectedPublicProgram.tagline : programHeaderDescription}
+          breadcrumbs={[
+            { label: 'Beranda', path: '/' },
+            ...(detailSlug ? [{ label: 'Program', path: '/program' }, { label: selectedPublicProgram?.name || 'Detail Program' }] : [{ label: 'Program Unggulan' }]),
+          ]}
+          rightSlot={
+            detailSlug ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailSlug(null);
+                  navigate('/program');
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Semua Program Unggulan
+              </button>
+            ) : !user ? (
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold cursor-pointer"
+              >
+                Masuk Portal Internal <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : undefined
+          }
+          compact={Boolean(detailSlug)}
+        />
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 motion-page-enter">
+          {content}
+        </main>
         <PublicFooter footerCopyright={cms.footer_copyright} />
       </div>
     );

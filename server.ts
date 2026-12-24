@@ -24,6 +24,8 @@ import { registerPdfToolsRoutes } from './server/routes_pdf_tools';
 import { registerChatRoutes } from './server/routes_chat';
 import { registerTrashAndDraftRoutes } from './server/routes_trash_drafts';
 import { registerV411Routes } from './server/routes_v411';
+import { registerOrgBoardAndPartnersRoutes } from './server/routes_org_board';
+import { registerApiGatewayAndCenterRoutes } from './server/routes_api_gateway';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
@@ -215,6 +217,7 @@ async function startServer() {
         'User-agent: *',
         'Allow: /',
         'Allow: /tentang',
+        'Allow: /direktori',
         'Allow: /wilayah',
         'Allow: /program',
         'Allow: /pengumuman',
@@ -234,6 +237,7 @@ async function startServer() {
         'Disallow: /beranda',
         'Disallow: /sistem',
         'Disallow: /pengaturan',
+        'Disallow: /pengurus-wilayah',
         'Disallow: /persetujuan',
         'Disallow: /studio-konten',
         'Disallow: /kalendar-editorial',
@@ -256,7 +260,7 @@ async function startServer() {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl = resolveBaseUrl(req);
-    const staticPaths = ['/', '/tentang', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/verify', '/bantuan', '/privasi', '/ketentuan'];
+    const staticPaths = ['/', '/tentang', '/direktori', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     const entries: { loc: string; lastmod?: string; changefreq: string; priority: string }[] = staticPaths.map((p) => ({
       loc: `${baseUrl}${p}`,
       changefreq: p === '/' || p === '/berita' || p === '/artikel' || p === '/pustaka-dokumen' ? 'daily' : 'weekly',
@@ -529,6 +533,8 @@ async function startServer() {
   registerChatRoutes(app);
   registerTrashAndDraftRoutes(app);
   registerV411Routes(app);
+  registerOrgBoardAndPartnersRoutes(app);
+  registerApiGatewayAndCenterRoutes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {
@@ -554,7 +560,7 @@ async function startServer() {
         return 200;
       }
       if (isActiveSuperAdminRequest(req, db)) return 200;
-      const isPublicRoute = ['/', '/tentang', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/sop', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
+      const isPublicRoute = ['/', '/tentang', '/direktori', '/wilayah', '/program', '/pengumuman', '/berita', '/artikel', '/penulis', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/sop', '/verify', '/v', '/bantuan', '/privasi', '/ketentuan'].some(
         (p) => cleanPath === p || (p !== '/' && cleanPath.startsWith(`${p}/`))
       );
       if (snap.maintenanceScopeMode === 'public_only') {
@@ -718,6 +724,9 @@ async function startServer() {
         } else {
           robots = 'noindex, nofollow';
         }
+      } else if (cleanPath === '/direktori' || cleanPath.startsWith('/direktori/')) {
+        title = 'Direktori Pengurus Nasional & 38 Provinsi | SATU DPBI';
+        description = 'Direktori resmi susunan Pengurus Nasional, Koordinator Wilayah, dan Pengurus Provinsi Duta Pelajar Berbudaya Indonesia.';
       } else if (cleanPath === '/mitra' || cleanPath.startsWith('/mitra/')) {
         title = 'Portal Mitra & Kemitraan Strategis | SATU DPBI';
         description = 'Kanal resmi kemitraan eksternal, pengajuan kerja sama program, dan pemantauan kolaborasi Duta Pelajar Berbudaya Indonesia.';

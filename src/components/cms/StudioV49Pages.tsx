@@ -3252,11 +3252,40 @@ export function GalleryAdminPage() {
 
 // ==================== 7. TATA KELOLA MITRA (/mitra-kelola) ====================
 export function PartnerAdminPage() {
-  const { notify } = useAuth();
+  const { user, notify } = useAuth();
+  const isKorwil = user?.role === 'koordinator_wilayah';
   const [accounts, setAccounts] = useState<any[]>([]);
   const [proposals, setProposals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'proposal' | 'akun'>('proposal');
+  const [tab, setTab] = useState<'proposal' | 'akun' | 'direktori'>(isKorwil ? 'direktori' : 'direktori');
+
+  // Categorized Partners & Communities Directory state
+  const [dirCategories, setDirCategories] = useState<any[]>([]);
+  const [dirItems, setDirItems] = useState<any[]>([]);
+  const [isNationalReviewer, setIsNationalReviewer] = useState(false);
+  const [dirFormOpen, setDirFormOpen] = useState(false);
+  const [dirForm, setDirForm] = useState({
+    name: '',
+    shortName: '',
+    categorySlug: 'komunitas',
+    provinceCode: '',
+    logoFileId: '',
+    logoPreviewUrl: '',
+    website: '',
+    description: '',
+    cooperationPeriod: '2026–2027',
+    relatedPrograms: '',
+    proofReference: '',
+    cooperationStatus: 'diajukan',
+    isFeatured: false,
+    showInMarquee: true,
+    sortOrder: 100,
+    note: '',
+  });
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [newCategoryForm, setNewCategoryForm] = useState({ name: '', description: '', sortOrder: 20, showInMarquee: true });
+  const [dirReviewTarget, setDirReviewTarget] = useState<any | null>(null);
+  const [dirReviewForm, setDirReviewForm] = useState({ status: 'dipublikasikan', note: '', proofReference: '' });
 
   // Full-page inline account governance state
   const [selectedAccount, setSelectedAccount] = useState<any | null>(null);
@@ -3286,9 +3315,20 @@ export function PartnerAdminPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await apiGet<{ accounts: any[]; partners: any[] }>('/api/v49/partners');
-      setAccounts(res.accounts || []);
-      setProposals(res.partners || []);
+      const dirRes = await apiGet<{ isNationalReviewer: boolean; categories: any[]; items: any[] }>('/api/partners-directory/manage');
+      setIsNationalReviewer(Boolean(dirRes.isNationalReviewer));
+      setDirCategories(dirRes.categories || []);
+      setDirItems(dirRes.items || []);
+
+      if (!isKorwil) {
+        try {
+          const res = await apiGet<{ accounts: any[]; partners: any[] }>('/api/v49/partners');
+          setAccounts(res.accounts || []);
+          setProposals(res.partners || []);
+        } catch {
+          // fallback if partner role lacks v49 overview permission
+        }
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat data kemitraan.', 'error');
     } finally {
@@ -3299,6 +3339,99 @@ export function PartnerAdminPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  const handleUploadDirLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiPostFormData<{ fileId: string; previewUrl: string }>('/api/partners-directory/logo/upload', fd);
+      setDirForm((prev) => ({ ...prev, logoFileId: res.fileId, logoPreviewUrl: res.previewUrl }));
+      notify('Logo mitra / komunitas berhasil diunggah.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah logo.', 'error');
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
+  const handleCreateDirItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiPost('/api/partners-directory', {
+        ...dirForm,
+        provinceCode: isKorwil ? user?.provinceCode : dirForm.provinceCode || null,
+        submitImmediately: true,
+      });
+      notify(
+        isKorwil
+          ? 'Pengajuan komunitas/mitra wilayah berhasil dikirim untuk persetujuan Nasional.'
+          : 'Entri direktori mitra & komunitas berhasil disimpan.',
+        'success'
+      );
+      setDirFormOpen(false);
+      setDirForm({
+        name: '',
+        shortName: '',
+        categorySlug: 'komunitas',
+        provinceCode: '',
+        logoFileId: '',
+        logoPreviewUrl: '',
+        website: '',
+        description: '',
+        cooperationPeriod: '2026–2027',
+        relatedPrograms: '',
+        proofReference: '',
+        cooperationStatus: 'diajukan',
+        isFeatured: false,
+        showInMarquee: true,
+        sortOrder: 100,
+        note: '',
+      });
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan entri mitra & komunitas.', 'error');
+    }
+  };
+
+  const handleReviewDirItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dirReviewTarget) return;
+    try {
+      await apiPost(`/api/partners-directory/${encodeURIComponent(dirReviewTarget.id)}/review`, dirReviewForm);
+      notify(`Status ${dirReviewTarget.name} diperbarui ke ${dirReviewForm.status}.`, 'success');
+      setDirReviewTarget(null);
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui tinjauan mitra.', 'error');
+    }
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiPost('/api/partners-directory/categories', newCategoryForm);
+      notify('Kategori mitra baru berhasil ditambahkan.', 'success');
+      setNewCategoryForm({ name: '', description: '', sortOrder: 20, showInMarquee: true });
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menambah kategori.', 'error');
+    }
+  };
+
+  const handleToggleCategoryMarquee = async (cat: any) => {
+    try {
+      await apiPatch(`/api/partners-directory/categories/${encodeURIComponent(cat.id)}`, {
+        showInMarquee: !Boolean(cat.show_in_marquee),
+      });
+      notify(`Kategori "${cat.name}" diperbarui.`, 'success');
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui kategori.', 'error');
+    }
+  };
 
   const openAccountDetail = async (acc: any) => {
     setSelectedAccount(acc);
@@ -3407,32 +3540,290 @@ export function PartnerAdminPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Tata Kelola Portal Kemitraan DPBI</h1>
-        <p className="text-xs text-slate-500">Verifikasi 7-aksi akun organisasi mitra eksternal, tinjauan dokumen legalitas berbatas masa berlaku, portofolio publik, dan manajemen proposal MoU.</p>
+        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Tata Kelola Portal Kemitraan &amp; Direktori Mitra DPBI</h1>
+        <p className="text-xs text-slate-500">
+          Pengelolaan kategori mitra &amp; komunitas terverifikasi (/mitra), marquee beranda, akun organisasi mitra eksternal, serta proposal MoU kerja sama.
+        </p>
       </div>
 
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <button
           type="button"
           onClick={() => {
             setSelectedAccount(null);
-            setTab('proposal');
+            setTab('direktori');
           }}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'proposal' ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+          className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'direktori' ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
         >
-          Proposal &amp; MoU Kerja Sama ({proposals.length})
+          Direktori Mitra &amp; Komunitas ({dirItems.length})
         </button>
-        <button
-          type="button"
-          onClick={() => setTab('akun')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'akun' ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
-        >
-          Akun Organisasi Mitra ({accounts.length})
-        </button>
+        {!isKorwil && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedAccount(null);
+                setTab('proposal');
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'proposal' ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+            >
+              Proposal &amp; MoU Kerja Sama ({proposals.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('akun')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'akun' ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+            >
+              Akun Organisasi Mitra ({accounts.length})
+            </button>
+          </>
+        )}
       </div>
 
       {loading ? (
         <LoadingSkeleton rows={5} />
+      ) : tab === 'direktori' ? (
+        <div className="space-y-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-slate-600 dark:text-slate-300">
+              {isKorwil
+                ? 'Anda dapat mengajukan komunitas pelajar atau calon mitra di provinsi Anda. Publikasi sebagai Mitra Resmi membutuhkan verifikasi bukti kerja sama oleh tim Nasional.'
+                : 'Kelola entri Mitra Resmi, Sponsor, Komunitas, dan Mitra Media yang tampil di /mitra serta Marquee beranda.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setDirFormOpen((p) => !p)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold"
+            >
+              <Plus className="w-4 h-4" /> {isKorwil ? 'Ajukan Komunitas / Calon Mitra' : 'Tambah Entri Mitra / Komunitas'}
+            </button>
+          </div>
+
+          {dirFormOpen && (
+            <GlassCard className="p-5 border-2 border-[#0284C7]/40 space-y-4">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                {isKorwil ? 'Pengajuan Komunitas / Mitra Wilayah ke Nasional' : 'Tambah Entri Direktori Mitra & Komunitas'}
+              </h2>
+              <form onSubmit={handleCreateDirItem} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Nama Lembaga / Komunitas *</label>
+                    <input
+                      required
+                      minLength={3}
+                      value={dirForm.name}
+                      onChange={(e) => setDirForm({ ...dirForm, name: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Kategori CMS *</label>
+                    <select
+                      value={dirForm.categorySlug}
+                      onChange={(e) => setDirForm({ ...dirForm, categorySlug: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    >
+                      {dirCategories.map((c) => (
+                        <option key={String(c.slug)} value={String(c.slug)}>
+                          {String(c.name)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Periode Kerja Sama</label>
+                    <input
+                      value={dirForm.cooperationPeriod}
+                      onChange={(e) => setDirForm({ ...dirForm, cooperationPeriod: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Website / Tautan Resmi</label>
+                    <input
+                      value={dirForm.website}
+                      onChange={(e) => setDirForm({ ...dirForm, website: e.target.value })}
+                      placeholder="https://..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Program Terkait</label>
+                    <input
+                      value={dirForm.relatedPrograms}
+                      onChange={(e) => setDirForm({ ...dirForm, relatedPrograms: e.target.value })}
+                      placeholder="Contoh: Festival Pelajar Berbudaya"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Referensi / Nomor MoU (Wajib u/ Mitra Resmi)</label>
+                    <input
+                      value={dirForm.proofReference}
+                      onChange={(e) => setDirForm({ ...dirForm, proofReference: e.target.value })}
+                      placeholder="Nomor SK / MoU atau tautan arsip"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Deskripsi Publik Singkat</label>
+                  <textarea
+                    rows={2}
+                    value={dirForm.description}
+                    onChange={(e) => setDirForm({ ...dirForm, description: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <span className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+                      {logoUploading ? 'Mengunggah Logo...' : 'Unggah Logo Resmi (PNG/JPG/WebP)'}
+                    </span>
+                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleUploadDirLogo} className="hidden" />
+                  </label>
+                  {dirForm.logoPreviewUrl && (
+                    <img src={apiUrl(dirForm.logoPreviewUrl)} alt="Pratinjau logo" className="h-10 w-auto rounded border border-slate-200 p-0.5 bg-white" />
+                  )}
+                  {isNationalReviewer && (
+                    <select
+                      value={dirForm.cooperationStatus}
+                      onChange={(e) => setDirForm({ ...dirForm, cooperationStatus: e.target.value })}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-semibold"
+                    >
+                      <option value="draf">Simpan sebagai Draf</option>
+                      <option value="diajukan">Diajukan</option>
+                      <option value="disetujui">Disetujui</option>
+                      <option value="dipublikasikan">Langsung Publikasikan</option>
+                    </select>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={dirForm.showInMarquee}
+                      onChange={(e) => setDirForm({ ...dirForm, showInMarquee: e.target.checked })}
+                    />
+                    <span>Tampilkan di Marquee</span>
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setDirFormOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">
+                    Batal
+                  </button>
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                    Simpan &amp; Ajukan
+                  </button>
+                </div>
+              </form>
+            </GlassCard>
+          )}
+
+          {/* Directory Entries List */}
+          <GlassCard className="p-5 divide-y divide-slate-200/70 dark:divide-slate-800">
+            {dirItems.length === 0 ? (
+              <EmptyState title="Belum ada entri direktori mitra & komunitas" description="Tambahkan mitra atau komunitas untuk ditampilkan di portal publik /mitra." />
+            ) : (
+              dirItems.map((item) => (
+                <div key={item.id} className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    {item.logoPreviewUrl && (
+                      <img
+                        src={apiUrl(item.logoPreviewUrl)}
+                        alt={item.name}
+                        className="w-12 h-12 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white p-1 shrink-0"
+                      />
+                    )}
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-900 dark:text-white text-sm">{item.name}</span>
+                        <Badge tone="sky">{item.categoryName}</Badge>
+                        <Badge tone={item.cooperationStatus === 'dipublikasikan' ? 'emerald' : 'neutral'}>{item.cooperationStatus}</Badge>
+                        {item.isVerifiedOfficial && <Badge tone="emerald">Mitra Resmi Terverifikasi</Badge>}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Periode: {item.cooperationPeriod || '—'} · Pengaju: {item.submittedByName || 'Sistem'}
+                        {item.proofReference ? ` · Bukti: ${item.proofReference}` : ''}
+                      </p>
+                      {item.description && <p className="text-slate-600 dark:text-slate-300 line-clamp-1">{item.description}</p>}
+                    </div>
+                  </div>
+                  {isNationalReviewer && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirReviewTarget(item);
+                          setDirReviewForm({
+                            status: item.cooperationStatus === 'dipublikasikan' ? 'dipublikasikan' : 'dipublikasikan',
+                            note: item.reviewNote || '',
+                            proofReference: item.proofReference || '',
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
+                      >
+                        Tinjau &amp; Publikasikan
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </GlassCard>
+
+          {/* National-only CMS Categories Manager */}
+          {isNationalReviewer && (
+            <GlassCard className="p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Kategori Mitra CMS (Dinamis)</h2>
+                <p className="text-[11px] text-slate-500">
+                  Kategori di bawah ini langsung membentuk tab dan kelompok tampilan pada halaman publik /mitra.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {dirCategories.map((cat) => (
+                  <div key={String(cat.id)} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">{String(cat.name)}</span>
+                      <span className="font-mono text-[10px] text-[#0284C7]">{String(cat.slug)}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 line-clamp-2">{String(cat.description || '—')}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCategoryMarquee(cat)}
+                      className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                    >
+                      {cat.show_in_marquee ? 'Tampil di Marquee (Klik untuk sembunyikan)' : 'Disembunyikan di Marquee'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={handleCreateCategory} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <input
+                  required
+                  placeholder="Nama Kategori Baru (mis. Mitra Pendidikan)"
+                  value={newCategoryForm.name}
+                  onChange={(e) => setNewCategoryForm({ ...newCategoryForm, name: e.target.value })}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  placeholder="Deskripsi singkat kategori..."
+                  value={newCategoryForm.description}
+                  onChange={(e) => setNewCategoryForm({ ...newCategoryForm, description: e.target.value })}
+                  className="sm:col-span-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#0B1F3A] dark:bg-[#0284C7] text-white font-semibold">
+                  + Tambah Kategori
+                </button>
+              </form>
+            </GlassCard>
+          )}
+        </div>
       ) : tab === 'proposal' ? (
         <GlassCard className="p-5 divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
           {proposals.length === 0 ? (
@@ -3698,6 +4089,52 @@ export function PartnerAdminPage() {
           )}
         </GlassCard>
       )}
+
+      <Modal open={Boolean(dirReviewTarget)} onClose={() => setDirReviewTarget(null)} title={`Tinjau & Publikasikan — ${dirReviewTarget?.name || ''}`} maxWidth="max-w-lg">
+        {dirReviewTarget && (
+          <form onSubmit={handleReviewDirItem} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Keputusan Status</label>
+              <select
+                value={dirReviewForm.status}
+                onChange={(e) => setDirReviewForm({ ...dirReviewForm, status: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="ditinjau">Sedang Ditinjau</option>
+                <option value="disetujui">Disetujui</option>
+                <option value="dipublikasikan">Publikasikan ke Portal /mitra</option>
+                <option value="berakhir">Berakhir</option>
+                <option value="diarsipkan">Arsipkan</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Referensi Bukti / Nomor MoU (Wajib untuk Mitra Resmi)</label>
+              <input
+                value={dirReviewForm.proofReference}
+                onChange={(e) => setDirReviewForm({ ...dirReviewForm, proofReference: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Catatan Tinjauan</label>
+              <textarea
+                rows={2}
+                value={dirReviewForm.note}
+                onChange={(e) => setDirReviewForm({ ...dirReviewForm, note: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setDirReviewTarget(null)} className="px-4 py-2 rounded-xl border font-semibold">
+                Batal
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                Simpan Keputusan
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <Modal open={Boolean(selectedProp)} onClose={() => setSelectedProp(null)} title="Kelola Kerja Sama & Notulen Mitra" maxWidth="max-w-2xl">
         {selectedProp && (

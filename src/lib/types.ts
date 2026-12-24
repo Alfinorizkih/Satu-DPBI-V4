@@ -1058,6 +1058,20 @@ export interface ProfileDataPayload {
   lockedIdentityFields: string[];
   notificationPrefs: NotificationPreferenceSettings;
   correctionRequests: DataCorrectionRequestRecord[];
+  certificates?: Array<{
+    id: string;
+    verificationId: string;
+    documentNumber: string | null;
+    documentKind: string;
+    title: string;
+    subject: string;
+    issuedDate: string;
+    batchCode: string;
+    status: string;
+    revocationReasonPublic: string | null;
+    verifyUrl: string;
+    pdfAvailable: boolean;
+  }>;
 }
 
 export interface SupportTicketRoutingRecord {

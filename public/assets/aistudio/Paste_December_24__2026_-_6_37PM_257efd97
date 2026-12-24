@@ -1,0 +1,1282 @@
+# MASTER PROMPT PENYEMPURNAAN SATU DPBI v4.12.0
+## Portal Publik, Header & Banner, Struktur Organisasi, Direktori Pengurus, Mitra, Komunitas, dan API Integration Center
+
+Anda bertindak sebagai Senior Software Architect, Full-Stack Engineer, UI/UX Designer, Product Designer, Database Engineer, Security Engineer, dan QA Engineer.
+
+Tugas Anda adalah melakukan penyempurnaan lanjutan terhadap aplikasi:
+
+**SATU DPBI — Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia.**
+
+Repository: `Alfinorizkih/Satu-DPBI-V4`
+
+Versi target: `v4.12.0`
+
+Website produksi: `https://satu.dutapelajarberbudaya.web.id`
+
+Pekerjaan ini merupakan pengembangan lanjutan dari source yang sudah ada, bukan membuat aplikasi baru.
+
+### KONDISI SOURCE YANG HARUS DIPAHAMI
+
+Terdapat laporan pengembangan v4.12.0 dengan Migrasi 38 dan 39, integrasi fitur, dan 175 pengujian yang dilaporkan lulus.
+
+Namun, pastikan kondisi repository aktual terlebih dahulu. Jangan menganggap seluruh perubahan lokal sudah berada di GitHub.
+
+Riwayat dan pekerjaan yang sudah ada harus dipertahankan. Jangan mereset source code, mengembalikan fitur lama yang sudah dinonaktifkan, atau menghapus migrasi sebelumnya.
+
+Sebelum bekerja:
+1. Audit struktur repository.
+2. Periksa branch dan commit aktif.
+3. Audit implementasi v4.12.0.
+4. Periksa komponen desain yang sudah tersedia.
+5. Periksa database dan migrasi terakhir.
+6. Periksa sistem RBAC.
+7. Periksa seluruh hubungan antarfitur.
+8. Catat komponen yang dapat digunakan kembali.
+
+Prinsip UX:
+
+- Easy to Understand.
+- Easy to Navigate.
+- Difficult to Misuse.
+- Easy to Recover.
+
+**Prioritas utama: desain profesional, data terintegrasi, otomatisasi yang akurat, keamanan, dan kemudahan penggunaan.**
+
+---
+
+# BAGIAN I — ANALISIS WEBSITE REFERENSI
+
+Sebelum mendesain, buka dan pelajari seluruh website referensi berikut melalui browser.
+
+## A. Referensi utama
+
+1. Duta Potensi:
+   `https://dutapotensi.vercel.app/`
+
+2. Direktori Duta Potensi:
+   `https://dutapotensi.vercel.app/direktori`
+
+3. Mitra Duta Potensi:
+   `https://dutapotensi.vercel.app/mitra`
+
+4. Pemilihan DPPI:
+   `https://pemilihandppi.vercel.app/`
+
+## B. Referensi tambahan
+
+5. Duta Pelajar Remaja Indonesia:
+   `https://duta-pelajar-remaja-indonesia.vercel.app/`
+
+6. Duta Generasi Remaja Indonesia:
+   `https://www.dutagenerasiremaja.com/`
+
+## C. Hal yang wajib dianalisis
+
+Jangan hanya membuka halaman beranda.
+
+Pelajari:
+- Navbar.
+- Header dan banner.
+- Hero section.
+- Layout halaman.
+- Tipografi.
+- Warna.
+- Transisi antarsection.
+- Floating cards.
+- Penggunaan glassmorphism.
+- Struktur direktori.
+- Tampilan pas foto.
+- Nama dan jabatan pengurus.
+- Pengelompokan wilayah.
+- Informasi koordinator.
+- Halaman mitra.
+- Logo mitra yang bergerak.
+- Pengelompokan komunitas.
+- Footer.
+- Responsivitas mobile.
+- Interaksi dan navigasi.
+
+Gunakan screenshot desktop dan mobile sebagai bahan analisis.
+
+Jika salah satu referensi tidak dapat diakses, catat keterbatasannya. Jangan mengarang hasil observasi. Analisis halaman yang benar-benar bisa dibuka dan terapkan pola desain yang relevan dari seluruh referensi lain.
+
+**Jangan menyalin website secara mentah.** Ambil inspirasi pola desain dan pengalaman pengguna, lalu terapkan dalam identitas SATU DPBI.
+
+---
+
+# BAGIAN II — SISTEM DESAIN GLOBAL DAN PORTAL PUBLIK
+
+## 1. Identitas desain
+
+Saya ingin SATU DPBI memiliki website institusional yang modern, profesional, elegan, bersih, dan tidak terlihat seperti template AI generik.
+
+Karakter desain:
+- Modern institutional website.
+- Premium glassmorphism.
+- Floating glass cards.
+- Soft gradient.
+- Smooth transition.
+- Clean typography.
+- Balanced whitespace.
+- Bento layout.
+- Editorial composition.
+- Responsive layout.
+
+Identitas warna tetap:
+- Deep Navy.
+- Navy.
+- Royal/Ocean Blue.
+- Putih.
+- Off-white.
+- Emas sebagai aksen.
+
+Jangan menggunakan warna secara berlebihan.
+
+## 2. Navbar dan banner header harus seragam
+
+Ini persyaratan yang sangat penting.
+
+Saya ingin SATU DPBI memiliki header dan banner halaman yang konsisten.
+
+Jangan membuat navbar berwarna navy, kemudian banner di bawahnya berubah menjadi biru terang, lalu section berikutnya putih secara mendadak.
+
+Seluruh elemen header harus terlihat sebagai satu kesatuan visual.
+
+Buat sistem komponen reusable:
+
+- PublicNavbar.
+- PublicHeader.
+- PublicPageBanner.
+- AnnouncementBanner.
+- PublicFooter.
+
+### Aturan background header
+
+Gunakan satu sistem background utama yang konsisten untuk:
+- Header beranda.
+- Header halaman Tentang.
+- Header halaman Direktori.
+- Header Struktur Organisasi.
+- Header Mitra.
+- Header Program.
+- Header Berita.
+- Header Pustaka Dokumen.
+- Header Pustaka SOP.
+- Halaman publik lainnya.
+
+Setiap halaman boleh memiliki judul, subtitle, breadcrumb, gambar, atau informasi yang berbeda.
+
+Tetapi latar belakang dan bahasa visualnya harus tetap menggunakan sistem desain yang sama.
+
+### Konsep banner halaman
+
+Contoh:
+
+- Halaman Direktori: judul "Direktori Pengurus Wilayah", deskripsi singkat, dan breadcrumb.
+- Halaman Struktur Organisasi: judul "Struktur Organisasi DPBI", penjelasan susunan pengurus.
+- Halaman Mitra: judul "Mitra dan Komunitas", penjelasan kolaborasi.
+- Halaman Program: judul "Program dan Kegiatan", ringkasan program.
+
+Gunakan:
+- Deep navy sebagai dasar.
+- Gradient navy-biru yang halus.
+- Soft ambient glow.
+- Glass overlay jika sesuai.
+- Ornamen minimal.
+- Tinggi banner yang proporsional.
+- Tipografi yang jelas.
+
+**Background banner harus menyatu dengan header/navbar. Tidak boleh terlihat seperti blok warna yang ditempel setelah navbar.**
+
+Jangan menampilkan header yang berbeda warna secara tidak konsisten pada setiap halaman.
+
+## 3. Transisi navy dan biru
+
+Saya tidak ingin garis pemisah yang membelah section navy dengan section biru.
+
+Hilangkan:
+- Border bawah yang tidak diperlukan.
+- Garis pemisah tegas.
+- Blok warna yang bertabrakan.
+- Perubahan warna mendadak.
+- Section yang terlihat terpisah secara visual.
+
+Gunakan gradient:
+- Navy gelap.
+- Navy menengah.
+- Ocean blue.
+- Soft blue.
+- Off-white.
+
+Perpindahan dari hero ke konten harus terasa alami.
+
+Gunakan gradient fade, background ambient, atau overlapping glass card.
+
+Jangan membuat gradient norak atau terlalu mencolok.
+
+## 4. Glassmorphism
+
+Terapkan glassmorphism sebagai bagian dari identitas SATU DPBI.
+
+Gunakan pada:
+- Navbar.
+- Banner.
+- Hero showcase.
+- Statistik.
+- Kartu profil.
+- Kartu layanan.
+- Kartu mitra.
+- Kartu program.
+- Panel informasi.
+- Dashboard.
+- Sidebar jika sesuai.
+
+Karakter:
+- Background semi-transparan.
+- Backdrop blur.
+- Border tipis.
+- Soft shadow.
+- Radius konsisten.
+- Highlight yang lembut.
+- Kedalaman visual.
+
+Gunakan light glass dan dark glass sesuai konteks.
+
+Jangan mengorbankan keterbacaan formulir, tabel, dan informasi resmi hanya demi efek visual.
+
+## 5. Beranda publik
+
+Pertahankan struktur beranda yang sudah ada, tetapi tingkatkan komposisinya.
+
+Susunan yang disarankan:
+
+1. Navbar floating glass.
+2. Hero utama.
+3. Informasi atau pengumuman penting.
+4. Statistik organisasi.
+5. Tentang DPBI.
+6. Program unggulan.
+7. Struktur dan perwakilan wilayah.
+8. Highlight pengurus.
+9. Mitra dan komunitas.
+10. Berita dan artikel terbaru.
+11. Pusat Dokumen dan Pustaka SOP.
+12. FAQ.
+13. CTA.
+14. Footer.
+
+Tidak semua section harus memiliki pola kartu yang sama.
+
+Gunakan variasi editorial, foto, floating cards, bento grid, dan layout dua kolom.
+
+Data statistik wajib dari database aktual.
+
+Jangan menggunakan data dummy.
+
+---
+
+# BAGIAN III — STRUKTUR ORGANISASI DAN PENGURUS WILAYAH
+
+Ini merupakan fitur baru yang harus terintegrasi dengan sistem organisasi dan personalia yang sudah ada.
+
+## 1. Tujuan sistem
+
+Saya ingin setiap provinsi di Indonesia memiliki:
+- Koordinator Wilayah.
+- Pengurus Wilayah.
+- Direktori pengurus.
+- Foto resmi.
+- Nama.
+- Jabatan.
+- Informasi wilayah.
+- Masa kepengurusan.
+- Status pengesahan.
+
+Indonesia memiliki 38 provinsi. Sistem harus mendukung seluruh provinsi tersebut.
+
+Jangan membuat data pengurus secara fiktif.
+
+Jika suatu provinsi belum memiliki pengurus yang disahkan, tampilkan status belum tersedia atau belum terbentuk.
+
+## 2. Struktur hierarki organisasi
+
+Buat hierarki yang dapat ditampilkan secara visual.
+
+Contoh:
+
+### Tingkat Nasional
+
+- Founder.
+- Co-Founder.
+- Pengurus Nasional.
+- Sekretariat Nasional.
+- Bidang-bidang nasional sesuai struktur yang sah.
+
+### Tingkat Wilayah/Provinsi
+
+Setiap provinsi memiliki:
+- Koordinator Wilayah.
+- Wakil Koordinator jika ada.
+- Sekretaris Wilayah jika ada.
+- Bendahara Wilayah jika ada.
+- Bidang atau divisi wilayah.
+- Anggota pengurus lainnya.
+
+Jangan mewajibkan semua jabatan harus tersedia.
+
+Struktur harus dinamis agar suatu wilayah dapat memiliki jumlah dan susunan jabatan berbeda sesuai kebutuhan organisasi.
+
+### Identitas Koordinator
+
+Koordinator Wilayah merupakan posisi yang ditetapkan secara resmi, bukan otomatis diberikan kepada semua alumni atau Duta.
+
+Jabatan Koordinator Wilayah harus berasal dari data penetapan atau pengesahan yang sah.
+
+Hubungkan dengan data personalia jika identitas orang tersebut memang sudah terdaftar.
+
+Jangan membuat personel baru secara otomatis hanya karena seseorang mengisi formulir pengurus.
+
+---
+
+# BAGIAN IV — SISTEM PENGELOLAAN PENGURUS OLEH KORWIL
+
+## 1. Kewenangan Korwil
+
+Koordinator Wilayah dapat mengelola susunan pengurus untuk provinsi yang menjadi tanggung jawabnya.
+
+Contoh:
+- Korwil Lampung hanya mengelola pengurus Lampung.
+- Korwil Jawa Barat hanya mengelola pengurus Jawa Barat.
+- Korwil provinsi lain hanya memiliki akses terhadap wilayah penugasannya.
+
+Korwil tidak boleh mengubah struktur provinsi lain.
+
+Pembatasan harus diterapkan pada backend berdasarkan identitas pengguna dan penugasan wilayah yang sah.
+
+## 2. Formulir pengurus wilayah
+
+Sediakan halaman khusus:
+
+**Manajemen Pengurus Wilayah**
+
+Fitur:
+- Tambah pengurus.
+- Pilih personel dari data yang sudah tersedia.
+- Tambah personel baru melalui proses pengajuan apabila belum tersedia.
+- Ubah jabatan.
+- Ubah bidang.
+- Ubah urutan posisi.
+- Unggah foto.
+- Pratinjau profil.
+- Ajukan pengesahan.
+- Lihat hasil pemeriksaan.
+- Perbaiki data jika dikembalikan.
+
+Data yang disimpan antara lain:
+- Nama lengkap.
+- Jabatan.
+- Bidang.
+- Provinsi.
+- Foto resmi.
+- Masa kepengurusan.
+- Deskripsi singkat opsional.
+- Status pengajuan.
+- Identitas pengaju.
+- Waktu pengajuan.
+
+Jangan meminta data pribadi yang sebenarnya tidak diperlukan untuk direktori publik.
+
+## 3. Sistem unggah foto formal
+
+Saya ingin proses unggah foto memiliki pengalaman seperti proses pemeriksaan foto identitas: pengguna harus bisa memastikan foto sudah sesuai ukuran, posisi, dan bentuk sebelum diajukan.
+
+Namun, fitur ini berfungsi sebagai pemeriksaan kualitas dan framing foto, bukan verifikasi KTP atau pengenalan identitas biometrik.
+
+Jangan meminta pengguna mengunggah KTP atau dokumen identitas pribadi hanya untuk kebutuhan foto direktori.
+
+### Ketentuan foto
+
+Gunakan standar pas foto formal.
+
+Contoh standar:
+- Rasio tampilan 3:4 atau standar potret yang disepakati.
+- Wajah dan bahu terlihat.
+- Posisi wajah berada di tengah.
+- Kepala tidak terpotong.
+- Pencahayaan cukup.
+- Latar belakang rapi.
+- Resolusi memadai.
+- Tidak buram.
+- Tidak terlalu gelap.
+- Tidak terdistorsi.
+
+Sediakan cropper interaktif.
+
+### Alur unggah foto
+
+1. Korwil mengunggah foto.
+2. Sistem memeriksa format dan ukuran.
+3. Foto ditampilkan pada area pratinjau.
+4. Pengguna dapat menggeser foto.
+5. Pengguna dapat melakukan zoom in dan zoom out.
+6. Pengguna dapat mengatur crop.
+7. Sistem menampilkan batas potong.
+8. Sistem menampilkan panduan area wajah.
+9. Pengguna melihat hasil akhir foto.
+10. Pengguna mengonfirmasi foto.
+11. Foto dikirim bersama formulir.
+12. Petugas nasional dapat melihat hasilnya saat review.
+
+Sediakan tampilan:
+- Foto sumber.
+- Area crop.
+- Hasil akhir.
+- Pratinjau kartu direktori.
+
+Gunakan rasio dan aturan tampilan yang konsisten.
+
+Validasi file di frontend dan backend:
+- Format MIME.
+- Magic bytes.
+- Resolusi.
+- Ukuran maksimum.
+- File rusak.
+- File yang tidak sesuai.
+
+Foto yang terlalu kecil, buram, atau tidak sesuai harus diberi peringatan yang jelas.
+
+Jangan mengklaim sistem telah memverifikasi identitas seseorang hanya karena foto terlihat sesuai.
+
+### Pratinjau profil
+
+Setelah pengisian, Korwil harus bisa melihat persis bagaimana profil itu ditampilkan pada portal publik.
+
+Tampilkan:
+- Foto.
+- Nama.
+- Jabatan.
+- Wilayah.
+- Masa jabatan.
+- Deskripsi.
+- Identitas organisasi.
+
+Sediakan tombol:
+- Kembali mengedit.
+- Simpan draf.
+- Ajukan verifikasi.
+
+## 4. Alur persetujuan pengurus
+
+Gunakan workflow:
+
+Draf → Diajukan Korwil → Ditinjau Nasional → Revisi (jika perlu) → Diajukan Ulang → Disetujui → Dipublikasikan → Diarsipkan.
+
+Pada setiap tahap tampilkan:
+- Status.
+- Waktu.
+- Pemeriksa.
+- Catatan.
+- Alasan revisi.
+- Riwayat perubahan.
+
+Pengurus yang belum disetujui tidak boleh muncul sebagai pengurus resmi pada direktori publik.
+
+Persetujuan publikasi harus dilakukan oleh pihak yang memiliki hak akses nasional.
+
+## 5. Perubahan data pengurus
+
+Jika Korwil mengubah data pengurus yang sudah disahkan:
+- Jangan langsung menimpa informasi publik.
+- Buat versi pengajuan perubahan.
+- Simpan data lama.
+- Tampilkan perbedaan data lama dan baru.
+- Minta pemeriksaan sesuai kewenangan.
+- Setelah disetujui, baru perbarui direktori publik.
+
+Jika Korwil sudah tidak menjabat, akses pengelolaan wilayah harus dapat dicabut.
+
+---
+
+# BAGIAN V — DIREKTORI PENGURUS PUBLIK
+
+Buat halaman:
+
+`/direktori`
+
+Halaman ini menjadi direktori resmi Pengurus Nasional dan Pengurus Wilayah.
+
+## 1. Struktur tampilan
+
+Bagian awal:
+- Page banner yang konsisten dengan header global.
+- Judul Direktori Pengurus.
+- Deskripsi.
+- Statistik pengurus yang sudah disahkan.
+- Filter wilayah.
+
+Kemudian:
+
+### Pengurus Nasional
+
+Tampilkan pengurus nasional dalam layout khusus.
+
+Foto menjadi elemen utama.
+
+Informasi:
+- Foto formal.
+- Nama.
+- Jabatan.
+- Bidang.
+- Periode jabatan.
+
+Jangan menyamakan tampilan Founder dengan semua pengurus apabila struktur organisasi memiliki hierarki yang berbeda.
+
+### Pengurus Wilayah
+
+Tampilkan daftar provinsi.
+
+Pengguna dapat:
+- Memilih provinsi.
+- Mencari nama pengurus.
+- Memfilter jabatan.
+- Melihat Koordinator Wilayah.
+- Melihat seluruh pengurus wilayah.
+
+Setiap kartu pengurus menampilkan:
+- Foto resmi.
+- Nama lengkap.
+- Jabatan.
+- Nama provinsi.
+- Periode jabatan.
+
+Foto harus tampil dengan rasio dan ukuran seragam.
+
+### Detail wilayah
+
+Tambahkan halaman detail:
+
+`/direktori/:provinsi`
+
+Contoh:
+- `/direktori/lampung`
+- `/direktori/jawa-barat`
+
+Halaman menampilkan:
+- Nama provinsi.
+- Koordinator Wilayah.
+- Susunan pengurus.
+- Struktur jabatan.
+- Periode kepengurusan.
+- Status pembentukan wilayah.
+- Informasi kegiatan wilayah jika tersedia.
+
+Jangan menampilkan informasi pribadi seperti alamat rumah, tanggal lahir lengkap, nomor identitas, atau dokumen internal.
+
+Hanya data yang telah disetujui untuk publikasi yang boleh ditampilkan.
+
+---
+
+# BAGIAN VI — HALAMAN MITRA DAN KOMUNITAS
+
+Buat halaman:
+
+`/mitra`
+
+Halaman ini bertujuan menampilkan hubungan kerja sama dan jaringan komunitas DPBI secara profesional.
+
+## 1. Pisahkan kategori
+
+Jangan menggabungkan seluruh logo ke satu daftar tanpa kategori.
+
+Buat kelompok:
+
+### A. Mitra Resmi
+
+Organisasi, lembaga, institusi, perusahaan, atau pihak yang memiliki kerja sama resmi dan bukti pengesahan.
+
+### B. Komunitas
+
+Komunitas pelajar, komunitas sosial, komunitas pendidikan, komunitas budaya, serta komunitas lain yang terhubung dengan DPBI.
+
+### C. Media Partner
+
+Media yang memiliki hubungan kerja sama publikasi.
+
+### D. Support Partner
+
+Pihak pendukung kegiatan sesuai kesepakatan.
+
+### E. Kolaborator
+
+Pihak yang pernah atau sedang bekerja sama dalam program tertentu.
+
+Kategori dapat disesuaikan melalui CMS.
+
+Jangan menyebut suatu organisasi sebagai Mitra Resmi jika belum ada persetujuan atau bukti kerja sama yang valid.
+
+## 2. Logo berjalan / partner marquee
+
+Saya ingin halaman mitra memiliki barisan logo yang dapat bergerak secara horizontal, terinspirasi dari halaman mitra pada situs referensi.
+
+Buat komponen PartnerLogoMarquee.
+
+Ketentuan:
+- Logo bergerak secara horizontal dengan animasi lembut.
+- Gerakan dapat berjalan berulang tanpa jeda yang terlihat.
+- Jangan mengubah rasio asli logo.
+- Setiap logo memiliki ruang yang seimbang.
+- Logo menggunakan container yang bersih.
+- Latar belakang sesuai konteks warna.
+- Jangan memotong logo.
+- Sediakan tooltip atau nama organisasi.
+- Logo dapat membuka profil/detail mitra jika tersedia.
+
+Interaksi:
+- Jeda ketika hover.
+- Jeda ketika pengguna melakukan fokus keyboard.
+- Hormati prefers-reduced-motion.
+- Pada mobile tetap nyaman digeser.
+- Jika logo hanya sedikit, tampilkan sebagai grid statis daripada memaksakan marquee yang berulang secara janggal.
+
+Jangan mengulang logo secara palsu untuk menciptakan kesan banyak mitra.
+
+## 3. Kartu mitra
+
+Setiap mitra dapat memiliki:
+- Logo.
+- Nama.
+- Jenis mitra.
+- Deskripsi.
+- Website resmi.
+- Periode kerja sama.
+- Status kerja sama.
+- Kegiatan terkait.
+- Link profil.
+
+Tambahkan halaman detail bila dibutuhkan:
+
+`/mitra/:slug`
+
+## 4. Sistem pengelolaan mitra
+
+Super Admin atau pihak nasional yang diberi izin dapat:
+- Menambah mitra.
+- Mengubah informasi.
+- Mengunggah logo.
+- Mengatur kategori.
+- Mengatur periode.
+- Menambahkan link.
+- Mengubah status.
+- Menyetujui publikasi.
+- Mengarsipkan mitra.
+
+Korwil dapat mengajukan komunitas atau calon mitra di wilayahnya, tetapi tidak otomatis menetapkan status Mitra Resmi Nasional.
+
+Alur:
+Draf → Diajukan → Ditinjau → Disetujui → Dipublikasikan → Berakhir/Diarsipkan.
+
+Sediakan audit trail.
+
+---
+
+# BAGIAN VII — API INTEGRATION CENTER KHUSUS SUPER ADMIN
+
+Ini merupakan fitur penting.
+
+Saya ingin database dan data SATU DPBI dapat digunakan oleh website lain tanpa harus memberikan akses langsung ke database internal.
+
+Buat modul khusus:
+
+**API Integration Center**
+
+Lokasi menu: Pengaturan Sistem → Integrasi → API Integration Center.
+
+HANYA SUPER ADMIN yang boleh:
+- Membuat API key.
+- Mengatur izin.
+- Melihat metadata API key.
+- Menonaktifkan API key.
+- Mencabut API key.
+- Melakukan rotasi API key.
+- Melihat pemakaian API.
+- Mengatur batas penggunaan.
+- Melihat log integrasi.
+
+Pengurus Nasional lain tidak otomatis mendapatkan kewenangan tersebut.
+
+## 1. Konsep arsitektur
+
+PENTING:
+
+Website eksternal tidak boleh terhubung langsung ke file SQLite atau database internal SATU DPBI.
+
+Jangan memberikan:
+- Database username.
+- Database password.
+- Path database.
+- Akses SQL langsung.
+- File `.db`.
+- Kredensial internal server.
+
+Buat API gateway resmi.
+
+Alur:
+
+Website eksternal → Backend website eksternal → API SATU DPBI → API Gateway → Pemeriksaan API Key dan Scope → Validasi akses → Data yang diizinkan → Response JSON.
+
+SATU DPBI tetap menjadi Single Source of Truth.
+
+Website eksternal hanya mendapatkan data sesuai izin yang diberikan.
+
+Jangan membuat API yang memungkinkan pihak luar mengakses seluruh tabel atau seluruh database.
+
+## 2. Dashboard API Integration Center
+
+Buat tampilan yang modern dan mudah dipahami.
+
+Tampilkan:
+- Total integrasi.
+- API key aktif.
+- API key dicabut.
+- Permintaan API hari ini.
+- Permintaan ditolak.
+- Error integrasi.
+- Pemakaian per aplikasi.
+- Penggunaan mendekati batas.
+- Aktivitas terbaru.
+
+Tambahkan tombol:
+- Buat API Key.
+- Daftar integrasi.
+- Dokumentasi API.
+- Log aktivitas.
+- Pengaturan rate limit.
+
+## 3. Membuat API Key
+
+Ketika Super Admin membuat API key, tampilkan form:
+
+Nama integrasi:
+Contoh "Website Direktori DPBI".
+
+Deskripsi:
+Tujuan penggunaan API.
+
+Nama aplikasi eksternal:
+Contoh "Website Portal Wilayah".
+
+Kategori integrasi:
+- Website publik.
+- Website organisasi.
+- Dashboard eksternal.
+- Aplikasi mitra.
+- Sistem internal.
+- Lainnya.
+
+Environment:
+- Development.
+- Production.
+
+Hak akses / Scope:
+Super Admin memilih data apa yang boleh dibaca.
+
+Masa berlaku:
+- 30 hari.
+- 90 hari.
+- 180 hari.
+- 365 hari.
+- Tanpa kedaluwarsa hanya jika kebijakan keamanan mengizinkan.
+
+Batas permintaan:
+- Sesuai kebutuhan integrasi.
+- Nilai bawaan konservatif.
+- Dapat diubah Super Admin.
+
+Domain atau aplikasi:
+- Opsional untuk informasi dan pembatasan penggunaan.
+- Jangan menjadikan CORS atau pemeriksaan Origin sebagai pengganti autentikasi.
+
+## 4. Keamanan API Key
+
+Ini wajib dilakukan dengan benar.
+
+Saat key dibuat:
+1. Hasilkan token acak kriptografis dengan entropi tinggi.
+2. Tampilkan secret hanya satu kali.
+3. Simpan hash token pada database, bukan nilai aslinya.
+4. Tampilkan key ID atau prefix untuk identifikasi.
+5. Pengguna harus menyalin secret saat pertama kali dibuat.
+6. Setelah halaman ditutup, secret tidak dapat dilihat kembali.
+7. Jika hilang, Super Admin harus melakukan rotasi.
+
+Jangan pernah menyimpan API key dalam bentuk plaintext.
+
+Jangan pernah menampilkan secret di log.
+
+Jangan pernah memasukkan key rahasia ke:
+- Frontend JavaScript.
+- Source code website publik.
+- Repository GitHub.
+- URL query parameter.
+- Pesan error.
+- Browser local storage.
+
+Gunakan header autentikasi:
+
+`Authorization: Bearer <API_KEY>`
+
+Semua endpoint harus menggunakan HTTPS.
+
+## 5. Scope / hak akses API
+
+Setiap API key harus memiliki scope tersendiri.
+
+Contoh:
+
+`public:organization:read`
+
+`public:regions:read`
+
+`public:coordinators:read`
+
+`public:directory:read`
+
+`public:partners:read`
+
+`public:communities:read`
+
+`public:programs:read`
+
+`public:news:read`
+
+`public:announcements:read`
+
+`public:documents:read`
+
+Super Admin dapat memilih satu atau beberapa scope sesuai kebutuhan.
+
+Sediakan prinsip least privilege.
+
+Artinya, website hanya memperoleh data yang benar-benar diperlukan.
+
+Default API key baru tidak boleh memiliki akses ke seluruh sumber data.
+
+Untuk data sensitif, jangan membuat scope akses umum secara otomatis. Akses khusus harus melalui kebijakan dan persetujuan yang jelas.
+
+## 6. Endpoint API yang disediakan
+
+Buat API berversi:
+
+`/api/v1/...`
+
+Endpoint yang dapat dipertimbangkan:
+
+### Informasi organisasi
+- `GET /api/v1/public/organization`
+- `GET /api/v1/public/organization/structure`
+- `GET /api/v1/public/organization/leadership`
+
+### Data wilayah
+- `GET /api/v1/public/regions`
+- `GET /api/v1/public/regions/:provinceCode`
+- `GET /api/v1/public/regions/:provinceCode/coordinator`
+- `GET /api/v1/public/regions/:provinceCode/board`
+
+### Direktori
+- `GET /api/v1/public/directory`
+- `GET /api/v1/public/directory/:slug`
+
+### Mitra dan komunitas
+- `GET /api/v1/public/partners`
+- `GET /api/v1/public/partners/:slug`
+- `GET /api/v1/public/communities`
+
+### Program dan publikasi
+- `GET /api/v1/public/programs`
+- `GET /api/v1/public/news`
+- `GET /api/v1/public/announcements`
+
+### Dokumen
+- `GET /api/v1/public/documents`
+- `GET /api/v1/public/documents/:slug`
+
+Sesuaikan endpoint dengan data aktual dan struktur aplikasi yang ada.
+
+Jangan membuat endpoint yang mengembalikan data pribadi atau dokumen terbatas.
+
+## 7. Contoh penggunaan website eksternal
+
+Contoh: website wilayah ingin menampilkan Koordinator Wilayah Lampung.
+
+Alur:
+
+1. Super Admin membuka API Integration Center.
+2. Membuat integrasi bernama "Website Direktori Wilayah".
+3. Memilih scope `public:coordinators:read`.
+4. Memilih scope `public:directory:read` jika diperlukan.
+5. Membuat API key.
+6. Menyalin secret satu kali.
+7. Admin website eksternal menyimpan key di backend-nya.
+8. Backend website eksternal mengirim request ke API SATU DPBI.
+9. API Gateway memeriksa key, scope, status, dan batas permintaan.
+10. SATU DPBI mengembalikan data JSON yang telah disanitasi.
+11. Website eksternal menampilkan data.
+
+Jika Korwil Lampung memperbarui susunan pengurus dan perubahan disetujui nasional, website eksternal mendapatkan data terbaru dari sumber yang sama.
+
+Jangan perlu membuat database pengurus kedua di website eksternal.
+
+## 8. Contoh response
+
+Format respons API harus konsisten.
+
+Contoh konseptual:
+
+{
+  "success": true,
+  "data": {
+    "province": {
+      "code": "18",
+      "name": "Lampung"
+    },
+    "coordinator": {
+      "name": "Nama dari data resmi",
+      "position": "Koordinator Wilayah",
+      "photo": "URL foto publik yang diizinkan"
+    }
+  },
+  "meta": {
+    "version": "v1",
+    "generated_at": "timestamp ISO 8601"
+  }
+}
+
+Data contoh di atas hanya struktur respons. Jangan memasukkan identitas dummy ke data produksi.
+
+## 9. Pengaturan API
+
+Fitur wajib:
+- Create.
+- Read metadata.
+- Update scope.
+- Rotate.
+- Revoke.
+- Expire.
+- Rate limit.
+- Audit.
+- Usage analytics.
+- Error logs.
+- IP information sesuai kebijakan privasi.
+- Request ID.
+- Pagination.
+- Response schema.
+- API version.
+
+Berikan ringkasan pemakaian setiap key.
+
+Jika suatu API key dicabut, permintaan berikutnya harus langsung ditolak.
+
+Jika key kedaluwarsa, tampilkan status expired.
+
+## 10. Pengamanan data
+
+Data yang boleh ditampilkan melalui API publik hanya data yang:
+- Memang ditujukan untuk publik.
+- Telah disetujui untuk publikasi.
+- Tidak mengandung data pribadi yang tidak diperlukan.
+- Tidak menampilkan dokumen terbatas.
+- Tidak membocorkan status internal.
+
+JANGAN mengirim:
+- NIK.
+- Alamat rumah.
+- Tanggal lahir lengkap.
+- Nomor telepon pribadi.
+- Email pribadi.
+- Data autentikasi.
+- Password.
+- Token.
+- Catatan internal verifikator.
+- Dokumen personalia.
+- Dokumen rahasia.
+- Data percakapan.
+
+Foto pengurus hanya dikirim melalui URL publik yang telah diotorisasi untuk publikasi.
+
+## 11. Rate limit dan perlindungan
+
+Terapkan:
+- Per-key rate limit.
+- Request size limit.
+- Timeout.
+- Pagination.
+- Validasi parameter.
+- Audit log.
+- Error handling.
+- Suspicious request detection.
+- Key revocation.
+- Key expiration.
+
+Jangan mempercayai domain atau Origin sebagai satu-satunya cara untuk mengamankan API.
+
+Untuk kebutuhan frontend publik, gunakan backend proxy pada website konsumen atau endpoint data publik yang aman. Jangan pernah menaruh secret API key di JavaScript browser.
+
+---
+
+# BAGIAN VIII — INTEGRASI API DENGAN DIREKTORI DAN ORGANISASI
+
+API Integration Center harus terhubung langsung dengan modul organisasi.
+
+Contoh:
+
+1. Korwil mengisi pengurus wilayah.
+2. Korwil melakukan pratinjau.
+3. Pengajuan dikirim ke nasional.
+4. Pengurus nasional memeriksa data.
+5. Pengajuan disetujui.
+6. Direktori publik diperbarui.
+7. API direktori mengembalikan data baru.
+8. Website eksternal menampilkan perubahan.
+
+Jika pengurus diberhentikan, diganti, atau masa jabatannya selesai:
+- Status direktori diperbarui sesuai keputusan resmi.
+- API menampilkan data sesuai status publikasi terbaru.
+- Website eksternal tidak lagi menampilkan data yang sudah tidak berlaku sebagai pengurus aktif.
+
+Pastikan cache API memiliki mekanisme invalidasi atau TTL yang sesuai sehingga perubahan penting tidak tertahan terlalu lama.
+
+Jangan memberikan status "aktif" kepada personel yang belum disahkan.
+
+---
+
+# BAGIAN IX — CMS DAN PENGELOLAAN KONTEN PORTAL
+
+Seluruh halaman publik harus dapat dikelola dari CMS sesuai hak akses.
+
+Kelola:
+- Hero.
+- Banner.
+- Pengumuman.
+- Statistik.
+- Tentang organisasi.
+- Program.
+- Direktori.
+- Mitra.
+- Komunitas.
+- Berita.
+- Artikel.
+- FAQ.
+- Footer.
+
+Jangan mewajibkan Super Admin mengubah source code hanya untuk mengganti teks atau logo mitra.
+
+Gunakan media library dan pengelolaan aset yang konsisten.
+
+Setiap perubahan konten harus memiliki:
+- Preview.
+- Draft.
+- Persetujuan jika diperlukan.
+- Publikasi.
+- Arsip.
+- Audit trail.
+
+Jangan mempublikasikan informasi yang belum disetujui.
+
+---
+
+# BAGIAN X — DATABASE DAN MODEL DATA
+
+Audit database yang sudah ada sebelum membuat tabel baru.
+
+Jangan membuat duplikasi tabel apabila entitas yang diperlukan sudah tersedia.
+
+Desain model data yang dapat dipertimbangkan:
+
+### Struktur organisasi
+- organization_units
+- organization_positions
+- regional_chapters
+- regional_board_members
+- regional_board_submissions
+- regional_board_revisions
+- organization_terms
+
+Gunakan tabel dan relasi existing bila sudah tersedia.
+
+### Mitra dan komunitas
+- partners
+- partner_categories
+- partner_agreements
+- partner_submissions
+- partner_revisions
+
+### API integration
+- api_integrations
+- api_keys
+- api_key_scopes
+- api_usage_logs
+- api_audit_logs
+- api_webhooks bila benar-benar diperlukan.
+
+Semua data API key harus disimpan secara aman.
+
+Gunakan migration baru yang:
+- Idempotent.
+- Aman terhadap data lama.
+- Memiliki rollback yang teruji.
+- Tidak menghapus data produksi.
+- Tidak merusak Migrasi 38 dan 39.
+
+Jangan membuat sistem tabel baru yang tidak konsisten dengan arsitektur existing.
+
+---
+
+# BAGIAN XI — TESTING
+
+Lakukan pengujian menyeluruh.
+
+### A. Desain
+- Navbar konsisten.
+- Banner konsisten.
+- Transisi warna halus.
+- Tidak ada batas navy-biru yang mengganggu.
+- Glass cards konsisten.
+- Mobile responsif.
+- Tidak ada horizontal overflow.
+
+### B. Struktur organisasi
+- Data nasional tampil.
+- 38 provinsi tersedia.
+- Korwil hanya mengelola wilayahnya.
+- Pengajuan pengurus berjalan.
+- Pratinjau foto berfungsi.
+- Cropper berfungsi.
+- Validasi foto berfungsi.
+- Persetujuan nasional berfungsi.
+- Revisi dan pengajuan ulang berfungsi.
+- Data yang belum disahkan tidak muncul di publik.
+
+### C. Direktori
+- Pengurus nasional tampil sesuai data sah.
+- Koordinator wilayah tampil sesuai provinsi.
+- Pengurus wilayah tampil sesuai persetujuan.
+- Filter provinsi berfungsi.
+- Pencarian berfungsi.
+- Profil detail berfungsi.
+- Foto memiliki rasio konsisten.
+- Data privat tidak bocor.
+
+### D. Mitra dan komunitas
+- Kategori terpisah.
+- Logo tampil proporsional.
+- Marquee berjalan.
+- Animasi dapat dijeda.
+- Link mitra benar.
+- Status kerja sama ditampilkan secara akurat.
+- Pengajuan Korwil harus disetujui sebelum publikasi resmi.
+
+### E. API
+- Hanya Super Admin dapat mengelola API key.
+- API key tersimpan sebagai hash.
+- Secret hanya tampil satu kali.
+- Scope diterapkan.
+- Key dicabut langsung tidak berlaku.
+- Key kedaluwarsa ditolak.
+- Rate limit berjalan.
+- Data pribadi tidak bocor.
+- API direktori mengembalikan data sah.
+- Perubahan pengurus yang disetujui tersinkron.
+
+Lakukan pula pengujian key yang tidak valid, key tanpa scope, scope yang salah, request berlebihan, dan akses ke dokumen privat.
+
+---
+
+# BAGIAN XII — PERSYARATAN HASIL AKHIR
+
+Berikan laporan akhir yang menjelaskan:
+
+1. Analisis seluruh referensi.
+2. Perubahan desain portal.
+3. Sistem navbar dan banner.
+4. Transisi warna navy-biru.
+5. Penerapan glassmorphism.
+6. Struktur organisasi nasional dan wilayah.
+7. Alur pengelolaan oleh Korwil.
+8. Proses unggah dan crop foto.
+9. Hasil pratinjau pengurus.
+10. Workflow persetujuan nasional.
+11. Halaman Direktori.
+12. Halaman Mitra.
+13. Halaman Komunitas.
+14. Partner logo marquee.
+15. API Integration Center.
+16. Arsitektur API gateway.
+17. Daftar scope API.
+18. Pengamanan API key.
+19. Endpoint API yang tersedia.
+20. Migration database.
+21. Hasil integration test.
+22. Hasil browser verification.
+23. Screenshot desktop dan mobile.
+24. Hasil CI GitHub.
+25. Commit dan status repository.
+26. Fitur yang masih belum selesai.
+
+Jika fitur belum dapat diuji, nyatakan belum terverifikasi.
+
+Jangan mengklaim pekerjaan berhasil hanya karena halaman sudah terlihat.
+
+---
+
+# BAGIAN XIII — BATASAN PENTING
+
+JANGAN:
+- Menghapus database lama.
+- Mereset database.
+- Mengubah data produksi.
+- Menampilkan pengurus yang belum disahkan sebagai pengurus resmi.
+- Memberikan akses seluruh database kepada website eksternal.
+- Menyimpan API key dalam plaintext.
+- Menampilkan API key pada browser.
+- Memberikan kewenangan API kepada selain Super Admin.
+- Membiarkan Korwil mengubah provinsi lain.
+- Mempublikasikan foto tanpa otorisasi yang sesuai.
+- Mengumpulkan data pribadi yang tidak diperlukan.
+- Membuat mitra fiktif.
+- Membuat struktur organisasi fiktif.
+- Menampilkan statistik dummy.
+- Membuat data otomatis berdasarkan asumsi.
+- Mengubah desain menjadi berlebihan atau tidak konsisten.
+- Menghapus fitur v4.12.0 yang sudah selesai.
+
+Jika terdapat hubungan data yang belum jelas, gunakan hubungan yang sudah terdefinisi dan minta keputusan manual pada tahap yang memang membutuhkan pengesahan.
+
+---
+
+# TARGET AKHIR
+
+Saya ingin SATU DPBI memiliki:
+
+1. Portal publik dengan desain profesional dan modern.
+2. Navbar dan banner yang konsisten di seluruh halaman.
+3. Transisi navy-biru yang lembut.
+4. Floating glassmorphism cards yang elegan.
+5. Struktur organisasi nasional dan 38 provinsi.
+6. Direktori pengurus nasional dan pengurus wilayah.
+7. Sistem pengelolaan pengurus yang dilakukan Korwil.
+8. Pratinjau dan pemeriksaan foto formal sebelum pengajuan.
+9. Sistem persetujuan pengurus oleh pihak nasional.
+10. Halaman mitra dan komunitas yang terpisah.
+11. Logo mitra bergerak secara elegan.
+12. API Integration Center khusus Super Admin.
+13. API Gateway untuk website eksternal.
+14. API key dengan scope, expiry, rotation, dan revocation.
+15. Integrasi otomatis antara organisasi, direktori, portal, dan API.
+16. Data selalu berasal dari sumber yang valid.
+17. Keamanan dan audit trail yang dapat dipertanggungjawabkan.
+
+**SATU DPBI harus berfungsi sebagai pusat data organisasi. Website lain cukup mengambil data yang telah diizinkan melalui API resmi, bukan membuat salinan database sendiri.**
+
+Semua perubahan merupakan penyempurnaan dari aplikasi existing.
+
+Jangan melakukan deployment ke server produksi dalam tahap pengembangan ini. Selesaikan source, pengujian, visual verification, dan dokumentasi terlebih dahulu.

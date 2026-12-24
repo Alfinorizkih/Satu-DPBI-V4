@@ -18,7 +18,7 @@ import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api';
 import { DPBI_GLOSSARY, FAQ_ITEMS, ROLE_TOURS } from '../lib/guidance';
 import { ROLE_LABELS } from '../lib/rbac';
 import type { HelpArticleRecord, RoleCode } from '../lib/types';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { GlassCard, SearchBar, StatusIndicator } from '../components/ui/Primitives';
 
 type HelpTab = 'artikel' | 'alur' | 'faq' | 'glosarium' | 'kelola';
@@ -229,20 +229,20 @@ export function HelpPage() {
 
   const body = (
     <div className="space-y-6 max-w-5xl mx-auto py-6 px-4 sm:px-6 w-full motion-page-enter">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
-            Pusat Bantuan &amp; Dokumentasi Operasional
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            Panduan Penggunaan SATU DPBI
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-            Panduan langkah demi langkah per peran, FAQ interaktif, glosarium istilah DPBI, dan kontak Sekretariat Nasional.
-          </p>
-        </div>
+      {user && (
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
+              Pusat Bantuan &amp; Dokumentasi Operasional
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+              Panduan Penggunaan SATU DPBI
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+              Panduan langkah demi langkah per peran, FAQ interaktif, glosarium istilah DPBI, dan kontak Sekretariat Nasional.
+            </p>
+          </div>
 
-        {user && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -259,8 +259,8 @@ export function HelpPage() {
               <LifeBuoy className="w-4 h-4 text-[#0284C7]" /> Laporkan Kendala
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Role Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -720,7 +720,14 @@ export function HelpPage() {
     return (
       <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
         <PublicNavbar />
-        <main className="flex-1">{body}</main>
+        <PublicPageBanner
+          eyebrow="Pusat Bantuan & Dokumentasi Operasional"
+          title="Panduan Penggunaan SATU DPBI"
+          subtitle="Panduan langkah demi langkah per peran, FAQ interaktif, glosarium istilah DPBI, dan kontak Sekretariat Nasional."
+          breadcrumbs={[{ label: 'Beranda', path: '/' }, { label: 'Pusat Bantuan' }]}
+          compact
+        />
+        <main className="flex-1 -mt-4 relative z-10">{body}</main>
         <PublicFooter footerCopyright={cms.footer_copyright} />
       </div>
     );

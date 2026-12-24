@@ -2078,7 +2078,7 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
     const db = getDb();
-    const pers = db.prepare('SELECT full_name, role_code, province_code, batch_id FROM personnel WHERE id = ?').get(String(b.personnelId)) as Record<string, unknown> | undefined;
+    const pers = db.prepare('SELECT user_id, full_name, role_code, province_code, batch_id FROM personnel WHERE id = ?').get(String(b.personnelId)) as Record<string, unknown> | undefined;
     if (!pers) {
       res.status(404).json({ error: 'Personel tidak ditemukan.' });
       return;
@@ -2090,6 +2090,7 @@ export function registerModuleRoutes(app: Express): void {
     const total = Math.round((t * 0.3 + tl * 0.25 + q * 0.25 + c * 0.2) * 10) / 10;
 
     const id = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
     const validEvaluatorTypes = [
       'pengurus_nasional',
       'koordinator_wilayah',
@@ -2099,15 +2100,39 @@ export function registerModuleRoutes(app: Express): void {
       'penilaian_mandiri',
     ];
     const evaluatorType = validEvaluatorTypes.includes(String(b.evaluatorType)) ? String(b.evaluatorType) : 'pengurus_nasional';
+    const programId = b.programId ? String(b.programId) : null;
     db.prepare(
       `INSERT INTO evaluations (id, personnel_id, personnel_name, role_code, province_code, batch_id, task_completion_score, report_timeliness_score, report_quality_score, coordination_score, total_score, evaluator_name, evaluator_type, program_id, coaching_recommendation, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'final', ?)`
     ).run(
       id, String(b.personnelId), String(pers.full_name), String(pers.role_code), String(pers.province_code),
       String(pers.batch_id), t, tl, q, c, total, req.authUser!.fullName, evaluatorType,
-      b.programId ? String(b.programId) : null, String(b.coachingRecommendation), new Date().toISOString()
+      programId, String(b.coachingRecommendation), nowIso
     );
+    if (programId) {
+      db.prepare('UPDATE flagship_programs SET updated_at = ? WHERE id = ? AND soft_deleted_at IS NULL').run(nowIso, programId);
+    }
+    if (pers.user_id) {
+      createNotificationIdempotent(db, {
+        userId: String(pers.user_id),
+        title: `Evaluasi Kinerja Baru (${total}/100)`,
+        message: `${req.authUser!.fullName} mencatat evaluasi pembinaan baru untuk Anda (${evaluatorType.replace(/_/g, ' ')}).`,
+        category: 'evaluasi',
+        targetPath: '/evaluasi',
+        eventKey: `eval-created:${id}`,
+      });
+    }
     writeAuditLog(db, req.authUser!, 'CREATE_EVALUATION', 'evaluation', String(b.personnelId), 'berhasil', `Tipe: ${evaluatorType}`);
+    writeActivityTimeline(
+      db,
+      'Evaluasi',
+      `Evaluasi Kinerja ${String(pers.full_name)}`,
+      `Skor akhir ${total} dicatat oleh ${req.authUser!.fullName}.`,
+      req.authUser!.fullName,
+      String(pers.province_code),
+      String(pers.batch_id),
+      '/evaluasi'
+    );
     res.status(201).json({ ok: true, id, totalScore: total });
   });
 

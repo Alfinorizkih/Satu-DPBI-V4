@@ -113,6 +113,16 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Angkatan', path: '/angkatan', module: 'angkatan', icon: Award },
       { label: 'Alumni', path: '/alumni', module: 'arsip', icon: GraduationCap },
       { label: 'Struktur Organisasi', path: '/organisasi', module: 'organisasi', icon: Building2 },
+      {
+        label: 'Pengurus Wilayah',
+        path: '/pengurus-wilayah',
+        icon: UserCheck,
+        canShow: (u) =>
+          Boolean(
+            u &&
+              ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+          ),
+      },
     ],
   },
   {
@@ -204,7 +214,7 @@ const NAV_GROUPS: NavGroup[] = [
         canShow: (u) =>
           Boolean(
             u &&
-              ['pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
+              ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(u.role)
           ),
       },
       { label: 'Notifikasi', path: '/notifikasi', icon: Bell },
@@ -232,6 +242,12 @@ const NAV_GROUPS: NavGroup[] = [
           checkCan('pengaturan', 'manage') ||
           u?.role === 'sekretariat_nasional' ||
           (u?.role === 'pengurus_nasional' && (u.bidang || '').toLowerCase().includes('media')),
+      },
+      {
+        label: 'API Integration Center',
+        path: '/pengaturan/integrasi',
+        icon: KeyRound,
+        canShow: (u) => u?.role === 'super_admin',
       },
       { label: 'Pusat Otomatisasi', path: '/otomatisasi', module: 'sistem', icon: Workflow },
       { label: 'Sampah & Hapus Massal', path: '/sampah', module: 'sistem', icon: Trash2 },

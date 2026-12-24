@@ -2165,6 +2165,26 @@ export function registerAddendumRoutes(app: Express): void {
       )
       .all(auth.id, persRow ? String(persRow.id) : '', persRow ? String(persRow.id) : '') as Record<string, unknown>[];
 
+    const linkedPersId = persRow ? String(persRow.id) : (userRow.personnel_id ? String(userRow.personnel_id) : '');
+    const certRows = db
+      .prepare(
+        `SELECT od.id, od.verification_id, od.document_number, od.document_kind, od.title, od.subject,
+                od.issued_date, od.batch_code, od.status, od.revocation_reason_public, od.final_file_id,
+                dv.verify_url
+         FROM official_documents od
+         LEFT JOIN document_verifications dv ON dv.document_id = od.id
+         WHERE od.document_kind IN ('sertifikat', 'piagam_penghargaan')
+           AND od.deleted_at IS NULL
+           AND od.status IN ('diterbitkan', 'dicabut')
+           AND (
+             od.owner_user_id = ?
+             OR (? != '' AND od.recipient_personnel_id = ?)
+           )
+         ORDER BY COALESCE(od.issued_at, od.created_at) DESC
+         LIMIT 50`
+      )
+      .all(auth.id, linkedPersId, linkedPersId) as Record<string, unknown>[];
+
     const isNationalAdmin = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(auth.role);
     const provCode = userRow.province_code ? String(userRow.province_code) : null;
 
@@ -2241,6 +2261,20 @@ export function registerAddendumRoutes(app: Express): void {
         decisionNote: r.decision_note ? String(r.decision_note) : null,
         decidedAt: r.decided_at ? String(r.decided_at) : null,
         createdAt: String(r.created_at),
+      })),
+      certificates: certRows.map((c) => ({
+        id: String(c.id),
+        verificationId: String(c.verification_id),
+        documentNumber: c.document_number ? String(c.document_number) : null,
+        documentKind: String(c.document_kind),
+        title: String(c.title),
+        subject: String(c.subject || ''),
+        issuedDate: String(c.issued_date || ''),
+        batchCode: String(c.batch_code || ''),
+        status: String(c.status),
+        revocationReasonPublic: c.revocation_reason_public ? String(c.revocation_reason_public) : null,
+        verifyUrl: c.verify_url ? String(c.verify_url) : `/verify/${String(c.verification_id)}`,
+        pdfAvailable: Boolean(c.final_file_id),
       })),
     };
 

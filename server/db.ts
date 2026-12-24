@@ -4024,6 +4024,444 @@ function initSchema(db: DatabaseSync): void {
   `);
 
   migStmt.run(38, 'v411_audit_multisign_numberreview_publicdocs_sop', migNow);
+
+  // Migration 39: v4.12.0 Cross-module integration (recipient_personnel_id on certificates/official docs, safe unambiguous backfill, & version alignment 4.12.0)
+  addColumnIfMissing('official_documents', 'recipient_personnel_id', 'TEXT');
+  addColumnIfMissing('document_batch_items', 'recipient_personnel_id', 'TEXT');
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_official_docs_recipient_pers
+      ON official_documents(recipient_personnel_id, status, deleted_at);
+  `);
+
+  // Safe deterministic backfill for recipient_personnel_id ONLY when unambiguous (no guessing)
+  const unlinkedCerts = db
+    .prepare(
+      `SELECT id, recipient_name, owner_user_id
+       FROM official_documents
+       WHERE document_kind IN ('sertifikat', 'piagam_penghargaan')
+         AND deleted_at IS NULL
+         AND (recipient_personnel_id IS NULL OR recipient_personnel_id = '')`
+    )
+    .all() as Array<{ id: string; recipient_name: string; owner_user_id: string | null }>;
+
+  const findExactPersByName = db.prepare(
+    `SELECT id, user_id
+     FROM personnel
+     WHERE soft_deleted_at IS NULL
+       AND archived_at IS NULL
+       AND LOWER(TRIM(full_name)) = LOWER(TRIM(?))`
+  );
+  const findOwnerPers = db.prepare(
+    `SELECT p.id, p.full_name
+     FROM users u
+     JOIN personnel p ON p.id = u.personnel_id
+     WHERE u.id = ? AND p.soft_deleted_at IS NULL LIMIT 1`
+  );
+  const updateCertLink = db.prepare(
+    `UPDATE official_documents
+     SET recipient_personnel_id = ?,
+         owner_user_id = COALESCE(?, owner_user_id)
+     WHERE id = ?`
+  );
+
+  for (const cert of unlinkedCerts) {
+    const cleanRecip = String(cert.recipient_name || '').trim();
+    if (cert.owner_user_id) {
+      const ownerPers = findOwnerPers.get(cert.owner_user_id) as { id: string; full_name: string } | undefined;
+      if (ownerPers && cleanRecip && ownerPers.full_name.trim().toLowerCase() === cleanRecip.toLowerCase()) {
+        updateCertLink.run(ownerPers.id, cert.owner_user_id, cert.id);
+        continue;
+      }
+    }
+    if (cleanRecip.length >= 3) {
+      const matches = findExactPersByName.all(cleanRecip) as Array<{ id: string; user_id: string | null }>;
+      if (matches.length === 1) {
+        updateCertLink.run(matches[0].id, matches[0].user_id || null, cert.id);
+      }
+    }
+  }
+
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '4.12.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(39, 'v412_release_integration_hardening_and_version', migNow);
+
+  // Migration 40: v4.12.0+ National/Regional Organization Hierarchy, Korwil Board Approvals, Partner & Community Showcase, and Super Admin API Gateway
+  addColumnIfMissing('organization_positions', 'unit_code', 'TEXT');
+  addColumnIfMissing('organization_positions', 'photo_file_id', 'TEXT');
+  addColumnIfMissing('organization_positions', 'province_code', 'TEXT');
+  addColumnIfMissing('organization_positions', 'is_public', 'INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing('organization_positions', 'bio_short', 'TEXT');
+  addColumnIfMissing('organization_positions', 'term_label', "TEXT NOT NULL DEFAULT '2026–2027'");
+  addColumnIfMissing('organization_positions', 'tier', "TEXT NOT NULL DEFAULT 'bidang'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS organization_units (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      scope_level TEXT NOT NULL DEFAULT 'nasional',
+      tier TEXT NOT NULL DEFAULT 'bidang',
+      parent_unit_id TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS organization_terms (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL UNIQUE,
+      starts_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 0,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS regional_chapters (
+      province_code TEXT PRIMARY KEY REFERENCES provinces(code) ON DELETE CASCADE,
+      slug TEXT NOT NULL UNIQUE,
+      province_name TEXT NOT NULL,
+      island TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'belum_terbentuk',
+      term_label TEXT NOT NULL DEFAULT '2026–2027',
+      coordinator_board_id TEXT,
+      coordinator_name TEXT,
+      coordinator_personnel_id TEXT,
+      formation_note TEXT NOT NULL DEFAULT '',
+      published_members_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_regional_chapters_slug ON regional_chapters(slug);
+    CREATE INDEX IF NOT EXISTS idx_regional_chapters_status ON regional_chapters(status);
+
+    CREATE TABLE IF NOT EXISTS regional_board_members (
+      id TEXT PRIMARY KEY,
+      province_code TEXT NOT NULL REFERENCES provinces(code) ON DELETE CASCADE,
+      personnel_id TEXT,
+      unit_code TEXT,
+      full_name TEXT NOT NULL,
+      position_title TEXT NOT NULL,
+      position_role TEXT NOT NULL DEFAULT 'bidang',
+      bidang TEXT NOT NULL DEFAULT 'Pengembangan Wilayah',
+      sort_order INTEGER NOT NULL DEFAULT 50,
+      term_label TEXT NOT NULL DEFAULT '2026–2027',
+      short_bio TEXT NOT NULL DEFAULT '',
+      photo_file_id TEXT,
+      photo_width INTEGER DEFAULT 0,
+      photo_height INTEGER DEFAULT 0,
+      photo_crop_meta_json TEXT,
+      approval_status TEXT NOT NULL DEFAULT 'draf',
+      is_published INTEGER NOT NULL DEFAULT 0,
+      pending_changes_json TEXT,
+      has_pending_revision INTEGER NOT NULL DEFAULT 0,
+      submitted_by_user_id TEXT,
+      submitted_by_name TEXT,
+      submitted_at TEXT,
+      reviewed_by_user_id TEXT,
+      reviewed_by_name TEXT,
+      reviewed_at TEXT,
+      review_note TEXT,
+      revision_reason TEXT,
+      approved_at TEXT,
+      published_at TEXT,
+      archived_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reg_board_prov_pub ON regional_board_members(province_code, approval_status, is_published);
+    CREATE INDEX IF NOT EXISTS idx_reg_board_pers ON regional_board_members(personnel_id);
+
+    CREATE TABLE IF NOT EXISTS regional_board_submissions (
+      id TEXT PRIMARY KEY,
+      board_member_id TEXT NOT NULL REFERENCES regional_board_members(id) ON DELETE CASCADE,
+      province_code TEXT NOT NULL,
+      submission_type TEXT NOT NULL DEFAULT 'baru',
+      status TEXT NOT NULL DEFAULT 'diajukan_korwil',
+      submitted_by_user_id TEXT NOT NULL,
+      submitted_by_name TEXT NOT NULL,
+      reviewed_by_user_id TEXT,
+      reviewed_by_name TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      revision_reason TEXT,
+      created_at TEXT NOT NULL,
+      decided_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reg_board_sub_member ON regional_board_submissions(board_member_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS regional_board_revisions (
+      id TEXT PRIMARY KEY,
+      board_member_id TEXT NOT NULL REFERENCES regional_board_members(id) ON DELETE CASCADE,
+      province_code TEXT NOT NULL,
+      from_status TEXT NOT NULL,
+      to_status TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      before_json TEXT,
+      after_json TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reg_board_rev_member ON regional_board_revisions(board_member_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS partner_categories (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      show_in_marquee INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS partners_directory (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      partner_account_id TEXT,
+      category_slug TEXT NOT NULL,
+      name TEXT NOT NULL,
+      short_name TEXT NOT NULL DEFAULT '',
+      province_code TEXT,
+      logo_file_id TEXT,
+      website TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      cooperation_period TEXT NOT NULL DEFAULT '',
+      cooperation_status TEXT NOT NULL DEFAULT 'draf',
+      related_programs TEXT NOT NULL DEFAULT '',
+      proof_doc_file_id TEXT,
+      proof_reference TEXT NOT NULL DEFAULT '',
+      is_verified_official INTEGER NOT NULL DEFAULT 0,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      show_in_marquee INTEGER NOT NULL DEFAULT 1,
+      submitted_by_user_id TEXT,
+      submitted_by_name TEXT,
+      submitted_by_role TEXT,
+      reviewed_by_user_id TEXT,
+      reviewed_by_name TEXT,
+      review_note TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 100,
+      published_at TEXT,
+      archived_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_partners_dir_cat_status ON partners_directory(category_slug, cooperation_status, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_partners_dir_prov ON partners_directory(province_code);
+
+    CREATE TABLE IF NOT EXISTS partner_agreements (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES partners_directory(id) ON DELETE CASCADE,
+      agreement_number TEXT NOT NULL DEFAULT '',
+      agreement_title TEXT NOT NULL,
+      valid_from TEXT,
+      valid_until TEXT,
+      proof_file_id TEXT,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS partner_submissions (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES partners_directory(id) ON DELETE CASCADE,
+      province_code TEXT,
+      requested_category_slug TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'diajukan',
+      submitted_by_user_id TEXT NOT NULL,
+      submitted_by_name TEXT NOT NULL,
+      submitted_by_role TEXT NOT NULL,
+      reviewed_by_user_id TEXT,
+      reviewed_by_name TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      decided_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS partner_revisions (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES partners_directory(id) ON DELETE CASCADE,
+      from_status TEXT NOT NULL,
+      to_status TEXT NOT NULL,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      snapshot_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS api_integrations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      external_app_name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'website_publik',
+      environment TEXT NOT NULL DEFAULT 'production',
+      allowed_domains TEXT NOT NULL DEFAULT '',
+      rate_limit_per_min INTEGER NOT NULL DEFAULT 60,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_by_user_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      integration_id TEXT NOT NULL REFERENCES api_integrations(id) ON DELETE CASCADE,
+      key_prefix TEXT NOT NULL,
+      key_hash TEXT NOT NULL UNIQUE,
+      scopes_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'aktif',
+      expires_at TEXT,
+      rate_limit_per_min INTEGER NOT NULL DEFAULT 60,
+      last_used_at TEXT,
+      revoked_at TEXT,
+      revoked_by TEXT,
+      revoke_reason TEXT,
+      rotated_from_key_id TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+    CREATE INDEX IF NOT EXISTS idx_api_keys_integ ON api_keys(integration_id, status);
+
+    CREATE TABLE IF NOT EXISTS api_key_scopes (
+      key_id TEXT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      granted_at TEXT NOT NULL,
+      PRIMARY KEY (key_id, scope)
+    );
+
+    CREATE TABLE IF NOT EXISTS api_usage_logs (
+      id TEXT PRIMARY KEY,
+      integration_id TEXT,
+      key_id TEXT,
+      key_prefix TEXT,
+      request_id TEXT NOT NULL,
+      method TEXT NOT NULL,
+      endpoint TEXT NOT NULL,
+      status_code INTEGER NOT NULL,
+      scope_required TEXT,
+      latency_ms INTEGER NOT NULL DEFAULT 0,
+      masked_ip TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      error_code TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_api_usage_created ON api_usage_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_api_usage_key ON api_usage_logs(key_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS api_audit_logs (
+      id TEXT PRIMARY KEY,
+      integration_id TEXT,
+      key_id TEXT,
+      actor_user_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_api_audit_created ON api_audit_logs(created_at DESC);
+  `);
+
+  // Seed structural organization units (non-fictional structural taxonomy only)
+  const insUnit = db.prepare(
+    `INSERT OR IGNORE INTO organization_units (id, code, name, scope_level, tier, parent_unit_id, description, sort_order, is_active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  );
+  insUnit.run('unit-founder', 'founder', 'Founder Duta Pelajar Berbudaya Indonesia', 'nasional', 'founder', null, 'Pendiri dan inisiator gerakan Duta Pelajar Berbudaya Indonesia.', 1, migNow);
+  insUnit.run('unit-co-founder', 'co_founder', 'Co-Founder Duta Pelajar Berbudaya Indonesia', 'nasional', 'co_founder', 'unit-founder', 'Pendamping pendirian dan arah strategis kelembagaan nasional.', 2, migNow);
+  insUnit.run('unit-pengurus-nasional', 'pengurus_nasional', 'Pengurus Nasional', 'nasional', 'pengurus_nasional', 'unit-founder', 'Jajaran pimpinan operasional dan pengendalian program nasional.', 3, migNow);
+  insUnit.run('unit-sekretariat', 'sekretariat_nasional', 'Sekretariat Nasional', 'nasional', 'sekretariat_nasional', 'unit-pengurus-nasional', 'Tata usaha resmi, penomoran, verifikasi dokumen, dan arsip.', 4, migNow);
+  insUnit.run('unit-bidang-program', 'bidang_program', 'Bidang Program & Operasional', 'nasional', 'bidang', 'unit-pengurus-nasional', 'Perancangan program unggulan dan evaluasi pelaksanaan nasional.', 5, migNow);
+  insUnit.run('unit-bidang-wilayah', 'bidang_wilayah', 'Bidang Pengembangan Wilayah', 'nasional', 'bidang', 'unit-pengurus-nasional', 'Pembinaan Koordinator Wilayah 38 provinsi dan konsolidasi cabang.', 6, migNow);
+  insUnit.run('unit-bidang-budaya', 'bidang_kebudayaan', 'Bidang Pendidikan & Kebudayaan', 'nasional', 'bidang', 'unit-pengurus-nasional', 'Pelestarian budaya Nusantara, literasi pelajar, dan kurikulum.', 7, migNow);
+  insUnit.run('unit-bidang-mitra', 'bidang_kemitraan', 'Bidang Hubungan & Kemitraan', 'nasional', 'bidang', 'unit-pengurus-nasional', 'Tata kelola mitra strategis, komunitas, dan kolaborasi eksternal.', 8, migNow);
+  insUnit.run('unit-bidang-media', 'bidang_media_ti', 'Bidang Media, Publikasi & Teknologi', 'nasional', 'bidang', 'unit-pengurus-nasional', 'Portal publik, publikasi redaksional, dan infrastruktur sistem SATU DPBI.', 9, migNow);
+  insUnit.run('unit-korwil-template', 'wilayah_provinsi', 'Koordinator & Pengurus Wilayah (38 Provinsi)', 'wilayah', 'wilayah', 'unit-bidang-wilayah', 'Pelaksana representasi DPBI pada tingkat provinsi.', 20, migNow);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO organization_terms (id, label, starts_at, ends_at, is_active, description, created_at)
+     VALUES ('term-2026-2027', '2026–2027', '2026-09-15', '2027-09-15', 1, 'Periode Kepengurusan Nasional & Wilayah 2026–2027', ?)`
+  ).run(migNow);
+
+  // Seed default CMS-editable Partner & Community categories (only structural categories, never fake partners)
+  const insPartnerCat = db.prepare(
+    `INSERT OR IGNORE INTO partner_categories (id, slug, name, description, sort_order, is_active, show_in_marquee, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)`
+  );
+  insPartnerCat.run('pcat-mitra-resmi', 'mitra-resmi', 'Mitra Resmi', 'Organisasi, lembaga, institusi, atau perusahaan yang memiliki kerja sama resmi dan bukti pengesahan.', 1, migNow, migNow);
+  insPartnerCat.run('pcat-komunitas', 'komunitas', 'Komunitas', 'Komunitas pelajar, sosial, pendidikan, dan budaya yang terhubung dengan ekosistem DPBI.', 2, migNow, migNow);
+  insPartnerCat.run('pcat-media', 'media-partner', 'Media Partner', 'Media dan kanal informasi yang menjalin kerja sama publikasi kegiatan DPBI.', 3, migNow, migNow);
+  insPartnerCat.run('pcat-support', 'support-partner', 'Support Partner', 'Pihak pendukung teknis, logistik, atau fasilitas kegiatan sesuai kesepakatan.', 4, migNow, migNow);
+  insPartnerCat.run('pcat-kolaborator', 'kolaborator', 'Kolaborator', 'Mitra kolaborasi program maupun inisiatif bersama pada tingkat nasional atau wilayah.', 5, migNow, migNow);
+
+  // Backfill 38 regional_chapters cleanly from existing provinces table (preserves existing data, default 'belum_terbentuk')
+  const existingProvs = db
+    .prepare('SELECT code, name, island, status, coordinator_id, coordinator_name, coaching_note FROM provinces ORDER BY code ASC')
+    .all() as Array<{ code: string; name: string; island: string; status: string; coordinator_id: string | null; coordinator_name: string | null; coaching_note: string | null }>;
+  const upsertChapter = db.prepare(
+    `INSERT INTO regional_chapters (province_code, slug, province_name, island, status, term_label, coordinator_personnel_id, coordinator_name, formation_note, published_members_count, updated_at)
+     VALUES (?, ?, ?, ?, ?, '2026–2027', ?, ?, ?, 0, ?)
+     ON CONFLICT(province_code) DO UPDATE SET
+       province_name = excluded.province_name,
+       island = excluded.island`
+  );
+  for (const prv of existingProvs) {
+    const slug = toSlugSafe(prv.name, `provinsi-${prv.code}`);
+    const hasOfficialCoord = prv.status === 'aktif' && Boolean(String(prv.coordinator_name || '').trim());
+    const chapterStatus = hasOfficialCoord ? 'aktif' : 'belum_terbentuk';
+    upsertChapter.run(
+      prv.code,
+      slug,
+      prv.name,
+      prv.island,
+      chapterStatus,
+      hasOfficialCoord ? prv.coordinator_id : null,
+      hasOfficialCoord ? prv.coordinator_name : null,
+      prv.coaching_note || '',
+      migNow
+    );
+  }
+
+  migStmt.run(40, 'v412_portal_org_partners_api_gateway', migNow);
+}
+
+export function rollbackMigration40(db: DatabaseSync): void {
+  db.exec(`
+    DROP TABLE IF EXISTS api_audit_logs;
+    DROP TABLE IF EXISTS api_usage_logs;
+    DROP TABLE IF EXISTS api_key_scopes;
+    DROP TABLE IF EXISTS api_keys;
+    DROP TABLE IF EXISTS api_integrations;
+    DROP TABLE IF EXISTS partner_revisions;
+    DROP TABLE IF EXISTS partner_submissions;
+    DROP TABLE IF EXISTS partner_agreements;
+    DROP TABLE IF EXISTS partners_directory;
+    DROP TABLE IF EXISTS partner_categories;
+    DROP TABLE IF EXISTS regional_board_revisions;
+    DROP TABLE IF EXISTS regional_board_submissions;
+    DROP TABLE IF EXISTS regional_board_members;
+    DROP TABLE IF EXISTS regional_chapters;
+    DROP TABLE IF EXISTS organization_terms;
+    DROP TABLE IF EXISTS organization_units;
+  `);
+  db.prepare('DELETE FROM schema_migrations WHERE version = 40').run();
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

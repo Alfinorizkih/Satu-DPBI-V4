@@ -404,6 +404,7 @@ export function ensureSeeded(db: DatabaseSync): void {
   seedDefaultBanners(db, now);
   seedDocumentTemplates(db, now);
   bridgeLegacyDocuments(db, now);
+  syncSeededRegionalChapters(db, now);
 
   // Stop here if NOT in Demo Mode — production starts clean with zero demo accounts!
   if (!IS_DEMO_MODE) return;
@@ -434,6 +435,7 @@ export function ensureSeeded(db: DatabaseSync): void {
     db.prepare("UPDATE lkl_reports SET program_id = 'prog-bms' WHERE id = 'lkl-2' AND program_id IS NULL").run();
     db.prepare("UPDATE tasks SET program_id = 'prog-btc' WHERE id = 'tgs-4' AND program_id IS NULL").run();
     seedDemoOfficialDocumentsSync(db, now);
+    syncSeededRegionalChapters(db, now);
     return;
   }
 
@@ -990,6 +992,49 @@ export function ensureSeeded(db: DatabaseSync): void {
   seedDefaultEmailTemplates(db, now);
   bridgeLegacyDocuments(db, now);
   seedDemoOfficialDocumentsSync(db, now);
+  syncSeededRegionalChapters(db, now);
+}
+
+function syncSeededRegionalChapters(db: DatabaseSync, now: string) {
+  const existingProvs = db
+    .prepare('SELECT code, name, island, status, coordinator_id, coordinator_name, coaching_note FROM provinces ORDER BY code ASC')
+    .all() as Array<{
+    code: string;
+    name: string;
+    island: string;
+    status: string;
+    coordinator_id: string | null;
+    coordinator_name: string | null;
+    coaching_note: string | null;
+  }>;
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO regional_chapters
+     (province_code, slug, province_name, island, status, term_label, coordinator_personnel_id, coordinator_name, formation_note, published_members_count, updated_at)
+     VALUES (?, ?, ?, ?, ?, '2026–2027', ?, ?, ?, 0, ?)`
+  );
+  for (const prv of existingProvs) {
+    const slug =
+      prv.name
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 80) || `provinsi-${prv.code}`;
+    const hasOfficialCoord = prv.status === 'aktif' && Boolean(String(prv.coordinator_name || '').trim());
+    const chapterStatus = hasOfficialCoord ? 'aktif' : 'belum_terbentuk';
+    ins.run(
+      prv.code,
+      slug,
+      prv.name,
+      prv.island,
+      chapterStatus,
+      hasOfficialCoord ? prv.coordinator_id : null,
+      hasOfficialCoord ? prv.coordinator_name : null,
+      prv.coaching_note || '',
+      now
+    );
+  }
 }
 
 function seedFlagshipPrograms(db: DatabaseSync, now: string) {

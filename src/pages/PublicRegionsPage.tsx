@@ -4,7 +4,7 @@ import { apiGet, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import type { ProvinceRecord, RegencyRecord } from '../lib/types';
 import { IndonesiaMap } from '../components/IndonesiaMap';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { GlassCard, SearchBar, StatusIndicator } from '../components/ui/Primitives';
 import { getProvinceLogoUrl } from '../lib/provinces';
 
@@ -117,34 +117,43 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7]">
-              Keterbukaan Informasi Wilayah
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-              {cms.regions_intro?.title || 'Persebaran 38 Provinsi & Kabupaten/Kota DPBI'}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              {cms.regions_intro?.body ||
-                'Data wilayah bersifat agregat administratif dan tidak menampilkan informasi pribadi peserta didik.'}
-            </p>
-          </div>
-          {initialCode && (
+      <PublicPageBanner
+        eyebrow="Keterbukaan Informasi Wilayah"
+        title={cms.regions_intro?.title || 'Persebaran 38 Provinsi & Kabupaten/Kota DPBI'}
+        subtitle={
+          cms.regions_intro?.body ||
+          'Data wilayah bersifat agregat administratif dan tidak menampilkan informasi pribadi peserta didik.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          { label: 'Peta 38 Provinsi' },
+        ]}
+        rightSlot={
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => {
-                setDrillCode(null);
-                navigate('/wilayah');
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] shrink-0"
+              onClick={() => navigate('/direktori')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Semua 38 Provinsi
+              Lihat Direktori Pengurus
             </button>
-          )}
-        </div>
+            {initialCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDrillCode(null);
+                  navigate('/wilayah');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Semua 38 Provinsi
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-12 -mt-3 space-y-6 motion-page-enter">
 
         {impactSummary?.approved && impactSummary.kpis && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

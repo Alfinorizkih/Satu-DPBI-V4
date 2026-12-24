@@ -120,8 +120,8 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.11.0 version & CMS 7 new public keys are present on /api/public/overview', async () => {
-  assert.equal(readAppVersion(), '4.11.0');
+test('v4.12.0 version & CMS 7 new public keys are present on /api/public/overview', async () => {
+  assert.equal(readAppVersion(), '4.12.0');
   const ov = await requestApi('/api/public/overview');
   assert.equal(ov.status, 200);
   const cms = (ov.json?.cms || {}) as Record<string, { title: string; body: string }>;

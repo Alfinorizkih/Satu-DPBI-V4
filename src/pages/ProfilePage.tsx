@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Award,
   Camera,
   CheckCircle2,
   Clock,
+  Download,
+  ExternalLink,
   FileEdit,
   KeyRound,
   Lock,
@@ -994,6 +997,77 @@ export function ProfilePage() {
                     </button>
                   </div>
                 </form>
+              )}
+            </GlassCard>
+
+            {/* Sertifikat & Piagam Resmi Terhubung */}
+            <GlassCard className="p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Award className="w-4 h-4 text-[#0284C7]" />
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Sertifikat &amp; Piagam Resmi Saya ({data.certificates?.length ?? 0})
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/verify')}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                >
+                  Portal Verifikasi Publik
+                </button>
+              </div>
+
+              {!data.certificates || data.certificates.length === 0 ? (
+                <EmptyState
+                  title="Belum ada sertifikat atau piagam terbit"
+                  description="Sertifikat dan piagam resmi DPBI yang diterbitkan atas nama atau akun Anda akan tertaut otomatis di sini beserta tautan verifikasi QR."
+                />
+              ) : (
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                  {data.certificates.map((cert) => (
+                    <div key={cert.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          {cert.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          {cert.documentNumber || 'Nomor dalam sinkronisasi'}
+                          {cert.issuedDate ? ` · Terbit ${cert.issuedDate}` : ''}
+                          {cert.batchCode ? ` · Batch ${cert.batchCode}` : ''}
+                        </p>
+                        {cert.status === 'dicabut' && cert.revocationReasonPublic && (
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                            Alasan pencabutan: {cert.revocationReasonPublic}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <StatusIndicator status={cert.status} />
+                        <a
+                          href={cert.verifyUrl || `/verify/${encodeURIComponent(cert.verificationId)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                        >
+                          <ExternalLink className="w-3 h-3 text-[#0284C7]" />
+                          <span>Verifikasi</span>
+                        </a>
+                        {cert.pdfAvailable && cert.status === 'diterbitkan' && (
+                          <a
+                            href={apiUrl(`/api/public/verify/${encodeURIComponent(cert.verificationId)}/preview-pdf`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Unduh PDF</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </GlassCard>
           </div>

@@ -102,6 +102,18 @@ interface PersonnelHistory {
     change_reason: string;
     actor_name: string;
   }[];
+  certificates?: {
+    id: string;
+    verificationId: string;
+    documentNumber: string | null;
+    documentKind: string;
+    title: string;
+    subject: string;
+    issuedDate: string;
+    status: string;
+    revocationReasonPublic: string | null;
+    verifyUrl: string;
+  }[];
 }
 
 interface DataCorrectionRequest {
@@ -2418,6 +2430,40 @@ export function PersonnelPage({
                             <span className="text-[11px] text-slate-500 tabular-nums">
                               {formatTanggalIndonesia(ph.started_at)} – {ph.ended_at ? formatTanggalIndonesia(ph.ended_at) : 'Aktif'}
                             </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white mb-1">
+                      Sertifikat &amp; Piagam Terbit ({history.certificates?.length ?? 0})
+                    </p>
+                    {!history.certificates || history.certificates.length === 0 ? (
+                      <p className="text-slate-500">Belum ada sertifikat atau piagam resmi yang tertaut ke personel ini.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                        {history.certificates.map((cert) => (
+                          <div key={cert.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-slate-900 dark:text-white">{cert.title}</p>
+                              <p className="text-[11px] text-slate-500 font-mono">
+                                {cert.documentNumber || cert.verificationId}
+                                {cert.issuedDate ? ` · ${cert.issuedDate}` : ''}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <StatusIndicator status={cert.status} />
+                              <a
+                                href={cert.verifyUrl || `/verify/${encodeURIComponent(cert.verificationId)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-[11px] font-semibold"
+                              >
+                                <ExternalLink className="w-3 h-3 text-[#0284C7]" />
+                                <span>Verify</span>
+                              </a>
+                            </div>
                           </div>
                         ))}
                       </div>

@@ -5,7 +5,7 @@
 
 **SATU DPBI** adalah platform informasi publik, administrasi terpadu, koordinasi wilayah 38 provinsi dan kabupaten/kota, manajemen kegiatan, serta tata kelola internal resmi bagi **Duta Pelajar Berbudaya Indonesia (DPBI)**.
 
-> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Seluruh alur administrasi, pelaporan, persuratan, dan pengesahan dokumen internal berjalan mandiri pada platform SATU DPBI (`v4.7.0`).
+> **Catatan Kelembagaan**: DPBI adalah organisasi kepemimpinan dan literasi budaya pelajar yang beroperasi secara **independen** dan **bukan** lembaga pemerintah. Seluruh alur administrasi, pelaporan, persuratan, dan pengesahan dokumen internal berjalan mandiri pada platform SATU DPBI (`v4.12.0`).
 
 ---
 

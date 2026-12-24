@@ -6,6 +6,7 @@ export type MatchedPrivateRoute =
   | { kind: 'analytics'; module: ModuleCode; title: string }
   | { kind: 'my_activity'; module: ModuleCode; title: string }
   | { kind: 'organization'; module: ModuleCode; title: string }
+  | { kind: 'regional_board'; module: ModuleCode; title: string }
   | { kind: 'personnel'; module: ModuleCode; title: string; mode: 'list' | 'create' | 'detail' | 'edit' | 'history' | 'import'; id?: string }
   | { kind: 'regions'; module: ModuleCode; title: string; id?: string }
   | { kind: 'batches'; module: ModuleCode; title: string; id?: string }
@@ -30,7 +31,8 @@ export type MatchedPrivateRoute =
   | { kind: 'chat_invite'; title: string; token: string }
   | { kind: 'system'; module: ModuleCode; title: string; initialTab: 'storage' | 'backup' | 'kualitas' | 'kesehatan' | 'kesiapan' | 'otomatisasi' | 'sampah' | 'audit' | 'timeline' }
   | { kind: 'profile'; title: string }
-  | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'notifikasi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms'; createUser?: boolean }
+  | { kind: 'settings'; module: ModuleCode; title: string; initialTab: 'profil' | 'keamanan' | 'sesi' | 'preferensi' | 'notifikasi' | 'pengguna' | 'hak_akses' | 'organisasi' | 'cms' | 'integrasi'; createUser?: boolean }
+  | { kind: 'api_integrations'; title: string }
   | { kind: 'help'; title: string }
   | { kind: 'support'; title: string; id?: string }
   | { kind: 'legal'; section: 'privasi' | 'ketentuan'; title: string }
@@ -57,6 +59,8 @@ export function isPublicWebsitePath(pathname: string): boolean {
   return (
     p === '/' ||
     p === '/tentang' ||
+    p === '/direktori' ||
+    p.startsWith('/direktori/') ||
     p === '/wilayah' ||
     p.startsWith('/wilayah/') ||
     p === '/program' ||
@@ -123,6 +127,7 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/aktivitas-saya') return { kind: 'my_activity', module: 'dashboard', title: 'Aktivitas Saya' };
   if (p === '/tugas-saya') return { kind: 'tasks', module: 'tugas', title: 'Tugas Saya', scope: 'mine' };
   if (p === '/organisasi') return { kind: 'organization', module: 'organisasi', title: 'Struktur Organisasi & Delegasi' };
+  if (p === '/pengurus-wilayah') return { kind: 'regional_board', module: 'wilayah', title: 'Tata Kelola Pengurus Wilayah & Korwil' };
   if (p === '/alumni') return { kind: 'alumni', module: 'arsip', title: 'Direktori & Akses Alumni' };
   if (p === '/laporan-koordinator') {
     return { kind: 'coordinator_reports', module: 'laporan_koordinator', title: 'Laporan Koordinator Wilayah', mode: 'list' };
@@ -214,6 +219,7 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/pengaturan/pengguna/tambah') return { kind: 'settings', module: 'pengaturan', title: 'Tambah Pengguna Baru', initialTab: 'pengguna', createUser: true };
   if (p === '/pengaturan/hak-akses') return { kind: 'settings', module: 'pengaturan', title: 'Hak Akses & Peran (RBAC)', initialTab: 'hak_akses' };
   if (p === '/pengaturan/cms' || p === '/cms') return { kind: 'settings', module: 'pengaturan', title: 'CMS Portal Publik & Bantuan', initialTab: 'cms' };
+  if (p === '/pengaturan/integrasi') return { kind: 'api_integrations', title: 'API Integration Center (Khusus Super Admin)' };
   if (p === '/studio-konten') return { kind: 'content_studio', title: 'Studio Konten & Publikasi' };
   if (p === '/kalendar-editorial') return { kind: 'editorial_calendar', title: 'Kalender Editorial Berita & Artikel' };
   if (p === '/pustaka-media') return { kind: 'media_library', title: 'Pustaka Media & Aset Privat' };
@@ -332,6 +338,8 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p.startsWith('/pengaturan/pengguna')) return '/pengaturan/pengguna';
   if (p === '/pengaturan/hak-akses') return '/pengaturan/hak-akses';
   if (p === '/pengaturan/cms' || p === '/cms') return '/pengaturan/cms';
+  if (p === '/pengaturan/integrasi') return '/pengaturan/integrasi';
+  if (p === '/pengurus-wilayah') return '/pengurus-wilayah';
   if (p === '/studio-konten') return '/studio-konten';
   if (p === '/kalendar-editorial') return '/kalendar-editorial';
   if (p === '/pustaka-media') return '/pustaka-media';

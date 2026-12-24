@@ -8,7 +8,10 @@ import { isPublicWebsitePath, matchPrivateRoute, normalizePathname, VALID_ERROR_
 
 const PublicPortalPage = lazy(() => import('./pages/PublicPortalPage').then((m) => ({ default: m.PublicPortalPage })));
 const PublicAboutPage = lazy(() => import('./pages/PublicAboutPage').then((m) => ({ default: m.PublicAboutPage })));
+const PublicDirectoryPage = lazy(() => import('./pages/PublicDirectoryPage').then((m) => ({ default: m.PublicDirectoryPage })));
 const PublicRegionsPage = lazy(() => import('./pages/PublicRegionsPage').then((m) => ({ default: m.PublicRegionsPage })));
+const RegionalBoardManagementPage = lazy(() => import('./pages/RegionalBoardManagementPage').then((m) => ({ default: m.RegionalBoardManagementPage })));
+const ApiIntegrationCenterPage = lazy(() => import('./pages/ApiIntegrationCenterPage').then((m) => ({ default: m.ApiIntegrationCenterPage })));
 const PublicLegalPage = lazy(() => import('./pages/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then((m) => ({ default: m.HelpPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
@@ -113,6 +116,8 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <MyActivityPage />;
     case 'organization':
       return <OrganizationPage />;
+    case 'regional_board':
+      return <RegionalBoardManagementPage />;
     case 'personnel':
       return <PersonnelPage initialMode={route.mode} initialId={route.id} />;
     case 'regions':
@@ -163,6 +168,8 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <ProfilePage />;
     case 'settings':
       return <SettingsPage initialTab={route.initialTab} />;
+    case 'api_integrations':
+      return <ApiIntegrationCenterPage />;
     case 'help':
       return <HelpPage />;
     case 'support':
@@ -578,6 +585,13 @@ function AppRouter() {
     if (normalizedPath === '/tentang') {
       return <PublicAboutPage />;
     }
+    if (normalizedPath === '/direktori') {
+      return <PublicDirectoryPage />;
+    }
+    if (normalizedPath.startsWith('/direktori/')) {
+      const provSlug = decodeURIComponent(normalizedPath.slice('/direktori/'.length)).split('/')[0];
+      return <PublicDirectoryPage provinceSlug={provSlug || undefined} />;
+    }
     if (normalizedPath === '/privasi') {
       return <PublicLegalPage section="privasi" />;
     }
@@ -654,6 +668,13 @@ function AppRouter() {
 
   if (normalizedPath === '/tentang') {
     return <PublicAboutPage />;
+  }
+  if (normalizedPath === '/direktori') {
+    return <PublicDirectoryPage />;
+  }
+  if (normalizedPath.startsWith('/direktori/')) {
+    const provSlug = decodeURIComponent(normalizedPath.slice('/direktori/'.length)).split('/')[0];
+    return <PublicDirectoryPage provinceSlug={provSlug || undefined} />;
   }
   const verifyAuthView = renderVerifyRoute(normalizedPath);
   if (verifyAuthView) {
@@ -752,14 +773,41 @@ function AppRouter() {
   const canEditorialManagerAccess = ['koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin'].includes(
     user.role
   );
-  const canPartnerManagerAccess = ['pengurus_nasional', 'sekretariat_nasional', 'wakil_super_admin', 'super_admin', 'penanggung_jawab'].includes(
-    user.role
-  );
+  const canPartnerManagerAccess = [
+    'koordinator_wilayah',
+    'pengurus_nasional',
+    'sekretariat_nasional',
+    'wakil_super_admin',
+    'super_admin',
+    'penanggung_jawab',
+  ].includes(user.role);
+  const canRegionalBoardAccess = [
+    'koordinator_wilayah',
+    'pengurus_nasional',
+    'sekretariat_nasional',
+    'wakil_super_admin',
+    'super_admin',
+  ].includes(user.role);
+
+  if (route.kind === 'api_integrations' && user.role !== 'super_admin') {
+    return (
+      <AppShell>
+        <ErrorView
+          code={403}
+          title="Akses Eksklusif Super Admin (403)"
+          message="API Integration Center hanya dapat diakses oleh akun Super Admin."
+          hideRecoveryHint
+          onBack={() => navigate('/beranda')}
+        />
+      </AppShell>
+    );
+  }
 
   if (
     ((route.kind === 'content_studio' || route.kind === 'editorial_calendar' || route.kind === 'media_library') && !canStudioAccess) ||
     ((route.kind === 'content_analytics' || route.kind === 'form_builder' || route.kind === 'gallery_admin') && !canEditorialManagerAccess) ||
-    (route.kind === 'partner_admin' && !canPartnerManagerAccess)
+    (route.kind === 'partner_admin' && !canPartnerManagerAccess) ||
+    (route.kind === 'regional_board' && !canRegionalBoardAccess)
   ) {
     return (
       <AppShell>

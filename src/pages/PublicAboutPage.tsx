@@ -1,29 +1,46 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Building2, Compass, Mail, ShieldCheck } from 'lucide-react';
-import { apiGet } from '../lib/api';
+import { ArrowRight, Award, Building2, Compass, Mail, ShieldCheck, Users } from 'lucide-react';
+import { apiGet, apiUrl } from '../lib/api';
 import { OFFICIAL_BIDANGS } from '../lib/rbac';
 import { useAuth } from '../context/AuthContext';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
-import { CharacterHeroCard, GlassCard } from '../components/ui';
+import { PublicFooter, PublicHeader } from '../components/public/PublicChrome';
+import { GlassCard } from '../components/ui';
 
 interface PublicCmsPayload {
   cms?: Record<string, { title: string; body: string; updatedAt?: string }>;
 }
 
-interface PublicOrgPosition {
-  id: string;
-  title: string;
-  bidang: string;
-  level: string;
-  category: string;
-  isVacant: boolean;
-  holderName: string | null;
+interface HierarchyResponse {
+  organization?: {
+    name: string;
+    shortName: string;
+    totalProvinces: number;
+    formedChaptersCount: number;
+    publishedRegionalMembersCount: number;
+    activeTerm?: { label: string } | null;
+  };
+  units?: Array<{ id: string; code: string; name: string; scopeLevel: string; tier: string; description: string }>;
+  leadership?: {
+    founders: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
+    executives: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
+    bidang: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
+  };
+  positions?: Array<{
+    id: string;
+    title: string;
+    bidang: string;
+    level: string;
+    category: string;
+    isVacant: boolean;
+    holderName: string | null;
+    photoUrl?: string | null;
+  }>;
 }
 
 export function PublicAboutPage() {
   const { navigate } = useAuth();
   const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
-  const [positions, setPositions] = useState<PublicOrgPosition[]>([]);
+  const [hierarchy, setHierarchy] = useState<HierarchyResponse | null>(null);
 
   useEffect(() => {
     apiGet<PublicCmsPayload>('/api/public/overview', true)
@@ -31,8 +48,8 @@ export function PublicAboutPage() {
         if (d.cms) setCms(d.cms);
       })
       .catch(() => {});
-    apiGet<{ positions: PublicOrgPosition[] }>('/api/public/organization', true)
-      .then((d) => setPositions(d.positions || []))
+    apiGet<HierarchyResponse>('/api/public/organization/hierarchy', true)
+      .then((d) => setHierarchy(d))
       .catch(() => {});
   }, []);
 
@@ -41,24 +58,82 @@ export function PublicAboutPage() {
   const vision = cms.vision_mission;
   const contact = cms.official_contact;
   const social = cms.social_links;
+  const foundersAndExecs = [
+    ...(hierarchy?.leadership?.founders || []),
+    ...(hierarchy?.leadership?.executives || []),
+  ].filter((p) => p.holderName);
+  const orgMeta = hierarchy?.organization;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
-      <PublicNavbar />
+      <PublicHeader
+        eyebrow="Tentang Organisasi"
+        title={about?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
+        subtitle={
+          about?.body ||
+          'Organisasi kepemimpinan pelajar independen di bawah naungan yayasan yang membina pelajar di 38 provinsi.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          { label: 'Tentang Organisasi' },
+        ]}
+        rightSlot={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/direktori')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Direktori Kepengurusan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/wilayah')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Peta 38 Provinsi</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        }
+      />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10 motion-page-enter">
-        {/* Heading with bottom-anchored illustration */}
-        <CharacterHeroCard
-          variant="subtle"
-          eyebrow="Tentang Organisasi"
-          title={about?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
-          subtitle={
-            about?.body ||
-            'Duta Pelajar Berbudaya Indonesia (DPBI) adalah organisasi kepemimpinan pelajar independen di bawah naungan yayasan yang membina pelajar di 38 provinsi.'
-          }
-          characterSrc="/assets/optimized/assets-bersama_e0ffac58.webp"
-          characterAlt="Ilustrasi kolaborasi pengurus dan Duta Pelajar Berbudaya Indonesia"
-        />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-14 -mt-3 space-y-10 motion-page-enter">
+        {/* Institutional Snapshot KPIs */}
+        {orgMeta && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <GlassCard className="p-4 sm:p-5">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Masa Bakti Berjalan</p>
+              <p className="font-mono text-xl font-bold text-[#0284C7] dark:text-sky-400 tabular-nums mt-1">
+                {orgMeta.activeTerm?.label || '2026–2027'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Periode Pengurus Nasional</p>
+            </GlassCard>
+            <GlassCard className="p-4 sm:p-5">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Provinsi Terbentuk</p>
+              <p className="font-mono text-xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                {orgMeta.formedChaptersCount}
+                <span className="text-sm font-normal text-slate-400">/{orgMeta.totalProvinces}</span>
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Kepengurusan daerah resmi</p>
+            </GlassCard>
+            <GlassCard className="p-4 sm:p-5">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pengurus Wilayah Sah</p>
+              <p className="font-mono text-xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                {orgMeta.publishedRegionalMembersCount}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Terpublikasi pada direktori</p>
+            </GlassCard>
+            <GlassCard className="p-4 sm:p-5">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Unit Struktur Nasional</p>
+              <p className="font-mono text-xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
+                {hierarchy?.units?.length || 6}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Pembina, Sekretariat &amp; Bidang</p>
+            </GlassCard>
+          </div>
+        )}
 
         {orgProfile && (orgProfile.title || orgProfile.body) && (
           <GlassCard className="p-5 sm:p-6 border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/20 space-y-1.5">
@@ -112,6 +187,61 @@ export function PublicAboutPage() {
           </GlassCard>
         </section>
 
+        {/* National Leadership Highlights */}
+        {foundersAndExecs.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
+                  <Award className="w-4 h-4" />
+                  <span>Pimpinan &amp; Pengurus Inti</span>
+                </div>
+                <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1">
+                  Founder &amp; Pengurus Nasional DPBI
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/direktori')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Buka Direktori Lengkap</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {foundersAndExecs.slice(0, 8).map((pos) => (
+                <GlassCard key={pos.id} className="p-4 flex items-center gap-3.5 motion-card">
+                  <div className="w-12 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-[#0A1B33] to-[#0369A1] text-white flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
+                    {pos.photoUrl ? (
+                      <img
+                        src={apiUrl(pos.photoUrl)}
+                        alt={pos.holderName || pos.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <span className="font-display text-sm font-bold">
+                        {(pos.holderName || pos.title)
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((w) => w[0]?.toUpperCase() || '')
+                          .join('')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-[#0284C7] truncate">{pos.title}</p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{pos.holderName}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{pos.termLabel}</p>
+                  </div>
+                </GlassCard>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* 6 Official Bidang */}
         <section className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -127,7 +257,7 @@ export function PublicAboutPage() {
             <button
               type="button"
               onClick={() => navigate('/wilayah')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Lihat Persebaran Wilayah</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -146,7 +276,7 @@ export function PublicAboutPage() {
         </section>
 
         {/* Public Organization Structure Overview */}
-        {positions.length > 0 && (
+        {(hierarchy?.positions || []).length > 0 && (
           <section className="space-y-4">
             <div>
               <p className="text-xs font-semibold text-[#0284C7]">Susunan Kepengurusan Nasional (Publik)</p>
@@ -155,7 +285,7 @@ export function PublicAboutPage() {
               </h2>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {positions.slice(0, 12).map((pos) => (
+              {(hierarchy?.positions || []).slice(0, 12).map((pos) => (
                 <GlassCard key={pos.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[11px] font-semibold text-[#0284C7] truncate">{pos.category}</p>

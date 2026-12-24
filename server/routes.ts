@@ -2527,7 +2527,17 @@ export function registerCoreRoutes(app: Express): void {
     if (isPersonalOnly) {
       const myPropTotal = (db.prepare('SELECT COUNT(*) AS c FROM proposals WHERE applicant_personnel_id = ? AND soft_deleted_at IS NULL').get(user.personnelId || '__none__') as { c: number }).c;
       const myLklTotal = (db.prepare('SELECT COUNT(*) AS c FROM lkl_reports WHERE submitter_personnel_id = ? AND soft_deleted_at IS NULL').get(user.personnelId || '__none__') as { c: number }).c;
-      const myCertTotal = (db.prepare("SELECT COUNT(*) AS c FROM official_documents WHERE (owner_user_id = ? OR LOWER(recipient_name) = LOWER(?)) AND status NOT IN ('dibatalkan', 'dicabut')").get(user.id, user.fullName) as { c: number }).c;
+      const myCertTotal = (db.prepare(
+        `SELECT COUNT(*) AS c FROM official_documents
+         WHERE document_kind IN ('sertifikat', 'piagam_penghargaan')
+           AND deleted_at IS NULL
+           AND status = 'diterbitkan'
+           AND (
+             owner_user_id = ?
+             OR (? != '' AND recipient_personnel_id = ?)
+             OR (recipient_personnel_id IS NULL AND LOWER(TRIM(recipient_name)) = LOWER(TRIM(?)))
+           )`
+      ).get(user.id, user.personnelId || '', user.personnelId || '', user.fullName) as { c: number }).c;
       roleWorkspace.personalStats = {
         myProposalsTotal: myPropTotal,
         myLklTotal,
@@ -3787,11 +3797,38 @@ export function registerCoreRoutes(app: Express): void {
     if (req.query.reveal === '1') {
       logSensitivePiiAccess(db, user, 'personnel', id, 'Membuka detail riwayat & identitas personel');
     }
+    const personDetail = db.prepare('SELECT id, user_id, province_code FROM personnel WHERE id = ?').get(id) as
+      | { id: string; user_id: string | null; province_code: string }
+      | undefined;
     const proposals = db.prepare('SELECT id, reference_number, title, status, event_date FROM proposals WHERE applicant_personnel_id = ? ORDER BY created_at DESC LIMIT 10').all(id);
     const lkl = db.prepare('SELECT id, reference_number, activity_name, status, event_date, participant_count FROM lkl_reports WHERE submitter_personnel_id = ? ORDER BY created_at DESC LIMIT 10').all(id);
     const evaluations = db.prepare('SELECT id, total_score, evaluator_type, coaching_recommendation, evaluator_name, created_at FROM evaluations WHERE personnel_id = ? ORDER BY created_at DESC LIMIT 10').all(id);
     const positionHistory = db.prepare('SELECT * FROM org_position_history WHERE personnel_id = ? ORDER BY started_at DESC LIMIT 20').all(id);
-    res.json({ proposals, lkl, evaluations, positionHistory });
+    const certificates = (db
+      .prepare(
+        `SELECT od.id, od.verification_id, od.document_number, od.document_kind, od.title, od.subject,
+                od.issued_date, od.status, od.revocation_reason_public, dv.verify_url
+         FROM official_documents od
+         LEFT JOIN document_verifications dv ON dv.document_id = od.id
+         WHERE od.document_kind IN ('sertifikat', 'piagam_penghargaan')
+           AND od.deleted_at IS NULL
+           AND od.status IN ('diterbitkan', 'dicabut')
+           AND (od.recipient_personnel_id = ? OR (? != '' AND od.owner_user_id = ?))
+         ORDER BY COALESCE(od.issued_at, od.created_at) DESC LIMIT 30`
+      )
+      .all(id, personDetail?.user_id || '', personDetail?.user_id || '') as Record<string, unknown>[]).map((c) => ({
+      id: String(c.id),
+      verificationId: String(c.verification_id),
+      documentNumber: c.document_number ? String(c.document_number) : null,
+      documentKind: String(c.document_kind),
+      title: String(c.title),
+      subject: String(c.subject || ''),
+      issuedDate: String(c.issued_date || ''),
+      status: String(c.status),
+      revocationReasonPublic: c.revocation_reason_public ? String(c.revocation_reason_public) : null,
+      verifyUrl: c.verify_url ? String(c.verify_url) : `/verify/${String(c.verification_id)}`,
+    }));
+    res.json({ proposals, lkl, evaluations, positionHistory, certificates });
   });
 
   app.patch('/api/personnel/:id', requireAuth, requirePermission('personalia', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -4594,11 +4631,18 @@ export function registerCoreRoutes(app: Express): void {
       res.status(404).json({ error: 'Dokumen personel tidak ditemukan.' });
       return;
     }
+    if ((status === 'perlu_revisi' || status === 'ditolak') && String(note || '').trim().length < 4) {
+      res.status(422).json({ error: 'Catatan revisi/penolakan minimal 4 karakter wajib diisi.' });
+      return;
+    }
     const now = new Date().toISOString();
+    const cleanNote = String(note || '').trim();
+    const revReason = status === 'perlu_revisi' || status === 'ditolak' ? cleanNote : null;
     db.prepare(
-      `UPDATE personnel_documents SET verification_status = ?, verification_note = ?, verified_by = ?, verified_at = ?, updated_at = ?
+      `UPDATE personnel_documents
+       SET verification_status = ?, verification_note = ?, revision_requested_reason = ?, verified_by = ?, verified_by_id = ?, verified_at = ?, updated_at = ?
        WHERE id = ?`
-    ).run(String(status), String(note || ''), user.fullName, now, now, docId);
+    ).run(String(status), cleanNote || null, revReason, user.fullName, user.id, now, now, docId);
 
     const reqRows = db
       .prepare('SELECT doc_key, label, is_required FROM role_document_requirements WHERE role_code = ?')
@@ -5948,6 +5992,11 @@ export function registerCoreRoutes(app: Express): void {
         req.authUser!.fullName,
         now
       );
+      if (holderPersonnelId) {
+        db.prepare(
+          `UPDATE personnel SET position_title = ?, bidang = ?, updated_at = ? WHERE id = ? AND soft_deleted_at IS NULL`
+        ).run(String(existing.title), String(existing.bidang), now, String(holderPersonnelId));
+      }
     }
 
     writeAuditLog(db, req.authUser!, 'UPDATE_ORG_POSITION', 'organization_position', posId, 'berhasil', vacate ? 'Posisi dikosongkan (Kosong)' : `Diisi oleh ${String(holderName)}`);

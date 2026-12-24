@@ -67,13 +67,13 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       appVer: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 38);
-    assert.equal(parsed.migs2.maxVer, 38);
+    assert.equal(parsed.migs1.maxVer, 40);
+    assert.equal(parsed.migs2.maxVer, 40);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
     assert.equal(parsed.kem, undefined);
-    assert.equal(parsed.appVer?.value, '4.11.0');
+    assert.equal(parsed.appVer?.value, '4.12.0');
 
     const directDb = new DatabaseSync(parsed.dbPath);
     const campCols = directDb.prepare('PRAGMA table_info(email_campaigns)').all() as { name: string }[];
@@ -145,9 +145,31 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'chat_status_views',
       'chat_call_sessions',
       'official_document_types',
+      'organization_units',
+      'organization_terms',
+      'regional_chapters',
+      'regional_board_members',
+      'regional_board_submissions',
+      'regional_board_revisions',
+      'partner_categories',
+      'partners_directory',
+      'partner_agreements',
+      'partner_submissions',
+      'partner_revisions',
+      'api_integrations',
+      'api_keys',
+      'api_key_scopes',
+      'api_usage_logs',
+      'api_audit_logs',
     ]) {
-      assert.ok(tblNames.has(reqTbl), `Expected Migration 19-37 table '${reqTbl}'`);
+      assert.ok(tblNames.has(reqTbl), `Expected Migration table '${reqTbl}'`);
     }
+    const chaptersCount = (directDb.prepare('SELECT COUNT(*) AS c FROM regional_chapters').get() as { c: number }).c;
+    assert.equal(chaptersCount, 38, 'Expected all 38 Indonesia provinces in regional_chapters');
+
+    const catCount = (directDb.prepare('SELECT COUNT(*) AS c FROM partner_categories').get() as { c: number }).c;
+    assert.ok(catCount >= 5, 'Expected default 5 partner categories');
+
     const certTypeCodes = (
       directDb.prepare('SELECT code FROM document_certificate_types WHERE is_active = 1 ORDER BY code ASC').all() as {
         code: string;
@@ -173,6 +195,9 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'idx_doc_batches_status',
       'idx_inactive_rem_user',
       'idx_chat_rooms_kind_upd',
+      'idx_regional_chapters_slug',
+      'idx_reg_board_prov_pub',
+      'idx_api_keys_hash',
     ]) {
       assert.ok(idxNames.has(reqIdx), `Expected Migration index '${reqIdx}'`);
     }
@@ -189,6 +214,53 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
     assert.ok(bridgedCount >= legacyDocsCount, `Expected bridged official_documents (${bridgedCount}) >= legacy documents (${legacyDocsCount})`);
 
     directDb.close();
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Migration 40 rollbackMigration40 and clean re-apply preserves schema & foreign keys', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dpbi-mig40-rb-'));
+  const runnerPath = path.join(tempRoot, 'run_rb.ts');
+  try {
+    const repoDbModule = path.resolve(process.cwd(), 'server', 'db.ts');
+    const repoSeedModule = path.resolve(process.cwd(), 'server', 'seed.ts');
+    fs.writeFileSync(
+      runnerPath,
+      `
+import { getDb, resetDbConnection, rollbackMigration40 } from ${JSON.stringify(repoDbModule)};
+import { ensureSeeded } from ${JSON.stringify(repoSeedModule)};
+
+const db1 = getDb();
+ensureSeeded(db1);
+rollbackMigration40(db1);
+const maxAfterRb = db1.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get();
+resetDbConnection();
+
+const db2 = getDb();
+const maxAfterReapply = db2.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get();
+const fk = db2.prepare('PRAGMA foreign_key_check').all();
+const chapters = db2.prepare('SELECT COUNT(*) AS c FROM regional_chapters').get();
+resetDbConnection();
+console.log(JSON.stringify({ maxAfterRb, maxAfterReapply, fkLen: fk.length, chapters }));
+`,
+      'utf8'
+    );
+    const out = execFileSync('npx', ['--yes', 'tsx', runnerPath], {
+      cwd: process.cwd(),
+      env: { ...process.env, SATU_DPBI_DATA_ROOT: tempRoot, DEMO_MODE: 'true', NODE_ENV: 'test' },
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out.trim().split('\n').reverse().find((l) => l.startsWith('{'))!) as {
+      maxAfterRb: { maxVer: number };
+      maxAfterReapply: { maxVer: number };
+      fkLen: number;
+      chapters: { c: number };
+    };
+    assert.equal(parsed.maxAfterRb.maxVer, 39);
+    assert.equal(parsed.maxAfterReapply.maxVer, 40);
+    assert.equal(parsed.fkLen, 0);
+    assert.equal(parsed.chapters.c, 38);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

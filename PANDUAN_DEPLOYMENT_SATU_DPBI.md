@@ -17,8 +17,13 @@ Siapkan hal berikut sebelum memulai deployment:
 2. **Akun Vercel** (terhubung ke GitHub untuk hosting frontend React/Vite berkecepatan tinggi dengan SSL otomatis).
 3. **Akun Domainesia** (tempat domain resmi organisasi dikelola, misal `dutapelajarberbudaya.web.id`).
 4. **Akun ArenHost** (cPanel/VPS beserta akses Database MySQL dan manajemen proses Node.js).
-5. **Alat Lokal**: Git, Node.js versi **22.x**, dan npm.
-6. **Rahasia Produksi**: Buat `SESSION_SECRET` acak minimal 64 karakter hex sebelum konfigurasi server:
+5. **Alat Lokal**: Git, Node.js versi **22.x**, dan npm `10.x`.
+6. **Dependensi PDF Server Produksi (Wajib untuk Pratinjau PDF & Pustaka Dokumen/SOP)**: `ghostscript` (`/usr/bin/gs`) dan `poppler-utils` (`pdftotext`/`pdftoppm`). Pada Ubuntu/Debian/VPS:
+   ```bash
+   sudo apt-get update && sudo apt-get install -y ghostscript poppler-utils
+   gs --version
+   ```
+7. **Rahasia Produksi**: Buat `SESSION_SECRET` acak minimal 64 karakter hex sebelum konfigurasi server:
    ```bash
    openssl rand -hex 32
    ```
@@ -176,12 +181,13 @@ Verifikasi pengaturan komunikasi antara Vercel dan Backend:
 ## Tahap 9 — Pengujian Pasca-Deployment (Wajib Sebelum Rilis Umum)
 
 Lakukan uji berikut langsung pada URL produksi `https://satu.dutapelajarberbudaya.web.id`:
-1. Buka `https://api.dutapelajarberbudaya.web.id/api/health` → pastikan respons JSON: `{"ok":true,"service":"SATU DPBI","mode":"PRODUKSI",...}`.
-2. Login sebagai Super Admin di `https://satu.dutapelajarberbudaya.web.id`, lalu muat ulang halaman (`F5`) → sesi wajib tetap aktif.
-3. Uji deep link langsung di bilah alamat: `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/proposal/baru`, `/audit-log`, `/status-sistem`.
-4. Buat proposal uji coba, unggah lampiran PDF, dan buka pratinjaunya untuk memastikan `storage/private/` memiliki izin tulis (`chmod 750`).
-5. Uji logout, login ulang dengan password salah 6 kali untuk memastikan rate limiter HTTP `429` aktif, lalu login kembali.
-6. Verifikasi tab `/pengaturan/sesi` menampilkan perangkat aktif dan tombol **Keluar dari Semua Perangkat** berfungsi.
+1. Buka `https://api.dutapelajarberbudaya.web.id/api/health` → pastikan respons JSON: `{"ok":true,"service":"SATU DPBI","version":"4.12.0","mode":"PRODUKSI",...}`.
+2. Sebelum upgrade produksi dari v4.11.0 ke v4.12.0, buat backup database SQLite/storage melalui menu `/pengaturan/sistem` dan salin berkas `.zip` backup ke penyimpanan eksternal. Pastikan Migrasi 38 & 39 berjalan idempoten tanpa mengubah nomor surat lama maupun membuka dokumen privat.
+3. Login sebagai Super Admin di `https://satu.dutapelajarberbudaya.web.id`, lalu muat ulang halaman (`F5`) → sesi wajib tetap aktif.
+4. Uji deep link langsung di bilah alamat: `/masuk`, `/aktivitas-saya`, `/tugas-saya`, `/alumni`, `/proposal/baru`, `/pusat-dokumen`, `/pustaka-dokumen`, `/pustaka-sop`, `/audit-log`, `/status-sistem`.
+5. Buat proposal uji coba, unggah lampiran PDF, dan buka pratinjaunya untuk memastikan `storage/private/` memiliki izin tulis (`chmod 750`) serta binary Ghostscript (`gs`) terbaca.
+6. Uji logout, login ulang dengan password salah 6 kali untuk memastikan rate limiter HTTP `429` aktif, lalu login kembali.
+7. Verifikasi tab `/pengaturan/sesi` menampilkan perangkat aktif dan tombol **Keluar dari Semua Perangkat** berfungsi.
 
 ---
 

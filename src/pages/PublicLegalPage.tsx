@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, Copyright, Lock, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import { apiGet } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { PublicFooter, PublicNavbar } from '../components/public/PublicChrome';
+import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
 import { GlassCard } from '../components/ui/Primitives';
 
 interface PublicCmsPayload {
@@ -26,44 +26,76 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
     cms.official_contact?.body ||
     'Sekretariat Nasional Duta Pelajar Berbudaya Indonesia (DPBI)\nEmail Resmi: sekretariat@dpbi.or.id';
 
+  const pageTitle =
+    section === 'privasi'
+      ? cms.legal_privacy?.title || 'Kebijakan Privasi & Perlindungan Data Pelajar'
+      : cms.legal_terms?.title || 'Ketentuan Penggunaan & Tata Kelola Resmi';
+
+  const tabBarDark = (
+    <div className="inline-flex items-center border-b border-white/15 gap-1">
+      <button
+        type="button"
+        onClick={() => navigate('/privasi')}
+        className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+          section === 'privasi'
+            ? 'border-sky-400 text-white'
+            : 'border-transparent text-sky-200/75 hover:text-white'
+        }`}
+      >
+        Kebijakan Privasi
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate('/ketentuan')}
+        className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+          section === 'ketentuan'
+            ? 'border-sky-400 text-white'
+            : 'border-transparent text-sky-200/75 hover:text-white'
+        }`}
+      >
+        Ketentuan &amp; Tata Kelola
+      </button>
+    </div>
+  );
+
   const content = (
-    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-6 motion-page-enter">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
-            Tata Kelola &amp; Kepastian Hukum Organisasi
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {section === 'privasi'
-              ? cms.legal_privacy?.title || 'Kebijakan Privasi & Perlindungan Data Pelajar'
-              : cms.legal_terms?.title || 'Ketentuan Penggunaan & Tata Kelola Resmi'}
-          </h1>
+    <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 motion-page-enter">
+      {user && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
+              Tata Kelola &amp; Kepastian Hukum Organisasi
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {pageTitle}
+            </h1>
+          </div>
+          <div className="inline-flex items-center border-b border-slate-200 dark:border-slate-800 gap-1">
+            <button
+              type="button"
+              onClick={() => navigate('/privasi')}
+              className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                section === 'privasi'
+                  ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Kebijakan Privasi
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/ketentuan')}
+              className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                section === 'ketentuan'
+                  ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
+                  : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Ketentuan &amp; Tata Kelola
+            </button>
+          </div>
         </div>
-        <div className="inline-flex items-center border-b border-slate-200 dark:border-slate-800 gap-1">
-          <button
-            type="button"
-            onClick={() => navigate('/privasi')}
-            className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
-              section === 'privasi'
-                ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
-                : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Kebijakan Privasi
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/ketentuan')}
-            className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer ${
-              section === 'ketentuan'
-                ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-sky-300'
-                : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Ketentuan &amp; Tata Kelola
-          </button>
-        </div>
-      </div>
+      )}
 
       {section === 'privasi' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -206,7 +238,22 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
       <PublicNavbar />
-      <main className="flex-1">{content}</main>
+      <PublicPageBanner
+        eyebrow="Tata Kelola & Kepastian Hukum Organisasi"
+        title={pageTitle}
+        subtitle={
+          section === 'privasi'
+            ? 'Prinsip minimalisasi data pelajar, pemisahan berkas privat, serta retensi transparan SATU DPBI.'
+            : 'Kepemilikan identitas organisasi, status independen DPBI, dan ketentuan penggunaan platform resmi.'
+        }
+        breadcrumbs={[
+          { label: 'Beranda', path: '/' },
+          { label: section === 'privasi' ? 'Kebijakan Privasi' : 'Ketentuan & Tata Kelola' },
+        ]}
+        bottomSlot={tabBarDark}
+        compact
+      />
+      <main className="flex-1 -mt-4 relative z-10">{content}</main>
       <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );
