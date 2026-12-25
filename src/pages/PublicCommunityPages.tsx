@@ -16,6 +16,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   Film,
   Grid,
@@ -33,6 +34,7 @@ import {
   Save,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
@@ -47,16 +49,19 @@ import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import {
   ARTICLE_KIND_LABELS,
+  formatEditorialWib,
   isFieldVisibleByBranching,
-  validateDynamicFormAnswers,
+  splitFormIntoSections,
+  validateDynamicFormFull,
   type ArticleKind,
   type EditorialContentType,
   type ExtendedFormField,
+  type FormSectionStatus,
 } from '../lib/editorial';
 import { SafeMarkdownView } from '../components/cms/MarkdownRenderer';
 import { PartnerLogoMarquee, type MarqueePartnerItem } from '../components/public/PartnerLogoMarquee';
 import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
-import { Badge, EmptyState, ErrorView, GlassCard, LoadingSkeleton, Modal, SearchBar, StatusIndicator } from '../components/ui';
+import { Badge, DataErrorState, EmptyState, ErrorView, FormErrorSummary, GlassCard, LoadingSkeleton, Modal, Pagination, SearchBar, SkeletonNews, StatusIndicator } from '../components/ui';
 import { Button } from '../components/ui/Button';
 
 interface PublicCmsMap {
@@ -76,7 +81,19 @@ function usePublicCms(): PublicCmsMap {
   return cms;
 }
 
-// ==================== 1. BERITA vs ARTIKEL TERPISAH (/berita*, /artikel*) ====================
+// ==================== 1. BERITA vs ARTIKEL vs OPINI TERPISAH (/berita*, /artikel*, /opini*) ====================
+function formatArchiveMonthLabel(ym: string): string {
+  const [yStr, mStr] = String(ym || '').split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return ym;
+  try {
+    return new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 1)));
+  } catch {
+    return ym;
+  }
+}
+
 export function PublicNewsPage({
   contentType = 'berita',
   slug,
@@ -97,18 +114,24 @@ export function PublicNewsPage({
   const typeLabel = isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita';
 
   const [items, setItems] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 9;
   const [categories, setCategories] = useState<string[]>([]);
+  const [provinces, setProvinces] = useState<Array<{ code: string; name: string }>>([]);
+  const [archives, setArchives] = useState<Array<{ month: string; count: number }>>([]);
   const [popular, setPopular] = useState<any[]>([]);
   const [featured, setFeatured] = useState<any[]>([]);
   const [detail, setDetail] = useState<any | null>(null);
   const [related, setRelated] = useState<any[]>([]);
   const [comments, setComments] = useState<any[]>([]);
-  const [corrections, setCorrections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('');
+  const [provinceFilter, setProvinceFilter] = useState('');
+  const [archiveMonth, setArchiveMonth] = useState('');
   const [sort, setSort] = useState<'terbaru' | 'populer' | 'rating'>('terbaru');
 
   // Comments & Ratings
@@ -120,6 +143,15 @@ export function PublicNewsPage({
   const [editingCommentBody, setEditingCommentBody] = useState('');
   const [postingComment, setPostingComment] = useState(false);
   const [ratingBusy, setRatingBusy] = useState(false);
+
+  // Reset pagination & filters when channel or route changes
+  useEffect(() => {
+    setPage(1);
+    setCat('');
+    setProvinceFilter('');
+    setArchiveMonth('');
+    setSearch('');
+  }, [contentType, categorySlug]);
 
   const loadContent = async () => {
     setLoading(true);
@@ -133,7 +165,6 @@ export function PublicNewsPage({
           post: any;
           related?: any[];
           comments?: any[];
-          corrections?: any[];
         }>(`${apiDetailPrefix}/${encodeURIComponent(slug)}`, true);
 
         if (res.wrongRoutePrefix && res.canonicalContentType) {
@@ -153,9 +184,9 @@ export function PublicNewsPage({
         setDetail(res.post);
         setRelated(res.related || []);
         setComments(res.comments || []);
-        setCorrections(res.corrections || []);
       } catch (err) {
-        setError(err instanceof Error ? err.message : `${typeLabel} tidak ditemukan.`);
+        setDetail(null);
+        setError(err instanceof Error ? err.message : `${typeLabel} tidak ditemukan atau gagal dimuat.`);
       } finally {
         setLoading(false);
       }
@@ -164,17 +195,25 @@ export function PublicNewsPage({
       setRelated([]);
       try {
         const qs = new URLSearchParams();
+        qs.set('page', String(page));
+        qs.set('limit', String(pageSize));
         if (categorySlug) qs.set('category', categorySlug);
         else if (cat) qs.set('category', cat);
+        if (provinceFilter) qs.set('province', provinceFilter);
+        if (archiveMonth) qs.set('archiveMonth', archiveMonth);
         if (sort) qs.set('sort', sort);
         if (search.trim()) qs.set('q', search.trim());
         const res = await apiGet<any>(`${apiListUrl}?${qs.toString()}`, true);
         setItems(res.items || res.posts || []);
+        setTotal(Number(res.total ?? (res.items || res.posts || []).length));
         setCategories(res.categories || []);
+        setProvinces(res.provinces || []);
+        setArchives(res.archives || []);
         setPopular(res.popular || []);
         setFeatured(res.featured || []);
-      } catch {
+      } catch (err) {
         setItems([]);
+        setError(err instanceof Error ? err.message : `Gagal memuat daftar ${typeLabel.toLowerCase()}.`);
       } finally {
         setLoading(false);
       }
@@ -182,44 +221,123 @@ export function PublicNewsPage({
   };
 
   useEffect(() => {
-    void loadContent();
-  }, [contentType, slug, categorySlug, sort]);
+    const timer = window.setTimeout(() => {
+      void loadContent();
+    }, search.trim() ? 220 : 0);
+    return () => window.clearTimeout(timer);
+  }, [contentType, slug, categorySlug, sort, cat, provinceFilter, archiveMonth, page, search]);
 
-  // Dynamic Schema.org NewsArticle vs Article JSON-LD
+  // Dynamic SPA SEO Head (Title, Description, Canonical, Open Graph, Twitter Card & NewsArticle/Article JSON-LD)
   useEffect(() => {
-    const existingScript = document.getElementById('dpbi-news-jsonld');
-    if (!detail) {
-      if (existingScript) existingScript.remove();
-      return;
-    }
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://satu.dutapelajarberbudaya.web.id';
+    const currentUrl = typeof window !== 'undefined' ? window.location.href : `${origin}${baseRoute}`;
     const prevTitle = document.title;
-    document.title = `${detail.seoTitle || detail.title} | SATU DPBI`;
-    const ldJson = {
-      '@context': 'https://schema.org',
-      '@type': isArticleOrOpini ? 'Article' : 'NewsArticle',
-      headline: detail.title,
-      alternativeHeadline: detail.subtitle || undefined,
-      description: detail.seoDescription || detail.excerpt,
-      image: detail.ogImageUrl || detail.thumbnailUrl ? [detail.ogImageUrl || detail.thumbnailUrl] : undefined,
-      datePublished: detail.publishedAt,
-      dateModified: detail.correctedAt || detail.updatedAt || detail.publishedAt,
-      author: [{ '@type': 'Person', name: detail.authorName }],
-      publisher: { '@type': 'Organization', name: 'Duta Pelajar Berbudaya Indonesia (DPBI)' },
-      articleSection: detail.category,
-      keywords: [...(detail.tags || []), detail.focusKeyword].filter(Boolean).join(', '),
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string): (() => void) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      const created = !el;
+      const prevContent = el?.getAttribute('content') ?? null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+      return () => {
+        if (!el) return;
+        if (created) el.remove();
+        else if (prevContent !== null) el.setAttribute('content', prevContent);
+      };
     };
-    const script = document.createElement('script');
-    script.id = 'dpbi-news-jsonld';
-    script.type = 'application/ld+json';
-    script.textContent = JSON.stringify(ldJson);
+
+    let canonicalEl = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    const createdCanonical = !canonicalEl;
+    const prevCanonical = canonicalEl?.getAttribute('href') ?? null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.rel = 'canonical';
+      document.head.appendChild(canonicalEl);
+    }
+
+    const cleanups: Array<() => void> = [];
+    const existingScript = document.getElementById('dpbi-news-jsonld');
     if (existingScript) existingScript.remove();
-    document.head.appendChild(script);
+
+    if (detail) {
+      const seoTitle = `${detail.seoTitle || detail.title} | SATU DPBI`;
+      const seoDesc = String(detail.seoDescription || detail.excerpt || '').slice(0, 160);
+      const canonicalHref = `${origin}${baseRoute}/${encodeURIComponent(detail.slug)}`;
+      const ogImg = detail.ogImageUrl || detail.thumbnailUrl ? apiUrl(detail.ogImageUrl || detail.thumbnailUrl) : '';
+
+      document.title = seoTitle;
+      canonicalEl.href = canonicalHref;
+      cleanups.push(
+        upsertMeta('name', 'description', seoDesc),
+        upsertMeta('property', 'og:type', 'article'),
+        upsertMeta('property', 'og:title', detail.seoTitle || detail.title),
+        upsertMeta('property', 'og:description', seoDesc),
+        upsertMeta('property', 'og:url', canonicalHref),
+        upsertMeta('name', 'twitter:card', ogImg ? 'summary_large_image' : 'summary'),
+        upsertMeta('name', 'twitter:title', detail.seoTitle || detail.title),
+        upsertMeta('name', 'twitter:description', seoDesc)
+      );
+      if (ogImg) {
+        cleanups.push(upsertMeta('property', 'og:image', ogImg));
+      }
+
+      const ldJson = {
+        '@context': 'https://schema.org',
+        '@type': isArticleOrOpini ? 'Article' : 'NewsArticle',
+        mainEntityOfPage: { '@type': 'WebPage', '@id': canonicalHref },
+        headline: detail.title,
+        alternativeHeadline: detail.subtitle || undefined,
+        description: seoDesc,
+        image: ogImg ? [ogImg] : undefined,
+        datePublished: detail.publishedAt,
+        dateModified: detail.correctedAt || detail.updatedAt || detail.publishedAt,
+        author: [{ '@type': 'Person', name: detail.authorName }],
+        publisher: { '@type': 'Organization', name: 'Duta Pelajar Berbudaya Indonesia (DPBI)' },
+        articleSection: detail.category,
+        keywords: [...(detail.tags || []), detail.focusKeyword].filter(Boolean).join(', '),
+      };
+      const script = document.createElement('script');
+      script.id = 'dpbi-news-jsonld';
+      script.type = 'application/ld+json';
+      script.textContent = JSON.stringify(ldJson);
+      document.head.appendChild(script);
+    } else {
+      const listTitle = isOpini
+        ? 'Portal Opini Publik DPBI | SATU DPBI'
+        : isArticle
+        ? 'Portal Artikel & Kajian DPBI | SATU DPBI'
+        : 'Portal Berita & Warta DPBI | SATU DPBI';
+      const listDesc = isOpini
+        ? 'Kolom opini pelajar, refleksi kepemimpinan budaya, dan gagasan kontributif lintas provinsi DPBI.'
+        : isArticle
+        ? 'Artikel kajian budaya, edukasi literasi Nusantara, dan esai mendalam Duta Pelajar Berbudaya Indonesia.'
+        : 'Liputan faktual terverifikasi 5W+1H dan berita resmi kegiatan DPBI di 38 provinsi Indonesia.';
+      document.title = listTitle;
+      canonicalEl.href = currentUrl;
+      cleanups.push(
+        upsertMeta('name', 'description', listDesc),
+        upsertMeta('property', 'og:type', 'website'),
+        upsertMeta('property', 'og:title', listTitle),
+        upsertMeta('property', 'og:description', listDesc),
+        upsertMeta('property', 'og:url', currentUrl)
+      );
+    }
+
     return () => {
       document.title = prevTitle;
+      cleanups.forEach((fn) => fn());
+      if (canonicalEl) {
+        if (createdCanonical) canonicalEl.remove();
+        else if (prevCanonical !== null) canonicalEl.href = prevCanonical;
+      }
       const el = document.getElementById('dpbi-news-jsonld');
       if (el) el.remove();
     };
-  }, [detail, isArticleOrOpini]);
+  }, [detail, isArticle, isOpini, isArticleOrOpini, baseRoute]);
 
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,17 +399,27 @@ export function PublicNewsPage({
     }
   };
 
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((p) => {
-      if (cat && p.category !== cat) return false;
-      if (q && !String(p.title || '').toLowerCase().includes(q) && !String(p.excerpt || '').toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [items, search, cat]);
+  const hasActiveFilter = Boolean(search.trim() || cat || categorySlug || provinceFilter || archiveMonth || sort !== 'terbaru');
+  const showLeadHeadline =
+    !slug && !hasActiveFilter && page === 1 && items.length > 0;
+  const leadStory = showLeadHeadline ? featured[0] || items[0] : null;
+  const feedItems = leadStory ? items.filter((it) => it.id !== leadStory.id) : items;
+  const breakingItem = !slug && !hasActiveFilter && page === 1 && featured.length > 0 ? featured[0] : null;
+
+  const resetAllFilters = () => {
+    setSearch('');
+    setCat('');
+    setProvinceFilter('');
+    setArchiveMonth('');
+    setSort('terbaru');
+    setPage(1);
+    if (categorySlug) navigate(baseRoute);
+  };
+
+  const shareTargetUrl = typeof window !== 'undefined' && detail ? `${window.location.origin}${baseRoute}/${encodeURIComponent(detail.slug)}` : '';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow={
@@ -312,7 +440,7 @@ export function PublicNewsPage({
         }
         subtitle={
           slug && detail
-            ? `${detail.category || typeLabel} · ${detail.authorName || 'Redaksi SATU DPBI'}${detail.publishedAt ? ` · ${formatTanggalIndonesia(detail.publishedAt)}` : ''}`
+            ? `${detail.category || typeLabel} · ${detail.authorName || 'Redaksi SATU DPBI'}${detail.publishedAt ? ` · ${formatEditorialWib(detail.publishedAt)}` : ''}`
             : isOpini
             ? 'Kolom opini pelajar, refleksi kepemimpinan budaya, dan gagasan kontributif lintas provinsi.'
             : isArticle
@@ -334,7 +462,7 @@ export function PublicNewsPage({
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   !isArticleOrOpini
                     ? 'bg-[#0284C7] text-white'
-                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                 }`}
               >
                 <Newspaper className="w-3.5 h-3.5" /> Berita Faktual
@@ -345,7 +473,7 @@ export function PublicNewsPage({
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   isArticle
                     ? 'bg-[#0284C7] text-white'
-                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" /> Artikel
@@ -356,7 +484,7 @@ export function PublicNewsPage({
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                   isOpini
                     ? 'bg-[#0284C7] text-white'
-                    : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                 }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" /> Opini
@@ -366,462 +494,981 @@ export function PublicNewsPage({
             <button
               type="button"
               onClick={() => navigate(baseRoute)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal {isOpini ? 'Opini' : isArticle ? 'Artikel' : 'Berita'}
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal {typeLabel}
             </button>
           )
         }
         compact={Boolean(slug)}
       />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
+
+      <main
+        key={`${contentType}-${slug || 'list'}`}
+        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-12 pt-6 relative z-10 space-y-6 motion-page-enter"
+      >
         {slug ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => navigate(baseRoute)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal {isOpini ? 'Opini Publik' : isArticle ? 'Artikel' : 'Berita DPBI'}
               </button>
               {detail && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    await navigator.clipboard?.writeText(window.location.href).catch(() => {});
-                    notify('Tautan publikasi berhasil disalin.', 'success');
-                  }}
-                >
-                  <Copy className="w-3.5 h-3.5" /> Salin Tautan
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await navigator.clipboard?.writeText(shareTargetUrl || window.location.href).catch(() => {});
+                      notify('Tautan publikasi berhasil disalin.', 'success');
+                    }}
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Salin Tautan
+                  </Button>
+                </div>
               )}
             </div>
 
             {loading ? (
-              <LoadingSkeleton rows={5} />
+              <SkeletonNews />
             ) : error || !detail ? (
-              <GlassCard className="p-8 text-center space-y-3">
-                <h1 className="font-display text-xl font-bold">{typeLabel} Tidak Ditemukan</h1>
-                <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
-                <Button size="sm" onClick={() => navigate(baseRoute)}>
-                  Lihat {typeLabel} Lainnya
-                </Button>
-              </GlassCard>
+              <DataErrorState
+                title={`${typeLabel} Tidak Dapat Dimuat`}
+                message={error || `${typeLabel} tidak ditemukan atau sudah diarsipkan.`}
+                onRetry={loadContent}
+              />
             ) : (
-              <div className="space-y-6">
-                <article>
-                  <GlassCard className="p-6 sm:p-8 space-y-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-b border-slate-200 dark:border-slate-800 pb-4">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={isArticleOrOpini ? 'sky' : 'amber'}>
-                          {isOpini ? 'Opini & Sudut Pandang' : isArticle ? 'Artikel Kajian' : 'Berita Faktual'}
-                        </Badge>
-                        <span className="font-semibold uppercase tracking-wider text-[#0284C7]">
-                          {detail.category}
-                          {detail.provinceName ? ` · ${detail.provinceName}` : ''}
-                        </span>
-                        {isArticleOrOpini && (
-                          <Badge tone="neutral">
-                            {ARTICLE_KIND_LABELS[detail.articleKind as ArticleKind] || detail.articleKind} · {detail.readingMinutes} menit baca
-                          </Badge>
-                        )}
-                        {detail.status === 'dikoreksi' && <Badge tone="sky">Diperbarui / Ralat Resmi</Badge>}
-                      </div>
-                      <span className="tabular-nums">Diterbitkan {formatTanggalIndonesia(detail.publishedAt, true)}</span>
-                    </div>
-
-                    <div className="space-y-2">
-                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
-                        {detail.title}
-                      </h1>
-                      {detail.subtitle && (
-                        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">{detail.subtitle}</p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/penulis/${encodeURIComponent(detail.authorKey || detail.authorId)}`)}
-                        className="inline-flex items-center gap-1 hover:text-[#0284C7] font-semibold"
-                      >
-                        {isArticleOrOpini ? 'Penulis:' : 'Reporter / Peliput:'}{' '}
-                        <span className="text-slate-900 dark:text-white underline decoration-dotted">{detail.authorName}</span>
-                      </button>
-                      {detail.eventLocation && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#0284C7]" /> {detail.eventLocation}
-                        </span>
-                      )}
-                      {detail.eventDate && (
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Calendar className="w-3.5 h-3.5 text-[#0284C7]" /> {formatTanggalIndonesia(detail.eventDate)}
-                        </span>
-                      )}
-                      <span>{detail.viewsCount} kali dibaca</span>
-                    </div>
-
-                    {detail.correctionNote && (
-                      <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/30 p-3.5 text-xs">
-                        <p className="font-bold text-sky-900 dark:text-sky-200">Catatan Ralat / Pembaruan Redaksi:</p>
-                        <p className="text-slate-700 dark:text-slate-300 mt-0.5">{detail.correctionNote}</p>
-                      </div>
-                    )}
-
-                    {detail.thumbnailUrl && (
-                      <figure className="space-y-1.5">
-                        <img
-                          src={apiUrl(detail.thumbnailUrl)}
-                          alt={detail.photoCaption || detail.title}
-                          className="w-full max-h-[420px] object-cover rounded-xl border border-slate-200 dark:border-slate-800"
-                        />
-                        {(detail.photoCaption || detail.photoSource) && (
-                          <figcaption className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {detail.photoCaption}
-                            {detail.photoCaption && detail.photoSource ? ' · ' : ''}
-                            {detail.photoSource ? `Fotografer/Sumber: ${detail.photoSource}` : ''}
-                          </figcaption>
-                        )}
-                      </figure>
-                    )}
-
-                    <SafeMarkdownView content={detail.bodyMarkdown || detail.excerpt} />
-
-                    {/* Berita Factual Context Box vs Artikel/Opini Bibliography */}
-                    {!isArticleOrOpini && (detail.sourceReferences || (detail.interviewQuotes && detail.interviewQuotes.length > 0)) && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2.5 text-xs">
-                        <p className="font-bold text-slate-900 dark:text-white">Verifikasi Sumber &amp; Kutipan Narasumber</p>
-                        {(detail.interviewQuotes || []).map((iq: any, idx: number) => (
-                          <blockquote key={idx} className="border-l-2 border-[#C9972C] pl-3 italic text-slate-700 dark:text-slate-300">
-                            "{iq.quote}" — <strong className="not-italic">{iq.speaker}</strong>
-                            {iq.role ? ` (${iq.role})` : ''}
-                          </blockquote>
-                        ))}
-                        {detail.sourceReferences && (
-                          <p className="text-slate-600 dark:text-slate-400">
-                            <strong>Sumber Informasi:</strong> {detail.sourceReferences}
-                          </p>
-                        )}
-                        {detail.editorReviewerName && (
-                          <p className="text-[11px] text-slate-500">Diperiksa redaksi: {detail.editorReviewerName}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {isArticleOrOpini && (detail.bibliography || detail.authorBio) && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-2 text-xs">
-                        {detail.authorBio && (
-                          <p className="text-slate-700 dark:text-slate-300">
-                            <strong>Tentang Penulis ({detail.authorName}):</strong> {detail.authorBio}
-                          </p>
-                        )}
-                        {detail.bibliography && (
-                          <div>
-                            <p className="font-bold text-slate-900 dark:text-white">Daftar Pustaka &amp; Rujukan:</p>
-                            <p className="whitespace-pre-line text-slate-600 dark:text-slate-400 mt-0.5">{detail.bibliography}</p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {detail.tags && detail.tags.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px]">
-                        <Tag className="w-3.5 h-3.5 text-[#0284C7]" />
-                        {detail.tags.map((t: string) => (
-                          <span key={t} className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
-                            #{t}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-8 space-y-6">
+                  <article>
+                    <div className="glass-panel-readable rounded-2xl p-5 sm:p-8 space-y-6">
+                      {/* 1-3: Breadcrumb, Category & Channel Badges */}
+                      <div className="space-y-3 border-b border-slate-900/[0.08] dark:border-white/[0.10] pb-4">
+                        <nav aria-label="Breadcrumb publikasi" className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <button type="button" onClick={() => navigate('/')} className="hover:text-[#0284C7] cursor-pointer">
+                            Beranda
+                          </button>
+                          <span>/</span>
+                          <button type="button" onClick={() => navigate(baseRoute)} className="hover:text-[#0284C7] cursor-pointer">
+                            {typeLabel}
+                          </button>
+                          <span>/</span>
+                          <span className="text-slate-700 dark:text-slate-200 font-medium truncate max-w-[260px] sm:max-w-md">
+                            {detail.title}
                           </span>
-                        ))}
-                      </div>
-                    )}
+                        </nav>
 
-                    {/* Star Rating & Reader Feedback */}
-                    {detail.ratingsEnabled !== false && (
-                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div>
-                          <p className="font-bold text-slate-900 dark:text-white">
-                            Penilaian Pembaca: ★ {detail.ratingSummary?.average || 0} / 5 ({detail.ratingSummary?.count || 0} ulasan)
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {user ? 'Klik bintang untuk memberi penilaian Anda.' : 'Masuk ke SATU DPBI untuk memberikan rating bintang.'}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              disabled={ratingBusy}
-                              aria-label={`Beri ${star} bintang`}
-                              onClick={() => handleRate(star)}
-                              className={`p-1.5 rounded-lg transition-colors ${
-                                (detail.ratingSummary?.userRating || 0) >= star
-                                  ? 'text-amber-500'
-                                  : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'
-                              }`}
-                            >
-                              <Star className="w-5 h-5 fill-current" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </GlassCard>
-                </article>
-
-                {/* Moderated Comments Section */}
-                {detail.commentsEnabled !== false && (
-                  <GlassCard className="p-6 space-y-4">
-                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <MessageSquare className="w-4 h-4 text-[#0284C7]" /> Komentar Pembaca ({comments.length})
-                    </h2>
-                    <div className="space-y-2.5">
-                      {comments.length === 0 ? (
-                        <p className="text-xs text-slate-500">Belum ada komentar terbit. Jadilah yang pertama memberi tanggapan santun.</p>
-                      ) : (
-                        comments.map((c) => {
-                          const canEditThis =
-                            Boolean(user) &&
-                            (user?.id === c.authorUserId ||
-                              (c.authorEmail && user?.email?.toLowerCase() === String(c.authorEmail).toLowerCase()));
-                          return (
-                            <div
-                              key={c.id}
-                              className={`rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1.5 ${
-                                c.parentCommentId ? 'ml-5 sm:ml-8 bg-slate-50/60 dark:bg-slate-900/40' : ''
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-bold text-slate-900 dark:text-white">
-                                  {c.authorName}{' '}
-                                  <span className="text-[10px] font-normal text-slate-500">· {c.authorRole}</span>
-                                </span>
-                                <span className="text-[11px] text-slate-400 tabular-nums">
-                                  {formatTanggalIndonesia(c.createdAt, true)}
-                                  {c.editedAt && ` · Disunting ${formatTanggalIndonesia(c.editedAt, true)}`}
-                                </span>
-                              </div>
-                              {editingCommentId === c.id ? (
-                                <div className="space-y-2 pt-1">
-                                  <textarea
-                                    rows={2}
-                                    value={editingCommentBody}
-                                    onChange={(e) => setEditingCommentBody(e.target.value)}
-                                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
-                                  />
-                                  <div className="flex gap-2">
-                                    <Button size="sm" loading={postingComment} onClick={() => handleSaveCommentEdit(c.id)}>
-                                      Simpan Perubahan
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        setEditingCommentId(null);
-                                        setEditingCommentBody('');
-                                      }}
-                                    >
-                                      Batal
-                                    </Button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <p className="text-slate-700 dark:text-slate-200">{c.body}</p>
-                              )}
-                              <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
-                                <button type="button" onClick={() => setReplyToId(c.id)} className="text-[#0284C7] font-semibold hover:underline">
-                                  Balas
-                                </button>
-                                {canEditThis && editingCommentId !== c.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingCommentId(c.id);
-                                      setEditingCommentBody(c.body || '');
-                                    }}
-                                    className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#0284C7] font-semibold"
-                                  >
-                                    <Edit3 className="w-3 h-3" /> Edit
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await apiPost(`/api/public/editorial/comments/${encodeURIComponent(c.id)}/report`, { reason: 'Perlu tinjauan redaksi' });
-                                    notify('Komentar dilaporkan ke moderator redaksi.', 'info');
-                                  }}
-                                  className="text-slate-400 hover:text-rose-500"
-                                >
-                                  Laporkan
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    <form onSubmit={handleSubmitComment} className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
-                      {replyToId && (
-                        <div className="flex items-center justify-between bg-sky-50 dark:bg-sky-950/30 px-3 py-1.5 rounded-lg">
-                          <span>Membalas komentar</span>
-                          <button type="button" onClick={() => setReplyToId(null)} className="font-semibold text-rose-600">Batal</button>
-                        </div>
-                      )}
-                      {!user && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input required minLength={3} placeholder="Nama Anda *" value={cmtName} onChange={(e) => setCmtName(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                          <input required type="email" placeholder="Email Aktif (tidak dipublikasikan) *" value={cmtEmail} onChange={(e) => setCmtEmail(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-                        </div>
-                      )}
-                      <textarea
-                        required
-                        minLength={3}
-                        rows={3}
-                        placeholder="Tulis tanggapan yang konstruktif (tautan eksternal diblokir otomatis)..."
-                        value={cmtBody}
-                        onChange={(e) => setCmtBody(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                      />
-                      <Button type="submit" size="sm" loading={postingComment}>
-                        <Send className="w-3.5 h-3.5" /> Kirim Komentar
-                      </Button>
-                    </form>
-                  </GlassCard>
-                )}
-
-                {related.length > 0 && (
-                  <section className="space-y-3">
-                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                      {typeLabel} Terkait
-                    </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {related.map((r) => (
-                        <GlassCard key={r.id} className="p-4 flex flex-col justify-between gap-3 motion-card">
-                          <div className="space-y-2">
-                            {r.thumbnailUrl && (
-                              <img src={apiUrl(r.thumbnailUrl)} alt={r.title} loading="lazy" className="w-full h-32 object-cover rounded-lg border border-slate-200 dark:border-slate-800" />
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone={isOpini ? 'amber' : isArticle ? 'sky' : 'emerald'}>
+                              {isOpini ? 'Kolom Opini' : isArticle ? 'Artikel Kajian' : 'Berita Faktual'}
+                            </Badge>
+                            {detail.isFeatured && <Badge tone="amber">Sorotan Utama</Badge>}
+                            {detail.status === 'dikoreksi' && <Badge tone="sky">Diperbarui / Ralat Resmi</Badge>}
+                            <span className="font-semibold uppercase tracking-wider text-[#0284C7]">
+                              {detail.category}
+                              {detail.provinceName ? ` · ${detail.provinceName}` : ''}
+                            </span>
+                            {isArticleOrOpini && detail.articleKind && (
+                              <Badge tone="neutral">
+                                {ARTICLE_KIND_LABELS[detail.articleKind as ArticleKind] || detail.articleKind}
+                              </Badge>
                             )}
-                            <p className="text-[10px] font-semibold uppercase text-[#0284C7]">{r.category}</p>
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">{r.title}</h3>
                           </div>
+                        </div>
+
+                        {/* 4-5: Headline & Deck */}
+                        <div className="space-y-2.5 pt-1">
+                          <h1
+                            className="font-display text-2xl sm:text-3xl lg:text-[2.15rem] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight"
+                            style={{ textWrap: 'balance' }}
+                          >
+                            {detail.title}
+                          </h1>
+                          {detail.subtitle && (
+                            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium leading-relaxed">
+                              {detail.subtitle}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* 6-10: Author, Publisher, WIB Published & Updated Timestamps, Reading Time, Views */}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 dark:text-slate-400 pt-1">
                           <button
                             type="button"
-                            onClick={() => navigate(`${baseRoute}/${encodeURIComponent(r.slug)}`)}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start"
+                            onClick={() => navigate(`/penulis/${encodeURIComponent(detail.authorKey || detail.authorId)}`)}
+                            className="inline-flex items-center gap-1.5 hover:text-[#0284C7] font-semibold cursor-pointer"
                           >
-                            Baca <ArrowRight className="w-3.5 h-3.5" />
+                            <span>{isOpini ? 'Penulis Opini:' : isArticle ? 'Penulis:' : 'Peliput / Penulis:'}</span>
+                            <span className="text-[#0F172A] dark:text-[#F8FAFC] underline decoration-dotted">
+                              {detail.authorName}
+                            </span>
                           </button>
-                        </GlassCard>
-                      ))}
+                          <span>Redaksi SATU DPBI</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-[#0284C7]" /> Terbit: {formatEditorialWib(detail.publishedAt)}
+                          </span>
+                          {(detail.correctedAt || (detail.updatedAt && detail.updatedAt !== detail.publishedAt)) && (
+                            <span className="inline-flex items-center gap-1 tabular-nums text-slate-500 dark:text-slate-400">
+                              Diperbarui: {formatEditorialWib(detail.correctedAt || detail.updatedAt)}
+                            </span>
+                          )}
+                          <span className="tabular-nums">{detail.readingMinutes || 2} menit baca</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> {Number(detail.viewsCount || 0).toLocaleString('id-ID')} kali dibaca
+                          </span>
+                        </div>
+
+                        {!isArticleOrOpini && (detail.eventLocation || detail.eventDate) && (
+                          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
+                            {detail.eventLocation && (
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-[#0284C7]" /> {detail.eventLocation}
+                              </span>
+                            )}
+                            {detail.eventDate && (
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <Calendar className="w-3.5 h-3.5 text-[#0284C7]" /> Tanggal Kegiatan: {formatTanggalIndonesia(detail.eventDate)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Opini Non-Institutional Disclaimer */}
+                      {isOpini && (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/25 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                          <div>
+                            <p className="font-bold">Catatan Rubrik Opini</p>
+                            <p className="mt-0.5 leading-relaxed">
+                              Tulisan ini merupakan pendapat, analisis, dan refleksi pribadi penulis. Isi opini tidak serta-merta mencerminkan sikap atau kebijakan resmi kelembagaan Duta Pelajar Berbudaya Indonesia (DPBI).
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {detail.correctionNote && (
+                        <div className="rounded-xl border border-sky-500/30 bg-sky-50/70 dark:bg-sky-950/30 p-3.5 text-xs">
+                          <p className="font-bold text-sky-900 dark:text-sky-200">Catatan Ralat / Pembaruan Redaksi</p>
+                          <p className="text-slate-700 dark:text-slate-300 mt-0.5">{detail.correctionNote}</p>
+                        </div>
+                      )}
+
+                      {/* 11-12: Hero Image & Caption/Credit */}
+                      {detail.thumbnailUrl && (
+                        <figure className="space-y-2">
+                          <div className="aspect-video w-full overflow-hidden rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-slate-100 dark:bg-zinc-900">
+                            <img
+                              src={apiUrl(detail.thumbnailUrl)}
+                              alt={detail.photoCaption || detail.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          {(detail.photoCaption || detail.photoSource) && (
+                            <figcaption className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                              {detail.photoCaption}
+                              {detail.photoCaption && detail.photoSource ? ' · ' : ''}
+                              {detail.photoSource ? `Kredit Foto / Sumber: ${detail.photoSource}` : ''}
+                            </figcaption>
+                          )}
+                        </figure>
+                      )}
+
+                      {/* 13-14: Comfortable Reading Body */}
+                      <div className="prose prose-slate dark:prose-invert max-w-none leading-relaxed text-[15px] sm:text-base">
+                        <SafeMarkdownView content={detail.bodyMarkdown || detail.excerpt} />
+                      </div>
+
+                      {/* 15: Supporting Gallery if available */}
+                      {Array.isArray(detail.supportingGallery) && detail.supportingGallery.length > 0 && (
+                        <section className="space-y-3 pt-2 border-t border-slate-900/[0.08] dark:border-white/[0.10]">
+                          <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
+                            <Camera className="w-4 h-4 text-[#0284C7]" /> Dokumentasi Foto Pendukung
+                          </h2>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {detail.supportingGallery.map((gItem: any, idx: number) => (
+                              <figure key={idx} className="space-y-1">
+                                <img
+                                  src={apiUrl(gItem.url)}
+                                  alt={gItem.caption || `${detail.title} (${idx + 1})`}
+                                  loading="lazy"
+                                  className="w-full aspect-video object-cover rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10]"
+                                />
+                                {(gItem.caption || gItem.credit) && (
+                                  <figcaption className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    {gItem.caption}
+                                    {gItem.caption && gItem.credit ? ' · ' : ''}
+                                    {gItem.credit}
+                                  </figcaption>
+                                )}
+                              </figure>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 16: Verification / Sources / Bibliography */}
+                      {!isArticleOrOpini &&
+                        (detail.sourceReferences ||
+                          (detail.interviewQuotes && detail.interviewQuotes.length > 0) ||
+                          detail.whoText ||
+                          detail.whatText) && (
+                          <div className="rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-slate-50/75 dark:bg-white/[0.03] p-4 space-y-2.5 text-xs">
+                            <p className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              Verifikasi Sumber &amp; Ringkasan Liputan
+                            </p>
+                            {(detail.interviewQuotes || []).map((iq: any, idx: number) => (
+                              <blockquote
+                                key={idx}
+                                className="rounded-lg border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/70 dark:bg-black/20 px-3.5 py-2.5 italic text-slate-700 dark:text-slate-300"
+                              >
+                                "{iq.quote}" — <strong className="not-italic">{iq.speaker}</strong>
+                                {iq.role ? ` (${iq.role})` : ''}
+                              </blockquote>
+                            ))}
+                            {detail.sourceReferences && (
+                              <p className="text-slate-600 dark:text-slate-400">
+                                <strong>Sumber Informasi:</strong> {detail.sourceReferences}
+                              </p>
+                            )}
+                            {detail.editorReviewerName && (
+                              <p className="text-[11px] text-slate-500">
+                                Diperiksa redaksi: {detail.editorReviewerName}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                      {isArticleOrOpini && (detail.bibliography || detail.authorBio) && (
+                        <div className="rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-slate-50/75 dark:bg-white/[0.03] p-4 space-y-2 text-xs">
+                          {detail.authorBio && (
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                              <strong>Tentang Penulis ({detail.authorName}):</strong> {detail.authorBio}
+                            </p>
+                          )}
+                          {detail.bibliography && (
+                            <div>
+                              <p className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">Daftar Pustaka &amp; Rujukan:</p>
+                              <p className="whitespace-pre-line text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                                {detail.bibliography}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 17-18: Rectangular Topic Tags & Interactive Share Bar */}
+                      <div className="pt-4 border-t border-slate-900/[0.08] dark:border-white/[0.10] flex flex-wrap items-center justify-between gap-4">
+                        {detail.tags && detail.tags.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <Tag className="w-3.5 h-3.5 text-[#0284C7]" />
+                            {detail.tags.map((t: string) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => {
+                                  setSearch(t);
+                                  navigate(baseRoute);
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-slate-900/[0.08] dark:border-white/[0.10] bg-slate-100/80 dark:bg-white/[0.05] text-slate-700 dark:text-slate-300 font-medium hover:border-[#0284C7] cursor-pointer"
+                              >
+                                #{t}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-500">Topik: {detail.category}</span>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 text-slate-500 font-semibold">
+                            <Share2 className="w-3.5 h-3.5" /> Bagikan:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await navigator.clipboard?.writeText(shareTargetUrl || window.location.href).catch(() => {});
+                              notify('Tautan disalin ke clipboard.', 'success');
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] text-xs font-medium cursor-pointer"
+                          >
+                            Salin
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(`${detail.title} - ${shareTargetUrl}`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] text-xs font-medium"
+                          >
+                            WhatsApp
+                          </a>
+                          <a
+                            href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(detail.title)}&url=${encodeURIComponent(shareTargetUrl)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] text-xs font-medium"
+                          >
+                            X / Twitter
+                          </a>
+                        </div>
+                      </div>
+
+                      {/* Star Rating */}
+                      {detail.ratingsEnabled !== false && (
+                        <div className="pt-4 border-t border-slate-900/[0.08] dark:border-white/[0.10] flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div>
+                            <p className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              Penilaian Pembaca: ★ {detail.ratingSummary?.average || 0} / 5 ({detail.ratingSummary?.count || 0} ulasan)
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {user ? 'Klik bintang untuk memberi penilaian Anda.' : 'Masuk ke SATU DPBI untuk memberikan rating bintang.'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                disabled={ratingBusy}
+                                aria-label={`Beri ${star} bintang`}
+                                onClick={() => handleRate(star)}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                  (detail.ratingSummary?.userRating || 0) >= star
+                                    ? 'text-amber-500'
+                                    : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'
+                                }`}
+                              >
+                                <Star className="w-5 h-5 fill-current" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </section>
-                )}
+                  </article>
+
+                  {/* Moderated Comments Section */}
+                  {detail.commentsEnabled !== false && (
+                    <GlassCard className="p-6 space-y-4">
+                      <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
+                        <MessageSquare className="w-4 h-4 text-[#0284C7]" /> Komentar Pembaca ({comments.length})
+                      </h2>
+                      <div className="space-y-2.5">
+                        {comments.length === 0 ? (
+                          <p className="text-xs text-slate-500">Belum ada komentar terbit. Jadilah yang pertama memberi tanggapan santun.</p>
+                        ) : (
+                          comments.map((c) => {
+                            const canEditThis =
+                              Boolean(user) &&
+                              (c.isOwnComment ||
+                                user?.id === c.authorUserId ||
+                                (c.authorEmail && user?.email?.toLowerCase() === String(c.authorEmail).toLowerCase()));
+                            return (
+                              <div
+                                key={c.id}
+                                className={`rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] p-3.5 text-xs space-y-1.5 ${
+                                  c.parentCommentId ? 'ml-5 sm:ml-8 bg-slate-50/70 dark:bg-white/[0.03]' : ''
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                                    {c.authorName}{' '}
+                                    <span className="text-[10px] font-normal text-slate-500">· {c.authorRole}</span>
+                                  </span>
+                                  <span className="text-[11px] text-slate-400 tabular-nums">
+                                    {formatEditorialWib(c.createdAt)}
+                                    {c.editedAt && ` · Disunting ${formatEditorialWib(c.editedAt)}`}
+                                  </span>
+                                </div>
+                                {editingCommentId === c.id ? (
+                                  <div className="space-y-2 pt-1">
+                                    <textarea
+                                      rows={2}
+                                      value={editingCommentBody}
+                                      onChange={(e) => setEditingCommentBody(e.target.value)}
+                                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09090B] px-3 py-2 text-xs"
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button size="sm" loading={postingComment} loadingText="Menyimpan..." onClick={() => handleSaveCommentEdit(c.id)}>
+                                        Simpan Perubahan
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          setEditingCommentId(null);
+                                          setEditingCommentBody('');
+                                        }}
+                                      >
+                                        Batal
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <p className="text-slate-700 dark:text-slate-200 leading-relaxed">{c.body}</p>
+                                )}
+                                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
+                                  <button type="button" onClick={() => setReplyToId(c.id)} className="text-[#0284C7] font-semibold hover:underline cursor-pointer">
+                                    Balas
+                                  </button>
+                                  {canEditThis && editingCommentId !== c.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingCommentId(c.id);
+                                        setEditingCommentBody(c.body || '');
+                                      }}
+                                      className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#0284C7] font-semibold cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" /> Edit
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await apiPost(`/api/public/editorial/comments/${encodeURIComponent(c.id)}/report`, { reason: 'Perlu tinjauan redaksi' });
+                                      notify('Komentar dilaporkan ke moderator redaksi.', 'info');
+                                    }}
+                                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  >
+                                    Laporkan
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <form onSubmit={handleSubmitComment} className="space-y-2.5 pt-3 border-t border-slate-900/[0.08] dark:border-white/[0.10] text-xs">
+                        {replyToId && (
+                          <div className="flex items-center justify-between bg-sky-50/75 dark:bg-sky-950/30 px-3 py-1.5 rounded-lg">
+                            <span>Membalas komentar</span>
+                            <button type="button" onClick={() => setReplyToId(null)} className="font-semibold text-rose-600 cursor-pointer">Batal</button>
+                          </div>
+                        )}
+                        {!user && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <input required minLength={3} placeholder="Nama Anda *" value={cmtName} onChange={(e) => setCmtName(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09090B] px-3 py-2" />
+                            <input required type="email" placeholder="Email Aktif (tidak dipublikasikan) *" value={cmtEmail} onChange={(e) => setCmtEmail(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09090B] px-3 py-2" />
+                          </div>
+                        )}
+                        <textarea
+                          required
+                          minLength={3}
+                          rows={3}
+                          placeholder="Tulis tanggapan yang konstruktif (tautan eksternal diblokir otomatis)..."
+                          value={cmtBody}
+                          onChange={(e) => setCmtBody(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09090B] px-3 py-2"
+                        />
+                        <Button type="submit" size="sm" loading={postingComment} loadingText="Mengirim...">
+                          <Send className="w-3.5 h-3.5" /> Kirim Komentar
+                        </Button>
+                      </form>
+                    </GlassCard>
+                  )}
+                </div>
+
+                {/* Right Sidebar on Detail View */}
+                <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+                  <GlassCard className="p-5 space-y-3 text-xs">
+                    <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      Informasi Publikasi
+                    </h2>
+                    <dl className="space-y-2 text-slate-600 dark:text-slate-300">
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Kanal</dt>
+                        <dd className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{typeLabel}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Kategori</dt>
+                        <dd className="font-semibold text-[#0284C7]">{detail.category}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Wilayah</dt>
+                        <dd className="font-semibold">{detail.provinceName || 'Nasional'}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-slate-500">Terbit</dt>
+                        <dd className="tabular-nums text-right">{formatEditorialWib(detail.publishedAt)}</dd>
+                      </div>
+                    </dl>
+                  </GlassCard>
+
+                  {/* 19-20: Artikel Terkait & Lainnya */}
+                  {related.length > 0 && (
+                    <GlassCard className="p-5 space-y-3.5">
+                      <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {typeLabel} Terkait &amp; Lainnya
+                      </h2>
+                      <div className="space-y-3">
+                        {related.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => navigate(`${baseRoute}/${encodeURIComponent(r.slug)}`)}
+                            className="w-full text-left group flex gap-3 items-start pb-3 border-b last:border-b-0 last:pb-0 border-slate-900/[0.08] dark:border-white/[0.10] cursor-pointer"
+                          >
+                            {r.thumbnailUrl && (
+                              <img
+                                src={apiUrl(r.thumbnailUrl)}
+                                alt={r.title}
+                                loading="lazy"
+                                className="w-20 h-14 object-cover rounded-lg border border-slate-900/[0.08] dark:border-white/[0.10] shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0 space-y-1">
+                              <p className="text-[10px] font-semibold uppercase text-[#0284C7]">{r.category}</p>
+                              <h3 className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] group-hover:text-[#0284C7] leading-snug line-clamp-2">
+                                {r.title}
+                              </h3>
+                              <p className="text-[10px] text-slate-500 tabular-nums">{formatEditorialWib(r.publishedAt)}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </GlassCard>
+                  )}
+
+                  <GlassCard className="p-5 space-y-2.5 text-xs">
+                    <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Jelajahi Rubrik Lain</h2>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/berita')}
+                        className="px-2.5 py-2 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] font-semibold hover:border-[#0284C7] cursor-pointer text-center"
+                      >
+                        Berita
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/artikel')}
+                        className="px-2.5 py-2 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] font-semibold hover:border-[#0284C7] cursor-pointer text-center"
+                      >
+                        Artikel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/opini')}
+                        className="px-2.5 py-2 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] font-semibold hover:border-[#0284C7] cursor-pointer text-center"
+                      >
+                        Opini
+                      </button>
+                    </div>
+                  </GlassCard>
+                </aside>
               </div>
             )}
           </>
         ) : (
           <>
-            <GlassCard className="p-4 flex flex-wrap items-center gap-3">
-              <SearchBar
-                value={search}
-                onChange={setSearch}
-                placeholder={`Cari ${typeLabel.toLowerCase()}...`}
-                className="flex-1 min-w-[200px]"
-              />
-              <select
-                aria-label="Filter kategori"
-                value={categorySlug || cat}
-                onChange={(e) => {
-                  setCat(e.target.value);
-                  if (categorySlug) navigate(baseRoute);
-                }}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-              >
-                <option value="">Semua Kategori</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Urutkan"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as any)}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-              >
-                <option value="terbaru">Terbaru</option>
-                <option value="populer">Terpopuler</option>
-                <option value="rating">Rating Tertinggi</option>
-              </select>
-            </GlassCard>
-
-            {featured.length > 0 && !categorySlug && !search && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {featured.slice(0, 2).map((fp) => (
-                  <GlassCard key={fp.id} className="p-5 border-amber-200/80 dark:border-amber-900/60 flex flex-col justify-between gap-3">
-                    <div className="space-y-2">
-                      <Badge tone="amber">Sorotan Unggulan · {fp.category}</Badge>
-                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{fp.title}</h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{fp.excerpt}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`${baseRoute}/${encodeURIComponent(fp.slug)}`)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline self-start"
-                    >
-                      Baca Selengkapnya <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </GlassCard>
-                ))}
-              </div>
+            {/* Conditional Breaking / Sorotan Strip ONLY when real featured post exists */}
+            {breakingItem && (
+              <GlassCard className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-amber-500/35">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="whitespace-nowrap shrink-0">
+                    <Badge tone="amber">Sorotan Redaksi</Badge>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`${baseRoute}/${encodeURIComponent(breakingItem.slug)}`)}
+                    className="text-xs sm:text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:text-[#0284C7] truncate text-left cursor-pointer"
+                  >
+                    {breakingItem.title}
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                  {formatEditorialWib(breakingItem.publishedAt)}
+                </span>
+              </GlassCard>
             )}
 
+            {/* Filter & Search Toolbar */}
+            <GlassCard className="p-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <SearchBar
+                  value={search}
+                  onChange={(v) => {
+                    setSearch(v);
+                    setPage(1);
+                  }}
+                  placeholder={`Cari judul, topik, atau penulis ${typeLabel.toLowerCase()}...`}
+                  className="flex-1 min-w-[220px]"
+                />
+                <select
+                  aria-label="Filter kategori"
+                  value={categorySlug || cat}
+                  onChange={(e) => {
+                    setCat(e.target.value);
+                    setPage(1);
+                    if (categorySlug) navigate(baseRoute);
+                  }}
+                  className="rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white dark:bg-[#09090B] px-3 py-2 text-xs min-h-[40px]"
+                >
+                  <option value="">Semua Kategori</option>
+                  {categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {provinces.length > 0 && (
+                  <select
+                    aria-label="Filter provinsi"
+                    value={provinceFilter}
+                    onChange={(e) => {
+                      setProvinceFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white dark:bg-[#09090B] px-3 py-2 text-xs min-h-[40px]"
+                  >
+                    <option value="">Semua Wilayah</option>
+                    {provinces.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {archives.length > 0 && (
+                  <select
+                    aria-label="Arsip bulan"
+                    value={archiveMonth}
+                    onChange={(e) => {
+                      setArchiveMonth(e.target.value);
+                      setPage(1);
+                    }}
+                    className="rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white dark:bg-[#09090B] px-3 py-2 text-xs min-h-[40px]"
+                  >
+                    <option value="">Semua Periode</option>
+                    {archives.map((a) => (
+                      <option key={a.month} value={a.month}>
+                        {formatArchiveMonthLabel(a.month)} ({a.count})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  aria-label="Urutkan"
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(e.target.value as any);
+                    setPage(1);
+                  }}
+                  className="rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white dark:bg-[#09090B] px-3 py-2 text-xs min-h-[40px]"
+                >
+                  <option value="terbaru">Terbaru</option>
+                  <option value="populer">Terpopuler</option>
+                  <option value="rating">Rating Tertinggi</option>
+                </select>
+                {hasActiveFilter && (
+                  <Button size="sm" variant="outline" onClick={resetAllFilters}>
+                    Reset Filter
+                  </Button>
+                )}
+              </div>
+            </GlassCard>
+
             {loading ? (
-              <LoadingSkeleton rows={4} />
-            ) : filteredItems.length === 0 ? (
+              <SkeletonNews />
+            ) : error ? (
+              <DataErrorState
+                title={`Gagal Memuat Portal ${typeLabel}`}
+                message={error}
+                onRetry={loadContent}
+              />
+            ) : items.length === 0 ? (
               <EmptyState
-                title={`Belum Ada ${typeLabel} Publik`}
-                description={`${typeLabel} yang diterbitkan akan tampil di halaman ini.`}
+                title={hasActiveFilter ? `Tidak Ada ${typeLabel} yang Cocok` : `Belum Ada ${typeLabel} Publik`}
+                description={
+                  hasActiveFilter
+                    ? 'Coba ubah kata kunci pencarian, kategori, atau filter wilayah untuk melihat publikasi lain.'
+                    : `${typeLabel} yang diterbitkan akan tampil secara otomatis di halaman ini.`
+                }
+                actionLabel={hasActiveFilter ? 'Tampilkan Semua' : undefined}
+                onAction={hasActiveFilter ? resetAllFilters : undefined}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {filteredItems.map((post) => (
-                  <GlassCard key={post.id} className="p-5 flex flex-col justify-between gap-4 motion-card">
-                    <div className="space-y-2.5">
-                      {post.thumbnailUrl && (
-                        <img
-                          src={apiUrl(post.thumbnailUrl)}
-                          alt={post.title}
-                          loading="lazy"
-                          className="w-full h-40 object-cover rounded-xl border border-slate-200 dark:border-slate-800"
-                        />
-                      )}
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <span className="font-semibold text-[#0284C7] uppercase">{post.category}</span>
-                        <span className="tabular-nums">{formatTanggalIndonesia(post.publishedAt)}</span>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Main Newsroom Feed (8 Columns) */}
+                <div className="lg:col-span-8 space-y-6">
+                  {leadStory && (
+                    <GlassCard className="overflow-hidden glass-card-interactive">
+                      <div className="p-5 sm:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <Badge tone={isOpini ? 'amber' : isArticle ? 'sky' : 'emerald'}>
+                              Headline Utama · {leadStory.category}
+                            </Badge>
+                            {leadStory.provinceName && (
+                              <span className="text-[11px] text-slate-500">{leadStory.provinceName}</span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            {formatEditorialWib(leadStory.publishedAt)}
+                          </span>
+                        </div>
+
+                        {leadStory.thumbnailUrl && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`${baseRoute}/${encodeURIComponent(leadStory.slug)}`)}
+                            className="block w-full aspect-video overflow-hidden rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] cursor-pointer"
+                          >
+                            <img
+                              src={apiUrl(leadStory.thumbnailUrl)}
+                              alt={leadStory.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        )}
+
+                        <div className="space-y-2">
+                          <h2
+                            className="font-display text-xl sm:text-2xl lg:text-[1.7rem] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug"
+                            style={{ textWrap: 'balance' }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => navigate(`${baseRoute}/${encodeURIComponent(leadStory.slug)}`)}
+                              className="text-left hover:text-[#0284C7] cursor-pointer"
+                            >
+                              {leadStory.title}
+                            </button>
+                          </h2>
+                          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                            {leadStory.excerpt}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-900/[0.08] dark:border-white/[0.10] text-xs text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{leadStory.authorName}</span>
+                            <span>{leadStory.readingMinutes || 2} mnt baca</span>
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> {Number(leadStory.viewsCount || 0).toLocaleString('id-ID')}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`${baseRoute}/${encodeURIComponent(leadStory.slug)}`)}
+                            className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                          >
+                            Baca Selengkapnya <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <h2 className="font-display text-base font-bold text-slate-900 dark:text-white leading-snug">
-                        {post.title}
-                      </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">{post.excerpt}</p>
-                      <p className="text-[11px] text-slate-400">
-                        {post.authorName} {isArticleOrOpini ? `· ${post.readingMinutes} mnt baca` : post.eventLocation ? `· ${post.eventLocation}` : ''}
-                      </p>
+                    </GlassCard>
+                  )}
+
+                  {feedItems.length > 0 && (
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h2 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {hasActiveFilter ? `Hasil Pencarian ${typeLabel} (${total})` : `${typeLabel} Terbaru`}
+                        </h2>
+                        <span className="text-xs text-slate-500 tabular-nums">Halaman {page}</span>
+                      </div>
+
+                      <div className="space-y-3.5">
+                        {feedItems.map((post) => (
+                          <GlassCard key={post.id} className="p-4 sm:p-5 glass-card-interactive">
+                            <div className="flex flex-col sm:flex-row gap-4">
+                              {post.thumbnailUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`${baseRoute}/${encodeURIComponent(post.slug)}`)}
+                                  className="sm:w-48 lg:w-52 shrink-0 aspect-video sm:aspect-[4/3] overflow-hidden rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] cursor-pointer"
+                                >
+                                  <img
+                                    src={apiUrl(post.thumbnailUrl)}
+                                    alt={post.title}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              )}
+                              <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+                                <div className="space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span className="font-semibold text-[#0284C7] uppercase tracking-wide">
+                                      {post.category}
+                                      {post.provinceName ? ` · ${post.provinceName}` : ''}
+                                    </span>
+                                    <span className="tabular-nums">{formatEditorialWib(post.publishedAt)}</span>
+                                  </div>
+                                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(`${baseRoute}/${encodeURIComponent(post.slug)}`)}
+                                      className="text-left hover:text-[#0284C7] cursor-pointer"
+                                    >
+                                      {post.title}
+                                    </button>
+                                  </h3>
+                                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                                    {post.excerpt}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                                  <div className="flex flex-wrap items-center gap-2.5">
+                                    <span className="font-medium text-slate-700 dark:text-slate-300">{post.authorName}</span>
+                                    <span>· {post.readingMinutes || 2} mnt baca</span>
+                                    <span className="inline-flex items-center gap-1 tabular-nums">
+                                      <Eye className="w-3 h-3 text-[#0284C7]" /> {Number(post.viewsCount || 0).toLocaleString('id-ID')}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(`${baseRoute}/${encodeURIComponent(post.slug)}`)}
+                                    className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                                  >
+                                    Baca {typeLabel} <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </GlassCard>
+                        ))}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`${baseRoute}/${encodeURIComponent(post.slug)}`)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline self-start"
-                    >
-                      <span>Baca {typeLabel} Lengkap</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                  )}
+
+                  <Pagination page={page} totalItems={total} pageSize={pageSize} onPageChange={setPage} />
+                </div>
+
+                {/* Newsroom Right Sidebar (4 Columns) */}
+                <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+                  {/* Popular / Most Read based STRICTLY on real viewsCount */}
+                  <GlassCard className="p-5 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {typeLabel} Populer
+                      </h2>
+                      <span className="text-[11px] text-slate-500">Berdasarkan Pembaca</span>
+                    </div>
+                    {popular.length === 0 ? (
+                      <p className="text-xs text-slate-500">Belum ada data popularitas publikasi.</p>
+                    ) : (
+                      <ol className="space-y-3">
+                        {popular.map((pop, idx) => (
+                          <li
+                            key={pop.id}
+                            className="flex items-start gap-3 pb-3 border-b last:border-b-0 last:pb-0 border-slate-900/[0.08] dark:border-white/[0.10]"
+                          >
+                            <span className="font-mono text-sm font-bold text-[#0284C7] tabular-nums shrink-0 mt-0.5">
+                              0{idx + 1}
+                            </span>
+                            <div className="min-w-0 space-y-1">
+                              <button
+                                type="button"
+                                onClick={() => navigate(`${baseRoute}/${encodeURIComponent(pop.slug)}`)}
+                                className="text-xs font-bold text-left text-[#0F172A] dark:text-[#F8FAFC] hover:text-[#0284C7] leading-snug line-clamp-2 cursor-pointer"
+                              >
+                                {pop.title}
+                              </button>
+                              <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                                <span>{pop.category}</span>
+                                <span>·</span>
+                                <span className="tabular-nums">{Number(pop.viewsCount || 0).toLocaleString('id-ID')} dibaca</span>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                   </GlassCard>
-                ))}
+
+                  {/* Real Category Directory */}
+                  {categories.length > 0 && (
+                    <GlassCard className="p-5 space-y-3">
+                      <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        Kanal Kategori
+                      </h2>
+                      <div className="flex flex-wrap gap-1.5">
+                        {categories.map((c) => {
+                          const activeCat = (categorySlug || cat).toLowerCase() === c.toLowerCase();
+                          return (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => {
+                                setCat(activeCat ? '' : c);
+                                setPage(1);
+                                if (categorySlug) navigate(baseRoute);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                activeCat
+                                  ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                                  : 'border-slate-900/[0.10] dark:border-white/[0.12] bg-white/70 dark:bg-white/[0.04] hover:border-[#0284C7]'
+                              }`}
+                            >
+                              {c}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </GlassCard>
+                  )}
+
+                  {/* Real Monthly Archive */}
+                  {archives.length > 0 && (
+                    <GlassCard className="p-5 space-y-3">
+                      <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        Arsip Bulanan
+                      </h2>
+                      <ul className="space-y-1.5 text-xs">
+                        {archives.slice(0, 6).map((a) => (
+                          <li key={a.month}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArchiveMonth(archiveMonth === a.month ? '' : a.month);
+                                setPage(1);
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                                archiveMonth === a.month
+                                  ? 'bg-[#0284C7]/12 text-[#0284C7] font-semibold'
+                                  : 'hover:bg-slate-100/80 dark:hover:bg-white/[0.05] text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <span>{formatArchiveMonthLabel(a.month)}</span>
+                              <span className="font-mono text-[11px] tabular-nums">{a.count}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </GlassCard>
+                  )}
+
+                  {/* Sindikasi RSS */}
+                  <GlassCard className="p-5 space-y-2 text-xs">
+                    <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      Sindikasi RSS Resmi
+                    </h2>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      Berlangganan pembaruan terstruktur melalui umpan XML portal SATU DPBI.
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <a href="/rss-berita.xml" className="px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] font-medium">
+                        RSS Berita
+                      </a>
+                      <a href="/rss-artikel.xml" className="px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] font-medium">
+                        RSS Artikel
+                      </a>
+                      <a href="/rss-opini.xml" className="px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] font-medium">
+                        RSS Opini
+                      </a>
+                    </div>
+                  </GlassCard>
+                </aside>
               </div>
             )}
           </>
@@ -852,7 +1499,7 @@ export function PublicAuthorPage({ authorKey }: { authorKey: string }) {
   }, [authorKey]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Profil Kontributor Resmi"
@@ -871,14 +1518,14 @@ export function PublicAuthorPage({ authorKey }: { authorKey: string }) {
           <button
             type="button"
             onClick={() => navigate('/berita')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Portal Media
           </button>
         }
         compact
       />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 pt-6 relative z-10 space-y-6 motion-page-enter">
 
         {loading ? (
           <LoadingSkeleton rows={4} />
@@ -975,7 +1622,7 @@ export function PublicGalleryPage() {
   const selected = selectedIdx !== null && filtered[selectedIdx] ? filtered[selectedIdx] : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Dokumentasi Resmi Terkurasi"
@@ -983,12 +1630,12 @@ export function PublicGalleryPage() {
         subtitle="Dokumentasi kegiatan pelajar Indonesia dari 38 provinsi dengan penyaringan privasi dan unduhan ber-watermark resmi DPBI."
         breadcrumbs={[{ label: 'Beranda', path: '/' }, { label: 'Galeri Nusantara' }]}
         rightSlot={
-          <div className="inline-flex rounded-lg border border-white/20 bg-white/10 p-1">
+          <div className="inline-flex rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] p-1">
             <button
               type="button"
               onClick={() => setLayoutMode('grid')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                layoutMode === 'grid' ? 'bg-[#0284C7] text-white' : 'text-sky-100 hover:text-white'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                layoutMode === 'grid' ? 'bg-[#0284C7] text-white' : 'text-[#475569] dark:text-[#CBD5E1] hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <Grid className="w-3.5 h-3.5" /> Grid
@@ -996,8 +1643,8 @@ export function PublicGalleryPage() {
             <button
               type="button"
               onClick={() => setLayoutMode('masonry')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                layoutMode === 'masonry' ? 'bg-[#0284C7] text-white' : 'text-sky-100 hover:text-white'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                layoutMode === 'masonry' ? 'bg-[#0284C7] text-white' : 'text-[#475569] dark:text-[#CBD5E1] hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" /> Masonry
@@ -1005,7 +1652,7 @@ export function PublicGalleryPage() {
           </div>
         }
       />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-8 pt-6 relative z-10 space-y-6 motion-page-enter">
         <GlassCard className="p-4 flex flex-wrap items-center gap-3">
           <SearchBar value={search} onChange={setSearch} placeholder="Cari dokumentasi, kegiatan, lokasi..." className="flex-1 min-w-[180px]" />
           {albums.length > 0 && (
@@ -1141,6 +1788,13 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [uploadingFieldKey, setUploadingFieldKey] = useState<string | null>(null);
+  const [fileUploadStates, setFileUploadStates] = useState<Record<string, { status: 'menunggu' | 'mengunggah' | 'berhasil' | 'gagal'; fileName?: string; error?: string }>>({});
+  const [currentSectionIdx, setCurrentSectionIdx] = useState(0);
+  const [touchedSections, setTouchedSections] = useState<number[]>([0]);
+  const [submittedAttempt, setSubmittedAttempt] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submitErrors, setSubmitErrors] = useState<string[]>([]);
+  const [incompleteSummary, setIncompleteSummary] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<{ code: string; message: string } | null>(null);
   const [errorCode, setErrorCode] = useState<number | null>(null);
@@ -1168,6 +1822,13 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
     setErrorCode(null);
     setReceipt(null);
     setDraftSavedAt(null);
+    setCurrentSectionIdx(0);
+    setTouchedSections([0]);
+    setSubmittedAttempt(false);
+    setFieldErrors({});
+    setSubmitErrors([]);
+    setIncompleteSummary('');
+    setFileUploadStates({});
     if (slug) {
       const qs = new URLSearchParams({ slug });
       if (accessTokenParam) qs.set('token', accessTokenParam);
@@ -1215,6 +1876,45 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
     }
   }, [slug, navigate, accessTokenParam, inviteParam, draftKey]);
 
+  const formSections = useMemo(
+    () =>
+      splitFormIntoSections((activeForm?.fields as ExtendedFormField[]) || [], {
+        includeIdentitySection: true,
+        includeConsentSection: true,
+      }),
+    [activeForm?.fields]
+  );
+
+  const failedUploadKeys = useMemo(
+    () => Object.entries(fileUploadStates).filter(([, s]) => s.status === 'gagal').map(([k]) => k),
+    [fileUploadStates]
+  );
+  const uploadingKeys = useMemo(
+    () => Object.entries(fileUploadStates).filter(([, s]) => s.status === 'mengunggah').map(([k]) => k),
+    [fileUploadStates]
+  );
+
+  const liveValidation = useMemo(
+    () =>
+      validateDynamicFormFull((activeForm?.fields as ExtendedFormField[]) || [], answers, {
+        checkIdentity: {
+          name: applicantName,
+          email: applicantEmail,
+          phone: applicantPhone,
+          provinceCode,
+        },
+        checkPrivacyConsent: privacyConsent,
+        requirePrivacyConsent: true,
+        includeIdentitySection: true,
+        includeConsentSection: true,
+        uploadedFailedKeys: failedUploadKeys,
+        uploadingKeys,
+        touchedSections,
+        submittedAttempt,
+      }),
+    [activeForm?.fields, answers, applicantName, applicantEmail, applicantPhone, provinceCode, privacyConsent, failedUploadKeys, uploadingKeys, touchedSections, submittedAttempt]
+  );
+
   const handleSaveDraft = async () => {
     if (!activeForm || !draftKey) return;
     setDraftSaving(true);
@@ -1227,7 +1927,7 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
         answers,
       });
       setDraftSavedAt(res.updatedAt);
-      notify('Draf pengisian formulir tersimpan aman.', 'success');
+      notify('Draf pengisian formulir tersimpan aman (belum diajukan resmi).', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan draf.', 'error');
     } finally {
@@ -1235,9 +1935,23 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
     }
   };
 
+  const clearFieldErr = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleUploadFormFieldFile = async (fieldKey: string, file: File) => {
     if (!activeForm) return;
     setUploadingFieldKey(fieldKey);
+    setFileUploadStates((prev) => ({
+      ...prev,
+      [fieldKey]: { status: 'mengunggah', fileName: file.name },
+    }));
+    clearFieldErr(fieldKey);
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -1248,13 +1962,31 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
         `/api/public/forms/by-slug/upload?${qs.toString()}`,
         fd
       );
+      if (!res?.fileId) {
+        throw new Error('Server tidak mengembalikan ID berkas yang sah.');
+      }
       setAnswers((prev) => ({
         ...prev,
-        [fieldKey]: { fileId: res.fileId, fileName: res.originalName, mimeType: res.mimeType },
+        [fieldKey]: { fileId: res.fileId, fileName: res.originalName, mimeType: res.mimeType, status: 'berhasil' },
       }));
-      notify(`Berkas "${res.originalName}" terunggah.`, 'success');
+      setFileUploadStates((prev) => ({
+        ...prev,
+        [fieldKey]: { status: 'berhasil', fileName: res.originalName },
+      }));
+      notify(`Berkas "${res.originalName}" berhasil diunggah.`, 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengunggah berkas.', 'error');
+      const msg = err instanceof Error ? err.message : 'Gagal mengunggah berkas.';
+      setAnswers((prev) => {
+        const next = { ...prev };
+        delete next[fieldKey];
+        return next;
+      });
+      setFileUploadStates((prev) => ({
+        ...prev,
+        [fieldKey]: { status: 'gagal', fileName: file.name, error: msg },
+      }));
+      setFieldErrors((prev) => ({ ...prev, [fieldKey]: `Unggahan "${file.name}" gagal: ${msg}` }));
+      notify(msg, 'error');
     } finally {
       setUploadingFieldKey(null);
     }
@@ -1262,16 +1994,39 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeForm) return;
-    if (!privacyConsent) {
-      notify('Setujui kebijakan privasi terlebih dahulu.', 'warning');
+    if (!activeForm || submitting) return;
+    setSubmittedAttempt(true);
+    const fullCheck = validateDynamicFormFull((activeForm.fields as ExtendedFormField[]) || [], answers, {
+      checkIdentity: {
+        name: applicantName,
+        email: applicantEmail,
+        phone: applicantPhone,
+        provinceCode,
+      },
+      checkPrivacyConsent: privacyConsent,
+      requirePrivacyConsent: true,
+      includeIdentitySection: true,
+      includeConsentSection: true,
+      uploadedFailedKeys: failedUploadKeys,
+      uploadingKeys,
+      touchedSections,
+      submittedAttempt: true,
+    });
+
+    if (!fullCheck.valid) {
+      setFieldErrors(fullCheck.fieldErrors);
+      setSubmitErrors(fullCheck.errors);
+      setIncompleteSummary(fullCheck.summaryMessage);
+      if (fullCheck.firstInvalidSectionIndex >= 0) {
+        setCurrentSectionIdx(fullCheck.firstInvalidSectionIndex);
+      }
+      notify(fullCheck.summaryMessage || fullCheck.errors[0], 'error');
       return;
     }
-    const validation = validateDynamicFormAnswers(activeForm.fields || [], answers);
-    if (!validation.valid) {
-      notify(validation.error || 'Periksa kembali isian formulir.', 'warning');
-      return;
-    }
+
+    setFieldErrors({});
+    setSubmitErrors([]);
+    setIncompleteSummary('');
     setSubmitting(true);
     try {
       const qs = new URLSearchParams({ slug: activeForm.slug });
@@ -1286,6 +2041,7 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
           provinceCode,
           answers,
           privacyConsent,
+          requirePrivacyConsent: true,
           accessToken: accessTokenParam || undefined,
           inviteToken: inviteParam || undefined,
           completionSeconds: Math.round((Date.now() - startedAt) / 1000),
@@ -1297,6 +2053,15 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
       });
       notify(`Formulir tercatat (${res.submissionCode}).`, 'success');
     } catch (err) {
+      if (err instanceof ApiError && err.status === 422 && err.payload?.fieldErrors) {
+        const srvErrors = err.payload.fieldErrors as Record<string, string>;
+        setFieldErrors(srvErrors);
+        setSubmitErrors(Object.values(srvErrors));
+        if (typeof err.payload.summaryMessage === 'string') setIncompleteSummary(err.payload.summaryMessage);
+        if (typeof err.payload.firstInvalidSectionIndex === 'number' && err.payload.firstInvalidSectionIndex >= 0) {
+          setCurrentSectionIdx(err.payload.firstInvalidSectionIndex);
+        }
+      }
       notify(err instanceof Error ? err.message : 'Gagal mengirim formulir.', 'error');
     } finally {
       setSubmitting(false);
@@ -1304,7 +2069,7 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Pendaftaran & Partisipasi Publik"
@@ -1320,7 +2085,7 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
         ]}
         compact={Boolean(slug)}
       />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 pt-6 relative z-10 space-y-6 motion-page-enter">
         {slug ? (
           <>
             <button
@@ -1384,230 +2149,403 @@ export function PublicFormsPage({ slug }: { slug?: string }) {
                     </div>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="frm-name" className="block text-xs font-semibold mb-1">Nama Lengkap *</label>
-                        <input id="frm-name" required minLength={3} value={applicantName} onChange={(e) => setApplicantName(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
-                      </div>
-                      <div>
-                        <label htmlFor="frm-email" className="block text-xs font-semibold mb-1">Email Aktif *</label>
-                        <input id="frm-email" type="email" required value={applicantEmail} onChange={(e) => setApplicantEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
-                      </div>
-                      <div>
-                        <label htmlFor="frm-phone" className="block text-xs font-semibold mb-1">WhatsApp / Telepon</label>
-                        <input id="frm-phone" type="tel" value={applicantPhone} onChange={(e) => setApplicantPhone(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
-                      </div>
-                      <div>
-                        <label htmlFor="frm-prov" className="block text-xs font-semibold mb-1">Asal Provinsi *</label>
-                        <select id="frm-prov" value={provinceCode} onChange={(e) => setProvinceCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm">
-                          {INDONESIA_PROVINCES.map((p) => (
-                            <option key={p.code} value={p.code}>{p.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {(activeForm.fields || []).length > 0 && (
-                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-4">
-                        {(activeForm.fields as ExtendedFormField[]).map((f) => {
-                          if (!isFieldVisibleByBranching(f, answers)) return null;
-                          if (f.type === 'section') {
-                            return (
-                              <div key={f.key} className="pt-3 border-t border-slate-200/80 dark:border-slate-800">
-                                <h2 className="text-sm font-bold text-[#0284C7]">{f.label}</h2>
-                                {f.description && <p className="text-xs text-slate-500 mt-0.5">{f.description}</p>}
-                              </div>
-                            );
-                          }
-                          if (f.type === 'description') {
-                            return (
-                              <div key={f.key} className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300">
-                                <p className="font-bold text-slate-900 dark:text-white">{f.label}</p>
-                                {f.description && <p className="mt-0.5">{f.description}</p>}
-                              </div>
-                            );
-                          }
-                          const curVal = answers[f.key];
-                          if (f.type === 'textarea') {
-                            return (
-                              <div key={f.key}>
-                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
-                                <textarea required={f.required} rows={3} placeholder={f.placeholder} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
-                              </div>
-                            );
-                          }
-                          if (f.type === 'select' && Array.isArray(f.options)) {
-                            return (
-                              <div key={f.key}>
-                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
-                                <select required={f.required} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm">
-                                  <option value="">Pilih jawaban...</option>
-                                  {f.options.map((opt) => (<option key={opt} value={opt}>{opt}</option>))}
-                                </select>
-                              </div>
-                            );
-                          }
-                          if (f.type === 'radio' && Array.isArray(f.options)) {
-                            return (
-                              <fieldset key={f.key} className="space-y-1.5">
-                                <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
-                                {f.options.map((opt) => (
-                                  <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
-                                    <input type="radio" name={`fld-${f.key}`} required={f.required} checked={curVal === opt} onChange={() => setAnswers((p) => ({ ...p, [f.key]: opt }))} />
-                                    <span>{opt}</span>
-                                  </label>
-                                ))}
-                              </fieldset>
-                            );
-                          }
-                          if (f.type === 'checkbox') {
-                            if (Array.isArray(f.options) && f.options.length > 0) {
-                              const arr = Array.isArray(curVal) ? curVal : [];
-                              return (
-                                <fieldset key={f.key} className="space-y-1.5">
-                                  <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                    {f.options.map((opt) => (
-                                      <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
-                                        <input
-                                          type="checkbox"
-                                          checked={arr.includes(opt)}
-                                          onChange={(e) => {
-                                            const next = e.target.checked ? [...arr, opt] : arr.filter((x: string) => x !== opt);
-                                            setAnswers((p) => ({ ...p, [f.key]: next }));
-                                          }}
-                                        />
-                                        <span>{opt}</span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </fieldset>
-                              );
-                            }
-                            return (
-                              <label key={f.key} className="flex items-start gap-2 text-xs sm:text-sm cursor-pointer">
-                                <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.checked }))} className="mt-0.5" />
-                                <span>{f.label} {f.required ? '*' : ''}</span>
-                              </label>
-                            );
-                          }
-                          if (f.type === 'consent') {
-                            return (
-                              <label key={f.key} className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs cursor-pointer">
-                                <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.checked }))} className="mt-0.5" />
-                                <span>{f.label} {f.required ? '*' : ''}</span>
-                              </label>
-                            );
-                          }
-                          if (f.type === 'linear_scale') {
-                            const min = f.scaleMin ?? 1;
-                            const max = f.scaleMax ?? 5;
-                            const vals = Array.from({ length: max - min + 1 }, (_, i) => min + i);
-                            return (
-                              <div key={f.key} className="space-y-1.5">
-                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
-                                <div className="flex flex-wrap gap-2">
-                                  {vals.map((v) => (
-                                    <button
-                                      key={v}
-                                      type="button"
-                                      onClick={() => setAnswers((p) => ({ ...p, [f.key]: String(v) }))}
-                                      className={`w-9 h-9 rounded-xl border text-xs font-bold ${
-                                        String(curVal) === String(v) ? 'bg-[#0284C7] text-white border-[#0284C7]' : 'border-slate-300 dark:border-slate-700'
+                  <form noValidate onSubmit={handleSubmit} className="space-y-5">
+                    {/* Multi-section progress & status tabs */}
+                    {(() => {
+                      const totalSecs = Math.max(1, formSections.length);
+                      const completedSecs = liveValidation.sectionStatuses.filter((s) => s === 'lengkap').length;
+                      const pct = Math.round((completedSecs / totalSecs) * 100);
+                      const goSection = (nextIdx: number) => {
+                        setTouchedSections((prev) => Array.from(new Set([...prev, currentSectionIdx, nextIdx])));
+                        setCurrentSectionIdx(Math.max(0, Math.min(totalSecs - 1, nextIdx)));
+                      };
+                      const activeSec = formSections[currentSectionIdx] || formSections[0];
+                      const statusLabelMap: Record<FormSectionStatus, string> = {
+                        belum_dimulai: 'Belum dimulai',
+                        sedang_dikerjakan: 'Sedang diisi',
+                        belum_lengkap: 'Belum lengkap',
+                        lengkap: 'Lengkap',
+                        memiliki_kesalahan: 'Perlu diperbaiki',
+                      };
+                      return (
+                        <>
+                          <div className="glass-surface rounded-xl p-3.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                Kemajuan Validitas Bagian: <span className="font-mono tabular-nums text-[#0284C7]">{pct}%</span> ({completedSecs}/{totalSecs} bagian lengkap)
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Bagian {currentSectionIdx + 1} dari {totalSecs}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div className="h-full bg-[#0284C7] transition-all duration-200" style={{ width: `${pct}%` }} />
+                            </div>
+                            <nav aria-label="Daftar bagian formulir" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+                              {formSections.map((sec, idx) => {
+                                const st = liveValidation.sectionStatuses[idx] || 'belum_dimulai';
+                                const isActive = idx === currentSectionIdx;
+                                const isComplete = st === 'lengkap';
+                                const hasErr = st === 'memiliki_kesalahan';
+                                return (
+                                  <button
+                                    key={sec.id}
+                                    type="button"
+                                    onClick={() => goSection(idx)}
+                                    aria-current={isActive ? 'step' : undefined}
+                                    className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
+                                      hasErr
+                                        ? 'border-rose-400 dark:border-rose-700 bg-rose-50/75 dark:bg-rose-950/30'
+                                        : isActive
+                                        ? 'border-[#0284C7] bg-sky-50/75 dark:bg-sky-950/40'
+                                        : isComplete
+                                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20'
+                                        : 'border-slate-900/[0.10] dark:border-white/[0.12] hover:border-slate-400 dark:hover:border-white/25'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1.5">
+                                      <span className="font-semibold truncate text-slate-900 dark:text-white">
+                                        {idx + 1}. {sec.title}
+                                      </span>
+                                      {isComplete && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                                    </div>
+                                    <span
+                                      className={`block text-[10px] font-semibold mt-0.5 ${
+                                        hasErr
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : isComplete
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : 'text-slate-500 dark:text-slate-400'
                                       }`}
                                     >
-                                      {v}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          }
-                          if (f.type === 'rating') {
-                            return (
-                              <div key={f.key} className="space-y-1.5">
-                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
-                                <div className="flex gap-1">
-                                  {[1, 2, 3, 4, 5].map((st) => (
-                                    <button
-                                      key={st}
-                                      type="button"
-                                      onClick={() => setAnswers((p) => ({ ...p, [f.key]: String(st) }))}
-                                      className={`p-1 ${Number(curVal || 0) >= st ? 'text-amber-500' : 'text-slate-300'}`}
-                                    >
-                                      <Star className="w-5 h-5 fill-current" />
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          }
-                          if (f.type === 'file') {
-                            const uploadedObj = curVal && typeof curVal === 'object' ? curVal : null;
-                            return (
-                              <div key={f.key} className="space-y-1.5">
-                                <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
-                                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  <span>{uploadedObj ? `Terunggah: ${uploadedObj.fileName}` : 'PDF, DOCX, PNG, JPG, WebP'}</span>
-                                  <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 font-semibold cursor-pointer">
-                                    <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
-                                    <span>{uploadingFieldKey === f.key ? 'Mengunggah...' : 'Pilih Berkas'}</span>
-                                    <input
-                                      type="file"
-                                      accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
-                                      className="sr-only"
-                                      onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) handleUploadFormFieldFile(f.key, file);
-                                        e.target.value = '';
-                                      }}
-                                    />
-                                  </label>
-                                </div>
-                              </div>
-                            );
-                          }
-                          if (f.type === 'signature') {
-                            return (
-                              <div key={f.key}>
-                                <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''} (Ketik Nama Lengkap sebagai Pernyataan Sah)</label>
-                                <input required={f.required} placeholder={f.placeholder || 'Nama Lengkap Penandatangan'} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-serif italic" />
-                              </div>
-                            );
-                          }
-                          const inputType = f.type === 'tel' ? 'tel' : f.type === 'url' ? 'url' : f.type === 'time' ? 'time' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : 'text';
-                          return (
-                            <div key={f.key}>
-                              <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
-                              <input type={inputType} required={f.required} placeholder={f.placeholder} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => setAnswers((p) => ({ ...p, [f.key]: e.target.value }))} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm" />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                      {statusLabelMap[st]}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </nav>
+                          </div>
 
-                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                      <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                        <input type="checkbox" required checked={privacyConsent} onChange={(e) => setPrivacyConsent(e.target.checked)} className="mt-0.5" />
-                        <span>Saya menyatakan data yang diisi benar dan menyetujui pemrosesan oleh Sekretariat DPBI.</span>
-                      </label>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button type="submit" loading={submitting}>Kirim Formulir Sekarang</Button>
-                          {activeForm.allowDraft !== false && (
-                            <Button type="button" variant="outline" loading={draftSaving} onClick={handleSaveDraft}>
-                              <Save className="w-3.5 h-3.5" /> Simpan Draf
-                            </Button>
+                          {incompleteSummary && submitErrors.length > 0 && (
+                            <div role="status" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/35 px-4 py-2.5 text-xs font-semibold text-rose-800 dark:text-rose-200">
+                              {incompleteSummary}
+                            </div>
                           )}
-                        </div>
-                        {draftSavedAt && (
-                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums">
-                            Draf tersimpan {formatTanggalIndonesia(draftSavedAt, true)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
+
+                          <FormErrorSummary errors={submitErrors} />
+
+                          {/* Section Body */}
+                          {activeSec?.kind === 'identity' && (
+                            <div className="space-y-3">
+                              <div>
+                                <h2 className="text-sm font-bold text-slate-900 dark:text-white">{activeSec.title}</h2>
+                                {activeSec.description && <p className="text-xs text-slate-500 dark:text-slate-400">{activeSec.description}</p>}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                  <label htmlFor="frm-name" className="block text-xs font-semibold mb-1">Nama Lengkap *</label>
+                                  <input id="frm-name" required minLength={3} aria-invalid={Boolean(fieldErrors.__applicantName)} value={applicantName} onChange={(e) => { setApplicantName(e.target.value); clearFieldErr('__applicantName'); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${fieldErrors.__applicantName ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                                  {fieldErrors.__applicantName && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.__applicantName}</p>}
+                                </div>
+                                <div>
+                                  <label htmlFor="frm-email" className="block text-xs font-semibold mb-1">Email Aktif *</label>
+                                  <input id="frm-email" type="email" required aria-invalid={Boolean(fieldErrors.__applicantEmail)} value={applicantEmail} onChange={(e) => { setApplicantEmail(e.target.value); clearFieldErr('__applicantEmail'); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${fieldErrors.__applicantEmail ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                                  {fieldErrors.__applicantEmail && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.__applicantEmail}</p>}
+                                </div>
+                                <div>
+                                  <label htmlFor="frm-phone" className="block text-xs font-semibold mb-1">WhatsApp / Telepon</label>
+                                  <input id="frm-phone" type="tel" aria-invalid={Boolean(fieldErrors.__applicantPhone)} value={applicantPhone} onChange={(e) => { setApplicantPhone(e.target.value); clearFieldErr('__applicantPhone'); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${fieldErrors.__applicantPhone ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                                  {fieldErrors.__applicantPhone && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.__applicantPhone}</p>}
+                                </div>
+                                <div>
+                                  <label htmlFor="frm-prov" className="block text-xs font-semibold mb-1">Asal Provinsi *</label>
+                                  <select id="frm-prov" aria-invalid={Boolean(fieldErrors.__provinceCode)} value={provinceCode} onChange={(e) => { setProvinceCode(e.target.value); clearFieldErr('__provinceCode'); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${fieldErrors.__provinceCode ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`}>
+                                    {INDONESIA_PROVINCES.map((p) => (
+                                      <option key={p.code} value={p.code}>{p.name}</option>
+                                    ))}
+                                  </select>
+                                  {fieldErrors.__provinceCode && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.__provinceCode}</p>}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {activeSec?.kind === 'fields' && (
+                            <div className="space-y-4">
+                              <div className="border-b border-slate-200/80 dark:border-slate-800 pb-2">
+                                <h2 className="text-sm font-bold text-[#0284C7]">{activeSec.title}</h2>
+                                {activeSec.description && <p className="text-xs text-slate-500 mt-0.5">{activeSec.description}</p>}
+                              </div>
+                              {activeSec.fields.map((f) => {
+                                if (!isFieldVisibleByBranching(f, answers)) return null;
+                                if (f.type === 'description') {
+                                  return (
+                                    <div key={f.key} className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300">
+                                      <p className="font-bold text-slate-900 dark:text-white">{f.label}</p>
+                                      {f.description && <p className="mt-0.5">{f.description}</p>}
+                                    </div>
+                                  );
+                                }
+                                const curVal = answers[f.key];
+                                const errMsg = fieldErrors[f.key];
+                                const inputBorderCls = errMsg ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700';
+
+                                if (f.type === 'textarea') {
+                                  return (
+                                    <div key={f.key}>
+                                      <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                                      <textarea required={f.required} aria-invalid={Boolean(errMsg)} rows={3} placeholder={f.placeholder} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.value })); clearFieldErr(f.key); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${inputBorderCls}`} />
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'select' && Array.isArray(f.options)) {
+                                  return (
+                                    <div key={f.key}>
+                                      <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                                      <select required={f.required} aria-invalid={Boolean(errMsg)} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.value })); clearFieldErr(f.key); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${inputBorderCls}`}>
+                                        <option value="">Pilih jawaban...</option>
+                                        {f.options.map((opt) => (<option key={opt} value={opt}>{opt}</option>))}
+                                      </select>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'radio' && Array.isArray(f.options)) {
+                                  return (
+                                    <fieldset key={f.key} className={`space-y-1.5 rounded-xl p-3 border ${errMsg ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/20' : 'border-transparent'}`}>
+                                      <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
+                                      {f.options.map((opt) => (
+                                        <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+                                          <input type="radio" name={`fld-${f.key}`} required={f.required} checked={curVal === opt} onChange={() => { setAnswers((p) => ({ ...p, [f.key]: opt })); clearFieldErr(f.key); }} />
+                                          <span>{opt}</span>
+                                        </label>
+                                      ))}
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </fieldset>
+                                  );
+                                }
+                                if (f.type === 'checkbox') {
+                                  if (Array.isArray(f.options) && f.options.length > 0) {
+                                    const arr = Array.isArray(curVal) ? curVal : [];
+                                    return (
+                                      <fieldset key={f.key} className={`space-y-1.5 rounded-xl p-3 border ${errMsg ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/20' : 'border-transparent'}`}>
+                                        <legend className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</legend>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                          {f.options.map((opt) => (
+                                            <label key={opt} className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer">
+                                              <input
+                                                type="checkbox"
+                                                checked={arr.includes(opt)}
+                                                onChange={(e) => {
+                                                  const next = e.target.checked ? [...arr, opt] : arr.filter((x: string) => x !== opt);
+                                                  setAnswers((p) => ({ ...p, [f.key]: next }));
+                                                  clearFieldErr(f.key);
+                                                }}
+                                              />
+                                              <span>{opt}</span>
+                                            </label>
+                                          ))}
+                                        </div>
+                                        {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                      </fieldset>
+                                    );
+                                  }
+                                  return (
+                                    <div key={f.key}>
+                                      <label className="flex items-start gap-2 text-xs sm:text-sm cursor-pointer">
+                                        <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.checked })); clearFieldErr(f.key); }} className="mt-0.5" />
+                                        <span>{f.label} {f.required ? '*' : ''}</span>
+                                      </label>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'consent') {
+                                  return (
+                                    <div key={f.key}>
+                                      <label className={`flex items-start gap-2 rounded-xl border p-3 text-xs cursor-pointer ${errMsg ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/20' : 'border-slate-200 dark:border-slate-800'}`}>
+                                        <input type="checkbox" required={f.required} checked={curVal === true} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.checked })); clearFieldErr(f.key); }} className="mt-0.5" />
+                                        <span>{f.label} {f.required ? '*' : ''}</span>
+                                      </label>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'linear_scale') {
+                                  const min = f.scaleMin ?? 1;
+                                  const max = f.scaleMax ?? 5;
+                                  const vals = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+                                  return (
+                                    <div key={f.key} className="space-y-1.5">
+                                      <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                      <div className="flex flex-wrap gap-2">
+                                        {vals.map((v) => (
+                                          <button
+                                            key={v}
+                                            type="button"
+                                            onClick={() => { setAnswers((p) => ({ ...p, [f.key]: String(v) })); clearFieldErr(f.key); }}
+                                            className={`w-9 h-9 rounded-xl border text-xs font-bold ${
+                                              String(curVal) === String(v) ? 'bg-[#0284C7] text-white border-[#0284C7]' : 'border-slate-300 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            {v}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'rating') {
+                                  return (
+                                    <div key={f.key} className="space-y-1.5">
+                                      <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                      <div className="flex gap-1">
+                                        {[1, 2, 3, 4, 5].map((st) => (
+                                          <button
+                                            key={st}
+                                            type="button"
+                                            onClick={() => { setAnswers((p) => ({ ...p, [f.key]: String(st) })); clearFieldErr(f.key); }}
+                                            className={`p-1 ${Number(curVal || 0) >= st ? 'text-amber-500' : 'text-slate-300'}`}
+                                          >
+                                            <Star className="w-5 h-5 fill-current" />
+                                          </button>
+                                        ))}
+                                      </div>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'file') {
+                                  const uploadedObj = curVal && typeof curVal === 'object' && curVal.fileId ? curVal : null;
+                                  const upState = fileUploadStates[f.key] || {
+                                    status: uploadedObj ? 'berhasil' : 'menunggu',
+                                    fileName: uploadedObj?.fileName,
+                                  };
+                                  return (
+                                    <div key={f.key} className="space-y-1.5">
+                                      <p className="text-xs font-semibold">{f.label} {f.required ? '*' : ''}</p>
+                                      <div className={`rounded-xl border border-dashed p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${upState.status === 'gagal' || errMsg ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/20' : upState.status === 'berhasil' ? 'border-emerald-400 bg-emerald-50/30 dark:bg-emerald-950/20' : 'border-slate-300 dark:border-slate-700'}`}>
+                                        <div>
+                                          <p className="font-medium text-slate-800 dark:text-slate-100">
+                                            {upState.status === 'mengunggah'
+                                              ? `Mengunggah: ${upState.fileName || 'berkas'}...`
+                                              : upState.status === 'berhasil' && upState.fileName
+                                              ? `Terunggah: ${upState.fileName}`
+                                              : upState.status === 'gagal'
+                                              ? `Gagal mengunggah ${upState.fileName || 'berkas'}`
+                                              : 'PDF, DOCX, PNG, JPG, WebP'}
+                                          </p>
+                                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                            Status unggahan: <span className="font-semibold">{upState.status}</span>
+                                          </p>
+                                        </div>
+                                        <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer bg-white dark:bg-slate-900">
+                                          <Upload className="w-3.5 h-3.5 text-[#0284C7]" />
+                                          <span>{uploadingFieldKey === f.key ? 'Mengunggah...' : 'Pilih Berkas'}</span>
+                                          <input
+                                            type="file"
+                                            accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
+                                            className="sr-only"
+                                            onChange={(e) => {
+                                              const file = e.target.files?.[0];
+                                              if (file) handleUploadFormFieldFile(f.key, file);
+                                              e.target.value = '';
+                                            }}
+                                          />
+                                        </label>
+                                      </div>
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                if (f.type === 'signature') {
+                                  return (
+                                    <div key={f.key}>
+                                      <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''} (Ketik Nama Lengkap sebagai Pernyataan Sah)</label>
+                                      <input required={f.required} aria-invalid={Boolean(errMsg)} placeholder={f.placeholder || 'Nama Lengkap Penandatangan'} value={typeof curVal === 'string' ? curVal : ''} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.value })); clearFieldErr(f.key); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-serif italic ${inputBorderCls}`} />
+                                      {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                    </div>
+                                  );
+                                }
+                                const inputType = f.type === 'tel' ? 'tel' : f.type === 'url' ? 'url' : f.type === 'time' ? 'time' : f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : 'text';
+                                return (
+                                  <div key={f.key}>
+                                    <label className="block text-xs font-semibold mb-1">{f.label} {f.required ? '*' : ''}</label>
+                                    <input type={inputType} required={f.required} aria-invalid={Boolean(errMsg)} placeholder={f.placeholder} value={typeof curVal === 'string' || typeof curVal === 'number' ? String(curVal) : ''} onChange={(e) => { setAnswers((p) => ({ ...p, [f.key]: e.target.value })); clearFieldErr(f.key); }} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm ${inputBorderCls}`} />
+                                    {errMsg && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{errMsg}</p>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {activeSec?.kind === 'consent' && (
+                            <div className="space-y-4">
+                              <div>
+                                <h2 className="text-sm font-bold text-slate-900 dark:text-white">{activeSec.title}</h2>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">Periksa ringkasan status seluruh bagian sebelum mengirimkan formulir.</p>
+                              </div>
+                              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-1.5 text-xs">
+                                <p className="font-semibold text-slate-900 dark:text-white">Ringkasan Identitas Pengirim</p>
+                                <p><strong>Nama:</strong> {applicantName || '—'}</p>
+                                <p><strong>Email:</strong> {applicantEmail || '—'}</p>
+                                <p><strong>Provinsi:</strong> {INDONESIA_PROVINCES.find((p) => p.code === provinceCode)?.name || provinceCode}</p>
+                              </div>
+                              <div>
+                                <label className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs cursor-pointer ${fieldErrors.__privacyConsent ? 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/20 text-rose-900 dark:text-rose-100' : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                  <input type="checkbox" required checked={privacyConsent} onChange={(e) => { setPrivacyConsent(e.target.checked); clearFieldErr('__privacyConsent'); }} className="mt-0.5" />
+                                  <span>Saya menyatakan seluruh data yang diisi pada semua bagian benar dan menyetujui pemrosesan oleh Sekretariat DPBI. *</span>
+                                </label>
+                                {fieldErrors.__privacyConsent && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.__privacyConsent}</p>}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Step Footer Controls */}
+                          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={currentSectionIdx === 0 || submitting}
+                                onClick={() => goSection(currentSectionIdx - 1)}
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" /> Sebelumnya
+                              </Button>
+                              {activeForm.allowDraft !== false && (
+                                <Button type="button" variant="outline" size="sm" loading={draftSaving} loadingText="Menyimpan..." onClick={handleSaveDraft}>
+                                  <Save className="w-3.5 h-3.5" /> Simpan Draf
+                                </Button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {currentSectionIdx < totalSecs - 1 ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={submitting}
+                                  onClick={() => goSection(currentSectionIdx + 1)}
+                                >
+                                  Berikutnya <ChevronRight className="w-3.5 h-3.5" />
+                                </Button>
+                              ) : (
+                                <Button type="submit" size="sm" loading={submitting} loadingText="Mengirim...">
+                                  <Send className="w-3.5 h-3.5" /> Kirim Formulir Sekarang
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                          {draftSavedAt && (
+                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums text-right">
+                              Draf tersimpan {formatTanggalIndonesia(draftSavedAt, true)}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </form>
                 )}
               </GlassCard>
@@ -2217,7 +3155,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
     : 'Direktori terkurasi mitra strategis, komunitas budaya, media partner, support partner, kolaborator, serta portal kolaborasi resmi DPBI.';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Portal Kemitraan & Jejaring Resmi"
@@ -2233,7 +3171,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
               type="button"
               onClick={() => navigate('/mitra')}
               className={`px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
-                !cleanSub ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                !cleanSub ? 'bg-[#0284C7] text-white' : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
               }`}
             >
               Direktori Mitra
@@ -2244,7 +3182,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                   type="button"
                   onClick={() => navigate('/mitra/dashboard')}
                   className={`px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
-                    cleanSub === 'dashboard' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    cleanSub === 'dashboard' ? 'bg-[#0284C7] text-white' : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                   }`}
                 >
                   Dashboard ({partner.organizationName})
@@ -2252,7 +3190,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                 <button
                   type="button"
                   onClick={handleLogoutPartner}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15 font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-rose-500 font-semibold cursor-pointer transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" /> Keluar
                 </button>
@@ -2263,7 +3201,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                   type="button"
                   onClick={() => navigate('/mitra/masuk')}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
-                    cleanSub === 'masuk' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    cleanSub === 'masuk' ? 'bg-[#0284C7] text-white' : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                   }`}
                 >
                   <LogIn className="w-3.5 h-3.5" /> Masuk Mitra
@@ -2272,7 +3210,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                   type="button"
                   onClick={() => navigate('/mitra/daftar')}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold cursor-pointer transition-colors ${
-                    cleanSub === 'daftar' ? 'bg-[#0284C7] text-white' : 'border border-white/20 bg-white/10 text-sky-100 hover:bg-white/15'
+                    cleanSub === 'daftar' ? 'bg-[#0284C7] text-white' : 'border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" /> Daftar Akun Mitra
@@ -2283,7 +3221,7 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
         }
         compact={Boolean(cleanSub)}
       />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-10 -mt-4 relative z-10 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-10 pt-6 relative z-10 space-y-6 motion-page-enter">
 
         {cleanSub === 'masuk' && !partner && (
           <GlassCard className="p-6 max-w-md mx-auto space-y-4">
@@ -3447,12 +4385,12 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
                   }}
                   className="space-y-2.5"
                 >
-                  <input required placeholder="Kode Pelacakan (DPBI-MTR-...)" value={trackCode} onChange={(e) => setTrackCode(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-                  <input required placeholder="Token Akses" value={trackToken} onChange={(e) => setTrackToken(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+                  <input required placeholder="Kode Pelacakan (DPBI-MTR-...)" value={trackCode} onChange={(e) => setTrackCode(e.target.value)} className="w-full rounded-xl border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.06] px-3 py-2 font-mono text-[#0F172A] dark:text-[#F8FAFC]" />
+                  <input required placeholder="Token Akses" value={trackToken} onChange={(e) => setTrackToken(e.target.value)} className="w-full rounded-xl border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.06] px-3 py-2 font-mono text-[#0F172A] dark:text-[#F8FAFC]" />
                   <Button type="submit" size="sm">Lacak Progres</Button>
                 </form>
                 {tracked && (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1">
+                  <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-white/[0.05] border border-slate-900/[0.08] dark:border-white/[0.10] space-y-1">
                     <p className="font-bold">{tracked.title} ({tracked.status})</p>
                     <p className="text-slate-500">{tracked.progressNote}</p>
                   </div>
@@ -3485,7 +4423,7 @@ export function PublicPartnerProfilePage({ partnerId }: { partnerId: string }) {
   }, [partnerId]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Mitra Resmi SATU DPBI"
@@ -3504,14 +4442,14 @@ export function PublicPartnerProfilePage({ partnerId }: { partnerId: string }) {
           <button
             type="button"
             onClick={() => navigate('/mitra')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Direktori Mitra
           </button>
         }
         compact
       />
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pb-8 pt-6 relative z-10 space-y-6 motion-page-enter">
         <button type="button" onClick={() => navigate('/')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline">
           <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Beranda Portal
         </button>
@@ -3638,7 +4576,7 @@ export function PublicUnsubscribePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-10 space-y-5 motion-page-enter">
         <GlassCard className="p-6 sm:p-8 space-y-4">

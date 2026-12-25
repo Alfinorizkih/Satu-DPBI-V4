@@ -115,7 +115,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Keterbukaan Informasi Wilayah"
@@ -133,7 +133,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
             <button
               type="button"
               onClick={() => navigate('/direktori')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               Lihat Direktori Pengurus
             </button>
@@ -144,7 +144,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
                   setDrillCode(null);
                   navigate('/wilayah');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> Semua 38 Provinsi
               </button>
@@ -153,7 +153,7 @@ export function PublicRegionsPage({ initialCode }: { initialCode?: string }) {
         }
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-12 -mt-3 space-y-6 motion-page-enter">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-12 space-y-6 motion-page-enter">
 
         {impactSummary?.approved && impactSummary.kpis && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

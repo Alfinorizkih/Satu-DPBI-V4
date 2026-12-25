@@ -403,7 +403,7 @@ function AppRouter() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC] dark:bg-slate-950">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-white dark:bg-[#09090B]">
         <div className="w-full max-w-md space-y-4">
           <div className="flex items-center gap-3">
             <img
@@ -826,7 +826,7 @@ function AppRouter() {
       {showSplash && (
         <div
           aria-hidden="true"
-          className={`fixed inset-0 z-[100] bg-white dark:bg-slate-950 flex flex-col items-center justify-center gap-3 transition-opacity duration-300 pointer-events-none ${
+          className={`fixed inset-0 z-[100] bg-white dark:bg-[#09090B] flex flex-col items-center justify-center gap-3 transition-opacity duration-300 pointer-events-none ${
             splashFading ? 'opacity-0' : 'opacity-100'
           }`}
         >
@@ -859,7 +859,7 @@ export default function App() {
         <AuthProvider>
           <Suspense
             fallback={
-              <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8FAFC] dark:bg-[#090D16]">
+              <div className="min-h-screen flex items-center justify-center p-6 bg-white dark:bg-[#09090B]">
                 <div className="w-full max-w-2xl">
                   <LoadingSkeleton rows={5} />
                 </div>

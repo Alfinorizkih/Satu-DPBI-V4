@@ -68,7 +68,7 @@ export function VerifyInvalidPage({ documentId }: { documentId: string }) {
   const Icon = presentation.Icon;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
 
       <main className="flex-1 pb-16" data-testid="verify-invalid-view">
@@ -80,7 +80,6 @@ export function VerifyInvalidPage({ documentId }: { documentId: string }) {
               variant="outline"
               size="sm"
               onClick={() => navigate('/verify')}
-              className="!bg-white/10 !border-white/25 !text-white hover:!bg-white/20"
             >
               <ArrowLeft className="w-4 h-4" /> Pusat Verifikasi
             </Button>

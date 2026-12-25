@@ -223,6 +223,8 @@ async function startServer() {
         'Allow: /pengumuman',
         'Allow: /berita',
         'Allow: /artikel',
+        'Allow: /opini',
+        'Allow: /opini',
         'Allow: /penulis',
         'Allow: /galeri',
         'Allow: /formulir',
@@ -260,10 +262,10 @@ async function startServer() {
 
   app.get('/sitemap.xml', (req, res) => {
     const baseUrl = resolveBaseUrl(req);
-    const staticPaths = ['/', '/tentang', '/direktori', '/wilayah', '/program', '/berita', '/artikel', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/verify', '/bantuan', '/privasi', '/ketentuan'];
+    const staticPaths = ['/', '/tentang', '/direktori', '/wilayah', '/program', '/berita', '/artikel', '/opini', '/galeri', '/formulir', '/mitra', '/pustaka-dokumen', '/pustaka-sop', '/verify', '/bantuan', '/privasi', '/ketentuan'];
     const entries: { loc: string; lastmod?: string; changefreq: string; priority: string }[] = staticPaths.map((p) => ({
       loc: `${baseUrl}${p}`,
-      changefreq: p === '/' || p === '/berita' || p === '/artikel' || p === '/pustaka-dokumen' ? 'daily' : 'weekly',
+      changefreq: p === '/' || p === '/berita' || p === '/artikel' || p === '/opini' || p === '/pustaka-dokumen' ? 'daily' : 'weekly',
       priority: p === '/' ? '1.0' : '0.8',
     }));
     const nowIso = new Date().toISOString();
@@ -279,17 +281,17 @@ async function startServer() {
         entries.push({ loc: `${baseUrl}/pengumuman/${encodeURIComponent(a.slug)}`, lastmod: a.updated_at || a.published_at, changefreq: 'weekly', priority: '0.7' });
       }
       const posts = db
-        .prepare("SELECT slug, COALESCE(content_type, 'berita') AS content_type, updated_at, published_at FROM blog_posts WHERE status = 'diterbitkan' AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 500")
+        .prepare("SELECT slug, COALESCE(content_type, 'berita') AS content_type, updated_at, published_at FROM blog_posts WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') AND slug IS NOT NULL AND slug != '' ORDER BY published_at DESC LIMIT 500")
         .all() as { slug: string; content_type: string; updated_at?: string; published_at?: string }[];
       for (const b of posts) {
-        const prefix = b.content_type === 'artikel' ? '/artikel' : '/berita';
-        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(b.slug)}`, lastmod: b.updated_at || b.published_at, changefreq: 'daily', priority: b.content_type === 'artikel' ? '0.85' : '0.9' });
+        const prefix = b.content_type === 'opini' ? '/opini' : b.content_type === 'artikel' ? '/artikel' : '/berita';
+        entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(b.slug)}`, lastmod: b.updated_at || b.published_at, changefreq: 'daily', priority: b.content_type === 'berita' ? '0.9' : '0.85' });
       }
       const cats = db
         .prepare("SELECT content_type, slug, updated_at FROM editorial_categories WHERE status = 'aktif' ORDER BY sort_order ASC, name ASC LIMIT 100")
         .all() as { content_type: string; slug: string; updated_at?: string }[];
       for (const c of cats) {
-        const prefix = c.content_type === 'artikel' ? '/artikel/kategori' : '/berita/kategori';
+        const prefix = c.content_type === 'opini' ? '/opini/kategori' : c.content_type === 'artikel' ? '/artikel/kategori' : '/berita/kategori';
         entries.push({ loc: `${baseUrl}${prefix}/${encodeURIComponent(c.slug)}`, lastmod: c.updated_at, changefreq: 'weekly', priority: '0.65' });
       }
       const pubOfficialDocs = db
@@ -348,7 +350,7 @@ async function startServer() {
         .prepare(
           `SELECT slug, title, category, focus_keyword, tags_json, published_at, created_at
            FROM blog_posts
-           WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'berita'
+           WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') AND COALESCE(content_type, 'berita') = 'berita'
            ORDER BY published_at DESC, created_at DESC LIMIT 200`
         )
         .all() as Record<string, unknown>[];
@@ -387,16 +389,18 @@ async function startServer() {
     res.type('application/xml').send(xml);
   });
 
-  const serveRssFeed = (req: express.Request, res: express.Response, mode: 'all' | 'berita' | 'artikel') => {
+  const serveRssFeed = (req: express.Request, res: express.Response, mode: 'all' | 'berita' | 'artikel' | 'opini') => {
     const baseUrl = resolveBaseUrl(req);
     let posts: Record<string, unknown>[] = [];
     try {
       const whereClause =
         mode === 'berita'
-          ? "WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'berita'"
+          ? "WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') AND COALESCE(content_type, 'berita') = 'berita'"
           : mode === 'artikel'
-          ? "WHERE status = 'diterbitkan' AND COALESCE(content_type, 'berita') = 'artikel'"
-          : "WHERE status = 'diterbitkan'";
+          ? "WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') AND COALESCE(content_type, 'berita') = 'artikel'"
+          : mode === 'opini'
+          ? "WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') AND COALESCE(content_type, 'berita') = 'opini'"
+          : "WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi')";
       posts = db
         .prepare(
           `SELECT slug, COALESCE(content_type, 'berita') AS content_type, title, excerpt, category, author_name, published_at, created_at
@@ -408,7 +412,8 @@ async function startServer() {
     }
     const items = posts
       .map((p) => {
-        const prefix = String(p.content_type || 'berita') === 'artikel' ? '/artikel' : '/berita';
+        const cType = String(p.content_type || 'berita');
+        const prefix = cType === 'opini' ? '/opini' : cType === 'artikel' ? '/artikel' : '/berita';
         const link = `${baseUrl}${prefix}/${encodeURIComponent(String(p.slug))}`;
         const pubDate = new Date(String(p.published_at || p.created_at || new Date().toISOString())).toUTCString();
         return [
@@ -417,7 +422,7 @@ async function startServer() {
           `      <link>${xmlEsc(link)}</link>`,
           `      <guid isPermaLink="true">${xmlEsc(link)}</guid>`,
           `      <description>${xmlEsc(String(p.excerpt || ''))}</description>`,
-          `      <category>${xmlEsc(String(p.category || (prefix === '/artikel' ? 'Artikel' : 'Berita')))}</category>`,
+          `      <category>${xmlEsc(String(p.category || (prefix === '/opini' ? 'Opini' : prefix === '/artikel' ? 'Artikel' : 'Berita')))}</category>`,
           `      <pubDate>${xmlEsc(pubDate)}</pubDate>`,
           '    </item>',
         ].join('\n');
@@ -427,15 +432,19 @@ async function startServer() {
       mode === 'berita'
         ? 'Berita Resmi SATU DPBI'
         : mode === 'artikel'
-        ? 'Artikel &amp; Opini Resmi SATU DPBI'
-        : 'Berita &amp; Artikel Resmi SATU DPBI';
-    const channelPath = mode === 'artikel' ? '/artikel' : '/berita';
+        ? 'Artikel &amp; Kajian Resmi SATU DPBI'
+        : mode === 'opini'
+        ? 'Kolom Opini Publik SATU DPBI'
+        : 'Berita, Artikel &amp; Opini SATU DPBI';
+    const channelPath = mode === 'opini' ? '/opini' : mode === 'artikel' ? '/artikel' : '/berita';
     const channelDesc =
       mode === 'berita'
         ? 'Laporan faktual dan berita resmi kegiatan Duta Pelajar Berbudaya Indonesia di 38 provinsi.'
+        : mode === 'opini'
+        ? 'Kolom opini, gagasan, dan refleksi pelajar serta kontributor Duta Pelajar Berbudaya Indonesia.'
         : mode === 'artikel'
-        ? 'Artikel mendalam, esai kebudayaan, analisis, dan opini Duta Pelajar Berbudaya Indonesia.'
-        : 'Kabar resmi, artikel budaya, dan dokumentasi kegiatan Duta Pelajar Berbudaya Indonesia di 38 provinsi.';
+        ? 'Artikel mendalam, esai kebudayaan, dan analisis Duta Pelajar Berbudaya Indonesia.'
+        : 'Kabar resmi, artikel budaya, opini, dan dokumentasi kegiatan Duta Pelajar Berbudaya Indonesia di 38 provinsi.';
     const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n  <channel>\n    <title>${channelTitle}</title>\n    <link>${xmlEsc(baseUrl)}${channelPath}</link>\n    <description>${channelDesc}</description>\n    <language>id-id</language>\n${items}\n  </channel>\n</rss>`;
     res.type('application/rss+xml').send(rss);
   };
@@ -443,6 +452,7 @@ async function startServer() {
   app.get('/rss.xml', (req, res) => serveRssFeed(req, res, 'all'));
   app.get('/rss-berita.xml', (req, res) => serveRssFeed(req, res, 'berita'));
   app.get('/rss-artikel.xml', (req, res) => serveRssFeed(req, res, 'artikel'));
+  app.get('/rss-opini.xml', (req, res) => serveRssFeed(req, res, 'opini'));
 
   app.get('/llms.txt', (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host') || 'satu.dutapelajarberbudaya.web.id'}`).replace(/\/$/, '');

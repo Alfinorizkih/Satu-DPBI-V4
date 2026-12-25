@@ -140,7 +140,7 @@ export function PublicDocsPortalPage({
   if (slug) {
     if (detailLoading) {
       return (
-        <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16]">
+        <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B]">
           <PublicNavbar />
           <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
             <LoadingSkeleton rows={6} />
@@ -152,7 +152,7 @@ export function PublicDocsPortalPage({
 
     if (detailError || !detailDoc) {
       return (
-        <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16]">
+        <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B]">
           <PublicNavbar />
           <main className="flex-1">
             <ErrorView
@@ -175,7 +175,7 @@ export function PublicDocsPortalPage({
     const pdfDownloadUrl = detailDoc.pdfUrl ? apiUrl(`${detailDoc.pdfUrl}?download=1`) : null;
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicNavbar />
         <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 motion-page-enter">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -332,7 +332,7 @@ export function PublicDocsPortalPage({
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
 
       <main className="flex-1 motion-page-enter">
@@ -353,16 +353,16 @@ export function PublicDocsPortalPage({
               <button
                 type="button"
                 onClick={() => navigate('/verify')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-900/[0.12] dark:border-white/[0.15] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <ShieldCheck className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
                 <span>Cek QR / Verifikasi</span>
               </button>
               {!user && (
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   <span>Masuk Portal Internal</span>
@@ -383,7 +383,7 @@ export function PublicDocsPortalPage({
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'dokumen'
                     ? 'bg-[#0284C7] text-white'
-                    : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                    : 'border border-slate-900/[0.10] dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#CBD5E1] hover:border-[#0284C7]'
                 }`}
               >
                 <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
@@ -400,7 +400,7 @@ export function PublicDocsPortalPage({
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'sop'
                     ? 'bg-[#0284C7] text-white'
-                    : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                    : 'border border-slate-900/[0.10] dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#CBD5E1] hover:border-[#0284C7]'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
@@ -410,7 +410,7 @@ export function PublicDocsPortalPage({
           }
         />
 
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 -mt-3 space-y-6">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 pt-6 space-y-6">
           {/* Search & Filters */}
           <GlassCard className="p-4 sm:p-5">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
@@ -422,7 +422,7 @@ export function PublicDocsPortalPage({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari judul dokumen, nomor surat, kategori, atau bidang..."
                   aria-label="Cari dokumen atau SOP publik"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC]"
                 />
               </div>
               <div className="md:col-span-3 flex items-center gap-2">
@@ -431,7 +431,7 @@ export function PublicDocsPortalPage({
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
                   aria-label="Filter kategori"
-                  className="w-full py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                  className="w-full py-2.5 px-3 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC]"
                 >
                   <option value="all">Semua Kategori</option>
                   {categories.map((c) => (
@@ -446,7 +446,7 @@ export function PublicDocsPortalPage({
                   value={unitFilter}
                   onChange={(e) => setUnitFilter(e.target.value)}
                   aria-label="Filter unit atau bidang"
-                  className="w-full py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                  className="w-full py-2.5 px-3 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC]"
                 >
                   <option value="all">Semua Unit / Bidang</option>
                   {units.map((u) => (

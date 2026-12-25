@@ -381,9 +381,64 @@ export interface ExtendedFormField {
   maxLength?: number;
   minNumber?: number;
   maxNumber?: number;
+  minSelections?: number;
+  maxSelections?: number;
+  customErrorMessage?: string;
   allowedFileExts?: string[];
   maxFileSizeMb?: number;
   showIf?: FormFieldBranchCondition | null;
+}
+
+export type FormSectionStatus =
+  | 'belum_dimulai'
+  | 'sedang_dikerjakan'
+  | 'belum_lengkap'
+  | 'lengkap'
+  | 'memiliki_kesalahan';
+
+export interface FormSectionDefinition {
+  index: number;
+  id: string;
+  title: string;
+  description?: string;
+  fields: ExtendedFormField[];
+  kind: 'identity' | 'fields' | 'consent';
+}
+
+export interface DynamicFormValidationOptions {
+  checkIdentity?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    provinceCode?: string;
+  };
+  checkPrivacyConsent?: boolean;
+  requirePrivacyConsent?: boolean;
+  includeIdentitySection?: boolean;
+  includeConsentSection?: boolean;
+  uploadedFailedKeys?: string[];
+  uploadingKeys?: string[];
+  touchedSections?: number[];
+  submittedAttempt?: boolean;
+}
+
+export interface IncompleteSectionInfo {
+  index: number;
+  id: string;
+  title: string;
+  missingCount: number;
+  errors: string[];
+}
+
+export interface DynamicFormValidationResult {
+  valid: boolean;
+  error?: string;
+  errors: string[];
+  fieldErrors: Record<string, string>;
+  sectionStatuses: FormSectionStatus[];
+  incompleteSections: IncompleteSectionInfo[];
+  firstInvalidSectionIndex: number;
+  summaryMessage: string;
 }
 
 export const FORM_FIELD_CATALOG: Array<{
@@ -451,71 +506,385 @@ export function isFieldVisibleByBranching(
   return true;
 }
 
+export function splitFormIntoSections(
+  fields: ExtendedFormField[],
+  options?: { includeIdentitySection?: boolean; includeConsentSection?: boolean }
+): FormSectionDefinition[] {
+  const sections: FormSectionDefinition[] = [];
+  if (options?.includeIdentitySection) {
+    sections.push({
+      index: sections.length,
+      id: 'identitas',
+      title: 'Data Diri Pelapor',
+      description: 'Nama lengkap, email aktif, kontak, dan provinsi asal',
+      fields: [],
+      kind: 'identity',
+    });
+  }
+
+  let currentGroup: { id: string; title: string; description?: string; fields: ExtendedFormField[] } | null = null;
+
+  for (const f of fields || []) {
+    if (f.type === 'section') {
+      if (currentGroup && currentGroup.fields.length > 0) {
+        sections.push({
+          index: sections.length,
+          id: currentGroup.id,
+          title: currentGroup.title,
+          description: currentGroup.description,
+          fields: currentGroup.fields,
+          kind: 'fields',
+        });
+      }
+      currentGroup = {
+        id: f.key || `section_${sections.length + 1}`,
+        title: f.label || `Bagian ${sections.length + 1}`,
+        description: f.description,
+        fields: [],
+      };
+    } else {
+      if (!currentGroup) {
+        currentGroup = {
+          id: 'pertanyaan_utama',
+          title: 'Pertanyaan Formulir',
+          description: 'Lengkapi seluruh isian wajib sesuai petunjuk',
+          fields: [],
+        };
+      }
+      currentGroup.fields.push(f);
+    }
+  }
+
+  if (currentGroup && currentGroup.fields.length > 0) {
+    sections.push({
+      index: sections.length,
+      id: currentGroup.id,
+      title: currentGroup.title,
+      description: currentGroup.description,
+      fields: currentGroup.fields,
+      kind: 'fields',
+    });
+  }
+
+  if (options?.includeConsentSection) {
+    sections.push({
+      index: sections.length,
+      id: 'persetujuan',
+      title: 'Pernyataan & Kirim',
+      description: 'Konfirmasi kebenaran data sebelum pengiriman',
+      fields: [],
+      kind: 'consent',
+    });
+  }
+
+  return sections.map((sec, idx) => ({ ...sec, index: idx }));
+}
+
+function isFileObjectFailed(val: unknown): boolean {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const st = String((val as { status?: string }).status || '').toLowerCase();
+  return st === 'failed' || st === 'gagal' || st === 'error';
+}
+
+function isFileObjectUploading(val: unknown): boolean {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const st = String((val as { status?: string }).status || '').toLowerCase();
+  return st === 'uploading' || st === 'mengunggah';
+}
+
+function hasFieldAnswerValue(f: ExtendedFormField, val: unknown): boolean {
+  if (val === undefined || val === null) return false;
+  if (f.type === 'consent') return val === true;
+  if (f.type === 'checkbox') {
+    if (Array.isArray(f.options) && f.options.length > 0) {
+      return Array.isArray(val) && val.length > 0;
+    }
+    return typeof val === 'boolean';
+  }
+  if (f.type === 'file') {
+    if (typeof val === 'string') return val.trim().length > 0;
+    if (typeof val !== 'object' || Array.isArray(val)) return false;
+    if (isFileObjectFailed(val) || isFileObjectUploading(val)) return false;
+    return Boolean(String((val as { fileId?: string }).fileId || '').trim());
+  }
+  if (Array.isArray(val)) return val.length > 0;
+  if (typeof val === 'string') return val.trim().length > 0;
+  if (typeof val === 'number') return Number.isFinite(val);
+  if (typeof val === 'boolean') return true;
+  return false;
+}
+
+function validateSingleField(
+  f: ExtendedFormField,
+  val: unknown,
+  options?: DynamicFormValidationOptions
+): string | null {
+  if (f.type === 'section' || f.type === 'description') return null;
+
+  const isFailedUpload = Boolean(options?.uploadedFailedKeys?.includes(f.key)) || isFileObjectFailed(val);
+  const isUploading = Boolean(options?.uploadingKeys?.includes(f.key)) || isFileObjectUploading(val);
+
+  if (isFailedUpload) {
+    return `Unggahan berkas "${f.label}" gagal. Unggah ulang berkas yang valid.`;
+  }
+  if (isUploading) {
+    return `Unggahan berkas "${f.label}" masih berlangsung. Tunggu hingga selesai.`;
+  }
+
+  const isSingleBooleanCheckbox =
+    f.type === 'checkbox' && (!Array.isArray(f.options) || f.options.length === 0);
+
+  const isEmpty =
+    f.type === 'consent'
+      ? val !== true
+      : isSingleBooleanCheckbox
+      ? val !== true
+      : !hasFieldAnswerValue(f, val);
+
+  if (f.required && isEmpty) {
+    if (f.customErrorMessage && f.customErrorMessage.trim()) {
+      return f.customErrorMessage.trim();
+    }
+    if (f.type === 'file') {
+      return `Berkas wajib "${f.label}" belum diunggah.`;
+    }
+    if (f.type === 'consent' || isSingleBooleanCheckbox) {
+      return `Persetujuan "${f.label}" wajib dicentang.`;
+    }
+    return `Isian "${f.label}" wajib dilengkapi.`;
+  }
+
+  // Optional boolean checkbox with `false` or untouched non-required field
+  if (isEmpty) return null;
+
+  if (f.type === 'email') {
+    const str = String(val ?? '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)) {
+      return f.customErrorMessage?.trim() || `Format email pada "${f.label}" tidak valid.`;
+    }
+  }
+
+  if (f.type === 'tel') {
+    const str = String(val ?? '').trim();
+    const digits = str.replace(/\D/g, '');
+    if (!/^[+0-9()\s-]{8,20}$/.test(str) || digits.length < 8) {
+      return f.customErrorMessage?.trim() || `Nomor telepon pada "${f.label}" harus 8–20 digit yang valid.`;
+    }
+  }
+
+  if (f.type === 'date') {
+    const str = String(val ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(str) || Number.isNaN(Date.parse(`${str}T00:00:00Z`))) {
+      return f.customErrorMessage?.trim() || `Tanggal pada "${f.label}" tidak valid.`;
+    }
+  }
+
+  if (f.type === 'time') {
+    const str = String(val ?? '').trim();
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(str)) {
+      return f.customErrorMessage?.trim() || `Waktu pada "${f.label}" harus berformat HH:MM yang valid.`;
+    }
+  }
+
+  if (f.type === 'url') {
+    const str = String(val ?? '').trim();
+    try {
+      const parsed = new URL(str);
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        return f.customErrorMessage?.trim() || `URL pada "${f.label}" harus diawali http:// atau https://.`;
+      }
+    } catch {
+      return f.customErrorMessage?.trim() || `Format tautan URL pada "${f.label}" tidak valid.`;
+    }
+  }
+
+  if (f.type === 'number' || f.type === 'linear_scale' || f.type === 'rating') {
+    const num = Number(val);
+    if (!Number.isFinite(num)) {
+      return f.customErrorMessage?.trim() || `Nilai pada "${f.label}" harus berupa angka yang sah.`;
+    }
+    if (f.type === 'linear_scale') {
+      const min = f.scaleMin ?? 1;
+      const max = f.scaleMax ?? 5;
+      if (num < min || num > max) {
+        return `Skala pada "${f.label}" harus berada di antara ${min} hingga ${max}.`;
+      }
+    }
+    if (f.type === 'rating' && (num < 1 || num > 5)) {
+      return `Rating pada "${f.label}" harus 1 sampai 5.`;
+    }
+    if (f.minNumber !== undefined && num < f.minNumber) {
+      return f.customErrorMessage?.trim() || `Angka pada "${f.label}" minimal ${f.minNumber}.`;
+    }
+    if (f.maxNumber !== undefined && num > f.maxNumber) {
+      return f.customErrorMessage?.trim() || `Angka pada "${f.label}" maksimal ${f.maxNumber}.`;
+    }
+  }
+
+  if ((f.type === 'text' || f.type === 'textarea' || f.type === 'signature') && typeof val === 'string') {
+    const len = val.trim().length;
+    if (f.minLength && len < f.minLength) {
+      return f.customErrorMessage?.trim() || `"${f.label}" minimal ${f.minLength} karakter.`;
+    }
+    if (f.maxLength && len > f.maxLength) {
+      return f.customErrorMessage?.trim() || `"${f.label}" maksimal ${f.maxLength} karakter.`;
+    }
+  }
+
+  if (f.type === 'checkbox' && Array.isArray(f.options) && f.options.length > 0 && Array.isArray(val)) {
+    if (f.minSelections && val.length < f.minSelections) {
+      return f.customErrorMessage?.trim() || `"${f.label}" minimal memilih ${f.minSelections} opsi.`;
+    }
+    if (f.maxSelections && val.length > f.maxSelections) {
+      return f.customErrorMessage?.trim() || `"${f.label}" maksimal memilih ${f.maxSelections} opsi.`;
+    }
+  }
+
+  if (f.type === 'file') {
+    const fileId =
+      typeof val === 'string'
+        ? val.trim()
+        : val && typeof val === 'object'
+        ? String((val as { fileId?: string }).fileId || '').trim()
+        : '';
+    if (!fileId) {
+      return `Berkas "${f.label}" belum memiliki ID unggahan yang valid.`;
+    }
+  }
+
+  return null;
+}
+
+export function validateDynamicFormFull(
+  fields: ExtendedFormField[],
+  answers: Record<string, unknown>,
+  options?: DynamicFormValidationOptions
+): DynamicFormValidationResult {
+  const includeIdentity = options?.includeIdentitySection ?? Boolean(options?.checkIdentity);
+  const includeConsent =
+    options?.includeConsentSection ??
+    (options?.requirePrivacyConsent === true || options?.checkPrivacyConsent !== undefined);
+
+  const sections = splitFormIntoSections(fields, {
+    includeIdentitySection: includeIdentity,
+    includeConsentSection: includeConsent,
+  });
+
+  const fieldErrors: Record<string, string> = {};
+  const allErrors: string[] = [];
+  const sectionStatuses: FormSectionStatus[] = [];
+  const incompleteSections: IncompleteSectionInfo[] = [];
+  const touchedSet = new Set(options?.touchedSections || []);
+  const submittedAttempt = Boolean(options?.submittedAttempt);
+
+  for (const section of sections) {
+    const secErrors: string[] = [];
+    let hasAnyInput = false;
+
+    if (section.kind === 'identity') {
+      const idData = options?.checkIdentity || {};
+      const name = String(idData.name || '').trim();
+      const email = String(idData.email || '').trim();
+      const phone = String(idData.phone || '').trim();
+      const prov = idData.provinceCode !== undefined ? String(idData.provinceCode || '').trim() : 'ok';
+
+      if (name || email || phone) hasAnyInput = true;
+
+      if (name.length < 3) {
+        const msg = 'Nama lengkap minimal 3 karakter.';
+        fieldErrors.__applicantName = msg;
+        secErrors.push(msg);
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        const msg = 'Alamat email aktif tidak valid.';
+        fieldErrors.__applicantEmail = msg;
+        secErrors.push(msg);
+      }
+      if (phone) {
+        const digits = phone.replace(/\D/g, '');
+        if (!/^[+0-9()\s-]{8,20}$/.test(phone) || digits.length < 8) {
+          const msg = 'Nomor telepon/WhatsApp harus 8–20 digit yang valid.';
+          fieldErrors.__applicantPhone = msg;
+          secErrors.push(msg);
+        }
+      }
+      if (idData.provinceCode !== undefined && !prov) {
+        const msg = 'Asal provinsi wajib dipilih.';
+        fieldErrors.__provinceCode = msg;
+        secErrors.push(msg);
+      }
+    } else if (section.kind === 'consent') {
+      const requireConsent = options?.requirePrivacyConsent !== false;
+      const consented = Boolean(options?.checkPrivacyConsent);
+      if (consented) hasAnyInput = true;
+      if (requireConsent && !consented) {
+        const msg = 'Persetujuan kebijakan privasi dan pernyataan kebenaran data wajib dicentang.';
+        fieldErrors.__privacyConsent = msg;
+        secErrors.push(msg);
+      }
+    } else {
+      for (const f of section.fields) {
+        if (f.type === 'section' || f.type === 'description') continue;
+        if (!isFieldVisibleByBranching(f, answers)) continue;
+
+        const val = answers[f.key];
+        if (hasFieldAnswerValue(f, val)) hasAnyInput = true;
+        const err = validateSingleField(f, val, options);
+        if (err) {
+          fieldErrors[f.key] = err;
+          secErrors.push(err);
+        }
+      }
+    }
+
+    if (secErrors.length > 0) {
+      allErrors.push(...secErrors);
+      incompleteSections.push({
+        index: section.index,
+        id: section.id,
+        title: section.title,
+        missingCount: secErrors.length,
+        errors: secErrors,
+      });
+      if (submittedAttempt || touchedSet.has(section.index)) {
+        sectionStatuses.push('memiliki_kesalahan');
+      } else if (hasAnyInput) {
+        sectionStatuses.push('sedang_dikerjakan');
+      } else {
+        sectionStatuses.push('belum_dimulai');
+      }
+    } else {
+      sectionStatuses.push(hasAnyInput || section.kind === 'fields' ? 'lengkap' : 'belum_dimulai');
+    }
+  }
+
+  const valid = allErrors.length === 0;
+  const firstInvalidSectionIndex = incompleteSections.length > 0 ? incompleteSections[0].index : -1;
+  const sectionTitles = incompleteSections.map((s) => s.title).join(', ');
+  const summaryMessage = valid
+    ? ''
+    : `Pengiriman ditahan: ${allErrors.length} isian belum valid pada bagian (${sectionTitles}).`;
+
+  return {
+    valid,
+    error: allErrors[0],
+    errors: allErrors,
+    fieldErrors,
+    sectionStatuses,
+    incompleteSections,
+    firstInvalidSectionIndex,
+    summaryMessage,
+  };
+}
+
 export function validateDynamicFormAnswers(
   fields: ExtendedFormField[],
   answers: Record<string, unknown>
 ): { valid: boolean; error?: string } {
-  for (const f of fields) {
-    if (f.type === 'section' || f.type === 'description') continue;
-    if (!isFieldVisibleByBranching(f, answers)) continue;
-
-    const val = answers[f.key];
-    const isEmpty =
-      val === undefined ||
-      val === null ||
-      (typeof val === 'boolean' && !val) ||
-      (Array.isArray(val) && val.length === 0) ||
-      (typeof val === 'string' && !val.trim()) ||
-      (typeof val === 'object' && !Array.isArray(val) && !String((val as { fileId?: string }).fileId || '').trim());
-
-    if (f.required && isEmpty) {
-      return { valid: false, error: `Isian "${f.label}" wajib dilengkapi.` };
-    }
-    if (isEmpty) continue;
-
-    if (f.type === 'email' && typeof val === 'string' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())) {
-      return { valid: false, error: `Format email pada "${f.label}" tidak valid.` };
-    }
-    if (f.type === 'url' && typeof val === 'string') {
-      try {
-        const parsed = new URL(val.trim());
-        if (!['http:', 'https:'].includes(parsed.protocol)) {
-          return { valid: false, error: `URL pada "${f.label}" harus diawali http:// atau https://.` };
-        }
-      } catch {
-        return { valid: false, error: `Format tautan URL pada "${f.label}" tidak valid.` };
-      }
-    }
-    if (f.type === 'number' || f.type === 'linear_scale' || f.type === 'rating') {
-      const num = Number(val);
-      if (!Number.isFinite(num)) {
-        return { valid: false, error: `Nilai pada "${f.label}" harus berupa angka yang sah.` };
-      }
-      if (f.type === 'linear_scale') {
-        const min = f.scaleMin ?? 1;
-        const max = f.scaleMax ?? 5;
-        if (num < min || num > max) {
-          return { valid: false, error: `Skala pada "${f.label}" harus berada di antara ${min} hingga ${max}.` };
-        }
-      }
-      if (f.type === 'rating' && (num < 1 || num > 5)) {
-        return { valid: false, error: `Rating pada "${f.label}" harus 1 sampai 5.` };
-      }
-      if (f.minNumber !== undefined && num < f.minNumber) {
-        return { valid: false, error: `Angka pada "${f.label}" minimal ${f.minNumber}.` };
-      }
-      if (f.maxNumber !== undefined && num > f.maxNumber) {
-        return { valid: false, error: `Angka pada "${f.label}" maksimal ${f.maxNumber}.` };
-      }
-    }
-    if ((f.type === 'text' || f.type === 'textarea') && typeof val === 'string') {
-      if (f.minLength && val.trim().length < f.minLength) {
-        return { valid: false, error: `"${f.label}" minimal ${f.minLength} karakter.` };
-      }
-      if (f.maxLength && val.trim().length > f.maxLength) {
-        return { valid: false, error: `"${f.label}" maksimal ${f.maxLength} karakter.` };
-      }
-    }
-  }
-  return { valid: true };
+  const res = validateDynamicFormFull(fields, answers, {
+    includeIdentitySection: false,
+    includeConsentSection: false,
+    submittedAttempt: true,
+  });
+  return { valid: res.valid, error: res.error };
 }

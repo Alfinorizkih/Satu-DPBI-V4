@@ -193,8 +193,8 @@ export function VerifyHeroHeader({
   actionSlot?: React.ReactNode;
 }) {
   return (
-    <section className="dpbi-header-canvas overflow-hidden">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-4 sm:pt-10 sm:pb-6 flex flex-wrap items-start justify-between gap-4">
+    <section className="relative bg-[#F8FAFC]/85 dark:bg-[#111318]/85 backdrop-blur-md border-b border-slate-900/[0.08] dark:border-white/[0.10] overflow-hidden">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-8 sm:pt-10 sm:pb-10 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2.5 max-w-3xl">
           <div className="flex items-center gap-2.5">
             <img
@@ -203,20 +203,19 @@ export function VerifyHeroHeader({
               width={32}
               height={32}
               decoding="async"
-              className="w-8 h-8 object-contain rounded-lg bg-white/95 p-1 border border-white/25"
+              className="w-8 h-8 object-contain rounded-lg bg-white p-1 border border-slate-900/10 dark:border-white/15"
             />
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-amber-300">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
               Duta Pelajar Berbudaya Indonesia · Portal Verifikasi Resmi
             </p>
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] [text-wrap:balance]">
             {title}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed max-w-2xl">{subtitle}</p>
+          <p className="text-xs sm:text-sm text-[#475569] dark:text-[#CBD5E1] leading-relaxed max-w-2xl">{subtitle}</p>
         </div>
         {actionSlot && <div className="flex flex-wrap items-center gap-2 shrink-0">{actionSlot}</div>}
       </div>
-      <div className="dpbi-header-fade" aria-hidden="true" />
     </section>
   );
 }

@@ -1,0 +1,998 @@
+# MASTER PROMPT — FINALIZATION SATU DPBI v4.12.0
+## Glassmorphism Design System, Smooth Motion, Strict Form Validation & Professional News Portal
+
+Lakukan penyempurnaan dan finalisasi lanjutan terhadap SATU DPBI (Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia) versi 4.12.0.
+
+Saya ingin aplikasi ini benar-benar mencapai kualitas produk digital yang matang, profesional, konsisten, dan siap memasuki tahap rilis.
+
+**Pekerjaan ini adalah PENYEMPURNAAN DAN FINALISASI, bukan redesign total, bukan pembangunan ulang, dan bukan penggantian arsitektur aplikasi.**
+
+Pertahankan seluruh fitur, struktur database, API, routing, sistem autentikasi, RBAC, workflow, dan data yang sudah ada.
+
+Fokuskan pekerjaan pada:
+1. Penyempurnaan glassmorphism dan seluruh komponen card.
+2. Transisi ant halaman dan micro-interactions.
+3. Loading experience dan seluruh animasi kecil.
+4. Validasi formulir multi-bagian agar tidak dapat dikirim sebelum semua kolom wajib terisi.
+5. Portal Berita dan Artikel yang terasa seperti portal media online sungguhan.
+6. Audit seluruh halaman dan pengujian akhir.
+
+---
+
+# BAGIAN A — ARAH VISUAL DAN IDENTITAS DESAIN
+
+## 1. GLASSMORPHISM WAJIB MENJADI IDENTITAS UTAMA
+
+Glassmorphism wajib ada dan harus benar-benar terlihat seperti material kaca.
+
+Saya tidak menginginkan tampilan yang hanya berupa card putih dengan border biasa lalu dianggap glassmorphism.
+
+Gunakan karakteristik frosted glass:
+
+- Background transparan dengan opacity terukur.
+- Backdrop blur yang terlihat.
+- Border transparan tipis.
+- Shadow lembut dan natural.
+- Highlight atau pantulan kaca yang halus.
+- Kedalaman visual melalui beberapa lapisan.
+- Radius yang konsisten.
+- Kontras teks yang tetap mudah dibaca.
+
+Terapkan pada:
+
+- Navbar dan floating navigation.
+- Sidebar dan menu navigasi.
+- Dashboard cards.
+- Statistics cards.
+- Profile cards.
+- Organization cards.
+- Partner dan mitra cards.
+- Information panels.
+- Floating panels.
+- Search bar.
+- Filter panel.
+- Dropdown dan popover.
+- Notification panel.
+- Modal dan confirmation panel.
+- Card berita dan artikel.
+- Card dokumen.
+- Widget dashboard.
+- Komponen lain yang secara visual sesuai.
+
+Gunakan beberapa tingkat glass effect sesuai kebutuhan. Jangan membuat semua komponen sama persis.
+
+Navbar dapat memiliki efek kaca lebih kuat, sedangkan card berisi tabel, formulir, atau teks panjang harus tetap mengutamakan keterbacaan.
+
+**Kaca harus terlihat, card harus terasa memiliki kedalaman, tetapi jangan membuat aplikasi menjadi terlalu ramai.**
+
+## 2. LIGHT MODE DAN DARK MODE
+
+Pertahankan sistem tiga pilihan tema: Light, Dark, dan System.
+
+**Light Mode**
+- Background putih atau off-white.
+- Card putih transparan dengan efek kaca.
+- Teks utama gelap.
+- Border netral.
+- Shadow ringan.
+- Kesan bersih dan elegan.
+
+**Dark Mode**
+- Background hitam atau charcoal.
+- Card dark glass transparan.
+- Teks terang.
+- Border gelap transparan.
+- Highlight dan shadow disesuaikan dengan dark surface.
+- Tidak boleh ada card putih yang tertinggal.
+
+Hindari navy gelap sebagai background utama.
+
+Pastikan semua halaman publik, dashboard, pengaturan, editor, formulir, tabel, dropdown, modal, dan komponen dinamis mengikuti tema aktif.
+
+Pertahankan anti-flash theme initialization dan penyimpanan preferensi tema yang sudah diterapkan.
+
+## 3. HINDARI GRADIENT DEKORATIF
+
+Jangan menghidupkan kembali gradient dekoratif yang sudah dihilangkan.
+
+- Tidak ada gradient dekoratif pada hero.
+- Tidak ada gradient dekoratif pada navbar.
+- Tidak ada gradient dekoratif pada banner.
+- Tidak ada gradient dekoratif pada background halaman.
+- Jangan mengganti gradient lama dengan gradient baru.
+
+Gunakan warna solid dan glass surface sebagai identitas utama.
+
+Header, banner, navbar, hero, dan halaman harus mempunyai bahasa desain yang konsisten.
+
+## 4. DESIGN SYSTEM HARUS TERPUSAT
+
+Audit design tokens dan komponen reusable yang sudah tersedia.
+
+Pastikan tersedia aturan bersama untuk:
+
+- Background.
+- Text color.
+- Border.
+- Shadow.
+- Glass surface.
+- Blur dan opacity.
+- Card radius.
+- Spacing.
+- Typography.
+- Button state.
+- Input state.
+- Transition duration.
+- Animation easing.
+- Loading indicator.
+- Modal dan overlay.
+
+Hindari duplikasi CSS dan style yang berbeda-beda pada setiap halaman.
+
+Jangan membuat sistem visual baru jika komponen lama masih bisa disempurnakan.
+
+---
+
+# BAGIAN B — SMOOTH TRANSITION DAN MICRO-INTERACTIONS
+
+## 5. TRANSISI ANTARHALAMAN WAJIB SMOOTH
+
+Saya ingin perpindahan setiap halaman terasa halus dan profesional.
+
+Ketika pengguna membuka:
+- Beranda ke Direktori.
+- Direktori ke Detail Profil.
+- Dashboard ke Personalia.
+- Personalia ke Proposal.
+- Proposal ke Surat Resmi.
+- Halaman publik ke Login.
+- Halaman lainnya.
+
+Perpindahan harus terasa konsisten.
+
+Implementasikan page transition dengan pendekatan ringan seperti:
+- Subtle fade.
+- Sedikit pergeseran posisi.
+- Transisi opacity.
+- Pergerakan kecil yang natural.
+
+Panduan durasi:
+- Page transition sekitar 160–280 ms.
+- Hover transition sekitar 120–200 ms.
+- Dropdown dan popover sekitar 140–220 ms.
+- Modal masuk dan keluar sekitar 160–240 ms.
+
+Sesuaikan berdasarkan pengalaman nyata, bukan sekadar mengikuti angka.
+
+Ketentuan:
+- Jangan menampilkan halaman kosong ketika berpindah route.
+- Jangan menyebabkan konten meloncat.
+- Jangan menghambat navigasi berikutnya.
+- Jangan mengulang animasi berlebihan.
+- Back dan forward browser harus tetap normal.
+- Deep link dan refresh harus tetap berfungsi.
+- Jangan sampai transisi membuat aplikasi terasa lambat.
+
+Gunakan sistem router dan library animasi yang sudah ada apabila memungkinkan.
+
+## 6. MICRO-INTERACTIONS
+
+Periksa setiap komponen interaktif.
+
+**Button**
+- Hover halus.
+- Active state.
+- Disabled state.
+- Loading state.
+- Feedback setelah aksi berhasil atau gagal.
+
+**Card**
+- Hover memberikan perubahan shadow, border, atau elevasi ringan.
+- Card clickable memiliki feedback.
+- Card non-clickable tidak boleh terlihat seperti tombol.
+
+**Form**
+- Focus state.
+- Error state.
+- Success state.
+- Loading ketika submit.
+- Feedback ketika data tersimpan.
+
+**Navigation**
+- Active menu indicator.
+- Dropdown transition.
+- Sidebar transition.
+- Drawer mobile transition.
+- Bottom navigation transition.
+
+**Modal**
+- Backdrop fade.
+- Panel masuk dengan gerakan ringan.
+- Penutupan halus.
+- Keyboard focus tetap benar.
+
+**Komponen lain**
+- Tab.
+- Accordion.
+- Tooltip.
+- Toast notification.
+- Search result.
+- Filter.
+- Progress indicator.
+- Image preview.
+- Avatar loading.
+
+Animasi harus memberi feedback, bukan menjadi dekorasi yang berlebihan.
+
+## 7. LOADING EXPERIENCE
+
+Buat sistem loading yang konsisten di seluruh aplikasi.
+
+Perhatikan:
+
+**Page loading**
+- Tidak ada halaman kosong.
+- Gunakan loading indicator sesuai struktur halaman.
+- Pertahankan layout agar tidak mengalami pergeseran besar.
+
+**Skeleton loading**
+- Skeleton card.
+- Skeleton tabel.
+- Skeleton profil.
+- Skeleton statistik.
+- Skeleton berita dan artikel.
+- Skeleton daftar dokumen.
+
+Gunakan shimmer sangat halus.
+
+**Button loading**
+- Spinner kecil di dalam tombol.
+- Label seperti "Menyimpan...", "Mengirim...", atau "Memproses...".
+- Cegah double submit.
+- Kembalikan state tombol setelah hasil diterima.
+
+**Upload loading**
+- Tampilkan progres jika progres sebenarnya tersedia.
+- Tampilkan status file.
+- Bedakan menunggu, mengunggah, berhasil, dan gagal.
+- Jangan membuat persentase palsu.
+
+**Data loading**
+- Jangan menghilangkan seluruh halaman ketika hanya satu data yang sedang diperbarui.
+- Gunakan loading indicator sesuai area.
+- Tampilkan error ketika API gagal.
+- Sediakan tindakan mencoba kembali.
+
+**Empty dan error state**
+- Jangan menyamakan data kosong dengan data gagal dimuat.
+- Jangan membuat loading berputar tanpa akhir.
+- Berikan informasi dan tindakan yang sesuai.
+
+Semua loading component harus reusable dan konsisten.
+
+## 8. PERFORMANCE DAN REDUCED MOTION
+
+Pastikan animasi tetap ringan.
+
+- Utamakan transform dan opacity.
+- Jangan menganimasikan layout secara berat terus-menerus.
+- Optimalkan backdrop blur pada perangkat mobile.
+- Berikan fallback untuk browser yang tidak mendukung backdrop-filter.
+- Hindari terlalu banyak layer blur.
+- Hormati prefers-reduced-motion.
+- Jangan menggunakan efek berkedip atau gerakan berlebihan.
+- Pastikan keyboard focus dan aksesibilitas tetap terjaga.
+
+---
+
+# BAGIAN C — FORMULIR MULTI-BAGIAN DAN VALIDASI KETAT
+
+## 9. MASALAH VALIDASI FORMULIR HARUS DISELESAIKAN
+
+Ini merupakan salah satu prioritas utama.
+
+Saat ini terdapat formulir yang memiliki beberapa bagian atau tahapan.
+
+Contohnya:
+
+- Bagian 1: Data Diri.
+- Bagian 2: Data Pendidikan.
+- Bagian 3: Data Organisasi.
+- Bagian 4: Dokumen Pendukung.
+- Bagian 5: Pernyataan dan Persetujuan.
+
+Saya ingin sistem validasi yang benar-benar menyeluruh.
+
+**Skenario yang wajib ditangani:**
+
+Pengguna mengisi Bagian 2, 3, 4, dan 5 secara lengkap, tetapi Bagian 1 masih memiliki kolom wajib yang kosong.
+
+Ketika pengguna menekan tombol Kirim atau Submit, sistem harus menolak pengiriman tersebut.
+
+Jangan hanya memeriksa bagian yang sedang terbuka.
+
+Jangan hanya memeriksa bagian terakhir.
+
+Jangan hanya memeriksa formulir yang terlihat di layar.
+
+**Validasi harus memeriksa SELURUH BAGIAN dan SELURUH FIELD WAJIB sebelum formulir benar-benar dikirim.**
+
+## 10. VALIDASI SELURUH BAGIAN
+
+Implementasikan satu mekanisme validasi menyeluruh berdasarkan definisi/schema formulir.
+
+Setiap field harus mempunyai status yang jelas:
+
+- Required.
+- Optional.
+- Conditional required.
+- Valid.
+- Invalid.
+- Belum diisi.
+
+Setiap bagian juga harus memiliki status:
+
+- Belum dimulai.
+- Sedang dikerjakan.
+- Belum lengkap.
+- Lengkap.
+- Memiliki kesalahan.
+
+Bagian hanya boleh ditandai selesai apabila semua field wajib pada bagian tersebut valid.
+
+Jangan menentukan suatu bagian selesai hanya karena pengguna pernah membukanya.
+
+## 11. PERILAKU TOMBOL SUBMIT
+
+Ketika pengguna menekan Submit:
+
+1. Validasi seluruh bagian dari awal sampai akhir.
+2. Periksa seluruh field wajib.
+3. Periksa file upload yang diwajibkan.
+4. Periksa checkbox persetujuan yang diwajibkan.
+5. Periksa validitas format data.
+6. Periksa aturan conditional field.
+7. Periksa validasi lintas-field jika ada.
+8. Jika terdapat kesalahan, batalkan pengiriman.
+9. Tampilkan ringkasan bagian yang belum lengkap.
+10. Arahkan pengguna ke bagian pertama yang memiliki kesalahan.
+11. Berikan pesan kesalahan pada field yang tepat.
+12. Pertahankan semua jawaban yang sudah diisi.
+13. Izinkan pengguna memperbaiki kesalahan dan mengirim ulang.
+
+Contoh pesan:
+
+"Formulir belum dapat dikirim. Masih terdapat 2 bagian yang belum lengkap. Silakan periksa Data Diri dan Dokumen Pendukung."
+
+Jangan sekadar menampilkan pesan umum tanpa menunjukkan bagian yang bermasalah.
+
+## 12. VALIDASI FIELD SECARA DETAIL
+
+Periksa jenis field berikut:
+
+- Text input.
+- Textarea.
+- Email.
+- Nomor telepon.
+- Tanggal.
+- Dropdown.
+- Radio button.
+- Checkbox.
+- Multi-select.
+- File upload.
+- Nomor identitas atau nomor dokumen sesuai aturan aplikasi.
+- Field dinamis.
+- Field yang muncul berdasarkan jawaban sebelumnya.
+
+Ketentuan:
+- Trim spasi kosong pada input yang harus berisi teks.
+- Validasi format email dan nomor sesuai aturan.
+- Validasi tanggal dan batas rentang jika ditentukan.
+- Validasi jumlah pilihan minimum untuk multi-select.
+- Checkbox wajib harus benar-benar dicentang.
+- File wajib harus benar-benar berhasil diunggah.
+- File gagal upload tidak boleh dianggap lengkap.
+- Field opsional tidak boleh menghambat submit.
+- Conditional required hanya diwajibkan ketika kondisinya terpenuhi.
+- Field yang disembunyikan karena conditional logic tidak boleh menghasilkan false validation.
+- Jangan salah menganggap nilai boolean false sebagai field kosong jika false memang merupakan pilihan yang valid.
+
+## 13. VALIDASI HARUS BERJALAN DI FRONTEND DAN BACKEND
+
+Jangan hanya mengandalkan validasi browser.
+
+Validasi wajib diterapkan di dua lapisan:
+
+**Frontend**
+- Feedback langsung.
+- Indikator bagian selesai.
+- Error per field.
+- Ringkasan kesalahan.
+- Navigasi ke field bermasalah.
+- Submit hanya setelah seluruh bagian valid.
+
+**Backend**
+- Validasi ulang berdasarkan definisi formulir yang tersimpan.
+- Jangan mempercayai status valid dari frontend.
+- Tolak request jika masih terdapat field required yang belum valid.
+- Tolak file wajib yang tidak memiliki upload valid.
+- Terapkan pemeriksaan permission dan kepemilikan formulir.
+- Pastikan request langsung ke API tidak dapat melewati validasi frontend.
+
+Jika terdapat validasi gagal, backend harus memberikan detail kesalahan yang bisa dipetakan kembali ke bagian dan field terkait.
+
+Tidak boleh ada bypass melalui manipulasi request, perubahan state di browser, atau pemanggilan endpoint secara langsung.
+
+## 14. DRAFT DAN SUBMIT HARUS DIBEDAKAN
+
+Pengguna harus tetap bisa menyimpan draft meskipun formulir belum lengkap, apabila fitur draft memang didukung oleh workflow.
+
+Bedakan secara tegas:
+
+**Simpan Draft**
+- Boleh menyimpan sebagian jawaban.
+- Boleh berpindah bagian.
+- Belum dianggap pengajuan resmi.
+- Status tetap Draf.
+
+**Kirim/Ajukan**
+- Seluruh field wajib harus valid.
+- Semua dokumen wajib harus tersedia.
+- Seluruh bagian harus memenuhi persyaratan.
+- Backend melakukan validasi ulang.
+- Hanya setelah validasi berhasil status dapat berubah menjadi Diajukan atau status workflow yang sesuai.
+
+Jangan sampai draft yang belum lengkap dianggap sebagai pengajuan resmi.
+
+## 15. UX FORMULIR YANG LEBIH BAIK
+
+Buat tampilan formulir multi-bagian semakin jelas.
+
+Setiap formulir harus memiliki:
+
+- Progress indicator.
+- Daftar atau tab bagian.
+- Status setiap bagian.
+- Penanda field wajib.
+- Penanda bagian yang belum lengkap.
+- Ringkasan kesalahan.
+- Tombol Sebelumnya dan Berikutnya.
+- Tombol Simpan Draft jika tersedia.
+- Tombol Kirim pada tahap akhir.
+
+Progress harus berdasarkan validitas data, bukan sekadar jumlah halaman yang dibuka.
+
+Jika bagian pertama belum selesai tetapi bagian lain sudah lengkap, tampilkan status yang benar: bagian pertama belum lengkap, bagian lain tetap lengkap.
+
+Pengguna boleh kembali memperbaiki bagian sebelumnya tanpa kehilangan jawaban di bagian lain.
+
+## 16. FORM BUILDER
+
+Periksa juga sistem Form Builder apabila sudah tersedia.
+
+Pastikan admin dapat mengatur:
+
+- Field wajib dan opsional.
+- Bagian formulir.
+- Aturan validasi.
+- Conditional logic.
+- Dokumen wajib.
+- Format input.
+- Pesan kesalahan.
+- Preview formulir.
+- Status formulir.
+
+Preview harus menggunakan aturan validasi yang sama dengan formulir sebenarnya.
+
+Jangan membuat aturan validasi preview berbeda dengan aturan pengiriman.
+
+---
+
+# BAGIAN D — PORTAL BERITA DAN ARTIKEL PROFESIONAL
+
+## 17. BERITA DAN ARTIKEL HARUS TERASA SEPERTI PORTAL MEDIA SUNGGUHAN
+
+Bagian Berita dan Artikel harus ditingkatkan secara serius.
+
+Saya tidak ingin halaman yang hanya berisi beberapa card sederhana dengan judul dan gambar.
+
+Saya ingin portal media digital profesional, dengan komposisi editorial yang matang, hierarki informasi yang jelas, halaman kategori, berita utama, berita terbaru, konten populer, dan halaman detail artikel yang nyaman dibaca.
+
+**Referensi visual dan pengalaman media:**
+
+- https://kumparan.com/
+- https://www.idntimes.com/
+
+**Referensi utama identitas dan tampilan SATU DPBI:**
+
+- https://dutapotensi.vercel.app/
+- https://pemilihandppi.vercel.app/
+
+Gunakan Kumparan dan IDN Times sebagai inspirasi struktur portal berita, hierarki konten, tata letak, dan pengalaman membaca.
+
+Gunakan Duta Potensi dan Pemilihan DPPI sebagai referensi utama karakter visual serta presentasi institusional.
+
+Jangan menjiplak logo, identitas merek, warna khusus, teks, atau desain persis milik media tersebut.
+
+Adaptasikan menjadi identitas portal informasi resmi DPBI.
+
+## 18. HALAMAN BERANDA PORTAL BERITA
+
+Bangun halaman Berita yang terasa seperti homepage portal media.
+
+Susunan yang diharapkan:
+
+**A. Header dan navigasi**
+- Logo dan identitas SATU DPBI.
+- Navigasi kategori.
+- Search.
+- Tombol atau menu tambahan yang sesuai.
+- Responsive navigation.
+- Konsisten dengan glassmorphism SATU DPBI.
+
+**B. Breaking News**
+- Area berita penting.
+- Judul berita yang jelas.
+- Bisa menampilkan beberapa berita utama jika tersedia.
+- Jangan menampilkan label Breaking News secara otomatis untuk semua konten.
+
+**C. Berita Utama / Headline**
+- Satu konten utama dengan visual kuat.
+- Gambar utama proporsional.
+- Judul menonjol.
+- Ringkasan singkat.
+- Kategori.
+- Waktu publikasi.
+
+**D. Berita Terbaru**
+- Daftar berita berdasarkan waktu publikasi.
+- Urutan kronologis.
+- Card berita dengan gambar, kategori, judul, dan metadata.
+- Pagination atau Load More sesuai implementasi.
+
+**E. Berita Populer**
+- Daftar berita berdasarkan data popularitas yang benar-benar tersedia.
+- Jangan membuat jumlah pembaca atau view palsu.
+- Gunakan urutan berdasarkan data yang sah.
+
+**F. Artikel Pilihan**
+- Konten editorial atau tulisan pilihan.
+- Tampilan berbeda tetapi tetap konsisten.
+- Dapat menyoroti artikel panjang dan informatif.
+
+**G. Kategori Berita**
+Contoh kategori yang dapat disesuaikan dengan data CMS:
+- Organisasi.
+- Pendidikan.
+- Kegiatan.
+- Kepemudaan.
+- Daerah.
+- Prestasi.
+- Sosial dan Budaya.
+- Lingkungan.
+- Pengumuman.
+- Lainnya.
+
+Jangan memaksakan kategori yang belum digunakan.
+
+**H. Konten Regional**
+- Berita berdasarkan wilayah.
+- Filter provinsi jika data dan kategorisasi wilayah tersedia.
+- Jangan membuat berita daerah fiktif.
+
+**I. Related Content**
+- Rekomendasi konten berdasarkan kategori atau topik yang sama.
+- Gunakan hubungan data yang benar.
+
+## 19. HALAMAN DETAIL BERITA
+
+Halaman detail Berita wajib terlihat seperti halaman artikel media online profesional.
+
+Susunan:
+
+1. Breadcrumb.
+2. Kategori atau kanal berita.
+3. Label breaking atau featured jika relevan.
+4. Headline yang kuat.
+5. Ringkasan atau deck.
+6. Identitas penulis.
+7. Nama redaksi atau penerbit jika diperlukan.
+8. Tanggal dan jam publikasi dengan zona WIB.
+9. Tanggal pembaruan jika artikel diperbarui.
+10. Estimasi waktu membaca.
+11. Gambar utama.
+12. Caption dan kredit foto.
+13. Isi berita dengan tipografi nyaman.
+14. Subheading dan paragraf terstruktur.
+15. Gambar tambahan jika ada.
+16. Sumber atau referensi berita jika diperlukan.
+17. Topik dan tag.
+18. Tombol berbagi.
+19. Artikel terkait.
+20. Berita lainnya.
+
+Pastikan headline, metadata, dan isi artikel memiliki hierarki visual yang benar.
+
+Area membaca tidak perlu dibuat transparan berlebihan. Gunakan surface yang nyaman untuk membaca teks panjang, sedangkan elemen navigasi dan panel pendukung dapat menggunakan glassmorphism.
+
+## 20. HALAMAN DETAIL ARTIKEL DAN OPINI
+
+Pisahkan karakter konten berdasarkan jenisnya.
+
+**Berita**
+- Berbasis pelaporan kejadian atau informasi.
+- Memiliki struktur berita yang jelas.
+- Waktu publikasi dan penulis harus tersedia sesuai data.
+
+**Artikel**
+- Konten informatif dan mendalam.
+- Dapat memiliki subjudul, daftar, gambar, kutipan, dan struktur pembahasan.
+- Fokus pada kenyamanan membaca.
+
+**Opini**
+- Memiliki identitas penulis.
+- Menampilkan penanda bahwa konten merupakan opini.
+- Jangan menyajikan opini sebagai fakta resmi organisasi.
+
+Jangan mencampur semua tipe konten menjadi satu jenis halaman tanpa identitas yang jelas.
+
+## 21. TAMPILAN RESPONSIVE PORTAL
+
+Desktop:
+- Komposisi editorial yang seimbang.
+- Berita utama dan berita pendukung.
+- Sidebar bila relevan.
+- Ruang baca yang nyaman.
+- Hierarki judul dan gambar yang jelas.
+
+Tablet:
+- Grid beradaptasi.
+- Sidebar dapat berpindah posisi.
+- Navigasi tetap mudah digunakan.
+
+Mobile:
+- Headline tetap menonjol.
+- Card tersusun rapi.
+- Gambar tidak terpotong secara tidak wajar.
+- Metadata mudah dibaca.
+- Navigasi kategori tetap nyaman.
+- Tidak ada horizontal overflow.
+- Isi artikel memiliki ukuran teks dan jarak baris yang nyaman.
+
+Jangan sekadar mengecilkan versi desktop. Buat komposisi mobile yang memang sesuai untuk membaca berita.
+
+## 22. SISTEM CMS BERITA DAN ARTIKEL
+
+Pastikan CMS benar-benar terhubung ke portal publik.
+
+Periksa dan sempurnakan fitur:
+
+- Membuat berita.
+- Membuat artikel.
+- Membuat opini.
+- Mengedit.
+- Menyimpan draft.
+- Mengajukan review.
+- Menyetujui atau mengembalikan untuk revisi sesuai RBAC.
+- Menjadwalkan publikasi jika didukung.
+- Menerbitkan.
+- Mengarsipkan.
+- Mengelola kategori.
+- Mengelola tag.
+- Mengelola penulis.
+- Mengelola gambar.
+- Mengatur headline dan featured content.
+- Mengatur SEO.
+- Mengelola slug.
+- Melihat preview publik.
+
+Status konten harus jelas, misalnya Draft, Review, Revisi, Terjadwal, Published, dan Archived sesuai workflow yang tersedia.
+
+Jangan membangun database CMS kedua apabila struktur CMS yang ada sudah dapat digunakan.
+
+Jangan menghapus riwayat konten yang sudah tersimpan.
+
+Perubahan dari CMS harus tercermin pada portal publik menggunakan data yang sama.
+
+## 23. SEO DAN STRUKTUR PORTAL
+
+Pastikan berita dan artikel dapat ditemukan serta ditampilkan dengan benar di mesin pencari.
+
+Periksa:
+
+- Slug URL yang bersih.
+- Title.
+- Meta description.
+- Canonical URL.
+- Open Graph.
+- Twitter/X card metadata.
+- Sitemap.
+- Robots directive.
+- Structured data `NewsArticle` atau `Article` yang sesuai.
+- Informasi penulis.
+- Informasi penerbit.
+- Gambar utama.
+- Tanggal publikasi dan pembaruan.
+- Breadcrumb.
+
+Jangan mengarang tanggal, penulis, sumber, atau data artikel.
+
+Pastikan hanya konten yang memang boleh dipublikasikan yang masuk ke sitemap dan dapat diakses publik.
+
+---
+
+# BAGIAN E — REFERENSI DAN AUDIT IMPLEMENTASI
+
+## 24. REFERENSI WAJIB DIPELAJARI
+
+Gunakan referensi berikut:
+
+**Referensi utama visual:**
+- https://dutapotensi.vercel.app/
+- https://pemilihandppi.vercel.app/
+
+**Referensi portal berita:**
+- https://kumparan.com/
+- https://www.idntimes.com/
+
+Pelajari melalui browser dan screenshot jika diperlukan.
+
+Perhatikan:
+- Komposisi header.
+- Navigasi.
+- Spacing.
+- Hierarki konten.
+- Penggunaan card.
+- Grid.
+- Layout editorial.
+- Responsive behavior.
+- Tampilan halaman detail.
+- Pengalaman perpindahan halaman.
+
+Jangan mengklaim sudah menganalisis referensi secara visual jika belum benar-benar membukanya.
+
+Apabila situs referensi tidak dapat diakses, catat keterbatasannya dan lanjutkan berdasarkan struktur komponen aplikasi yang tersedia.
+
+## 25. AUDIT SEMUA HALAMAN INTERNAL
+
+Laporan verifikasi sebelumnya menyebutkan bahwa beberapa modul lanjutan belum dibuka satu per satu pada sesi browser.
+
+Karena itu, prioritaskan pemeriksaan visual dan fungsional untuk:
+
+- Personalia.
+- Proposal.
+- Surat Resmi.
+- TTE.
+- LKL.
+- Analitik.
+- Tugas.
+- Obrolan.
+
+Jangan menganggap modul tersebut otomatis sudah benar hanya karena mewarisi design tokens global dan berhasil dikompilasi.
+
+Buka setiap halaman, periksa screenshot, uji alur utama, dan pastikan semua komponen mengikuti design system.
+
+Periksa juga:
+- `/verify/invalid`.
+- Formulir multi-bagian.
+- Formulir dengan field wajib kosong.
+- Formulir dengan dokumen wajib yang belum diunggah.
+- Portal Berita dan Artikel.
+- Halaman detail berita.
+- Halaman detail artikel.
+- Tampilan mobile dan dark mode.
+
+## 26. DATA DAN PERFORMA
+
+Jangan menggunakan data palsu untuk mempercantik tampilan.
+
+- Tidak boleh membuat penulis fiktif.
+- Tidak boleh membuat jumlah pembaca palsu.
+- Tidak boleh membuat berita dummy sebagai konten produksi.
+- Jangan membuat data organisasi fiktif.
+- Jangan mengubah data pengguna.
+- Jangan menggandakan konten secara tidak sengaja.
+
+Gunakan data yang sudah ada.
+
+Jika belum ada data untuk suatu komponen, tampilkan empty state yang profesional.
+
+Optimalkan query, pagination, image loading, dan caching secara wajar tanpa merusak konsistensi data.
+
+---
+
+# BAGIAN F — QUALITY CONTROL DAN ACCEPTANCE CRITERIA
+
+## 27. PENGUJIAN WAJIB
+
+Setelah perubahan, jalankan pemeriksaan:
+
+- npm ci bila memang diperlukan dan sesuai lockfile.
+- npm run lint.
+- npm test.
+- npm run build.
+- npm audit --omit=dev --audit-level=high.
+- Pemeriksaan console browser.
+- Pemeriksaan route.
+- Pemeriksaan Light Mode.
+- Pemeriksaan Dark Mode.
+- Pemeriksaan responsive.
+- Pemeriksaan form validation frontend.
+- Pemeriksaan form validation backend.
+- Pemeriksaan alur CMS.
+- Pemeriksaan publikasi konten.
+- Pemeriksaan page transition.
+- Pemeriksaan loading dan error state.
+
+Jalankan pengujian tambahan untuk setiap perubahan yang dibuat.
+
+Jangan mengubah dependency atau lockfile tanpa alasan teknis yang jelas.
+
+## 28. SKENARIO UJI FORMULIR YANG WAJIB LULUS
+
+Buat dan jalankan skenario berikut:
+
+**Kasus 1:** Bagian pertama kosong, bagian lain lengkap. Submit harus ditolak.
+
+**Kasus 2:** Bagian pertama lengkap, bagian ketiga kosong, bagian lain lengkap. Submit harus ditolak.
+
+**Kasus 3:** Semua field wajib lengkap, field opsional kosong. Submit boleh berjalan.
+
+**Kasus 4:** Field conditional wajib muncul, tetapi belum diisi. Submit harus ditolak.
+
+**Kasus 5:** Field conditional tidak berlaku karena kondisi tidak terpenuhi. Field tersebut tidak boleh menyebabkan error.
+
+**Kasus 6:** File wajib belum diunggah. Submit harus ditolak.
+
+**Kasus 7:** Upload file gagal. Sistem tidak boleh menganggapnya berhasil.
+
+**Kasus 8:** Semua halaman terlihat lengkap pada frontend, tetapi request API dimanipulasi dan ada field wajib yang hilang. Backend harus menolak.
+
+**Kasus 9:** Draft belum lengkap disimpan. Penyimpanan draft boleh berhasil jika diizinkan workflow.
+
+**Kasus 10:** Pengguna memperbaiki kesalahan dan mengirim ulang. Form harus berhasil diproses sesuai workflow.
+
+## 29. SKENARIO UJI PORTAL BERITA DAN ARTIKEL
+
+Pastikan skenario berikut lulus:
+
+- Berita yang dipublikasikan muncul pada portal.
+- Draft tidak muncul di halaman publik.
+- Artikel dan berita mempunyai kategori yang benar.
+- Detail artikel menampilkan metadata sesuai database.
+- Gambar utama dan caption tampil dengan benar.
+- Tanggal menggunakan WIB.
+- Slug bekerja dan tidak bertabrakan.
+- Artikel terkait berasal dari data yang benar.
+- Pagination dan filter bekerja.
+- Search bekerja.
+- Tampilan mobile tidak rusak.
+- Dark Mode dan Light Mode sama-sama terbaca.
+- Konten terarsip tidak tampil sebagai konten aktif.
+- Perubahan CMS tercermin pada halaman publik.
+- RBAC tetap berlaku pada setiap aksi CMS.
+
+## 30. SKENARIO UJI ANIMASI DAN LOADING
+
+Pastikan:
+- Transisi halaman tidak menyebabkan blank screen.
+- Back dan forward browser normal.
+- Tidak terjadi animasi ganda yang mengganggu.
+- Skeleton berhenti ketika data siap.
+- Error API menghasilkan error state.
+- Loading button tidak dapat diklik berkali-kali.
+- Modal masuk dan keluar secara halus.
+- Dropdown dan sidebar tidak mengalami lompatan.
+- Animasi tetap ringan di mobile.
+- Reduced motion tetap berfungsi.
+
+## 31. ACCEPTANCE CRITERIA
+
+Pekerjaan dinyatakan selesai apabila:
+
+1. Glassmorphism nyata dan konsisten.
+2. Card menjadi bagian utama dari identitas visual.
+3. Light Mode putih/off-white.
+4. Dark Mode hitam/dark charcoal.
+5. Tidak ada gradient dekoratif yang tidak diinginkan.
+6. Perpindahan halaman smooth.
+7. Micro-interactions konsisten.
+8. Loading dan skeleton profesional.
+9. Formulir tidak dapat dikirim jika satu saja field wajib pada bagian mana pun masih belum valid.
+10. Validasi berjalan di frontend dan backend.
+11. Draft dapat dibedakan dari pengajuan resmi.
+12. Portal Berita dan Artikel terasa seperti media online profesional.
+13. Halaman detail berita dan artikel nyaman untuk membaca.
+14. CMS benar-benar terhubung ke portal publik.
+15. Seluruh modul internal yang sebelumnya belum diuji sudah diperiksa.
+16. RBAC, workflow, database, dan data lama tetap utuh.
+17. Tidak ada error baru.
+18. Build dan seluruh pengujian berhasil.
+
+---
+
+# BAGIAN G — BATASAN DAN PELAPORAN
+
+## 32. JAGA KEAMANAN DAN DATA PRODUKSI
+
+Jangan:
+- Menghapus database.
+- Mengubah migration lama tanpa alasan kuat.
+- Menghapus data pengguna.
+- Menghapus dokumen.
+- Mengubah permission.
+- Melewati RBAC.
+- Mengganti data asli dengan dummy.
+- Mengubah workflow hanya untuk menyederhanakan UI.
+- Melakukan deployment secara otomatis.
+
+Lakukan backup sesuai kebutuhan apabila menyentuh data atau migration.
+
+Pengujian migration harus dilakukan menggunakan salinan database terlebih dahulu.
+
+## 33. JANGAN MENGULANG PEKERJAAN SECARA TIDAK PERLU
+
+Berdasarkan laporan pekerjaan sebelumnya, versi 4.12.0 telah dilaporkan memiliki:
+- 185/185 automated tests lulus.
+- TypeScript/lint lulus.
+- Build production berhasil.
+- npm ci --dry-run sinkron.
+- npm audit production tanpa kerentanan.
+- Light Mode dan Dark Mode sudah diterapkan.
+- Sistem glassmorphism dan fallback sudah diterapkan.
+- Banyak halaman publik dan dashboard sudah diperiksa.
+
+Jadikan hasil tersebut sebagai baseline laporan sebelumnya, bukan alasan untuk mengabaikan pengujian ulang.
+
+Verifikasi keadaan workspace saat ini. Jangan mengulang implementasi yang sebenarnya sudah benar. Namun, semua pengujian yang terdampak oleh perubahan baru tetap harus dijalankan kembali.
+
+Catatan penting dari laporan sebelumnya:
+- Personalia, Proposal, Surat Resmi, TTE, LKL, Analitik, Tugas, dan Obrolan belum dibuka satu per satu pada sesi visual audit.
+- Halaman verifikasi invalid belum diambil screenshot.
+- Git commit/push dan deployment produksi belum dilakukan.
+- Workspace sebelumnya dilaporkan tidak memiliki metadata `.git`.
+
+Jangan mengarang status Git. Jika repository metadata memang tidak tersedia, laporkan secara jujur dan jangan membuat klaim commit atau push berhasil.
+
+## 34. HASIL AKHIR YANG HARUS DILAPORKAN
+
+Setelah seluruh pekerjaan selesai, berikan:
+
+1. Ringkasan perubahan visual.
+2. Daftar komponen glassmorphism yang disempurnakan.
+3. Daftar transisi dan micro-interactions.
+4. Sistem loading dan skeleton yang diperbaiki.
+5. Hasil final validasi formulir multi-bagian.
+6. Hasil pengujian frontend dan backend validation.
+7. Penyempurnaan portal Berita dan Artikel.
+8. Penyempurnaan CMS.
+9. Daftar halaman yang benar-benar sudah diperiksa.
+10. Daftar halaman yang belum berhasil diperiksa.
+11. Hasil lint, test, build, dan audit.
+12. Screenshot Light Mode dan Dark Mode.
+13. Screenshot portal berita desktop dan mobile.
+14. Screenshot detail berita/artikel.
+15. Screenshot formulir ketika validasi gagal dan ketika berhasil.
+16. Daftar file atau komponen utama yang berubah.
+17. Kendala yang masih tersisa.
+18. Status kesiapan untuk release.
+
+**Jangan menyatakan final hanya karena build berhasil. Periksa aplikasi secara nyata melalui browser, interaksi, dan screenshot.**
+
+---
+
+# ARAH AKHIR
+
+Saya ingin SATU DPBI menjadi aplikasi yang benar-benar terasa matang dan profesional.
+
+Glassmorphism harus nyata. Kaca harus terlihat. Card harus elegan. Transisi setiap halaman harus smooth. Loading harus diperhatikan. Animasi kecil harus terasa natural.
+
+Formulir harus memiliki validasi menyeluruh. Satu field wajib yang belum terisi di bagian mana pun harus membuat pengajuan tertahan sampai diperbaiki.
+
+Portal Berita dan Artikel harus terasa seperti portal media sungguhan, bukan sekadar halaman daftar berita.
+
+Gunakan Duta Potensi dan Pemilihan DPPI sebagai referensi utama visual institusional. Gunakan Kumparan dan IDN Times sebagai inspirasi pengalaman portal berita dan membaca artikel.
+
+**Jangan merombak SATU DPBI. Sempurnakan apa yang sudah ada, selesaikan bagian yang masih kurang, dan finaliskan seluruh pengalaman pengguna.**
+
+Jangan melakukan deployment production tanpa instruksi dan persetujuan terpisah.

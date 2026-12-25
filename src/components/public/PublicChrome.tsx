@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowRight, ChevronRight, Home, LogIn, Megaphone, Moon, ShieldCheck, Sun, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, ChevronRight, Home, LogIn, Megaphone, Menu, Moon, ShieldCheck, Sun, Users, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 const PUBLIC_LINKS = [
@@ -34,21 +34,21 @@ export function AnnouncementBanner({
   if (!announcement || !announcement.title?.trim()) return null;
 
   return (
-    <div className="border-b border-white/[0.08] bg-white/[0.05] backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-100">
+    <div className="border-b border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/85 dark:bg-[#111318]/85 backdrop-blur-md">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Megaphone className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-amber-300 uppercase tracking-wider text-[11px] shrink-0">
+          <Megaphone className="w-3.5 h-3.5 text-[#D97706] dark:text-amber-400 shrink-0" aria-hidden="true" />
+          <span className="font-semibold text-[#B45309] dark:text-amber-300 uppercase tracking-wider text-[11px] shrink-0">
             {announcement.label || 'Pengumuman Resmi'}
           </span>
-          <span aria-hidden="true" className="text-white/30">·</span>
-          <span className="truncate text-white/95 font-medium">{announcement.title}</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-white/25">·</span>
+          <span className="truncate text-[#0F172A] dark:text-[#F8FAFC] font-medium">{announcement.title}</span>
         </div>
         {announcement.path && (
           <button
             type="button"
             onClick={() => navigate(announcement.path!)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <span>Lihat Rincian</span>
             <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -61,6 +61,7 @@ export function AnnouncementBanner({
 
 export function PublicNavbar() {
   const { currentPath, navigate, theme, toggleTheme } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isActive = (path: string) => {
     if (path === '/') return currentPath === '/';
@@ -69,15 +70,15 @@ export function PublicNavbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full bg-[#071224]/92 backdrop-blur-xl text-white border-b border-white/[0.08] no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 w-full glass-nav border-b text-[#0F172A] dark:text-[#F8FAFC] no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Institutional Identity */}
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-3 whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-sky-400 rounded-lg cursor-pointer"
+            className="flex items-center gap-2.5 sm:gap-3 whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-[#0284C7] rounded-lg cursor-pointer"
           >
-            <span className="h-9 w-9 aspect-square rounded-lg bg-white/95 p-1 border border-white/25 inline-flex items-center justify-center shrink-0">
+            <span className="h-9 w-9 aspect-square rounded-lg bg-white p-1 border border-slate-900/10 dark:border-white/15 inline-flex items-center justify-center shrink-0 shadow-2xs">
               <img
                 src="/assets/optimized/icon-utama_7bb14cc7.webp"
                 alt="Logo SATU DPBI"
@@ -89,19 +90,19 @@ export function PublicNavbar() {
               />
             </span>
             <span className="flex flex-col leading-tight">
-              <span className="font-display text-sm font-extrabold tracking-tight text-white">
+              <span className="font-display text-sm font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
                 SATU DPBI
               </span>
-              <span className="hidden sm:inline text-[11px] font-medium text-sky-200/80">
+              <span className="hidden sm:inline text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
                 Portal Terpadu DPBI
               </span>
             </span>
           </button>
 
-          {/* Zone 2: Clean Institutional Underline Navigation */}
+          {/* Zone 2: Clean Institutional Underline Navigation (Desktop >= lg) */}
           <nav
             aria-label="Navigasi Publik"
-            className="hidden md:flex items-center h-full gap-1 lg:gap-1.5 overflow-x-auto no-scrollbar"
+            className="hidden lg:flex items-center h-full gap-1.5"
           >
             {PUBLIC_LINKS.map((link) => {
               const active = isActive(link.path);
@@ -111,10 +112,10 @@ export function PublicNavbar() {
                   type="button"
                   onClick={() => navigate(link.path)}
                   aria-current={active ? 'page' : undefined}
-                  className={`h-full px-2.5 lg:px-3.5 inline-flex items-center border-b-2 text-xs lg:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-full px-3 inline-flex items-center border-b-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'border-sky-400 text-white'
-                      : 'border-transparent text-slate-300 hover:text-white hover:border-white/30'
+                      ? 'border-[#0284C7] dark:border-sky-400 text-[#0284C7] dark:text-[#F8FAFC]'
+                      : 'border-transparent text-[#475569] dark:text-[#CBD5E1] hover:text-[#0F172A] dark:hover:text-white hover:border-slate-300 dark:hover:border-white/25'
                   }`}
                 >
                   {link.label}
@@ -123,32 +124,74 @@ export function PublicNavbar() {
             })}
           </nav>
 
-          {/* Zone 3: Theme Toggle & Primary Portal Entry */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Theme Toggle, Mobile/Tablet Drawer Trigger & Primary Portal Entry */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-              className="w-10 h-10 rounded-lg border border-white/15 bg-white/[0.06] text-slate-200 hover:bg-white/15 hover:text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-slate-900/12 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] text-[#475569] dark:text-[#CBD5E1] hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:bg-white/12 dark:hover:text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              className="motion-cta inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              <span>Masuk Portal</span>
+              <span className="sm:hidden">Masuk</span>
+              <span className="hidden sm:inline">Masuk Portal</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-slate-900/12 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
+
+        {/* Tablet & Mobile Dropdown Glass Menu */}
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Menu Navigasi Seluler dan Tablet"
+            className="lg:hidden border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl px-4 py-3"
+          >
+            <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PUBLIC_LINKS.map((link) => {
+                const active = isActive(link.path);
+                return (
+                  <button
+                    key={link.path}
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate(link.path);
+                    }}
+                    className={`px-3 py-2.5 rounded-lg text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#0284C7] text-white'
+                        : 'border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.05] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
+                    }`}
+                  >
+                    {link.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
       </header>
 
-      {/* Mobile Dock Bottom Navigation (4 concise tabs, compact dock) */}
+      {/* Mobile & Tablet Dock Bottom Navigation (4 concise tabs, compact glass dock) */}
       <nav
         aria-label="Navigasi Cepat Seluler"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-[env(safe-area-inset-bottom)] bg-[#071224]/95 backdrop-blur-xl text-white border-t border-white/10 no-print"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 pb-[env(safe-area-inset-bottom)] glass-nav border-t text-[#0F172A] dark:text-[#F8FAFC] no-print"
       >
         <div className="grid grid-cols-4">
           {MOBILE_TABS.map((tab) => {
@@ -158,12 +201,15 @@ export function PublicNavbar() {
               <button
                 key={tab.path}
                 type="button"
-                onClick={() => navigate(tab.path)}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate(tab.path);
+                }}
                 aria-current={active ? 'page' : undefined}
                 className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold border-t-2 transition-colors ${
                   active
-                    ? 'border-sky-400 text-white bg-white/[0.06]'
-                    : 'border-transparent text-slate-300 hover:text-white'
+                    ? 'border-[#0284C7] dark:border-sky-400 text-[#0284C7] dark:text-white bg-sky-50/70 dark:bg-white/[0.06]'
+                    : 'border-transparent text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -201,29 +247,29 @@ export function PublicPageBanner({
   const { navigate } = useAuth();
 
   return (
-    <section className="dpbi-header-canvas overflow-hidden">
+    <section className="relative bg-[#F8FAFC]/80 dark:bg-[#111318]/85 backdrop-blur-md border-b border-slate-900/[0.08] dark:border-white/[0.10] overflow-hidden">
       <AnnouncementBanner announcement={announcement} />
 
       <div
         className={`max-w-7xl mx-auto px-4 sm:px-6 ${
-          compact ? 'pt-6 pb-3 sm:pt-8 sm:pb-4' : 'pt-8 pb-4 sm:pt-11 sm:pb-6'
+          compact ? 'pt-6 pb-6 sm:pt-8 sm:pb-7' : 'pt-8 pb-7 sm:pt-10 sm:pb-9'
         } space-y-5`}
       >
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-sky-200/80">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
             {breadcrumbs.map((crumb, idx) => (
               <React.Fragment key={`${crumb.label}-${idx}`}>
-                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-white/30 shrink-0" aria-hidden="true" />}
+                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-white/30 shrink-0" aria-hidden="true" />}
                 {crumb.path ? (
                   <button
                     type="button"
                     onClick={() => navigate(crumb.path!)}
-                    className="hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    className="hover:text-[#0284C7] dark:hover:text-sky-400 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {crumb.label}
                   </button>
                 ) : (
-                  <span className="text-white font-semibold truncate">{crumb.label}</span>
+                  <span className="text-[#0F172A] dark:text-[#F8FAFC] font-semibold truncate">{crumb.label}</span>
                 )}
               </React.Fragment>
             ))}
@@ -233,15 +279,15 @@ export function PublicPageBanner({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
           <div className="space-y-2.5 max-w-3xl">
             {eyebrow && (
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-300">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#0284C7] dark:text-sky-400">
                 {eyebrow}
               </p>
             )}
-            <h1 className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold tracking-tight text-white leading-[1.16] [text-wrap:balance]">
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] leading-[1.16] [text-wrap:balance]">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-xs sm:text-sm lg:text-base text-slate-200/90 leading-relaxed max-w-2xl">
+              <p className="text-xs sm:text-sm lg:text-base text-[#475569] dark:text-[#CBD5E1] leading-relaxed max-w-2xl">
                 {subtitle}
               </p>
             )}
@@ -252,9 +298,6 @@ export function PublicPageBanner({
 
         {bottomSlot && <div className="pt-1">{bottomSlot}</div>}
       </div>
-
-      {/* Seamless atmospheric fade into light/dark body surface */}
-      <div className="dpbi-header-fade" aria-hidden="true" />
     </section>
   );
 }
@@ -277,12 +320,12 @@ export function PublicFooter({
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1120] pt-10 pb-20 md:pb-8 px-4 sm:px-6 text-xs text-slate-600 dark:text-slate-400 no-print">
+    <footer className="border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-[#111318] pt-10 pb-20 md:pb-8 px-4 sm:px-6 text-xs text-[#475569] dark:text-[#94A3B8] no-print">
       <div className="max-w-7xl mx-auto space-y-8">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5">
-              <span className="h-8 w-8 aspect-square rounded-lg bg-white p-1 border border-slate-200 inline-flex items-center justify-center shrink-0">
+              <span className="h-8 w-8 aspect-square rounded-lg bg-white p-1 border border-slate-900/10 dark:border-white/15 inline-flex items-center justify-center shrink-0">
                 <img
                   src="/assets/optimized/icon-utama_7bb14cc7.webp"
                   alt="SATU DPBI"
@@ -295,13 +338,13 @@ export function PublicFooter({
                 />
               </span>
               <div>
-                <p className="font-display text-sm font-bold text-slate-900 dark:text-white">SATU DPBI</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">SATU DPBI</p>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                   Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia
                 </p>
               </div>
             </div>
-            <p className="leading-relaxed text-slate-600 dark:text-slate-400 max-w-md">
+            <p className="leading-relaxed text-[#475569] dark:text-[#94A3B8] max-w-md">
               {footerCopyright?.body ||
                 'Organisasi kepemimpinan pelajar independen di bawah naungan yayasan untuk penguatan literasi budaya Nusantara dan koordinasi wilayah di 38 provinsi.'}
             </p>

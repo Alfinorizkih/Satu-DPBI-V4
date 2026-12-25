@@ -718,7 +718,7 @@ export function HelpPage() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicNavbar />
         <PublicPageBanner
           eyebrow="Pusat Bantuan & Dokumentasi Operasional"
@@ -727,7 +727,7 @@ export function HelpPage() {
           breadcrumbs={[{ label: 'Beranda', path: '/' }, { label: 'Pusat Bantuan' }]}
           compact
         />
-        <main className="flex-1 -mt-4 relative z-10">{body}</main>
+        <main className="flex-1 pt-2 relative z-10">{body}</main>
         <PublicFooter footerCopyright={cms.footer_copyright} />
       </div>
     );

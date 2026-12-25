@@ -150,7 +150,7 @@ export function Modal({
   if (!open) return null;
   const dialogNode = (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -163,9 +163,9 @@ export function Modal({
       <div
         ref={containerRef}
         tabIndex={-1}
-        className={`w-full ${maxWidth} max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto outline-none transition-all duration-150`}
+        className={`motion-modal-enter glass-overlay w-full ${maxWidth} max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-xl overflow-hidden my-auto outline-none`}
       >
-        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/80 dark:bg-white/[0.03] shrink-0">
           <div className="min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">{title}</h2>
             {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">{subtitle}</p>}
@@ -295,13 +295,13 @@ export function Drawer({
   if (!open) return null;
   const drawerNode = (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs" onClick={requestClose} />
+      <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={requestClose} />
       <aside
         ref={containerRef}
         tabIndex={-1}
-        className="relative w-full max-w-lg h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col z-10 outline-none"
+        className="motion-modal-enter glass-overlay relative w-full max-w-lg h-full border-l flex flex-col z-10 outline-none"
       >
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-900/[0.08] dark:border-white/[0.10]">
           <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">{title}</h2>
           <button
             type="button"
@@ -403,7 +403,7 @@ export function DropdownMenu({
       {open && (
         <div
           role="menu"
-          className={`absolute ${alignLeft ? 'left-0' : 'right-0'} mt-1.5 w-48 max-w-[calc(100vw-1.5rem)] max-h-[60dvh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-1 z-40`}
+          className={`motion-dropdown-enter glass-overlay absolute ${alignLeft ? 'left-0' : 'right-0'} mt-1.5 w-48 max-w-[calc(100vw-1.5rem)] max-h-[60dvh] overflow-y-auto rounded-xl py-1 z-40`}
         >
           {items.map((item) => (
             <button
@@ -414,7 +414,7 @@ export function DropdownMenu({
                 setOpen(false);
                 item.onClick();
               }}
-              className={`w-full text-left px-3 py-2 min-h-[36px] text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${
+              className={`w-full text-left px-3 py-2 min-h-[36px] text-xs font-medium hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer ${
                 item.danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'
               }`}
             >

@@ -675,12 +675,12 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
   const isValidResult = granularStatus === 'valid' && Boolean(result?.valid);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
 
       <main className="flex-1 pb-16">
-        {/* Government Institutional Sub-Header */}
-        <section className="bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white border-b border-slate-800">
+        {/* Institutional Glass Sub-Header */}
+        <section className="bg-[#F8FAFC]/90 dark:bg-[#111318]/90 backdrop-blur-md text-[#0F172A] dark:text-[#F8FAFC] border-b border-slate-900/[0.08] dark:border-white/[0.08]">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-12 space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5 max-w-3xl">
@@ -691,16 +691,16 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                     width={32}
                     height={32}
                     decoding="async"
-                    className="w-8 h-8 object-contain rounded-lg bg-white/95 p-1 border border-white/25"
+                    className="w-8 h-8 object-contain rounded-lg bg-white p-1 border border-slate-900/[0.08] dark:border-white/[0.14]"
                   />
-                  <p className="text-xs font-semibold tracking-wide text-sky-200">
+                  <p className="text-xs font-semibold tracking-wide text-[#0284C7] dark:text-sky-400">
                     Duta Pelajar Berbudaya Indonesia · Portal Verifikasi Resmi
                   </p>
                 </div>
-                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
+                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] [text-wrap:balance]">
                   Pusat Verifikasi Dokumen
                 </h1>
-                <p className="text-sm text-sky-100/90 leading-relaxed max-w-2xl">
+                <p className="text-sm text-[#475569] dark:text-[#CBD5E1] leading-relaxed max-w-2xl">
                   Periksa keabsahan dan status terbaru Surat Keputusan, Surat Tugas, Proposal, serta Sertifikat resmi
                   DPBI secara langsung terhadap registri penerbitan pusat.
                 </p>
@@ -711,7 +711,6 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                     variant="outline"
                     size="sm"
                     onClick={() => handleResetToVerifyHome(true)}
-                    className="!bg-white/10 !border-white/25 !text-white hover:!bg-white/20"
                   >
                     <ArrowLeft className="w-4 h-4" /> Pusat Verifikasi
                   </Button>
@@ -721,7 +720,6 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                     variant="outline"
                     size="sm"
                     onClick={() => navigate('/pusat-dokumen')}
-                    className="!bg-white/10 !border-white/25 !text-white hover:!bg-white/20"
                   >
                     Kelola Pusat Dokumen
                   </Button>
@@ -732,7 +730,7 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
             {/* Primary Search Form — Focus on /verify home or quick re-verify */}
             <form
               onSubmit={handleSubmitLookup}
-              className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 flex flex-col sm:flex-row gap-2.5 shadow-sm"
+              className="rounded-xl bg-white/90 dark:bg-[#111318]/90 backdrop-blur-md border border-slate-900/[0.08] dark:border-white/[0.10] p-2.5 sm:p-3 flex flex-col sm:flex-row gap-2.5 shadow-sm"
             >
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -743,7 +741,7 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                   value={queryInput}
                   onChange={(e) => setQueryInput(e.target.value)}
                   placeholder="Contoh: 001/DPBI/PM-SOS/VIII/2026 atau dpbi-doc-..."
-                  className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-lg bg-[#F8FAFC] dark:bg-white/[0.05] border border-slate-900/[0.10] dark:border-white/[0.12] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
               </div>
               <Button type="submit" size="lg" loading={loading} className="sm:px-6 min-h-[44px]">
@@ -752,8 +750,8 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
             </form>
 
             {isDemoMode && !isResultPage && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-sky-100">
-                <span className="text-sky-200/80 font-medium">Uji cepat simulasi:</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
+                <span className="text-[#64748B] dark:text-[#94A3B8] font-medium">Uji cepat simulasi:</span>
                 {SAMPLE_LOOKUPS.map((sample) => (
                   <button
                     key={sample.id}
@@ -762,7 +760,7 @@ export function VerifyPublicPage({ initialId, initialMode = 'lookup' }: VerifyPu
                       setQueryInput(sample.id);
                       void performLookup(sample.id, { updateUrl: true });
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white transition-colors font-medium whitespace-nowrap"
+                    className="px-2.5 py-1 rounded-lg bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] border border-slate-900/[0.10] dark:border-white/[0.12] text-[#0F172A] dark:text-[#F8FAFC] transition-colors font-medium whitespace-nowrap"
                   >
                     {sample.label}
                   </button>

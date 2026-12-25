@@ -19,6 +19,7 @@ import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4Pr
 import type { FlagshipProgramRecord, ProposalRecord } from '../lib/types';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS, ROLE_LABELS } from '../lib/rbac';
 import { clearOfflineDraft, loadOfflineDraft, saveOfflineDraft } from '../lib/offlineDraft';
+import { validateProposalFull } from '../lib/workflowValidation';
 import { PdfExtractHelper } from '../components/PdfExtractHelper';
 import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 
@@ -66,6 +67,11 @@ export function ProposalsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [formStep, setFormStep] = useState(0);
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [incompleteSummary, setIncompleteSummary] = useState('');
+  const [touchedSections, setTouchedSections] = useState<number[]>([0]);
+  const [submittedAttempt, setSubmittedAttempt] = useState(false);
+  const [pdfUploadFailed, setPdfUploadFailed] = useState(false);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [editingUpdatedAt, setEditingUpdatedAt] = useState<string | null>(null);
@@ -242,6 +248,11 @@ export function ProposalsPage({
     setConflictLatest(null);
     setFormStep(0);
     setFormErrors([]);
+    setFieldErrors({});
+    setIncompleteSummary('');
+    setTouchedSections([0]);
+    setSubmittedAttempt(false);
+    setPdfUploadFailed(false);
     setOfflineDraftBanner(null);
     setForm({
       title: p.title,
@@ -268,6 +279,12 @@ export function ProposalsPage({
   const updateProposalForm = (patch: Partial<typeof defaultForm>) => {
     setFormDirty(true);
     setFormErrors([]);
+    setIncompleteSummary('');
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(patch)) delete next[k];
+      return next;
+    });
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -315,33 +332,26 @@ export function ProposalsPage({
     });
   };
 
-  const validateProposal = (saveAsDraft: boolean): string[] => {
-    const errs: string[] = [];
-    if (!form.title.trim() || form.title.trim().length < 4) {
-      errs.push('Judul kegiatan minimal 4 karakter.');
-    }
-    if (!saveAsDraft) {
-      if (!form.eventDate) errs.push('Tanggal pelaksanaan kegiatan wajib diisi.');
-      if (!form.location.trim()) errs.push('Lokasi gedung/sekolah atau platform daring wajib diisi.');
-      if (!form.objective.trim() || form.objective.trim().length < 10) {
-        errs.push('Tujuan & sasaran kegiatan wajib diisi minimal 10 karakter sebelum dikirim.');
-      }
-      if (!form.estimatedParticipants || form.estimatedParticipants < 1) {
-        errs.push('Estimasi jumlah peserta minimal 1 orang.');
-      }
-    }
-    return errs;
-  };
-
   const submitProposal = async (saveAsDraft: boolean) => {
     if (submitting) return;
-    const errs = validateProposal(saveAsDraft);
-    if (errs.length > 0) {
-      setFormErrors(errs);
-      notify(errs[0], 'error');
+    setSubmittedAttempt(!saveAsDraft);
+    const resVal = validateProposalFull(
+      { ...form, pdfUploadFailed },
+      { saveAsDraft, submittedAttempt: !saveAsDraft, touchedSections }
+    );
+    if (!resVal.valid) {
+      setFormErrors(resVal.errors);
+      setFieldErrors(resVal.fieldErrors);
+      setIncompleteSummary(resVal.summaryMessage);
+      if (resVal.firstInvalidSectionIndex >= 0 && resVal.firstInvalidSectionIndex !== formStep) {
+        setFormStep(resVal.firstInvalidSectionIndex);
+      }
+      notify(resVal.summaryMessage || resVal.errors[0], 'error');
       return;
     }
     setFormErrors([]);
+    setFieldErrors({});
+    setIncompleteSummary('');
     setConflictLatest(null);
     setSubmitting(true);
     try {
@@ -387,6 +397,14 @@ export function ProposalsPage({
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.conflict) {
         setConflictLatest(err.latestRecord || { status: 'diperbarui' });
+      }
+      if (err instanceof ApiError && err.status === 422 && err.payload?.fieldErrors) {
+        const srvFields = err.payload.fieldErrors as Record<string, string>;
+        setFieldErrors(srvFields);
+        setFormErrors(Object.values(srvFields));
+        if (typeof err.payload.firstInvalidSectionIndex === 'number' && err.payload.firstInvalidSectionIndex >= 0) {
+          setFormStep(err.payload.firstInvalidSectionIndex);
+        }
       }
       notify(err instanceof Error ? err.message : 'Gagal menyimpan proposal.', 'error');
     } finally {
@@ -554,14 +572,21 @@ export function ProposalsPage({
             ]}
             currentStep={formStep}
             onStepChange={(next) => {
-              setFormErrors([]);
+              setTouchedSections((prev) => Array.from(new Set([...prev, formStep, next])));
               setFormStep(next);
             }}
+            sectionStatuses={
+              validateProposalFull(
+                { ...form, pdfUploadFailed },
+                { saveAsDraft: false, submittedAttempt, touchedSections }
+              ).sectionStatuses
+            }
+            incompleteSummary={incompleteSummary}
             checklist={[
               { label: 'Judul kegiatan (min. 4 huruf)', ok: form.title.trim().length >= 4 },
-              { label: 'Jadwal & lokasi terisi', ok: Boolean(form.eventDate && form.location.trim()) },
-              { label: 'Tujuan kegiatan (min. 10 huruf)', ok: form.objective.trim().length >= 10 },
-              { label: 'Dokumen PDF terunggah (disarankan)', ok: Boolean(form.pdfFileId) },
+              { label: 'Jadwal & lokasi terisi', ok: Boolean(form.eventDate && form.location.trim().length >= 3 && form.estimatedParticipants >= 1) },
+              { label: 'Tujuan kegiatan (min. 10 huruf)', ok: form.objective.trim().length >= 10 && form.targetAudience.trim().length >= 2 },
+              { label: 'Dokumen PDF terunggah (opsional)', ok: Boolean(form.pdfFileId) && !pdfUploadFailed },
             ]}
             autosavedAt={!editingDraftId ? autosavedAt : null}
             hasDraftRecovery={Boolean(offlineDraftBanner && !editingDraftId)}
@@ -592,11 +617,15 @@ export function ProposalsPage({
                     id="prop-title"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.title)}
                     value={form.title}
                     onChange={(e) => updateProposalForm({ title: e.target.value })}
                     placeholder="Contoh: Gelar Sastra & Aksara Daerah Pelajar"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                    className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm ${
+                      fieldErrors.title ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'
+                    }`}
                   />
+                  {fieldErrors.title && <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.title}</p>}
                   <GuidedFieldHint
                     hint="Gunakan nama kegiatan yang spesifik agar mudah ditelusuri di pusat persetujuan."
                     example="Lokakarya Aksara Nusantara SMA Se-Jawa Barat"
@@ -653,7 +682,8 @@ export function ProposalsPage({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label htmlFor="prop-date" className="block font-semibold mb-1">Tanggal Kegiatan *</label>
-                    <input id="prop-date" type="date" required value={form.eventDate} onChange={(e) => updateProposalForm({ eventDate: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input id="prop-date" type="date" required aria-invalid={Boolean(fieldErrors.eventDate)} value={form.eventDate} onChange={(e) => updateProposalForm({ eventDate: e.target.value })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.eventDate ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                    {fieldErrors.eventDate && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.eventDate}</p>}
                   </div>
                   <div>
                     <label htmlFor="prop-time" className="block font-semibold mb-1">Waktu Pelaksanaan</label>
@@ -671,7 +701,8 @@ export function ProposalsPage({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label htmlFor="prop-loc" className="block font-semibold mb-1">Lokasi / Platform Kegiatan *</label>
-                    <input id="prop-loc" type="text" value={form.location} onChange={(e) => updateProposalForm({ location: e.target.value })} placeholder="Nama gedung/sekolah atau platform daring" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input id="prop-loc" type="text" aria-invalid={Boolean(fieldErrors.location)} value={form.location} onChange={(e) => updateProposalForm({ location: e.target.value })} placeholder="Nama gedung/sekolah atau platform daring" className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.location ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                    {fieldErrors.location && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.location}</p>}
                     <GuidedFieldHint
                       hint="Cantumkan nama sekolah/gedung beserta kota atau nama platform siaran."
                       example="Aula SMAN 3 Bandung / Zoom Meeting Nasional"
@@ -679,7 +710,8 @@ export function ProposalsPage({
                   </div>
                   <div>
                     <label htmlFor="prop-part" className="block font-semibold mb-1">Estimasi Peserta *</label>
-                    <input id="prop-part" type="number" min={1} required value={form.estimatedParticipants} onChange={(e) => updateProposalForm({ estimatedParticipants: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input id="prop-part" type="number" min={1} required aria-invalid={Boolean(fieldErrors.estimatedParticipants)} value={form.estimatedParticipants} onChange={(e) => updateProposalForm({ estimatedParticipants: Number(e.target.value) })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.estimatedParticipants ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                    {fieldErrors.estimatedParticipants && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.estimatedParticipants}</p>}
                   </div>
                 </div>
               </div>
@@ -688,12 +720,14 @@ export function ProposalsPage({
             {formStep === 2 && (
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="prop-target" className="block font-semibold mb-1">Sasaran Peserta</label>
-                  <input id="prop-target" type="text" value={form.targetAudience} onChange={(e) => updateProposalForm({ targetAudience: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <label htmlFor="prop-target" className="block font-semibold mb-1">Sasaran Peserta *</label>
+                  <input id="prop-target" type="text" aria-invalid={Boolean(fieldErrors.targetAudience)} value={form.targetAudience} onChange={(e) => updateProposalForm({ targetAudience: e.target.value })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.targetAudience ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                  {fieldErrors.targetAudience && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.targetAudience}</p>}
                 </div>
                 <div>
                   <label htmlFor="prop-obj" className="block font-semibold mb-1">Tujuan &amp; Sasaran Kegiatan *</label>
-                  <textarea id="prop-obj" rows={3} required value={form.objective} onChange={(e) => updateProposalForm({ objective: e.target.value })} placeholder="Jelaskan tujuan, manfaat budaya bagi pelajar, dan keluaran terukur..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <textarea id="prop-obj" rows={3} required aria-invalid={Boolean(fieldErrors.objective)} value={form.objective} onChange={(e) => updateProposalForm({ objective: e.target.value })} placeholder="Jelaskan tujuan, manfaat budaya bagi pelajar, dan keluaran terukur..." className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.objective ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                  {fieldErrors.objective && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.objective}</p>}
                 </div>
                 <div className="flex flex-wrap gap-4 py-1">
                   <label className="inline-flex items-center gap-2">
@@ -710,7 +744,18 @@ export function ProposalsPage({
                   accept=".pdf,application/pdf"
                   moduleName="proposal"
                   uploadedFileName={form.pdfFileName}
-                  onUploaded={(res) => updateProposalForm({ pdfFileId: res.fileId, pdfFileName: res.fileName })}
+                  onUploadStateChange={(st) => {
+                    if (st === 'error') {
+                      setPdfUploadFailed(true);
+                      updateProposalForm({ pdfFileId: null, pdfFileName: null });
+                    } else if (st === 'success' || st === 'idle') {
+                      setPdfUploadFailed(false);
+                    }
+                  }}
+                  onUploaded={(res) => {
+                    setPdfUploadFailed(false);
+                    updateProposalForm({ pdfFileId: res.fileId, pdfFileName: res.fileName });
+                  }}
                 />
               </div>
             )}

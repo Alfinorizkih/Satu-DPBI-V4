@@ -61,6 +61,8 @@ import {
   computeSimpleTextDiff,
   formatEditorialWib,
   isFieldVisibleByBranching,
+  splitFormIntoSections,
+  validateDynamicFormFull,
   type ArticleKind,
   type EditorialContentType,
   type EditorialStatus,
@@ -1938,6 +1940,10 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const [newFormCategory, setNewFormCategory] = useState('kegiatan');
   const [newFormVisibility, setNewFormVisibility] = useState<'publik' | 'privat_tautan' | 'privat_email' | 'terbatas'>('publik');
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, any>>({});
+  const [previewSectionIdx, setPreviewSectionIdx] = useState(0);
+  const [previewValidationErrors, setPreviewValidationErrors] = useState<Record<string, string>>({});
+  const [previewValidationSummary, setPreviewValidationSummary] = useState<string | null>(null);
+  const [previewValidationOk, setPreviewValidationOk] = useState(false);
   const [deleteImpact, setDeleteImpact] = useState<{
     id: string;
     title: string;
@@ -2005,6 +2011,10 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
     setSelectedId(f.id);
     setLastPrivateToken(null);
     setPreviewAnswers({});
+    setPreviewSectionIdx(0);
+    setPreviewValidationErrors({});
+    setPreviewValidationSummary(null);
+    setPreviewValidationOk(false);
     setEditState({
       ...f,
       notifyEmailsText: Array.isArray(f.notifyEmails) ? f.notifyEmails.join(', ') : '',
@@ -2283,170 +2293,255 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
 
                         {designSubMode === 'preview' ? (
                           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-5 space-y-4">
-                            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-                              <div>
-                                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{editState.title || 'Judul Formulir'}</h3>
-                                {editState.description && (
-                                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{editState.description}</p>
-                                )}
-                                <p className="text-[11px] text-[#0284C7] mt-1 font-medium">
-                                  Simulasi interaktif aktif — ubah jawaban untuk menguji aturan percabangan bersyarat secara langsung.
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setPreviewAnswers({})}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
-                              >
-                                <RotateCcw className="w-3 h-3" /> Reset Jawaban Pratinjau
-                              </button>
-                            </div>
-                            {(editState.fields || []).length === 0 ? (
-                              <p className="text-slate-500 italic">Belum ada field pertanyaan pada formulir ini.</p>
-                            ) : (
-                              <div className="space-y-4">
-                                {(editState.fields || [])
-                                  .filter((fld: ExtendedFormField) => isFieldVisibleByBranching(fld, previewAnswers))
-                                  .map((fld: ExtendedFormField, idx: number) => {
-                                    const val = previewAnswers[fld.key];
-                                    if (fld.type === 'section') {
-                                      return (
-                                        <div key={`${fld.key}-${idx}`} className="pt-2 border-t border-slate-200 dark:border-slate-800">
-                                          <h4 className="font-bold text-sm text-[#0284C7]">{fld.label}</h4>
-                                          {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
-                                        </div>
-                                      );
-                                    }
-                                    if (fld.type === 'description') {
-                                      return (
-                                        <div key={`${fld.key}-${idx}`} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
-                                          <p className="font-semibold">{fld.label}</p>
-                                          {fld.description && <p className="text-[11px] mt-0.5">{fld.description}</p>}
-                                        </div>
-                                      );
-                                    }
-                                    return (
-                                      <div key={`${fld.key}-${idx}`} className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
-                                        <div className="flex flex-wrap items-center justify-between gap-1">
-                                          <label className="block font-semibold text-slate-900 dark:text-white">
-                                            {fld.label} {fld.required && <span className="text-rose-500">*</span>}
-                                          </label>
-                                          {fld.showIf?.fieldKey && (
-                                            <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                                              Muncul bersyarat ({fld.showIf.fieldKey})
-                                            </span>
-                                          )}
-                                        </div>
-                                        {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
-                                        {fld.type === 'textarea' ? (
-                                          <textarea
-                                            rows={2}
-                                            value={typeof val === 'string' ? val : ''}
-                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
-                                            placeholder={fld.placeholder || 'Jawaban panjang responden...'}
-                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
-                                          />
-                                        ) : fld.type === 'select' ? (
-                                          <select
-                                            value={typeof val === 'string' ? val : ''}
-                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
-                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
-                                          >
-                                            <option value="">— Pilih salah satu —</option>
-                                            {(fld.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
-                                          </select>
-                                        ) : fld.type === 'radio' ? (
-                                          <div className="space-y-1">
-                                            {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => (
-                                              <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                <input
-                                                  type="radio"
-                                                  name={`preview-${fld.key}`}
-                                                  checked={val === o}
-                                                  onChange={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: o }))}
-                                                />
-                                                <span>{o}</span>
-                                              </label>
-                                            ))}
-                                          </div>
-                                        ) : fld.type === 'checkbox' ? (
-                                          <div className="space-y-1">
-                                            {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => {
-                                              const arr: string[] = Array.isArray(val) ? val : [];
-                                              const checked = arr.includes(o);
-                                              return (
-                                                <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                  <input
-                                                    type="checkbox"
-                                                    checked={checked}
-                                                    onChange={(e) => {
-                                                      const nextArr = e.target.checked ? [...arr, o] : arr.filter((x) => x !== o);
-                                                      setPreviewAnswers((prev) => ({ ...prev, [fld.key]: nextArr }));
-                                                    }}
-                                                  />
-                                                  <span>{o}</span>
-                                                </label>
-                                              );
-                                            })}
-                                          </div>
-                                        ) : fld.type === 'linear_scale' || fld.type === 'rating' ? (
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            {Array.from({ length: Math.min(10, (fld.scaleMax || 5) - (fld.scaleMin || 1) + 1) }, (_, i) => (fld.scaleMin || 1) + i).map((n) => (
+                            {(() => {
+                              const previewSections = splitFormIntoSections(editState.fields || []);
+                              const safeIdx = Math.min(previewSectionIdx, Math.max(0, previewSections.length - 1));
+                              const activePrevSec = previewSections[safeIdx];
+                              const livePrev = validateDynamicFormFull(editState.fields || [], previewAnswers, {
+                                includeIdentitySection: false,
+                                includeConsentSection: false,
+                                submittedAttempt: Object.keys(previewValidationErrors).length > 0,
+                              });
+                              return (
+                                <>
+                                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                                    <div>
+                                      <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{editState.title || 'Judul Formulir'}</h3>
+                                      {editState.description && (
+                                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{editState.description}</p>
+                                      )}
+                                      <p className="text-[11px] text-[#0284C7] mt-1 font-medium">
+                                        Pratinjau menggunakan aturan validasi multi-bagian yang sama persis dengan formulir publik.
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const check = validateDynamicFormFull(editState.fields || [], previewAnswers, {
+                                            includeIdentitySection: false,
+                                            includeConsentSection: false,
+                                            submittedAttempt: true,
+                                          });
+                                          setPreviewValidationErrors(check.fieldErrors);
+                                          if (!check.valid) {
+                                            setPreviewValidationOk(false);
+                                            setPreviewValidationSummary(check.summaryMessage);
+                                            if (check.firstInvalidSectionIndex >= 0) setPreviewSectionIdx(check.firstInvalidSectionIndex);
+                                          } else {
+                                            setPreviewValidationOk(true);
+                                            setPreviewValidationSummary('Simulasi validasi lulus: seluruh bagian dan field wajib terpenuhi.');
+                                          }
+                                        }}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold"
+                                      >
+                                        <CheckCircle2 className="w-3 h-3" /> Uji Validasi Formulir
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPreviewAnswers({});
+                                          setPreviewValidationErrors({});
+                                          setPreviewValidationSummary(null);
+                                          setPreviewValidationOk(false);
+                                          setPreviewSectionIdx(0);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold hover:border-[#0284C7]"
+                                      >
+                                        <RotateCcw className="w-3 h-3" /> Reset Jawaban Pratinjau
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {previewValidationSummary && (
+                                    <div
+                                      role="status"
+                                      className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                                        previewValidationOk
+                                          ? 'border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                                          : 'border-rose-300 bg-rose-50/70 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200'
+                                      }`}
+                                    >
+                                      {previewValidationSummary}
+                                    </div>
+                                  )}
+
+                                  {previewSections.length === 0 ? (
+                                    <p className="text-slate-500 italic">Belum ada field pertanyaan pada formulir ini.</p>
+                                  ) : (
+                                    <>
+                                      {previewSections.length > 1 && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {previewSections.map((sec, sIdx) => {
+                                            const st = livePrev.sectionStatuses[sIdx];
+                                            return (
                                               <button
-                                                key={n}
+                                                key={sec.id}
                                                 type="button"
-                                                onClick={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: n }))}
-                                                className={`w-8 h-8 rounded-lg border flex items-center justify-center font-mono font-semibold transition-colors ${
-                                                  Number(val) === n
-                                                    ? 'bg-[#0284C7] border-[#0284C7] text-white'
-                                                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0284C7]'
+                                                onClick={() => setPreviewSectionIdx(sIdx)}
+                                                className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                                                  st === 'memiliki_kesalahan'
+                                                    ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300'
+                                                    : sIdx === safeIdx
+                                                    ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                                                    : st === 'lengkap'
+                                                    ? 'border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300'
+                                                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                                                 }`}
                                               >
-                                                {n}
+                                                {sIdx + 1}. {sec.title}
                                               </button>
-                                            ))}
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                      <div className="space-y-4">
+                                        {activePrevSec && (
+                                          <div className="border-b border-slate-200 dark:border-slate-800 pb-2">
+                                            <h4 className="font-bold text-sm text-[#0284C7]">{activePrevSec.title}</h4>
+                                            {activePrevSec.description && <p className="text-[11px] text-slate-500">{activePrevSec.description}</p>}
                                           </div>
-                                        ) : fld.type === 'consent' ? (
-                                          <label className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
-                                            <input
-                                              type="checkbox"
-                                              checked={Boolean(val)}
-                                              onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.checked }))}
-                                            />
-                                            <span>Saya menyetujui pernyataan di atas</span>
-                                          </label>
-                                        ) : fld.type === 'file' ? (
-                                          <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2.5 text-[11px] text-slate-500">
-                                            Unggah berkas aktif pada halaman pengisian resmi (<code className="text-[#0284C7]">/formulir/{editState.slug}</code>).
-                                          </div>
-                                        ) : (
-                                          <input
-                                            type={
-                                              fld.type === 'date'
-                                                ? 'date'
-                                                : fld.type === 'time'
-                                                ? 'time'
-                                                : fld.type === 'number'
-                                                ? 'number'
-                                                : fld.type === 'email'
-                                                ? 'email'
-                                                : fld.type === 'tel'
-                                                ? 'tel'
-                                                : fld.type === 'url'
-                                                ? 'url'
-                                                : 'text'
-                                            }
-                                            value={typeof val === 'string' || typeof val === 'number' ? String(val) : ''}
-                                            onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
-                                            placeholder={fld.placeholder || (fld.type === 'signature' ? 'Ketik nama lengkap sebagai tanda tangan digital...' : `Input (${fld.type})`)}
-                                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
-                                          />
                                         )}
+                                        {(activePrevSec?.fields || [])
+                                          .filter((fld: ExtendedFormField) => isFieldVisibleByBranching(fld, previewAnswers))
+                                          .map((fld: ExtendedFormField, idx: number) => {
+                                            const val = previewAnswers[fld.key];
+                                            const fErr = previewValidationErrors[fld.key];
+                                            if (fld.type === 'description') {
+                                              return (
+                                                <div key={`${fld.key}-${idx}`} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-3 text-slate-700 dark:text-slate-200">
+                                                  <p className="font-semibold">{fld.label}</p>
+                                                  {fld.description && <p className="text-[11px] mt-0.5">{fld.description}</p>}
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                              <div key={`${fld.key}-${idx}`} className={`rounded-xl bg-white dark:bg-slate-900 border p-3.5 space-y-2 ${fErr ? 'border-rose-500' : 'border-slate-200 dark:border-slate-800'}`}>
+                                                <div className="flex flex-wrap items-center justify-between gap-1">
+                                                  <label className="block font-semibold text-slate-900 dark:text-white">
+                                                    {fld.label} {fld.required && <span className="text-rose-500">*</span>}
+                                                  </label>
+                                                  {fld.showIf?.fieldKey && (
+                                                    <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                                      Muncul bersyarat ({fld.showIf.fieldKey})
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {fld.description && <p className="text-[11px] text-slate-500">{fld.description}</p>}
+                                                {fld.type === 'textarea' ? (
+                                                  <textarea
+                                                    rows={2}
+                                                    value={typeof val === 'string' ? val : ''}
+                                                    onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                                    placeholder={fld.placeholder || 'Jawaban panjang responden...'}
+                                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                                  />
+                                                ) : fld.type === 'select' ? (
+                                                  <select
+                                                    value={typeof val === 'string' ? val : ''}
+                                                    onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                                  >
+                                                    <option value="">— Pilih salah satu —</option>
+                                                    {(fld.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
+                                                  </select>
+                                                ) : fld.type === 'radio' ? (
+                                                  <div className="space-y-1">
+                                                    {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => (
+                                                      <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                        <input
+                                                          type="radio"
+                                                          name={`preview-${fld.key}`}
+                                                          checked={val === o}
+                                                          onChange={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: o }))}
+                                                        />
+                                                        <span>{o}</span>
+                                                      </label>
+                                                    ))}
+                                                  </div>
+                                                ) : fld.type === 'checkbox' ? (
+                                                  <div className="space-y-1">
+                                                    {(fld.options || ['Pilihan 1', 'Pilihan 2']).map((o) => {
+                                                      const arr: string[] = Array.isArray(val) ? val : [];
+                                                      const checked = arr.includes(o);
+                                                      return (
+                                                        <label key={o} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                          <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={(e) => {
+                                                              const nextArr = e.target.checked ? [...arr, o] : arr.filter((x) => x !== o);
+                                                              setPreviewAnswers((prev) => ({ ...prev, [fld.key]: nextArr }));
+                                                            }}
+                                                          />
+                                                          <span>{o}</span>
+                                                        </label>
+                                                      );
+                                                    })}
+                                                  </div>
+                                                ) : fld.type === 'linear_scale' || fld.type === 'rating' ? (
+                                                  <div className="flex flex-wrap items-center gap-2">
+                                                    {Array.from({ length: Math.min(10, (fld.scaleMax || 5) - (fld.scaleMin || 1) + 1) }, (_, i) => (fld.scaleMin || 1) + i).map((n) => (
+                                                      <button
+                                                        key={n}
+                                                        type="button"
+                                                        onClick={() => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: n }))}
+                                                        className={`w-8 h-8 rounded-lg border flex items-center justify-center font-mono font-semibold transition-colors ${
+                                                          Number(val) === n
+                                                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                                                            : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0284C7]'
+                                                        }`}
+                                                      >
+                                                        {n}
+                                                      </button>
+                                                    ))}
+                                                  </div>
+                                                ) : fld.type === 'consent' ? (
+                                                  <label className="flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                    <input
+                                                      type="checkbox"
+                                                      checked={Boolean(val)}
+                                                      onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.checked }))}
+                                                    />
+                                                    <span>Saya menyetujui pernyataan di atas</span>
+                                                  </label>
+                                                ) : fld.type === 'file' ? (
+                                                  <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2.5 text-[11px] text-slate-500">
+                                                    Unggah berkas aktif pada halaman pengisian resmi (<code className="text-[#0284C7]">/formulir/{editState.slug}</code>).
+                                                  </div>
+                                                ) : (
+                                                  <input
+                                                    type={
+                                                      fld.type === 'date'
+                                                        ? 'date'
+                                                        : fld.type === 'time'
+                                                        ? 'time'
+                                                        : fld.type === 'number'
+                                                        ? 'number'
+                                                        : fld.type === 'email'
+                                                        ? 'email'
+                                                        : fld.type === 'tel'
+                                                        ? 'tel'
+                                                        : fld.type === 'url'
+                                                        ? 'url'
+                                                        : 'text'
+                                                    }
+                                                    value={typeof val === 'string' || typeof val === 'number' ? String(val) : ''}
+                                                    onChange={(e) => setPreviewAnswers((prev) => ({ ...prev, [fld.key]: e.target.value }))}
+                                                    placeholder={fld.placeholder || (fld.type === 'signature' ? 'Ketik nama lengkap sebagai tanda tangan digital...' : `Input (${fld.type})`)}
+                                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 bg-white dark:bg-slate-950"
+                                                  />
+                                                )}
+                                                {fErr && <p className="text-[11px] text-rose-600 dark:text-rose-400">{fErr}</p>}
+                                              </div>
+                                            );
+                                          })}
                                       </div>
-                                    );
-                                  })}
-                              </div>
-                            )}
+                                    </>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         ) : (
                           <>
@@ -2550,6 +2645,88 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
                                   placeholder="Opsi pilihan (pisahkan dengan koma)..."
                                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
                                 />
+                              )}
+                              {fld.type !== 'section' && fld.type !== 'description' && (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                                  {(fld.type === 'text' || fld.type === 'textarea' || fld.type === 'signature') && (
+                                    <>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        value={fld.minLength ?? ''}
+                                        onChange={(e) => {
+                                          const next = [...editState.fields];
+                                          next[idx] = { ...fld, minLength: e.target.value ? Number(e.target.value) : undefined };
+                                          setEditState({ ...editState, fields: next });
+                                        }}
+                                        placeholder="Min. karakter"
+                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        value={fld.maxLength ?? ''}
+                                        onChange={(e) => {
+                                          const next = [...editState.fields];
+                                          next[idx] = { ...fld, maxLength: e.target.value ? Number(e.target.value) : undefined };
+                                          setEditState({ ...editState, fields: next });
+                                        }}
+                                        placeholder="Maks. karakter"
+                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+                                      />
+                                    </>
+                                  )}
+                                  {fld.type === 'number' && (
+                                    <>
+                                      <input
+                                        type="number"
+                                        value={fld.minNumber ?? ''}
+                                        onChange={(e) => {
+                                          const next = [...editState.fields];
+                                          next[idx] = { ...fld, minNumber: e.target.value !== '' ? Number(e.target.value) : undefined };
+                                          setEditState({ ...editState, fields: next });
+                                        }}
+                                        placeholder="Nilai minimal"
+                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+                                      />
+                                      <input
+                                        type="number"
+                                        value={fld.maxNumber ?? ''}
+                                        onChange={(e) => {
+                                          const next = [...editState.fields];
+                                          next[idx] = { ...fld, maxNumber: e.target.value !== '' ? Number(e.target.value) : undefined };
+                                          setEditState({ ...editState, fields: next });
+                                        }}
+                                        placeholder="Nilai maksimal"
+                                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+                                      />
+                                    </>
+                                  )}
+                                  {fld.type === 'checkbox' && Array.isArray(fld.options) && fld.options.length > 0 && (
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={fld.minSelections ?? ''}
+                                      onChange={(e) => {
+                                        const next = [...editState.fields];
+                                        next[idx] = { ...fld, minSelections: e.target.value ? Number(e.target.value) : undefined };
+                                        setEditState({ ...editState, fields: next });
+                                      }}
+                                      placeholder="Min. pilihan dicentang"
+                                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+                                    />
+                                  )}
+                                  <input
+                                    value={fld.customErrorMessage || ''}
+                                    onChange={(e) => {
+                                      const next = [...editState.fields];
+                                      next[idx] = { ...fld, customErrorMessage: e.target.value };
+                                      setEditState({ ...editState, fields: next });
+                                    }}
+                                    placeholder="Pesan kesalahan khusus (opsional)"
+                                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 sm:col-span-1"
+                                  />
+                                </div>
                               )}
                               {idx > 0 && (
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] bg-slate-50 dark:bg-slate-900/50 p-2 rounded-lg">

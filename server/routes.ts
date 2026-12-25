@@ -64,6 +64,7 @@ import {
   verifyCoordinateInProvince,
 } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
+import { validateLklFull, validateProposalFull } from '../src/lib/workflowValidation';
 import {
   filterActivePublicBanners,
   type BannerLinkType,
@@ -6339,12 +6340,33 @@ export function registerCoreRoutes(app: Express): void {
   app.post('/api/proposals', requireAuth, requirePermission('proposal', 'create'), idempotencyGuard, (req: AuthenticatedRequest, res: Response) => {
     const b = req.body ?? {};
     const isDraft = Boolean(b.saveAsDraft);
-    if (!String(b.title || '').trim()) {
-      res.status(422).json({ error: 'Judul kegiatan wajib diisi untuk menyimpan proposal.' });
-      return;
-    }
-    if (!isDraft && (!b.bidang || !b.category || !b.eventDate || !String(b.location || '').trim())) {
-      res.status(422).json({ error: 'Judul, bidang, kategori, tanggal, dan lokasi kegiatan wajib diisi sebelum diajukan.' });
+    const estParticipants = b.estimatedParticipants ?? b.participantTarget ?? b.targetParticipants;
+    const targetAudienceVal = b.targetAudience !== undefined ? String(b.targetAudience) : (isDraft ? '' : 'Pelajar');
+    const propValidation = validateProposalFull(
+      {
+        title: String(b.title || ''),
+        bidang: b.bidang ? String(b.bidang) : '',
+        category: b.category ? String(b.category) : '',
+        riskLevel: b.riskLevel ? String(b.riskLevel) : 'rendah',
+        eventDate: b.eventDate ? String(b.eventDate) : '',
+        location: b.location ? String(b.location) : '',
+        estimatedParticipants: estParticipants ?? (isDraft ? 0 : undefined),
+        activityMode: b.activityMode ? String(b.activityMode) : 'luring',
+        objective: b.objective ? String(b.objective) : '',
+        targetAudience: targetAudienceVal,
+        pdfFileId: b.pdfFileId ? String(b.pdfFileId) : null,
+        pdfUploadFailed: Boolean(b.pdfUploadFailed),
+      },
+      { saveAsDraft: isDraft, submittedAttempt: true }
+    );
+    if (!propValidation.valid) {
+      res.status(422).json({
+        error: propValidation.summaryMessage || propValidation.errors[0] || 'Data proposal belum lengkap.',
+        code: 422,
+        fieldErrors: propValidation.fieldErrors,
+        incompleteSections: propValidation.incompleteSections,
+        firstInvalidSectionIndex: propValidation.firstInvalidSectionIndex,
+      });
       return;
     }
     const db = getDb();
@@ -6353,6 +6375,17 @@ export function registerCoreRoutes(app: Express): void {
     if ((user.role === 'duta' || user.role === 'koordinator_wilayah') && user.provinceCode && provCode !== user.provinceCode) {
       res.status(403).json({ error: 'Anda hanya dapat mengajukan proposal pada provinsi asal Anda.' });
       return;
+    }
+    if (b.pdfFileId) {
+      const fRow = db.prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1').get(String(b.pdfFileId));
+      if (!fRow) {
+        res.status(422).json({
+          error: 'Berkas PDF proposal tidak ditemukan atau unggahan gagal.',
+          code: 422,
+          fieldErrors: { pdfFileId: 'Berkas PDF tidak valid di server. Silakan unggah ulang.' },
+        });
+        return;
+      }
     }
     const refNo = nextReferenceNumber(db, 'PROP');
     const id = crypto.randomUUID();
@@ -6378,8 +6411,8 @@ export function registerCoreRoutes(app: Express): void {
     ).run(
       id, refNo, String(b.title).trim(), user.personnelId || user.id, user.fullName, provCode, String(b.batchId || user.batchId || 'batch-3'),
       String(b.bidang || 'Kebudayaan'), String(b.category || 'Lokakarya / Literasi Pelajar'), riskLevel, usesDpbiIdentity ? 1 : 0, externalPermitNeeded ? 1 : 0, route.approverRole,
-      String(b.objective || ''), String(b.targetAudience || 'Pelajar'), String(b.eventDate || '2026-12-10'), String(b.eventTime || '09:00 WIB'),
-      String(b.location || ''), String(b.picName || user.fullName), Number(b.estimatedParticipants || 30), String(b.activityMode || 'luring'),
+      String(b.objective || ''), String(targetAudienceVal || 'Pelajar'), String(b.eventDate || (isDraft ? '' : '2026-12-10')), String(b.eventTime || '09:00 WIB'),
+      String(b.location || ''), String(b.picName || user.fullName), Number(estParticipants ?? (isDraft ? 0 : 30)), String(b.activityMode || 'luring'),
       b.pdfFileId ? String(b.pdfFileId) : null, b.pdfFileName ? String(b.pdfFileName) : null, b.programId ? String(b.programId) : null,
       String(b.rabSummary || ''), String(b.fundingSource || ''), String(b.successIndicators || ''), String(b.partnerOrg || ''), String(b.riskMitigation || ''), Number(b.realizationBudgetPlanned || 0),
       initialStatus, slaDue, now, now
@@ -6457,11 +6490,54 @@ export function registerCoreRoutes(app: Express): void {
     }
     const submitNow = Boolean(b.submitNow);
     const mergedTitle = String(b.title !== undefined ? b.title : prop.title || '').trim();
-    const mergedObjective = String(b.objective !== undefined ? b.objective : prop.objective || '').trim();
+    const mergedBidang = String(b.bidang !== undefined ? b.bidang : prop.bidang || '').trim();
+    const mergedCategory = String(b.category !== undefined ? b.category : prop.category || '').trim();
+    const mergedEventDate = String(b.eventDate !== undefined ? b.eventDate : prop.event_date || '').trim();
     const mergedLocation = String(b.location !== undefined ? b.location : prop.location || '').trim();
-    if (submitNow && (!mergedTitle || !mergedObjective || !mergedLocation)) {
-      res.status(422).json({ error: 'Judul, tujuan, dan lokasi kegiatan wajib diisi sebelum draft diajukan.' });
-      return;
+    const mergedObjective = String(b.objective !== undefined ? b.objective : prop.objective || '').trim();
+    const mergedTargetAudience = String(b.targetAudience !== undefined ? b.targetAudience : prop.target_audience || 'Pelajar').trim();
+    const mergedEstimatedParticipants =
+      b.estimatedParticipants !== undefined
+        ? Number(b.estimatedParticipants)
+        : Number(prop.estimated_participants || 0);
+    const mergedPdfFileId = b.pdfFileId !== undefined ? (b.pdfFileId ? String(b.pdfFileId) : null) : (prop.pdf_file_id ? String(prop.pdf_file_id) : null);
+    if (submitNow) {
+      const patchValidation = validateProposalFull(
+        {
+          title: mergedTitle,
+          bidang: mergedBidang,
+          category: mergedCategory,
+          eventDate: mergedEventDate,
+          location: mergedLocation,
+          estimatedParticipants: mergedEstimatedParticipants,
+          objective: mergedObjective,
+          targetAudience: mergedTargetAudience,
+          pdfFileId: mergedPdfFileId,
+          pdfUploadFailed: Boolean(b.pdfUploadFailed),
+        },
+        { saveAsDraft: false, submittedAttempt: true }
+      );
+      if (!patchValidation.valid) {
+        res.status(422).json({
+          error: patchValidation.summaryMessage || patchValidation.errors[0] || 'Data proposal belum lengkap untuk diajukan.',
+          code: 422,
+          fieldErrors: patchValidation.fieldErrors,
+          incompleteSections: patchValidation.incompleteSections,
+          firstInvalidSectionIndex: patchValidation.firstInvalidSectionIndex,
+        });
+        return;
+      }
+    }
+    if (b.pdfFileId) {
+      const fRow = db.prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1').get(String(b.pdfFileId));
+      if (!fRow) {
+        res.status(422).json({
+          error: 'Berkas PDF proposal tidak ditemukan di server.',
+          code: 422,
+          fieldErrors: { pdfFileId: 'Berkas PDF tidak valid di server.' },
+        });
+        return;
+      }
     }
     const riskLevel = (['rendah', 'sedang', 'tinggi'].includes(b.riskLevel) ? b.riskLevel : prop.risk_level) as 'rendah' | 'sedang' | 'tinggi';
     const usesDpbiIdentity = b.usesDpbiIdentity !== undefined ? Boolean(b.usesDpbiIdentity) : Boolean(prop.uses_dpbi_identity);
@@ -6796,12 +6872,34 @@ export function registerCoreRoutes(app: Express): void {
   app.post('/api/lkl', requireAuth, requirePermission('lkl', 'create'), idempotencyGuard, (req: AuthenticatedRequest, res: Response) => {
     const b = req.body ?? {};
     const saveAsDraft = Boolean(b.saveAsDraft);
-    if (!String(b.activityName || '').trim()) {
-      res.status(422).json({ error: 'Nama kegiatan wajib diisi.' });
-      return;
-    }
-    if (!saveAsDraft && (!b.eventDate || !b.summary)) {
-      res.status(422).json({ error: 'Nama kegiatan, tanggal pelaksanaan, dan ringkasan kegiatan wajib diisi.' });
+    const mode = (b.activityMode || b.deliveryMode) === 'daring' ? 'daring' : 'luring';
+    const resolvedVenueName = String(b.venueName !== undefined ? b.venueName : (b.locationName || '')).trim();
+    const lklValidation = validateLklFull(
+      {
+        activityName: String(b.activityName || ''),
+        activityMode: mode,
+        eventDate: b.eventDate ? String(b.eventDate) : '',
+        participantCount: b.participantCount ?? (saveAsDraft ? 0 : undefined),
+        regency: b.regency ? String(b.regency) : '',
+        venueName: resolvedVenueName,
+        platformName: b.platformName ? String(b.platformName) : '',
+        platformLink: b.platformLink ? String(b.platformLink) : '',
+        summary: b.summary ? String(b.summary) : '',
+        outcomes: b.outcomes ? String(b.outcomes) : '',
+        pdfFileId: b.pdfFileId ? String(b.pdfFileId) : null,
+        pdfUploadFailed: Boolean(b.pdfUploadFailed),
+        photoUploadFailed: Boolean(b.photoUploadFailed),
+      },
+      { saveAsDraft, submittedAttempt: true }
+    );
+    if (!lklValidation.valid) {
+      res.status(422).json({
+        error: lklValidation.summaryMessage || lklValidation.errors[0] || 'Data LKL belum lengkap.',
+        code: 422,
+        fieldErrors: lklValidation.fieldErrors,
+        incompleteSections: lklValidation.incompleteSections,
+        firstInvalidSectionIndex: lklValidation.firstInvalidSectionIndex,
+      });
       return;
     }
     const db = getDb();
@@ -6810,6 +6908,31 @@ export function registerCoreRoutes(app: Express): void {
     if ((user.role === 'duta' || user.role === 'koordinator_wilayah') && user.provinceCode && provCode !== user.provinceCode) {
       res.status(403).json({ error: 'Anda hanya dapat mengirim LKL untuk provinsi asal Anda.' });
       return;
+    }
+
+    if (b.pdfFileId) {
+      const fRow = db.prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1').get(String(b.pdfFileId));
+      if (!fRow) {
+        res.status(422).json({
+          error: 'Berkas PDF LKL tidak ditemukan di server. Silakan unggah ulang.',
+          code: 422,
+          fieldErrors: { pdfFileId: 'Berkas PDF LKL tidak valid di server.' },
+        });
+        return;
+      }
+    }
+    if (Array.isArray(b.photoFileIds)) {
+      for (const pid of b.photoFileIds) {
+        const pRow = db.prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1').get(String(pid));
+        if (!pRow) {
+          res.status(422).json({
+            error: 'Salah satu foto dokumentasi LKL tidak valid atau belum selesai diunggah.',
+            code: 422,
+            fieldErrors: { photoFileIds: 'Foto dokumentasi tidak valid di server.' },
+          });
+          return;
+        }
+      }
     }
 
     let proposalRef: string | null = null;
@@ -6838,7 +6961,6 @@ export function registerCoreRoutes(app: Express): void {
 
     const refNo = nextReferenceNumber(db, 'LKL');
     const id = crypto.randomUUID();
-    const mode = b.activityMode === 'daring' ? 'daring' : 'luring';
     const initialStatus = saveAsDraft ? 'draft' : (b.useStagedFlow ? 'diajukan' : 'menunggu_pemeriksaan');
     const initialStage = saveAsDraft ? 'draft' : 'pemeriksaan_korwil';
     const now = new Date().toISOString();
@@ -6857,7 +6979,7 @@ export function registerCoreRoutes(app: Express): void {
       mode === 'luring' ? String(b.regency || '') : '',
       mode === 'luring' ? String(b.district || '') : '',
       mode === 'luring' ? String(b.village || '') : '',
-      mode === 'luring' ? String(b.venueName || '') : '',
+      mode === 'luring' ? resolvedVenueName : '',
       mode === 'luring' ? String(b.venueAddress || '') : '',
       String(b.eventDate || now.slice(0, 10)), String(b.startTime || '09:00'), String(b.endTime || '12:00'),
       String(b.category || 'Kegiatan Budaya'), mode,
@@ -6918,6 +7040,45 @@ export function registerCoreRoutes(app: Express): void {
       return;
     }
     const b = req.body ?? {};
+    const revValidation = validateLklFull(
+      {
+        activityName: String(b.activityName !== undefined ? b.activityName : lkl.activity_name || ''),
+        activityMode: String(b.activityMode !== undefined ? b.activityMode : lkl.activity_mode || 'luring'),
+        eventDate: String(b.eventDate !== undefined ? b.eventDate : lkl.event_date || ''),
+        participantCount: b.participantCount !== undefined ? Number(b.participantCount) : Number(lkl.participant_count || 0),
+        regency: String(b.regency !== undefined ? b.regency : lkl.regency || ''),
+        venueName: String(b.venueName !== undefined ? b.venueName : lkl.venue_name || ''),
+        platformName: String(b.platformName !== undefined ? b.platformName : lkl.platform_name || ''),
+        platformLink: String(b.platformLink !== undefined ? b.platformLink : lkl.platform_link || ''),
+        summary: String(b.summary !== undefined ? b.summary : lkl.summary || ''),
+        outcomes: String(b.outcomes !== undefined ? b.outcomes : lkl.outcomes || ''),
+        pdfFileId: b.pdfFileId !== undefined ? (b.pdfFileId ? String(b.pdfFileId) : null) : (lkl.pdf_file_id ? String(lkl.pdf_file_id) : null),
+        pdfUploadFailed: Boolean(b.pdfUploadFailed),
+        photoUploadFailed: Boolean(b.photoUploadFailed),
+      },
+      { saveAsDraft: false, submittedAttempt: true }
+    );
+    if (!revValidation.valid) {
+      res.status(422).json({
+        error: revValidation.summaryMessage || revValidation.errors[0] || 'Data revisi LKL belum lengkap.',
+        code: 422,
+        fieldErrors: revValidation.fieldErrors,
+        incompleteSections: revValidation.incompleteSections,
+        firstInvalidSectionIndex: revValidation.firstInvalidSectionIndex,
+      });
+      return;
+    }
+    if (b.pdfFileId) {
+      const fRow = db.prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1').get(String(b.pdfFileId));
+      if (!fRow) {
+        res.status(422).json({
+          error: 'Berkas PDF revisi LKL tidak ditemukan di server.',
+          code: 422,
+          fieldErrors: { pdfFileId: 'Berkas PDF tidak valid di server.' },
+        });
+        return;
+      }
+    }
     const nextVersion = Number(lkl.version || 1) + 1;
     const now = new Date().toISOString();
     const targetStatus = String(lkl.status) === 'perlu_revisi' && b.useStagedFlow ? 'diajukan_kembali' : 'menunggu_pemeriksaan';

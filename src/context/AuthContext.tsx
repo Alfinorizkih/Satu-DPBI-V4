@@ -87,12 +87,24 @@ export const ROUTE_TITLES: Record<string, string> = {
   '/mitra-kelola': 'Tata Kelola Portal Kemitraan',
 };
 
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+function resolveThemeFromPreference(pref: ThemePreference): 'light' | 'dark' {
+  if (pref === 'dark') return 'dark';
+  if (pref === 'system' && typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   isDemoMode: boolean;
   currentPath: string;
   theme: 'light' | 'dark';
+  themePreference: ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
   offline: boolean;
   sessionExpiredReason: string | null;
   accountPending: boolean;
@@ -153,9 +165,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname || '/');
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() => {
+    const saved = localStorage.getItem('satu_dpbi_theme');
+    return saved === 'dark' || saved === 'system' ? saved : 'light';
+  });
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('satu_dpbi_theme');
-    return saved === 'dark' ? 'dark' : 'light';
+    const pref: ThemePreference = saved === 'dark' || saved === 'system' ? saved : 'light';
+    return resolveThemeFromPreference(pref);
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [offline, setOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
@@ -197,15 +214,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [tourOpen, setTourOpen] = useState(false);
   const lastActivityRef = useRef<number>(Date.now());
 
+  const setThemePreference = useCallback((pref: ThemePreference) => {
+    setThemePreferenceState(pref);
+    localStorage.setItem('satu_dpbi_theme', pref);
+    setTheme(resolveThemeFromPreference(pref));
+  }, []);
+
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    localStorage.setItem('satu_dpbi_theme', theme);
-  }, [theme]);
+    const applyResolved = (resolved: 'light' | 'dark') => {
+      setTheme(resolved);
+      const root = document.documentElement;
+      if (resolved === 'dark') {
+        root.classList.add('dark');
+        root.style.colorScheme = 'dark';
+      } else {
+        root.classList.remove('dark');
+        root.style.colorScheme = 'light';
+      }
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        meta.setAttribute('content', resolved === 'dark' ? '#09090B' : '#FFFFFF');
+      }
+    };
+
+    applyResolved(resolveThemeFromPreference(themePreference));
+    localStorage.setItem('satu_dpbi_theme', themePreference);
+
+    if (themePreference !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyResolved(mq.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [themePreference]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -516,8 +556,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
+    setThemePreference(theme === 'light' ? 'dark' : 'light');
+  }, [theme, setThemePreference]);
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>): Promise<UserPreferences | null> => {
@@ -607,6 +647,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isDemoMode,
         currentPath,
         theme,
+        themePreference,
+        setThemePreference,
         offline,
         sessionExpiredReason,
         accountPending,
@@ -685,7 +727,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               ? 'bg-rose-50/95 dark:bg-rose-950/95 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-100'
               : t.type === 'warning'
               ? 'bg-amber-50/95 dark:bg-amber-950/95 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100'
-              : 'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100';
+              : 'bg-white/92 dark:bg-[#111318]/92 border-slate-900/10 dark:border-white/12 text-[#0F172A] dark:text-[#F8FAFC]';
           return (
             <div
               key={t.id}

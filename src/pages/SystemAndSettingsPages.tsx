@@ -2938,7 +2938,8 @@ export function SettingsPage({
     user,
     can,
     theme,
-    toggleTheme,
+    themePreference,
+    setThemePreference,
     densityMode,
     setDensityMode,
     notify,
@@ -3669,7 +3670,7 @@ export function SettingsPage({
       </div>
 
       {/* Tab Bar */}
-      <div className="flex items-center overflow-x-auto p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+      <div className="flex flex-wrap items-center p-1.5 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/85 dark:bg-white/[0.04] backdrop-blur-sm gap-1">
         {settingsTabs.map((t) => {
           const Icon = t.icon;
           return (
@@ -3677,13 +3678,13 @@ export function SettingsPage({
               key={t.key}
               type="button"
               onClick={() => setTab(t.key as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 tab === t.key
                   ? 'bg-[#0284C7] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${tab === t.key ? 'text-white' : 'text-[#0284C7]'}`} /> {t.label}
+              <Icon className={`w-3.5 h-3.5 ${tab === t.key ? 'text-white' : 'text-[#0284C7] dark:text-sky-400'}`} /> {t.label}
             </button>
           );
         })}
@@ -4092,34 +4093,61 @@ export function SettingsPage({
       {tab === 'tampilan' && (
         <div className="space-y-5 max-w-3xl text-xs">
           <GlassCard className="p-6 space-y-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Tema Antarmuka</h2>
-            <p className="text-slate-500">
-              Pilih tema yang paling nyaman digunakan dalam jangka waktu lama. Pengaturan diterapkan konsisten di seluruh halaman.
+            <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">Tema Antarmuka (Light, Dark, System)</h2>
+            <p className="text-[#475569] dark:text-[#94A3B8]">
+              Pilih tema yang paling nyaman digunakan. Preferensi tersimpan lokal dan diterapkan konsisten tanpa jeda di seluruh portal.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
-                onClick={() => theme === 'dark' && toggleTheme()}
-                className={`p-4 rounded-xl border text-left transition-all ${
-                  theme === 'light'
-                    ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
-                    : 'border-slate-200 dark:border-slate-700'
+                onClick={() => {
+                  setThemePreference('light');
+                  notify('Tema diubah ke Mode Terang (Putih).', 'success');
+                }}
+                className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                  themePreference === 'light'
+                    ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
+                    : 'border-slate-900/[0.10] dark:border-white/[0.10] hover:border-[#0284C7]/50'
                 }`}
               >
-                <p className="font-bold text-sm text-slate-900 dark:text-white">Mode Terang (Light)</p>
-                <p className="text-slate-500 mt-1">Latar bersih #F8FAFC dengan permukaan putih profesional untuk pencahayaan siang hari.</p>
+                <p className="font-bold text-sm text-[#0F172A] dark:text-[#F8FAFC]">Mode Terang (Putih)</p>
+                <p className="text-[#64748B] dark:text-[#94A3B8] mt-1">
+                  Kanvas putih bersih (#FFFFFF) dengan panel kaca frosted untuk kecerahan siang hari.
+                </p>
               </button>
               <button
                 type="button"
-                onClick={() => theme === 'light' && toggleTheme()}
-                className={`p-4 rounded-xl border text-left transition-all ${
-                  theme === 'dark'
-                    ? 'border-[#0284C7] bg-sky-50/60 dark:bg-sky-950/30'
-                    : 'border-slate-200 dark:border-slate-700'
+                onClick={() => {
+                  setThemePreference('dark');
+                  notify('Tema diubah ke Mode Gelap (Hitam).', 'success');
+                }}
+                className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                  themePreference === 'dark'
+                    ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
+                    : 'border-slate-900/[0.10] dark:border-white/[0.10] hover:border-[#0284C7]/50'
                 }`}
               >
-                <p className="font-bold text-sm text-slate-900 dark:text-white">Mode Gelap (Dark)</p>
-                <p className="text-slate-500 mt-1">Latar slate gelap kontras tinggi untuk mengurangi silau pada ruang redup.</p>
+                <p className="font-bold text-sm text-[#0F172A] dark:text-[#F8FAFC]">Mode Gelap (Hitam)</p>
+                <p className="text-[#64748B] dark:text-[#94A3B8] mt-1">
+                  Hitam karbon bersih (#09090B) dengan kartu kaca gelap kontras tinggi untuk ruang redup.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setThemePreference('system');
+                  notify(`Tema mengikuti perangkat sistem (${theme === 'dark' ? 'Gelap' : 'Terang'}).`, 'success');
+                }}
+                className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                  themePreference === 'system'
+                    ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
+                    : 'border-slate-900/[0.10] dark:border-white/[0.10] hover:border-[#0284C7]/50'
+                }`}
+              >
+                <p className="font-bold text-sm text-[#0F172A] dark:text-[#F8FAFC]">Ikuti Sistem (System)</p>
+                <p className="text-[#64748B] dark:text-[#94A3B8] mt-1">
+                  Menyesuaikan otomatis terhadap preferensi tampilan perangkat Anda.
+                </p>
               </button>
             </div>
           </GlassCard>

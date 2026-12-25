@@ -52,8 +52,8 @@ export function EmptyState({
 }) {
   const asset = EMPTY_STATE_ASSETS[variant] || EMPTY_STATE_ASSETS.default;
   return (
-    <div className="relative overflow-hidden text-center pt-7 pb-8 px-6 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
-      <div className="inline-flex items-end justify-center w-36 h-32 rounded-xl bg-gradient-to-b from-sky-100/70 to-sky-50/20 dark:from-sky-950/50 dark:to-slate-900/20 border border-sky-200/60 dark:border-sky-800/40 overflow-hidden mb-4">
+    <div className="relative overflow-hidden text-center pt-7 pb-8 px-6 border border-dashed border-slate-900/[0.14] dark:border-white/[0.14] rounded-xl bg-[#F8FAFC]/80 dark:bg-white/[0.03]">
+      <div className="inline-flex items-end justify-center w-36 h-32 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-900/[0.08] dark:border-white/[0.10] overflow-hidden mb-4">
         <img
           src={asset.src}
           alt={asset.alt}
@@ -84,13 +84,164 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Memuat data">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="h-12 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+        <div key={i} className="h-12 rounded-xl skeleton-shimmer" />
       ))}
     </div>
   );
 }
 
 export const LoadingSkeleton = Skeleton;
+
+export function SkeletonCard({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="glass-surface rounded-xl p-5 space-y-3" aria-busy="true" aria-label="Memuat kartu">
+      <div className="h-4 w-24 rounded-md skeleton-shimmer" />
+      <div className="h-5 w-3/4 rounded-md skeleton-shimmer" />
+      {Array.from({ length: lines }).map((_, idx) => (
+        <div key={idx} className={`h-3.5 rounded-md skeleton-shimmer ${idx === lines - 1 ? 'w-2/3' : 'w-full'}`} />
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonStats({ count = 4 }: { count?: number }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-busy="true" aria-label="Memuat statistik">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className="glass-surface rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="h-3.5 w-24 rounded-md skeleton-shimmer" />
+            <div className="h-8 w-8 rounded-lg skeleton-shimmer" />
+          </div>
+          <div className="h-7 w-16 rounded-md skeleton-shimmer" />
+          <div className="h-3 w-28 rounded-md skeleton-shimmer" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonTable({ rows = 5, columns = 4 }: { rows?: number; columns?: number }) {
+  return (
+    <div className="glass-surface rounded-xl overflow-hidden" aria-busy="true" aria-label="Memuat tabel">
+      <div className="px-4 py-3 border-b border-slate-900/[0.08] dark:border-white/[0.10] grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        {Array.from({ length: columns }).map((_, c) => (
+          <div key={c} className="h-3.5 rounded skeleton-shimmer" />
+        ))}
+      </div>
+      <div className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.08]">
+        {Array.from({ length: rows }).map((_, r) => (
+          <div key={r} className="px-4 py-3.5 grid gap-3 items-center" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+            {Array.from({ length: columns }).map((_, c) => (
+              <div key={c} className={`h-4 rounded skeleton-shimmer ${c === 0 ? 'w-5/6' : 'w-3/4'}`} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SkeletonProfile() {
+  return (
+    <div className="glass-surface rounded-xl p-5 flex items-center gap-4" aria-busy="true" aria-label="Memuat profil">
+      <div className="w-16 h-16 rounded-xl skeleton-shimmer shrink-0" />
+      <div className="flex-1 min-w-0 space-y-2.5">
+        <div className="h-5 w-48 max-w-full rounded-md skeleton-shimmer" />
+        <div className="h-3.5 w-32 rounded-md skeleton-shimmer" />
+        <div className="h-3 w-64 max-w-full rounded-md skeleton-shimmer" />
+      </div>
+    </div>
+  );
+}
+
+export function SkeletonNews({ count = 6 }: { count?: number }) {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Memuat portal berita">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 glass-surface rounded-xl overflow-hidden">
+          <div className="aspect-video w-full skeleton-shimmer" />
+          <div className="p-5 space-y-3">
+            <div className="h-4 w-28 rounded skeleton-shimmer" />
+            <div className="h-7 w-5/6 rounded skeleton-shimmer" />
+            <div className="h-4 w-full rounded skeleton-shimmer" />
+            <div className="h-4 w-2/3 rounded skeleton-shimmer" />
+          </div>
+        </div>
+        <div className="lg:col-span-4 glass-surface rounded-xl p-4 space-y-3">
+          <div className="h-5 w-32 rounded skeleton-shimmer" />
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.08] space-y-1.5">
+              <div className="h-4 w-full rounded skeleton-shimmer" />
+              <div className="h-3 w-28 rounded skeleton-shimmer" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {Array.from({ length: Math.min(count, 6) }).map((_, i) => (
+          <SkeletonCard key={i} lines={2} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SkeletonDocumentList({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="space-y-2.5" aria-busy="true" aria-label="Memuat daftar dokumen">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="glass-surface rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-lg skeleton-shimmer shrink-0" />
+            <div className="space-y-2 flex-1 min-w-0">
+              <div className="h-4 w-56 max-w-full rounded skeleton-shimmer" />
+              <div className="h-3 w-36 rounded skeleton-shimmer" />
+            </div>
+          </div>
+          <div className="h-8 w-20 rounded-lg skeleton-shimmer shrink-0" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DataErrorState({
+  title = 'Gagal Memuat Data',
+  message = 'Terjadi gangguan sementara saat mengambil data dari server. Silakan coba lagi.',
+  onRetry,
+  retryLabel = 'Muat Ulang',
+}: {
+  title?: string;
+  message?: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className="glass-panel-readable rounded-xl border border-rose-200 dark:border-rose-900/70 p-6 text-center space-y-3"
+    >
+      <div className="w-11 h-11 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center mx-auto">
+        <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+      </div>
+      <div className="space-y-1">
+        <p className="font-display text-base font-bold text-slate-900 dark:text-white">{title}</p>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">{message}</p>
+      </div>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+        >
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{retryLabel}</span>
+        </button>
+      )}
+    </div>
+  );
+}
 
 const ERROR_DEFAULTS: Record<HttpErrorCode, { title: string; message: string; asset: string; alt: string }> = {
   400: {
@@ -259,7 +410,7 @@ export function ErrorView({
           </div>
         )}
         {activeIllustrationSrc && (
-          <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex flex-col items-center">
+          <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border-b border-slate-900/[0.08] dark:border-white/[0.10] pt-6 px-6 pb-0 flex flex-col items-center">
             <img
               src={activeIllustrationSrc}
               alt={defaults.alt}
@@ -407,7 +558,7 @@ export function AccountPendingView({ onBack }: { onBack: () => void }) {
   return (
     <div className="min-h-[65vh] flex items-center justify-center p-4 sm:p-6">
       <GlassCard className="max-w-lg w-full overflow-hidden text-center">
-        <div className="bg-gradient-to-b from-sky-50 to-white dark:from-sky-950/30 dark:to-slate-900/20 border-b border-slate-200/70 dark:border-slate-800 pt-6 px-6 pb-0 flex justify-center">
+        <div className="bg-[#F8FAFC] dark:bg-white/[0.03] border-b border-slate-900/[0.08] dark:border-white/[0.10] pt-6 px-6 pb-0 flex justify-center">
           <img
             src="/assets/optimized/assets-menunggu_3c2d2fc0.webp"
             alt="Ilustrasi menunggu persetujuan akun"

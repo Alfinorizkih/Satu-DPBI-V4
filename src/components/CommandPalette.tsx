@@ -110,7 +110,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[10vh] px-3 sm:px-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[10vh] px-3 sm:px-4 bg-black/55 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Pencarian Global dan Command Palette"
@@ -121,9 +121,9 @@ export function CommandPalette({
       <div
         ref={containerRef}
         tabIndex={-1}
-        className="w-full max-w-xl max-h-[85dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden outline-none"
+        className="w-full max-w-xl max-h-[85dvh] flex flex-col rounded-2xl bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl border border-slate-900/[0.08] dark:border-white/[0.10] shadow-2xl overflow-hidden outline-none"
       >
-        <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-900/[0.08] dark:border-white/[0.08] shrink-0">
           <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             autoFocus
@@ -237,7 +237,7 @@ export function CommandPalette({
           </div>
         </div>
 
-        <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+        <div className="flex items-center justify-between px-4 py-2.5 bg-[#F8FAFC]/80 dark:bg-white/[0.04] border-t border-slate-900/[0.08] dark:border-white/[0.08] text-[11px] text-slate-500 dark:text-[#94A3B8]">
           <span className="inline-flex items-center gap-1.5">
             <Command className="w-3.5 h-3.5" /> Hasil pencarian mengikuti izin role Anda
           </span>

@@ -198,7 +198,7 @@ export function BerandaPage() {
               <button
                 type="button"
                 onClick={() => navigate(data.quickActions[0].path)}
-                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-white text-[#0369A1] hover:bg-sky-50 text-xs font-bold shadow-xs"
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs cursor-pointer"
               >
                 <span>{data.quickActions[0].label}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -206,7 +206,7 @@ export function BerandaPage() {
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg border border-white/30 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer"
               >
                 <span>Buka Ringkasan Eksekutif</span>
               </button>

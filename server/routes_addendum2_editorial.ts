@@ -302,10 +302,6 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       where.push("COALESCE(content_type, 'berita') = ?");
       params.push(typeParam);
     }
-    if (category) {
-      where.push('category = ?');
-      params.push(category);
-    }
     if (province) {
       where.push('province_code = ?');
       params.push(province);
@@ -333,6 +329,15 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
 
     let serialized = allMatched.map((r) => serializeEditorialRow(db, r, currentUser, false));
 
+    if (category) {
+      const catNorm = toSlug(category, category.toLowerCase());
+      serialized = serialized.filter(
+        (item) =>
+          item.category.toLowerCase() === category.toLowerCase() ||
+          toSlug(item.category, '') === catNorm
+      );
+    }
+
     if (tag) {
       serialized = serialized.filter((item) => item.tags.some((t) => t.toLowerCase() === tag));
     }
@@ -358,15 +363,16 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     // Compute facets from published records of this type
     const facetRows = db
       .prepare(
-        `SELECT category, tags_json, COALESCE(published_at, created_at) AS pub_date
+        `SELECT category, tags_json, province_code, COALESCE(published_at, created_at) AS pub_date
          FROM blog_posts
          WHERE soft_deleted_at IS NULL AND status IN ('diterbitkan', 'dikoreksi') ${typeParam ? "AND COALESCE(content_type, 'berita') = ?" : ''}`
       )
-      .all(...(typeParam ? [typeParam] : [])) as { category: string; tags_json: string; pub_date: string }[];
+      .all(...(typeParam ? [typeParam] : [])) as { category: string; tags_json: string; province_code: string | null; pub_date: string }[];
 
     const categories = Array.from(new Set(facetRows.map((f) => f.category).filter(Boolean))).sort();
     const tagSet = new Set<string>();
     const archiveMap = new Map<string, number>();
+    const provinceMap = new Map<string, string>();
     for (const f of facetRows) {
       for (const t of parseJsonSafe<string[]>(f.tags_json, [])) {
         if (t) tagSet.add(t);
@@ -375,10 +381,17 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       if (/^\d{4}-\d{2}$/.test(ym)) {
         archiveMap.set(ym, (archiveMap.get(ym) || 0) + 1);
       }
+      const pCode = String(f.province_code || '').trim();
+      if (pCode) {
+        provinceMap.set(pCode, PROVINCE_BY_CODE.get(pCode)?.name ?? pCode);
+      }
     }
     const archives = Array.from(archiveMap.entries())
       .map(([month, count]) => ({ month, count }))
       .sort((a, b) => b.month.localeCompare(a.month));
+    const provinces = Array.from(provinceMap.entries())
+      .map(([code, name]) => ({ code, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
 
     const popular = [...serialized]
       .sort((a, b) => b.viewsCount - a.viewsCount || b.ratingSummary.average - a.ratingSummary.average)
@@ -395,6 +408,7 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       categories,
       tags: Array.from(tagSet).sort(),
       archives,
+      provinces,
       popular,
       featured,
     });

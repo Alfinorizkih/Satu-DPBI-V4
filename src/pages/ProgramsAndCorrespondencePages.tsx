@@ -949,7 +949,7 @@ export function ProgramsPage({
 
   if (isPublicMode || !user) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicNavbar />
         <PublicPageBanner
           eyebrow="Gerakan Budaya & Pendidikan Pelajar"
@@ -967,7 +967,7 @@ export function ProgramsPage({
                   setDetailSlug(null);
                   navigate('/program');
                 }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> Semua Program Unggulan
               </button>
@@ -975,7 +975,7 @@ export function ProgramsPage({
               <button
                 type="button"
                 onClick={() => navigate('/login')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer"
               >
                 Masuk Portal Internal <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -983,7 +983,7 @@ export function ProgramsPage({
           }
           compact={Boolean(detailSlug)}
         />
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-8 -mt-4 relative z-10 motion-page-enter">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8 relative z-10 motion-page-enter">
           {content}
         </main>
         <PublicFooter footerCopyright={cms.footer_copyright} />

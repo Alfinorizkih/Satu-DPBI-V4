@@ -120,7 +120,7 @@ function PortraitMedia({
     .join('') || 'DP';
 
   return (
-    <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-gradient-to-br from-[#0A1B33] via-[#0F2A4D] to-[#0369A1]">
+    <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-white/[0.05]">
       {photoUrl && !imgError ? (
         <img
           src={apiUrl(photoUrl)}
@@ -131,11 +131,11 @@ function PortraitMedia({
           className="w-full h-full object-cover object-top"
         />
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-white">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center font-display text-xl font-extrabold tracking-tight text-sky-100">
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-[#0F172A] dark:text-[#F8FAFC]">
+          <div className="w-16 h-16 rounded-2xl bg-[#0284C7]/10 dark:bg-sky-400/15 border border-[#0284C7]/20 dark:border-sky-400/25 flex items-center justify-center font-display text-xl font-extrabold tracking-tight text-[#0284C7] dark:text-sky-300">
             {initials}
           </div>
-          <p className="text-[11px] font-medium text-sky-200/80 mt-2.5">Pas Foto Resmi</p>
+          <p className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] mt-2.5">Pas Foto Resmi</p>
         </div>
       )}
     </div>
@@ -330,7 +330,7 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
   if (provinceSlug) {
     const prov = provinceData?.province;
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicHeader
           eyebrow={prov ? `Kepengurusan Wilayah · ${prov.island}` : 'Direktori Wilayah DPBI'}
           title={prov ? `Kepengurusan DPBI Provinsi ${prov.name}` : 'Direktori Wilayah Provinsi'}
@@ -348,7 +348,7 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
             <button
               type="button"
               onClick={() => navigate('/direktori')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Semua 38 Provinsi</span>
@@ -356,7 +356,7 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
           }
         />
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-14 -mt-3 space-y-8 motion-page-enter">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-14 space-y-8 motion-page-enter">
           {loadingProvince ? (
             <LoadingSkeleton rows={6} />
           ) : provinceError || !provinceData || !prov ? (
@@ -582,7 +582,7 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
   const stats = directoryData?.stats;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicHeader
         eyebrow="Direktori Struktur Resmi DPBI"
         title="Kepengurusan Nasional &amp; Wilayah 38 Provinsi"
@@ -596,15 +596,15 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
             <button
               type="button"
               onClick={() => navigate('/wilayah')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <MapPin className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+              <MapPin className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
               <span>Peta 38 Provinsi</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('/tentang')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>Tata Kelola &amp; Struktur</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -613,7 +613,7 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
         }
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-14 -mt-3 space-y-10 motion-page-enter">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-14 space-y-10 motion-page-enter">
         {loadingList ? (
           <LoadingSkeleton rows={6} />
         ) : !directoryData ? (

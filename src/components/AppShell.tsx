@@ -697,10 +697,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#090D16] text-slate-800 dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#FFFFFF] dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-200/80 dark:border-slate-800 glass-sidebar sticky top-0 h-screen transition-all duration-200 no-print ${
+        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-900/[0.08] dark:border-white/[0.10] glass-sidebar sticky top-0 h-screen transition-all duration-200 no-print ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
@@ -711,10 +711,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-10">
+          <aside className="relative w-72 max-w-[85vw] h-full bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl border-r border-slate-900/[0.08] dark:border-white/[0.10] z-10">
             {SidebarBody}
           </aside>
         </div>
@@ -766,7 +766,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Compact Top Header */}
-        <header className="sticky top-0 z-30 glass-sidebar border-b border-slate-200/80 dark:border-slate-800 px-4 lg:px-6 h-14 flex items-center justify-between gap-3 no-print">
+        <header className="sticky top-0 z-30 glass-sidebar border-b border-slate-900/[0.08] dark:border-white/[0.10] px-4 lg:px-6 h-14 flex items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -802,11 +802,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Buka pencarian global"
-              className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-500 dark:text-slate-400 hover:border-[#0284C7] transition-colors"
+              className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs text-slate-500 dark:text-slate-300 hover:border-[#0284C7] transition-colors"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline whitespace-nowrap">Cari cepat...</span>
-              <kbd className="hidden md:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
+              <kbd className="hidden md:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/[0.08]">
                 Ctrl+K
               </kbd>
             </button>
@@ -828,7 +828,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setHelpDrawerOpen(true)}
               aria-label="Buka panduan halaman ini"
               title="Bantuan halaman ini (pintasan ?)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0284C7] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs font-medium text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors whitespace-nowrap"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#0284C7]" />
               <span>Panduan</span>
@@ -838,7 +838,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-              className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] transition-colors"
+              className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -854,7 +854,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label="Pusat Notifikasi"
                 aria-haspopup="true"
                 aria-expanded={notifOpen}
-                className="relative p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] transition-colors"
+                className="relative p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
@@ -865,7 +865,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-3 z-40">
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl glass-overlay motion-dropdown-enter p-3 z-40">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
                     <span className="text-xs font-semibold text-slate-900 dark:text-white">Notifikasi Terbaru</span>
                     <button
@@ -925,13 +925,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   aria-label="Menu profil pengguna"
                   aria-haspopup="menu"
                   aria-expanded={profileOpen}
-                  className="inline-flex items-center gap-2 pl-2 pr-2.5 py-1 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0284C7] transition-colors"
+                  className="inline-flex items-center gap-2 pl-2 pr-2.5 py-1 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] transition-colors"
                 >
                   {user.avatarFileId ? (
                     <img
                       src={apiUrl(`/api/files/${user.avatarFileId}/preview`)}
                       alt=""
-                      className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                      className="w-6 h-6 rounded-md object-cover border border-slate-200 dark:border-white/15 shrink-0"
                     />
                   ) : (
                     <span className="w-6 h-6 rounded-md bg-[#0284C7] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
@@ -945,7 +945,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {profileOpen && (
-                  <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg p-2 z-40">
+                  <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl glass-overlay motion-dropdown-enter p-2 z-40">
                     <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
                       <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.fullName}</p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -1035,7 +1035,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* Quiet Institutional Footer */}
-        <footer className="border-t border-slate-200/80 dark:border-slate-800/80 px-4 lg:px-6 pt-3.5 pb-24 lg:pb-3.5 text-xs text-slate-500 dark:text-slate-400 no-print">
+        <footer className="border-t border-slate-900/[0.08] dark:border-white/[0.10] px-4 lg:px-6 pt-3.5 pb-24 lg:pb-3.5 text-xs text-slate-500 dark:text-slate-400 no-print">
           <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p>
               © {new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia (DPBI) ·{' '}
@@ -1078,7 +1078,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Idle Timeout Pre-Expiry Warning Dialog */}
       {idleWarningSecondsLeft !== null && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
           role="alertdialog"
           aria-modal="true"
           aria-label="Peringatan Batas Waktu Tidak Aktif"
@@ -1087,7 +1087,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             if (e.key === 'Escape') extendSession();
           }}
         >
-          <div className="max-w-md w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 space-y-4">
+          <div className="max-w-md w-full rounded-xl glass-overlay motion-modal-enter p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center shrink-0">
                 <Clock className="w-5 h-5" />
@@ -1128,7 +1128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {user && !keyboardFocused && !mobileOpen && (
         <nav
           aria-label="Navigasi Cepat Seluler"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] no-print"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-900/[0.08] dark:border-white/[0.10] glass-nav pb-[env(safe-area-inset-bottom)] no-print"
         >
           <div
             className="max-w-lg mx-auto grid items-center px-1.5 py-1 gap-1"

@@ -102,7 +102,7 @@ export function FormActionFooter({
   extraActions?: React.ReactNode;
 }) {
   return (
-    <div className="sticky bottom-16 lg:bottom-0 z-20 -mx-4 sm:mx-0 px-4 sm:px-5 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t sm:border border-slate-200 dark:border-slate-800 sm:rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-xs no-print">
+    <div className="sticky bottom-16 lg:bottom-0 z-20 -mx-4 sm:mx-0 px-4 sm:px-5 py-3 bg-white/90 dark:bg-[#111318]/92 backdrop-blur-xl border-t sm:border border-slate-900/[0.08] dark:border-white/[0.10] sm:rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-xs no-print">
       <div className="text-xs text-slate-500 dark:text-slate-400">
         {hasUnsavedChanges ? (
           <span className="font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5">

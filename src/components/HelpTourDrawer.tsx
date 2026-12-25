@@ -35,7 +35,7 @@ export function ContextualHelpDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-xs no-print"
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs no-print"
       role="dialog"
       aria-modal="true"
       aria-label="Bantuan Kontekstual Halaman"
@@ -46,9 +46,9 @@ export function ContextualHelpDrawer() {
       <div
         ref={containerRef}
         tabIndex={-1}
-        className="w-full max-w-md h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col outline-none"
+        className="w-full max-w-md h-full bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl border-l border-slate-900/[0.08] dark:border-white/[0.10] shadow-2xl flex flex-col outline-none"
       >
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-900/[0.08] dark:border-white/[0.08]">
           <div className="flex items-center gap-2 min-w-0">
             <HelpCircle className="w-4 h-4 text-[#0284C7] shrink-0" aria-hidden="true" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -131,7 +131,7 @@ export function ContextualHelpDrawer() {
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70 space-y-2">
+        <div className="p-4 border-t border-slate-900/[0.08] dark:border-white/[0.08] bg-[#F8FAFC]/80 dark:bg-white/[0.03] space-y-2">
           {user && (
             <button
               type="button"
@@ -202,7 +202,7 @@ export function RoleTourModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs no-print overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/55 backdrop-blur-xs no-print overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Tur Interaktif Berdasarkan Peran"
@@ -213,7 +213,7 @@ export function RoleTourModal() {
       <div
         ref={containerRef}
         tabIndex={-1}
-        className="max-w-lg w-full max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 space-y-5 outline-none"
+        className="max-w-lg w-full max-h-[90dvh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl border border-slate-900/[0.08] dark:border-white/[0.10] shadow-2xl p-5 sm:p-6 space-y-5 outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div>

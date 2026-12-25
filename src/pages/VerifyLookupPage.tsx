@@ -362,7 +362,7 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
 
       <main className="flex-1 pb-16" data-testid="verify-lookup-page">
@@ -375,7 +375,6 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
                 variant="outline"
                 size="sm"
                 onClick={() => navigate('/pusat-dokumen')}
-                className="!bg-white/10 !border-white/25 !text-white hover:!bg-white/20"
               >
                 Kelola Pusat Dokumen
               </Button>
@@ -383,13 +382,13 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
           }
         />
 
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 -mt-5 space-y-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void performLookupAndRedirect(queryInput, 'manual');
             }}
-            className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 flex flex-col sm:flex-row gap-2.5 shadow-md"
+            className="rounded-xl bg-white/90 dark:bg-[#111318]/90 backdrop-blur-md border border-slate-900/[0.08] dark:border-white/[0.10] p-3 sm:p-4 flex flex-col sm:flex-row gap-2.5 shadow-sm"
           >
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -400,7 +399,7 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 placeholder="Contoh: 001/DPBI/PM-SOS/VIII/2026 atau DPBI-VRF-2026-SK0001"
-                className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-lg bg-[#F8FAFC] dark:bg-white/[0.05] border border-slate-900/[0.10] dark:border-white/[0.12] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
               />
             </div>
             <Button type="submit" size="lg" loading={loading} className="sm:px-6 min-h-[44px]">
@@ -409,14 +408,14 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
           </form>
 
           {isDemoMode && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-              <span className="font-medium text-slate-500 dark:text-slate-400">Uji cepat simulasi:</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
+              <span className="font-medium text-[#64748B] dark:text-[#94A3B8]">Uji cepat simulasi:</span>
               {SAMPLE_LOOKUPS.map((sample) => (
                 <button
                   key={sample.id}
                   type="button"
                   onClick={() => void performLookupAndRedirect(sample.id, 'manual')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-xs font-medium transition-colors"
+                  className="px-2.5 py-1.5 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-900/[0.10] dark:border-white/[0.12] hover:border-[#0284C7] text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC] transition-colors"
                 >
                   {sample.label}
                 </button>
@@ -604,7 +603,7 @@ export function VerifyLookupPage({ initialQuery }: { initialQuery?: string }) {
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Keamanan &amp; Zero-PII</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Sistem memeriksa registri tanpa cache (`no-store`) sehingga status pencabutan langsung berlaku dan
+                Sistem memeriksa registri tanpa cache (<code className="font-mono text-[11px]">no-store</code>) sehingga status pencabutan langsung berlaku dan
                 tidak menampilkan data pribadi sensitif pelajar.
               </p>
             </Card>

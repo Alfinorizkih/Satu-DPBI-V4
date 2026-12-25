@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, Eye, FileText, MapPin, Plus, Printer, RefreshCw, RotateCcw, Trash2, UploadCloud } from 'lucide-react';
-import { apiGet, apiPost, apiUrl, generateIdempotencyKey } from '../lib/api';
+import { ApiError, apiGet, apiPost, apiUrl, generateIdempotencyKey } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import {
@@ -22,6 +22,7 @@ import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4Pr
 import type { FlagshipProgramRecord, LklRecord, ProposalRecord } from '../lib/types';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { clearOfflineDraft, loadOfflineDraft, saveOfflineDraft } from '../lib/offlineDraft';
+import { validateLklFull } from '../lib/workflowValidation';
 import { PdfExtractHelper } from '../components/PdfExtractHelper';
 import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
 import {
@@ -52,6 +53,12 @@ export function LklPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [formStep, setFormStep] = useState(0);
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [incompleteSummary, setIncompleteSummary] = useState('');
+  const [touchedSections, setTouchedSections] = useState<number[]>([0]);
+  const [submittedAttempt, setSubmittedAttempt] = useState(false);
+  const [pdfUploadFailed, setPdfUploadFailed] = useState(false);
+  const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
   const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
   const [selected, setSelected] = useState<LklRecord | null>(null);
   const [previewPdfId, setPreviewPdfId] = useState<string | null>(null);
@@ -245,6 +252,12 @@ export function LklPage({
   const updateLklForm = (patch: Partial<typeof defaultForm>) => {
     setFormDirty(true);
     setFormErrors([]);
+    setIncompleteSummary('');
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(patch)) delete next[k];
+      return next;
+    });
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -265,29 +278,6 @@ export function LklPage({
     } else {
       notify('Tidak dapat menyimpan draft lokal.', 'error');
     }
-  };
-
-  const validateLkl = (): string[] => {
-    const errs: string[] = [];
-    if (!form.activityName.trim() || form.activityName.trim().length < 4) {
-      errs.push('Nama kegiatan wajib diisi minimal 4 karakter.');
-    }
-    if (form.activityMode === 'luring') {
-      if (!form.regency.trim() || !form.venueName.trim()) {
-        errs.push('Kabupaten/Kota dan Nama Tempat wajib diisi untuk kegiatan luring.');
-      }
-    } else if (!form.platformName.trim()) {
-      errs.push('Nama platform daring wajib diisi.');
-    }
-    if (!form.eventDate) errs.push('Tanggal pelaksanaan wajib diisi.');
-    if (!form.participantCount || form.participantCount < 1) errs.push('Jumlah peserta minimal 1 orang.');
-    if (!form.summary.trim() || form.summary.trim().length < 10) {
-      errs.push('Ringkasan pelaksanaan wajib diisi minimal 10 karakter.');
-    }
-    if (!form.outcomes.trim() || form.outcomes.trim().length < 5) {
-      errs.push('Hasil & capaian kegiatan wajib diisi.');
-    }
-    return errs;
   };
 
   const handleFlushQueue = async (forceOverwriteId?: string) => {
@@ -313,13 +303,24 @@ export function LklPage({
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (submitting) return;
-    const errs = validateLkl();
-    if (errs.length > 0) {
-      setFormErrors(errs);
-      notify(errs[0], 'error');
+    setSubmittedAttempt(true);
+    const resVal = validateLklFull(
+      { ...form, pdfUploadFailed, photoUploadFailed },
+      { saveAsDraft: false, submittedAttempt: true, touchedSections }
+    );
+    if (!resVal.valid) {
+      setFormErrors(resVal.errors);
+      setFieldErrors(resVal.fieldErrors);
+      setIncompleteSummary(resVal.summaryMessage);
+      if (resVal.firstInvalidSectionIndex >= 0 && resVal.firstInvalidSectionIndex !== formStep) {
+        setFormStep(resVal.firstInvalidSectionIndex);
+      }
+      notify(resVal.summaryMessage || resVal.errors[0], 'error');
       return;
     }
     setFormErrors([]);
+    setFieldErrors({});
+    setIncompleteSummary('');
     setSubmitting(true);
     try {
       if (typeof navigator !== 'undefined' && !navigator.onLine && user?.id) {
@@ -394,6 +395,14 @@ export function LklPage({
         navigate('/laporan-kegiatan');
         notify('Koneksi terganggu: draf LKL disimpan ke antrean sinkronisasi offline.', 'info');
       } else {
+        if (err instanceof ApiError && err.status === 422 && err.payload?.fieldErrors) {
+          const srvFields = err.payload.fieldErrors as Record<string, string>;
+          setFieldErrors(srvFields);
+          setFormErrors(Object.values(srvFields));
+          if (typeof err.payload.firstInvalidSectionIndex === 'number' && err.payload.firstInvalidSectionIndex >= 0) {
+            setFormStep(err.payload.firstInvalidSectionIndex);
+          }
+        }
         notify(msg, 'error');
       }
     } finally {
@@ -498,17 +507,24 @@ export function LklPage({
             ]}
             currentStep={formStep}
             onStepChange={(next) => {
-              setFormErrors([]);
+              setTouchedSections((prev) => Array.from(new Set([...prev, formStep, next])));
               setFormStep(next);
             }}
+            sectionStatuses={
+              validateLklFull(
+                { ...form, pdfUploadFailed, photoUploadFailed },
+                { saveAsDraft: false, submittedAttempt, touchedSections }
+              ).sectionStatuses
+            }
+            incompleteSummary={incompleteSummary}
             checklist={[
-              { label: 'Nama kegiatan terisi', ok: form.activityName.trim().length >= 4 },
+              { label: 'Nama kegiatan terisi (min. 4 huruf)', ok: form.activityName.trim().length >= 4 },
               {
                 label: 'Lokasi / platform terisi',
-                ok: form.activityMode === 'luring' ? Boolean(form.regency.trim() && form.venueName.trim()) : Boolean(form.platformName.trim()),
+                ok: Boolean(form.eventDate && form.participantCount >= 1) && (form.activityMode === 'luring' ? Boolean(form.regency.trim().length >= 2 && form.venueName.trim().length >= 2) : Boolean(form.platformName.trim().length >= 2)),
               },
               { label: 'Ringkasan & capaian terisi', ok: form.summary.trim().length >= 10 && form.outcomes.trim().length >= 5 },
-              { label: 'PDF atau foto dokumentasi', ok: Boolean(form.pdfFileId || form.photoFileIds.length > 0) },
+              { label: 'PDF atau foto dokumentasi (opsional)', ok: Boolean(form.pdfFileId || form.photoFileIds.length > 0) && !pdfUploadFailed && !photoUploadFailed },
             ]}
             autosavedAt={autosavedAt}
             hasDraftRecovery={Boolean(offlineDraftBanner)}
@@ -539,11 +555,15 @@ export function LklPage({
                     id="lkl-name"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.activityName)}
                     value={form.activityName}
                     onChange={(e) => updateLklForm({ activityName: e.target.value })}
                     placeholder="Contoh: Sosialisasi Budaya Masuk Sekolah SMAN 1"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                    className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm ${
+                      fieldErrors.activityName ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'
+                    }`}
                   />
+                  {fieldErrors.activityName && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.activityName}</p>}
                   <GuidedFieldHint
                     hint="Samakan dengan judul proposal jika kegiatan ini tindak lanjut proposal yang telah disetujui."
                   />
@@ -618,7 +638,8 @@ export function LklPage({
                   </div>
                   <div>
                     <label htmlFor="lkl-date" className="block font-semibold mb-1">Tanggal *</label>
-                    <input id="lkl-date" type="date" required value={form.eventDate} onChange={(e) => updateLklForm({ eventDate: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input id="lkl-date" type="date" required aria-invalid={Boolean(fieldErrors.eventDate)} value={form.eventDate} onChange={(e) => updateLklForm({ eventDate: e.target.value })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.eventDate ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                    {fieldErrors.eventDate && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.eventDate}</p>}
                   </div>
                   <div>
                     <label htmlFor="lkl-time" className="block font-semibold mb-1">Waktu Mulai</label>
@@ -626,7 +647,8 @@ export function LklPage({
                   </div>
                   <div>
                     <label htmlFor="lkl-count" className="block font-semibold mb-1">Jumlah Peserta *</label>
-                    <input id="lkl-count" type="number" min={1} required value={form.participantCount} onChange={(e) => updateLklForm({ participantCount: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                    <input id="lkl-count" type="number" min={1} required aria-invalid={Boolean(fieldErrors.participantCount)} value={form.participantCount} onChange={(e) => updateLklForm({ participantCount: Number(e.target.value) })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.participantCount ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                    {fieldErrors.participantCount && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.participantCount}</p>}
                   </div>
                 </div>
 
@@ -634,11 +656,13 @@ export function LklPage({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40">
                     <div>
                       <label htmlFor="lkl-reg" className="block font-semibold mb-1">Kabupaten / Kota *</label>
-                      <input id="lkl-reg" required value={form.regency} onChange={(e) => updateLklForm({ regency: e.target.value })} placeholder="Contoh: Kota Bandung" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <input id="lkl-reg" required aria-invalid={Boolean(fieldErrors.regency)} value={form.regency} onChange={(e) => updateLklForm({ regency: e.target.value })} placeholder="Contoh: Kota Bandung" className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.regency ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                      {fieldErrors.regency && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.regency}</p>}
                     </div>
                     <div>
                       <label htmlFor="lkl-venue" className="block font-semibold mb-1">Nama Tempat *</label>
-                      <input id="lkl-venue" required value={form.venueName} onChange={(e) => updateLklForm({ venueName: e.target.value })} placeholder="Contoh: Aula SMAN 3 Bandung" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <input id="lkl-venue" required aria-invalid={Boolean(fieldErrors.venueName)} value={form.venueName} onChange={(e) => updateLklForm({ venueName: e.target.value })} placeholder="Contoh: Aula SMAN 3 Bandung" className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.venueName ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                      {fieldErrors.venueName && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.venueName}</p>}
                     </div>
                     <div className="sm:col-span-2">
                       <label htmlFor="lkl-addr" className="block font-semibold mb-1">Alamat Lengkap Tempat Kegiatan</label>
@@ -649,11 +673,13 @@ export function LklPage({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-sky-50/60 dark:bg-sky-950/30">
                     <div>
                       <label htmlFor="lkl-plat" className="block font-semibold mb-1">Platform Daring *</label>
-                      <input id="lkl-plat" required value={form.platformName} onChange={(e) => updateLklForm({ platformName: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <input id="lkl-plat" required aria-invalid={Boolean(fieldErrors.platformName)} value={form.platformName} onChange={(e) => updateLklForm({ platformName: e.target.value })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.platformName ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                      {fieldErrors.platformName && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.platformName}</p>}
                     </div>
                     <div>
                       <label htmlFor="lkl-link" className="block font-semibold mb-1">Tautan Kegiatan (Opsional)</label>
-                      <input id="lkl-link" value={form.platformLink} onChange={(e) => updateLklForm({ platformLink: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                      <input id="lkl-link" aria-invalid={Boolean(fieldErrors.platformLink)} value={form.platformLink} onChange={(e) => updateLklForm({ platformLink: e.target.value })} className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.platformLink ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                      {fieldErrors.platformLink && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.platformLink}</p>}
                     </div>
                   </div>
                 )}
@@ -664,11 +690,13 @@ export function LklPage({
               <div className="space-y-3">
                 <div>
                   <label htmlFor="lkl-sum" className="block font-semibold mb-1">Ringkasan Pelaksanaan *</label>
-                  <textarea id="lkl-sum" rows={3} required value={form.summary} onChange={(e) => updateLklForm({ summary: e.target.value })} placeholder="Uraikan jalannya acara, narasumber, dan keterlibatan pelajar..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <textarea id="lkl-sum" rows={3} required aria-invalid={Boolean(fieldErrors.summary)} value={form.summary} onChange={(e) => updateLklForm({ summary: e.target.value })} placeholder="Uraikan jalannya acara, narasumber, dan keterlibatan pelajar..." className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.summary ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                  {fieldErrors.summary && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.summary}</p>}
                 </div>
                 <div>
                   <label htmlFor="lkl-out" className="block font-semibold mb-1">Hasil &amp; Capaian Kegiatan *</label>
-                  <textarea id="lkl-out" rows={2} required value={form.outcomes} onChange={(e) => updateLklForm({ outcomes: e.target.value })} placeholder="Dampak nyata, karya budaya, atau tindak lanjut peserta..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
+                  <textarea id="lkl-out" rows={2} required aria-invalid={Boolean(fieldErrors.outcomes)} value={form.outcomes} onChange={(e) => updateLklForm({ outcomes: e.target.value })} placeholder="Dampak nyata, karya budaya, atau tindak lanjut peserta..." className={`w-full rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 ${fieldErrors.outcomes ? 'border-rose-500 ring-1 ring-rose-500/40' : 'border-slate-300 dark:border-slate-700'}`} />
+                  {fieldErrors.outcomes && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{fieldErrors.outcomes}</p>}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FileDropzone
@@ -676,19 +704,38 @@ export function LklPage({
                     accept=".pdf,application/pdf"
                     moduleName="lkl"
                     uploadedFileName={form.pdfFileName}
-                    onUploaded={(res) => updateLklForm({ pdfFileId: res.fileId, pdfFileName: res.fileName })}
+                    onUploadStateChange={(st) => {
+                      if (st === 'error') {
+                        setPdfUploadFailed(true);
+                        updateLklForm({ pdfFileId: null, pdfFileName: null });
+                      } else if (st === 'success' || st === 'idle') {
+                        setPdfUploadFailed(false);
+                      }
+                    }}
+                    onUploaded={(res) => {
+                      setPdfUploadFailed(false);
+                      updateLklForm({ pdfFileId: res.fileId, pdfFileName: res.fileName });
+                    }}
                   />
                   <FileDropzone
                     label="Foto Dokumentasi (JPG/PNG/WebP)"
                     accept="image/jpeg,image/png,image/webp"
                     moduleName="lkl"
                     uploadedFileName={form.photoNames.join(', ')}
-                    onUploaded={(res) =>
+                    onUploadStateChange={(st) => {
+                      if (st === 'error') {
+                        setPhotoUploadFailed(true);
+                      } else if (st === 'success' || st === 'idle') {
+                        setPhotoUploadFailed(false);
+                      }
+                    }}
+                    onUploaded={(res) => {
+                      setPhotoUploadFailed(false);
                       updateLklForm({
                         photoFileIds: [...form.photoFileIds, res.fileId],
                         photoNames: [...form.photoNames, res.fileName],
-                      })
-                    }
+                      });
+                    }}
                   />
                 </div>
               </div>

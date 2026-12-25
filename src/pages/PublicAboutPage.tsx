@@ -65,7 +65,7 @@ export function PublicAboutPage() {
   const orgMeta = hierarchy?.organization;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicHeader
         eyebrow="Tentang Organisasi"
         title={about?.title || 'Duta Pelajar Berbudaya Indonesia (DPBI)'}
@@ -82,7 +82,7 @@ export function PublicAboutPage() {
             <button
               type="button"
               onClick={() => navigate('/direktori')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Users className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Direktori Kepengurusan</span>
@@ -90,7 +90,7 @@ export function PublicAboutPage() {
             <button
               type="button"
               onClick={() => navigate('/wilayah')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>Peta 38 Provinsi</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -99,7 +99,7 @@ export function PublicAboutPage() {
         }
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pb-14 -mt-3 space-y-10 motion-page-enter">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-14 space-y-10 motion-page-enter">
         {/* Institutional Snapshot KPIs */}
         {orgMeta && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -213,7 +213,7 @@ export function PublicAboutPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {foundersAndExecs.slice(0, 8).map((pos) => (
                 <GlassCard key={pos.id} className="p-4 flex items-center gap-3.5 motion-card">
-                  <div className="w-12 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-[#0A1B33] to-[#0369A1] text-white flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
+                  <div className="w-12 h-16 rounded-xl overflow-hidden bg-[#0284C7]/10 dark:bg-sky-400/15 text-[#0284C7] dark:text-sky-300 flex items-center justify-center shrink-0 border border-slate-900/[0.08] dark:border-white/[0.10]">
                     {pos.photoUrl ? (
                       <img
                         src={apiUrl(pos.photoUrl)}

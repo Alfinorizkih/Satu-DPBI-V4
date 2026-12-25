@@ -32,17 +32,17 @@ export function CharacterHeroCard({
 
   return (
     <section
-      className={`relative overflow-hidden rounded-xl border ${
+      className={`relative overflow-hidden rounded-xl border backdrop-blur-md ${
         isBrand
-          ? 'border-[#0C4A6E] bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white shadow-xs'
-          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+          ? 'border-slate-900/[0.08] dark:border-white/[0.12] bg-[#F8FAFC]/90 dark:bg-[#111318]/90 text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+          : 'border-slate-900/[0.08] dark:border-white/[0.10] bg-white/85 dark:bg-white/[0.055] text-[#0F172A] dark:text-[#F8FAFC]'
       } ${className}`}
     >
       {/* Subtle geometric accent */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -right-14 -bottom-16 w-64 h-64 rounded-full ${
-          isBrand ? 'bg-sky-400/10' : 'bg-sky-500/5 dark:bg-sky-400/10'
+          isBrand ? 'bg-[#0284C7]/[0.07] dark:bg-sky-400/[0.08]' : 'bg-sky-500/5 dark:bg-sky-400/[0.06]'
         }`}
       />
 
@@ -60,11 +60,7 @@ export function CharacterHeroCard({
         >
           <div className="space-y-1.5">
             {eyebrow && (
-              <p
-                className={`text-[11px] font-bold uppercase tracking-[0.14em] ${
-                  isBrand ? 'text-sky-200' : 'text-[#0284C7] dark:text-sky-400'
-                }`}
-              >
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
                 {eyebrow}
               </p>
             )}
@@ -76,20 +72,12 @@ export function CharacterHeroCard({
               {title}
             </HeadingTag>
             {subtitle && (
-              <p
-                className={`text-xs sm:text-sm leading-relaxed max-w-2xl ${
-                  isBrand ? 'text-slate-100/95' : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
+              <p className="text-xs sm:text-sm leading-relaxed max-w-2xl text-[#475569] dark:text-[#CBD5E1]">
                 {subtitle}
               </p>
             )}
             {metaLine && (
-              <p
-                className={`text-xs pt-0.5 leading-relaxed ${
-                  isBrand ? 'text-sky-100/85' : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
+              <p className="text-xs pt-0.5 leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
                 {metaLine}
               </p>
             )}

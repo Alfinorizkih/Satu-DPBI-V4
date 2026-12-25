@@ -296,7 +296,7 @@ export function ProcessTracker({
   branchTone?: 'warning' | 'danger';
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+    <div className="rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/85 dark:bg-[#111318]/90 backdrop-blur-md p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
           Alur Siklus Hidup Dokumen Resmi
@@ -359,7 +359,7 @@ export function DataTable<T>({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs sm:text-sm tabular-nums">
-        <thead className="bg-slate-50/90 dark:bg-slate-900/80 border-y border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400">
+        <thead className="bg-[#F8FAFC]/90 dark:bg-white/[0.04] border-y border-slate-900/[0.08] dark:border-white/[0.10] text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400">
           <tr>
             {columns.map((c) => (
               <th key={c.key} className={`py-3 px-3.5 font-semibold ${c.align === 'right' ? 'text-right' : ''}`}>
@@ -368,12 +368,12 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+        <tbody className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.08]">
           {rows.map((row) => (
             <tr
               key={keyExtractor(row)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={onRowClick ? 'cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/40 transition-colors' : ''}
+              className={onRowClick ? 'cursor-pointer hover:bg-sky-50/50 dark:hover:bg-white/[0.04] transition-colors' : ''}
             >
               {columns.map((c) => (
                 <td key={c.key} className={`py-3.5 px-3.5 min-h-[44px] ${c.align === 'right' ? 'text-right' : ''}`}>
@@ -405,7 +405,7 @@ export function Pagination({
   const end = Math.min(totalItems, page * pageSize);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-900/[0.08] dark:border-white/[0.10] text-xs text-slate-600 dark:text-slate-400">
       <p className="tabular-nums">
         Menampilkan <span className="font-semibold text-slate-900 dark:text-white">{start}–{end}</span> dari{' '}
         <span className="font-semibold text-slate-900 dark:text-white">{totalItems}</span> data
@@ -416,7 +416,7 @@ export function Pagination({
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
           aria-label="Halaman sebelumnya"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:border-[#0284C7] cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.05] disabled:opacity-40 hover:border-[#0284C7] cursor-pointer"
         >
           <ChevronLeft className="w-3.5 h-3.5" /> Sebelumnya
         </button>
@@ -428,7 +428,7 @@ export function Pagination({
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
           aria-label="Halaman berikutnya"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 disabled:opacity-40 hover:border-[#0284C7] cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.05] disabled:opacity-40 hover:border-[#0284C7] cursor-pointer"
         >
           Berikutnya <ChevronRight className="w-3.5 h-3.5" />
         </button>

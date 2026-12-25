@@ -819,15 +819,15 @@ export function PublicPortalPage({
       : null;
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicNavbar />
 
         <main className="flex-1 motion-page-enter">
-          {/* Unified Seamless Deep Navy Hero Canvas */}
-          <section className="dpbi-header-canvas overflow-hidden">
+          {/* Unified White & Carbon-Black Glass Hero Section */}
+          <section className="relative bg-white dark:bg-[#09090B] border-b border-slate-900/[0.08] dark:border-white/[0.10] overflow-hidden">
             <AnnouncementBanner announcement={announcementStrip} />
 
-            {/* Admin-Managed Visual Promo Banner (integrated cleanly inside canvas when configured) */}
+            {/* Admin-Managed Visual Promo Banner */}
             {(overview?.publicBanners?.length || 0) > 0 && (
               <div className="pt-2">
                 <PublicPromoBanner
@@ -837,23 +837,23 @@ export function PublicPortalPage({
               </div>
             )}
 
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-9 pb-6 lg:pt-14 lg:pb-10">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-9 pb-10 lg:pt-14 lg:pb-14">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-6 space-y-5">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-300">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#0284C7] dark:text-sky-400">
                     SATU DPBI · Portal Terpadu 38 Provinsi
                   </p>
-                  <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.14] [text-wrap:balance]">
+                  <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] leading-[1.14] [text-wrap:balance]">
                     {heroHeadline}
                   </h1>
-                  <p className="text-sm sm:text-base text-slate-200/90 leading-relaxed max-w-xl">
+                  <p className="text-sm sm:text-base text-[#475569] dark:text-[#CBD5E1] leading-relaxed max-w-xl">
                     {heroSubtitle}
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
                       onClick={() => navigate('/login')}
-                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0EA5E9] text-white text-sm font-semibold shadow-sm cursor-pointer whitespace-nowrap"
+                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold shadow-sm cursor-pointer whitespace-nowrap"
                     >
                       <span>Masuk Portal Internal</span>
                       <ArrowRight className="w-4 h-4" />
@@ -861,25 +861,25 @@ export function PublicPortalPage({
                     <button
                       type="button"
                       onClick={() => navigate('/direktori')}
-                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+                      className="motion-cta inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/85 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-sm font-semibold cursor-pointer whitespace-nowrap shadow-2xs"
                     >
-                      <Building2 className="w-4 h-4 text-sky-300" />
+                      <Building2 className="w-4 h-4 text-[#0284C7] dark:text-sky-400" />
                       <span>Direktori Kepengurusan</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('/verify')}
-                      className="motion-cta inline-flex items-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/15 text-sky-100 text-sm font-semibold cursor-pointer whitespace-nowrap"
+                      className="motion-cta inline-flex items-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border border-slate-900/[0.10] dark:border-white/[0.12] bg-[#F8FAFC]/90 dark:bg-white/[0.04] hover:border-[#0284C7] text-[#0F172A] dark:text-[#CBD5E1] text-sm font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      <ShieldCheck className="w-4 h-4 text-sky-300" />
+                      <ShieldCheck className="w-4 h-4 text-[#0284C7] dark:text-sky-400" />
                       <span>Verifikasi Dokumen</span>
                     </button>
                   </div>
                 </div>
 
                 <div className="lg:col-span-6">
-                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-2xl">
-                    <div className="relative aspect-[16/9] overflow-hidden">
+                  <div className="glass-surface rounded-2xl p-2 sm:p-2.5">
+                    <div className="relative aspect-[16/9] rounded-xl overflow-hidden border border-slate-900/[0.06] dark:border-white/[0.08] bg-[#F8FAFC] dark:bg-[#111318]">
                       <picture className="block w-full h-full">
                         <source type="image/webp" srcSet={heroBudayaWebp} />
                         <img
@@ -893,7 +893,7 @@ export function PublicPortalPage({
                           className="w-full h-full object-cover"
                         />
                       </picture>
-                      <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-transparent px-5 pt-8 pb-3 text-white">
+                      <div className="hidden sm:flex items-end justify-between gap-4 absolute inset-x-0 bottom-0 bg-[#09090B]/75 backdrop-blur-md border-t border-white/15 px-5 py-3 text-white">
                         <div className="min-w-0">
                           <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
                             38 Provinsi Indonesia
@@ -917,12 +917,10 @@ export function PublicPortalPage({
                 </div>
               </div>
             </div>
-
-            <div className="dpbi-header-fade" aria-hidden="true" />
           </section>
 
-          {/* Concise 4-Metric Bento Strip bridging smoothly into body */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-4 pb-8 space-y-8 relative z-10">
+          {/* Concise 4-Metric Bento Strip on subtle alternating surface */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-8 space-y-8 relative z-10">
             {overview?.statsApproved && stats && (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <GlassCard className="p-4 sm:p-5 motion-card">
@@ -1430,7 +1428,7 @@ export function PublicPortalPage({
     const shareUrl =
       typeof window !== 'undefined' ? window.location.href : `/pengumuman/${encodeURIComponent(announcementSlug || '')}`;
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
         <PublicNavbar />
         <PublicPageBanner
           compact
@@ -1451,14 +1449,14 @@ export function PublicPortalPage({
                   notify('Salin tautan secara manual dari bilah alamat browser.', 'info');
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Salin Tautan</span>
             </button>
           }
         />
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pb-10 -mt-3 space-y-6 motion-page-enter">
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-6 pb-10 space-y-6 motion-page-enter">
           <div>
             <button
               type="button"
@@ -1607,7 +1605,7 @@ export function PublicPortalPage({
     : authTab;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       {!isAdminAccess && <PublicNavbar />}
 
       {!isAdminAccess && (overview?.isDemoMode || isDemoMode) && (
@@ -1619,10 +1617,10 @@ export function PublicPortalPage({
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-5 motion-page-enter flex flex-col justify-center">
         <div className="glass-surface rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
           {/* Left Institutional Showcase Panel */}
-          <div className="relative overflow-hidden lg:col-span-5 bg-gradient-to-br from-[#0F172A] via-[#0C4A6E] to-[#0369A1] text-white px-5 pt-5 pb-0 sm:px-7 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-0 flex flex-col justify-between">
+          <div className="relative overflow-hidden lg:col-span-5 bg-[#F8FAFC] dark:bg-white/[0.04] border-b lg:border-b-0 lg:border-r border-slate-900/[0.08] dark:border-white/[0.10] text-[#0F172A] dark:text-[#F8FAFC] px-5 pt-5 pb-0 sm:px-7 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-0 flex flex-col justify-between">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-14 -bottom-16 w-72 h-72 rounded-full bg-sky-400/10"
+              className="pointer-events-none absolute -right-14 -bottom-16 w-72 h-72 rounded-full bg-[#0284C7]/[0.07] dark:bg-sky-400/[0.08]"
             />
 
             <div className="relative z-10 flex items-end justify-between gap-3 lg:block lg:space-y-3">
@@ -1631,13 +1629,13 @@ export function PublicPortalPage({
                   <button
                     type="button"
                     onClick={() => navigate('/')}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100 hover:text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-sky-400 hover:underline transition-colors cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Beranda Publik</span>
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-sky-400">
                     <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                     <span>Portal Administrasi Terbatas</span>
                   </span>
@@ -1655,7 +1653,7 @@ export function PublicPortalPage({
                     ? 'Atur Ulang Sandi'
                     : 'Selamat Datang!'}
                 </h1>
-                <p className="text-xs sm:text-sm text-sky-50/95 leading-snug max-w-xs">
+                <p className="text-xs sm:text-sm text-[#475569] dark:text-[#CBD5E1] leading-snug max-w-xs">
                   {otpChallenge
                     ? 'Masukkan 6 digit kode verifikasi yang dikirim ke email terdaftar Anda.'
                     : isAdminAccess

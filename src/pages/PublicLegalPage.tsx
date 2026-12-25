@@ -32,14 +32,14 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
       : cms.legal_terms?.title || 'Ketentuan Penggunaan & Tata Kelola Resmi';
 
   const tabBarDark = (
-    <div className="inline-flex items-center border-b border-white/15 gap-1">
+    <div className="inline-flex items-center border-b border-slate-900/[0.10] dark:border-white/15 gap-1">
       <button
         type="button"
         onClick={() => navigate('/privasi')}
         className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
           section === 'privasi'
-            ? 'border-sky-400 text-white'
-            : 'border-transparent text-sky-200/75 hover:text-white'
+            ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-white'
+            : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
         }`}
       >
         Kebijakan Privasi
@@ -49,8 +49,8 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
         onClick={() => navigate('/ketentuan')}
         className={`px-3.5 py-2 border-b-2 -mb-px text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
           section === 'ketentuan'
-            ? 'border-sky-400 text-white'
-            : 'border-transparent text-sky-200/75 hover:text-white'
+            ? 'border-[#0284C7] text-[#0284C7] dark:border-sky-400 dark:text-white'
+            : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
         }`}
       >
         Ketentuan &amp; Tata Kelola
@@ -236,7 +236,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#090D16] text-[#0F172A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
       <PublicNavbar />
       <PublicPageBanner
         eyebrow="Tata Kelola & Kepastian Hukum Organisasi"
@@ -253,7 +253,7 @@ export function PublicLegalPage({ section }: { section: 'privasi' | 'ketentuan' 
         bottomSlot={tabBarDark}
         compact
       />
-      <main className="flex-1 -mt-4 relative z-10">{content}</main>
+      <main className="flex-1 pt-2 relative z-10">{content}</main>
       <PublicFooter footerCopyright={cms.footer_copyright} />
     </div>
   );

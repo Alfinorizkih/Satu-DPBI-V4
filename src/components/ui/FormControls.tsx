@@ -2,7 +2,7 @@ import React from 'react';
 import { Filter, Search, X } from 'lucide-react';
 
 const CONTROL_BASE =
-  'w-full px-3.5 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0284C7]/25 focus:border-[#0284C7] transition-colors';
+  'w-full px-3.5 py-2.5 min-h-[42px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0284C7]/25 focus:border-[#0284C7] transition-colors';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;

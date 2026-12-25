@@ -619,22 +619,22 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
           <button
             type="button"
             onClick={openRecapPrint}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap shrink-0"
           >
-            <Printer className="w-4 h-4 text-[#0284C7]" /> Cetak Rekap A4
+            <Printer className="w-4 h-4 text-[#0284C7] dark:text-sky-400" /> Cetak Rekap A4
           </button>
           <button
             type="button"
             onClick={() => setLocModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap shrink-0"
           >
-            <MapPin className="w-4 h-4 text-[#0284C7]" /> Uji Verifikasi Lokasi
+            <MapPin className="w-4 h-4 text-[#0284C7] dark:text-sky-400" /> Uji Verifikasi Lokasi
           </button>
           {can('wilayah', 'edit') && (
             <button
               type="button"
               onClick={() => setHandoverOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <ArrowLeftRight className="w-4 h-4" /> Ajukan Serah Terima
             </button>
@@ -643,12 +643,12 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+        <div className="inline-flex flex-wrap p-1 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/85 dark:bg-white/[0.04] backdrop-blur-sm gap-1">
           <button
             type="button"
             onClick={() => setTab('peta')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-              tab === 'peta' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              tab === 'peta' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
             }`}
           >
             Peta &amp; Daftar 38 Provinsi
@@ -657,7 +657,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
             type="button"
             onClick={() => setTab('handover')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-              tab === 'handover' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              tab === 'handover' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
             }`}
           >
             Handover Center ({handovers.length})
@@ -666,7 +666,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
             type="button"
             onClick={() => setTab('lokasi')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-              tab === 'lokasi' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              tab === 'lokasi' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
             }`}
           >
             Verifikasi Lokasi
@@ -675,7 +675,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
             type="button"
             onClick={() => setTab('riwayat')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-              tab === 'riwayat' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+              tab === 'riwayat' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
             }`}
           >
             <History className="w-3.5 h-3.5" /> Riwayat Wilayah ({historyList.length})
@@ -687,7 +687,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               void loadWarRoom(selected?.code);
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-              tab === 'war_room' ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
+              tab === 'war_room' ? 'bg-white dark:bg-white/[0.12] shadow-xs text-[#0284C7] dark:text-sky-400' : 'text-[#475569] dark:text-[#94A3B8]'
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" /> War Room Koordinasi ({warRoomData.briefs.length})
@@ -702,7 +702,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
                 void loadKorwilHub(targetProv);
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-                tab === 'korwil_hub' ? 'bg-white dark:bg-slate-900 shadow-xs text-[#0284C7]' : 'text-slate-600 dark:text-slate-400'
+                tab === 'korwil_hub' ? 'bg-white dark:bg-white/[0.12] shadow-xs text-[#0284C7] dark:text-sky-400' : 'text-[#475569] dark:text-[#94A3B8]'
               }`}
             >
               <MapPin className="w-3.5 h-3.5" /> Pusat Koordinasi Korwil
@@ -711,12 +711,12 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
         </div>
 
         {tab === 'peta' && (
-          <div className="inline-flex p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 gap-1">
+          <div className="inline-flex p-1 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/85 dark:bg-white/[0.04] backdrop-blur-sm gap-1">
             <button
               type="button"
               onClick={() => setViewMode('gabungan')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-                viewMode === 'gabungan' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                viewMode === 'gabungan' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
               }`}
             >
               <MapIcon className="w-3.5 h-3.5" /> Peta + Daftar
@@ -725,7 +725,7 @@ export function RegionsPage({ initialId }: { initialId?: string }) {
               type="button"
               onClick={() => setViewMode('daftar')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
-                viewMode === 'daftar' ? 'bg-white dark:bg-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                viewMode === 'daftar' ? 'bg-white dark:bg-white/[0.12] text-[#0F172A] dark:text-white shadow-xs' : 'text-[#475569] dark:text-[#94A3B8]'
               }`}
             >
               <List className="w-3.5 h-3.5" /> Fokus Daftar

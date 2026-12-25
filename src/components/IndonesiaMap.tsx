@@ -260,7 +260,7 @@ export function IndonesiaMap({
       </div>
 
       {/* Interactive GeoJSON Canvas */}
-      <div className="relative rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-b from-sky-50/50 to-slate-100/70 dark:from-slate-900 dark:to-slate-950 p-3 overflow-hidden">
+      <div className="relative rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-[#111318] p-3 overflow-hidden">
         {activeDrillCode && drillProvince && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/70 dark:border-slate-800 text-xs">
             <span className="font-semibold text-slate-900 dark:text-white">

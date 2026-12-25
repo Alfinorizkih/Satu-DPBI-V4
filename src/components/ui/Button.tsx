@@ -6,10 +6,11 @@ type ButtonSize = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'bg-[#0284C7] hover:bg-[#0369A1] text-white shadow-xs disabled:opacity-60',
-  secondary: 'bg-[#0F172A] dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white disabled:opacity-60',
+  secondary:
+    'bg-[#0F172A] hover:bg-slate-800 text-white dark:bg-white/[0.10] dark:hover:bg-white/[0.16] dark:text-[#F8FAFC] dark:border dark:border-white/[0.14] disabled:opacity-60',
   outline:
-    'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:text-sky-300 disabled:opacity-50',
-  ghost: 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50',
+    'border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:bg-white/[0.10] dark:hover:text-sky-300 disabled:opacity-50',
+  ghost: 'text-[#475569] dark:text-[#E2E8F0] hover:bg-slate-100/80 dark:hover:bg-white/[0.08] disabled:opacity-50',
   danger: 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs disabled:opacity-60',
 };
 
@@ -23,12 +24,14 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
+  loadingText?: string;
 }
 
 export function Button({
   variant = 'primary',
   size = 'md',
   loading = false,
+  loadingText = 'Memproses...',
   disabled,
   className = '',
   children,
@@ -46,7 +49,7 @@ export function Button({
       {loading ? (
         <>
           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-          <span>Memproses...</span>
+          <span>{loadingText}</span>
         </>
       ) : (
         children

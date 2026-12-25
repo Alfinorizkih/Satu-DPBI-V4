@@ -61,18 +61,18 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
         : 'object-center';
 
     const media = isBroken ? (
-      <div className="w-full h-full bg-gradient-to-r from-[#0F172A] via-[#0C4A6E] to-[#0284C7] text-white px-6 sm:px-10 flex items-center justify-between gap-4">
+      <div className="w-full h-full bg-[#F8FAFC] dark:bg-[#111318] text-[#0F172A] dark:text-[#F8FAFC] px-6 sm:px-10 flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-sky-200">
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
             SATU DPBI · Informasi Resmi
           </p>
           <p className="font-display text-base sm:text-xl lg:text-2xl font-bold truncate mt-0.5">
             {banner.internalTitle}
           </p>
-          <p className="text-xs sm:text-sm text-slate-100/95 truncate">{banner.altText}</p>
+          <p className="text-xs sm:text-sm text-[#475569] dark:text-[#CBD5E1] truncate">{banner.altText}</p>
         </div>
         {resolvedLink && (
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white text-[#0369A1] text-xs font-bold shrink-0">
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0284C7] text-white text-xs font-bold shrink-0">
             Buka Tautan
             {resolvedLink.external && <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />}
           </span>

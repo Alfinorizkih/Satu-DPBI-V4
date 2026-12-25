@@ -29,8 +29,28 @@
         rel="stylesheet"
       />
     </noscript>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('satu_dpbi_theme');
+          var isDark =
+            pref === 'dark' ||
+            (pref === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (isDark) {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-slate-100 antialiased selection:bg-[#0284C7]/20 selection:text-[#0369A1] dark:selection:text-sky-300">
+  <body class="bg-white text-[#0F172A] dark:bg-[#09090B] dark:text-[#F8FAFC] antialiased selection:bg-[#0284C7]/20 selection:text-[#0369A1] dark:selection:text-sky-300">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

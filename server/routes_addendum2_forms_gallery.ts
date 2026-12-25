@@ -29,7 +29,7 @@ import {
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import {
   isFieldVisibleByBranching,
-  validateDynamicFormAnswers,
+  validateDynamicFormFull,
   type ExtendedFormField,
 } from '../src/lib/editorial';
 
@@ -515,12 +515,28 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
     const provinceCode = b.provinceCode ? String(b.provinceCode).trim() : authUser?.provinceCode || null;
     const answers = (b.answers && typeof b.answers === 'object' ? b.answers : {}) as Record<string, unknown>;
 
-    if (applicantName.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicantEmail)) {
-      res.status(422).json({ error: 'Nama lengkap dan alamat email valid wajib diisi.', code: 422 });
-      return;
-    }
-    if (b.privacyConsent === false) {
-      res.status(422).json({ error: 'Persetujuan kebijakan privasi diperlukan untuk mengirimkan formulir.', code: 422 });
+    const fields = parseJsonSafe<ExtendedFormField[]>(form.fields_json, []);
+    const validation = validateDynamicFormFull(fields, answers, {
+      checkIdentity: {
+        name: applicantName,
+        email: applicantEmail,
+        phone: applicantPhone,
+        ...(b.provinceCode !== undefined ? { provinceCode: String(b.provinceCode || '').trim() } : {}),
+      },
+      checkPrivacyConsent: b.privacyConsent,
+      requirePrivacyConsent: b.privacyConsent === false || b.requirePrivacyConsent === true,
+      includeIdentitySection: true,
+      includeConsentSection: b.privacyConsent !== undefined || b.requirePrivacyConsent === true,
+      submittedAttempt: true,
+    });
+    if (!validation.valid) {
+      res.status(422).json({
+        error: validation.summaryMessage || validation.error || 'Isian formulir belum lengkap.',
+        code: 422,
+        fieldErrors: validation.fieldErrors,
+        incompleteSections: validation.incompleteSections,
+        firstInvalidSectionIndex: validation.firstInvalidSectionIndex,
+      });
       return;
     }
 
@@ -537,11 +553,30 @@ export function registerAddendum2FormsGalleryRoutes(app: Express): void {
       }
     }
 
-    const fields = parseJsonSafe<ExtendedFormField[]>(form.fields_json, []);
-    const validation = validateDynamicFormAnswers(fields, answers);
-    if (!validation.valid) {
-      res.status(422).json({ error: validation.error || 'Isian formulir belum lengkap.', code: 422 });
-      return;
+    // Verify all visible uploaded fileIds actually exist in stored_files
+    for (const f of fields) {
+      if (f.type !== 'file') continue;
+      if (!isFieldVisibleByBranching(f, answers)) continue;
+      const rawVal = answers[f.key];
+      const fileId =
+        typeof rawVal === 'string'
+          ? rawVal.trim()
+          : rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal)
+          ? String((rawVal as { fileId?: string }).fileId || '').trim()
+          : '';
+      if (fileId) {
+        const stored = db
+          .prepare('SELECT id FROM stored_files WHERE id = ? AND COALESCE(is_archived, 0) = 0 LIMIT 1')
+          .get(fileId) as { id: string } | undefined;
+        if (!stored) {
+          res.status(422).json({
+            error: `Berkas unggahan untuk "${f.label}" tidak valid atau belum selesai diunggah ke server.`,
+            code: 422,
+            fieldErrors: { [f.key]: 'Berkas tidak ditemukan di server. Silakan unggah ulang.' },
+          });
+          return;
+        }
+      }
     }
 
     // Strip invisible conditional fields cleanly before persisting

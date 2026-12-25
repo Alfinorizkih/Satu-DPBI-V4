@@ -350,7 +350,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/laporan-kegiatan')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
                 Kirim LKL
               </button>
@@ -359,7 +359,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/tugas')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
+                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
                 Buat Tugas
               </button>
@@ -367,14 +367,14 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/obrolan')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7] whitespace-nowrap"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] whitespace-nowrap"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Ruang Obrolan
+              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" /> Ruang Obrolan
             </button>
             <button
               type="button"
               onClick={() => navigate('/analitik')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7] whitespace-nowrap"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0284C7] dark:text-sky-400 hover:border-[#0284C7] whitespace-nowrap"
             >
               <BarChart3 className="w-3.5 h-3.5" /> Analitik Dampak
             </button>
@@ -382,7 +382,7 @@ export function DashboardPage() {
               type="button"
               onClick={() => window.print()}
               aria-label="Cetak ringkasan dashboard"
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#0284C7]"
+              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-medium text-[#475569] dark:text-[#CBD5E1] hover:border-[#0284C7]"
             >
               <Printer className="w-3.5 h-3.5" /> Cetak
             </button>
@@ -441,19 +441,19 @@ export function DashboardPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           {user.role === 'super_admin' && (
             <>
-              <button type="button" onClick={() => navigate('/otomatisasi')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+              <button type="button" onClick={() => navigate('/otomatisasi')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7] transition-colors">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Workflow className="w-3.5 h-3.5 text-[#0284C7]" /> Pusat Otomatisasi</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Scheduler WIB &amp; antrean digest email</p>
               </button>
-              <button type="button" onClick={() => navigate('/sampah')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+              <button type="button" onClick={() => navigate('/sampah')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7] transition-colors">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Trash2 className="w-3.5 h-3.5 text-rose-500" /> Sampah &amp; Hapus Massal</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Pulihkan data &amp; backup pra-hapus</p>
               </button>
-              <button type="button" onClick={() => navigate('/audit-log')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+              <button type="button" onClick={() => navigate('/audit-log')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7] transition-colors">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Audit Log &amp; Keamanan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Jejak perubahan &amp; status sistem</p>
               </button>
-              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7] transition-colors">
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7] transition-colors">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" /> Tata Kelola Obrolan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.governanceSnapshot?.openChatReports ?? 0} laporan moderasi terbuka</p>
               </button>
@@ -476,7 +476,7 @@ export function DashboardPage() {
                     key={path}
                     type="button"
                     onClick={() => navigate(path)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium hover:border-[#0284C7] hover:text-[#0284C7]"
+                    className="px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[11px] font-medium text-[#0F172A] dark:text-[#CBD5E1] hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:text-sky-400"
                   >
                     {label}
                   </button>
@@ -486,19 +486,19 @@ export function DashboardPage() {
           )}
           {(user.role === 'wakil_super_admin' || user.role === 'penanggung_jawab') && (
             <>
-              <button type="button" onClick={() => navigate('/persetujuan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/persetujuan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Pusat Persetujuan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingProposals} proposal · {data.roleWorkspace?.governanceSnapshot?.twoPersonPending ?? 0} dual-approval</p>
               </button>
-              <button type="button" onClick={() => navigate('/evaluasi')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/evaluasi')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Monitoring &amp; Evaluasi</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Penilaian kinerja bidang &amp; provinsi</p>
               </button>
-              <button type="button" onClick={() => navigate('/perlindungan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/perlindungan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Safeguarding &amp; Pengaduan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.governanceSnapshot?.openIncidents ?? 0} insiden · {data.roleWorkspace?.governanceSnapshot?.whistlePending ?? 0} pengaduan</p>
               </button>
-              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Ruang Obrolan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi pimpinan &amp; pengumuman</p>
               </button>
@@ -506,19 +506,19 @@ export function DashboardPage() {
           )}
           {user.role === 'sekretariat_nasional' && (
             <>
-              <button type="button" onClick={() => navigate('/mitra-kelola')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/mitra-kelola')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-[#0284C7]" /> Antrean Verifikasi Mitra</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.pendingPartnerAccounts ?? 0} akun · {data.summary.partnerProposalsPending ?? 0} proposal</p>
               </button>
-              <button type="button" onClick={() => navigate('/persuratan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/persuratan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Persuratan &amp; Disposisi</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.incomingCorrespondence ?? 0} surat aktif / disposisi</p>
               </button>
-              <button type="button" onClick={() => navigate('/personalia')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/personalia')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Personalia &amp; SK Duta</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.secretariatSnapshot?.pendingAccountRequests ?? 0} permintaan akun menunggu</p>
               </button>
-              <button type="button" onClick={() => navigate('/pusat-dokumen')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/pusat-dokumen')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Pusat Dokumen &amp; Watermark</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">TTE internal &amp; PDF watermark logo</p>
               </button>
@@ -526,19 +526,19 @@ export function DashboardPage() {
           )}
           {user.role === 'koordinator_wilayah' && (
             <>
-              <button type="button" onClick={() => navigate('/wilayah')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/wilayah')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Wilayah {user.provinceName || 'Provinsi'}</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.korwilProvinceSummary?.activeDutaCount ?? data.summary.activeDuta} Duta aktif di wilayah</p>
               </button>
-              <button type="button" onClick={() => navigate('/laporan-koordinator')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/laporan-koordinator')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Laporan Koordinator</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.roleWorkspace?.korwilProvinceSummary?.coordinatorReportsCount ?? 0} laporan dikirim</p>
               </button>
-              <button type="button" onClick={() => navigate('/laporan-kegiatan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/laporan-kegiatan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Review LKL Wilayah</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{data.summary.pendingLkl} laporan menunggu telaah</p>
               </button>
-              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Forum Korwil &amp; Obrolan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Koordinasi provinsi &amp; chat langsung</p>
               </button>
@@ -546,19 +546,19 @@ export function DashboardPage() {
           )}
           {user.role === 'duta' && (
             <>
-              <button type="button" onClick={() => navigate('/proposal/baru')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/proposal/baru')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Ajukan Proposal Baru</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Otomatisasi draf &amp; ekstrak PDF</p>
               </button>
-              <button type="button" onClick={() => navigate('/laporan-kegiatan/baru')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/laporan-kegiatan/baru')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Kirim LKL Kegiatan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Dokumentasi &amp; koordinat wilayah</p>
               </button>
-              <button type="button" onClick={() => navigate('/tugas-saya')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/tugas-saya')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Tugas Saya</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">{myTasks.length} tugas aktif Anda</p>
               </button>
-              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 text-left hover:border-[#0284C7]">
+              <button type="button" onClick={() => navigate('/obrolan')} className="p-3 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] text-left hover:border-[#0284C7]">
                 <p className="font-bold text-slate-900 dark:text-white">Ruang Obrolan</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Chat pribadi, grup wilayah &amp; channel</p>
               </button>
