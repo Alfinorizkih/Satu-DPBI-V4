@@ -31,11 +31,26 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiGet } from '../lib/api';
+import { apiGet, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { CharacterHeroCard, GlassCard, LoadingSkeleton, StatusIndicator } from '../components/ui';
+import {
+  Avatar,
+  Badge,
+  CharacterHeroCard,
+  GlassCard,
+  SkeletonCard,
+  SkeletonStats,
+  StatusIndicator,
+} from '../components/ui';
 import { IndonesiaMap } from '../components/IndonesiaMap';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import {
+  formatPersonalizedGreeting,
+  formatWibDateOnly,
+  formatWibRelative,
+  formatWibTimeOnly,
+  getRoleCompanionMessage,
+} from '../lib/wib';
 import type { ModuleCode, ProvinceRecord, TaskRecord } from '../lib/types';
 
 const MODULE_LINKS: Record<ModuleCode, { label: string; path: string }> = {
@@ -185,6 +200,7 @@ interface DashboardActionItem {
 
 export function DashboardPage() {
   const { user, navigate, can, onboardingDone, dismissOnboarding, recentlyViewed } = useAuth();
+  const [now, setNow] = useState(() => new Date());
   const [data, setData] = useState<DashboardData | null>(null);
   const [provinces, setProvinces] = useState<ProvinceRecord[]>([]);
   const [tasksDue, setTasksDue] = useState<TaskRecord[]>([]);
@@ -194,6 +210,11 @@ export function DashboardPage() {
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
   const [alumniWindow, setAlumniWindow] = useState<{ daysRemaining: number; expiresAtIso: string; expired: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const reqs: Promise<unknown>[] = [
@@ -234,7 +255,16 @@ export function DashboardPage() {
   }, [can, daysWindow, user?.id, user?.fullName, user?.role]);
 
   if (loading || !data || !user) {
-    return <LoadingSkeleton rows={6} />;
+    return (
+      <div className="space-y-6">
+        <SkeletonCard lines={2} />
+        <SkeletonStats count={4} />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <SkeletonCard lines={4} />
+          <SkeletonCard lines={4} />
+        </div>
+      </div>
+    );
   }
 
   const isCommandCenter = can('command_center', 'view');
@@ -313,17 +343,40 @@ export function DashboardPage() {
       ? 'Ilustrasi Komando Kolaborasi Nasional DPBI'
       : 'Ilustrasi Sambutan Dashboard SATU DPBI';
 
+  const personalized = formatPersonalizedGreeting(user.fullName, now);
+  const companionCopy = getRoleCompanionMessage(user.role, {
+    provinceName: user.provinceName,
+    bidang: user.bidang,
+  });
+
   return (
     <div className="space-y-6">
       {/* Executive Role Header with bottom-anchored character */}
       <CharacterHeroCard
         variant="subtle"
         titleAs="h1"
-        eyebrow={`${formatTanggalIndonesia(new Date().toISOString())} · ${user.roleLabel}`}
+        headerSlot={
+          <>
+            <Avatar
+              name={user.fullName || user.roleLabel}
+              src={user.avatarFileId ? apiUrl(`/api/files/${user.avatarFileId}/preview`) : null}
+              size="md"
+            />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.06] text-[11px] font-mono font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
+              <span>{formatWibTimeOnly(now)}</span>
+            </span>
+            <Badge tone="sky">{user.roleLabel}</Badge>
+          </>
+        }
+        eyebrow={`${formatWibDateOnly(now, false)}${user.provinceName ? ` · Wilayah ${user.provinceName}` : ''}`}
         title={isCommandCenter ? 'National Command Center' : `Dashboard ${user.roleLabel}`}
-        subtitle={`Selamat bertugas, ${user.fullName}${user.provinceName ? ` · Wilayah ${user.provinceName}` : ''}${
-          user.bidang && user.bidang !== 'Umum' ? ` · ${user.bidang}` : ''
-        }`}
+        greetingLine={
+          personalized.hasName
+            ? `${personalized.headline} — ${personalized.greetingText}`
+            : personalized.headline
+        }
+        subtitle={`${companionCopy}${user.bidang && user.bidang !== 'Umum' ? ` Fokus bidang aktif: ${user.bidang}.` : ''}`}
         characterSrc={dashCharSrc}
         characterAlt={dashCharAlt}
         actions={
@@ -332,16 +385,16 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/persetujuan')}
-                className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-[#0369A1] dark:text-sky-300 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
+                className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-[#0369A1] dark:text-sky-300 text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
               >
-                <Inbox className="w-3.5 h-3.5" /> Pusat Persetujuan
+                <Inbox className="w-3.5 h-3.5" aria-hidden="true" /> Pusat Persetujuan
               </button>
             )}
             {can('proposal', 'create') && (
               <button
                 type="button"
                 onClick={() => navigate('/proposal')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap"
+                className="motion-cta cursor-pointer px-3.5 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold whitespace-nowrap"
               >
                 Ajukan Proposal
               </button>
@@ -350,7 +403,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/laporan-kegiatan')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
+                className="motion-cta cursor-pointer px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] dark:hover:bg-white/[0.10] whitespace-nowrap"
               >
                 Kirim LKL
               </button>
@@ -359,7 +412,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/tugas')}
-                className="motion-cta px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] whitespace-nowrap"
+                className="motion-cta cursor-pointer px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold hover:border-[#0284C7] dark:hover:bg-white/[0.10] whitespace-nowrap"
               >
                 Buat Tugas
               </button>
@@ -367,24 +420,25 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/obrolan')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] whitespace-nowrap"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] dark:hover:bg-white/[0.10] whitespace-nowrap"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" /> Ruang Obrolan
+              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" /> Ruang Obrolan
             </button>
             <button
               type="button"
               onClick={() => navigate('/analitik')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0284C7] dark:text-sky-400 hover:border-[#0284C7] whitespace-nowrap"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0284C7] dark:text-sky-400 hover:border-[#0284C7] dark:hover:bg-white/[0.10] whitespace-nowrap"
             >
-              <BarChart3 className="w-3.5 h-3.5" /> Analitik Dampak
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" /> Analitik Dampak
             </button>
             <button
               type="button"
               onClick={() => window.print()}
               aria-label="Cetak ringkasan dashboard"
-              className="motion-cta inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-medium text-[#475569] dark:text-[#CBD5E1] hover:border-[#0284C7]"
+              title="Cetak ringkasan dashboard"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-medium text-[#475569] dark:text-[#CBD5E1] hover:border-[#0284C7] dark:hover:bg-white/[0.10]"
             >
-              <Printer className="w-3.5 h-3.5" /> Cetak
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" /> Cetak
             </button>
           </div>
         }
@@ -430,7 +484,7 @@ export function DashboardPage() {
               <button
                 type="button"
                 onClick={() => navigate('/alumni')}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+                className="motion-cta cursor-pointer px-3 py-1.5 rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] font-semibold"
               >
                 Direktori Alumni
               </button>
@@ -663,7 +717,8 @@ export function DashboardPage() {
               type="button"
               onClick={dismissOnboarding}
               aria-label="Tutup panduan memulai"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              title="Tutup panduan memulai"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -837,7 +892,7 @@ export function DashboardPage() {
                 Indikator kinerja operasional dalam rentang {data.analytics.daysWindow} hari terakhir berdasarkan rekam data sah.
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5 gap-0.5">
+            <div className="inline-flex rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.05] p-0.5 gap-0.5">
               {([7, 30, 90] as const).map((w) => (
                 <button
                   key={w}
@@ -958,7 +1013,7 @@ export function DashboardPage() {
                   key={mod}
                   type="button"
                   onClick={() => navigate(target.path)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap shrink-0"
+                  className="motion-cta cursor-pointer px-3 py-1.5 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0"
                 >
                   {target.label}
                 </button>
@@ -1161,7 +1216,7 @@ export function DashboardPage() {
                   <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{act.title}</p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{act.description}</p>
                   <p className="text-[10px] text-slate-400 mt-1 tabular-nums">
-                    {act.category} · {act.actorName}{act.provinceName ? ` · ${act.provinceName}` : ''} · {formatTanggalIndonesia(act.createdAt, true)}
+                    {act.category} · {act.actorName}{act.provinceName ? ` · ${act.provinceName}` : ''} · {formatWibRelative(act.createdAt, now)}
                   </p>
                 </div>
                 <button

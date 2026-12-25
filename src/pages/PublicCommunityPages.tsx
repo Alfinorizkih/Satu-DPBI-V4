@@ -48,6 +48,12 @@ import { useAuth } from '../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import {
+  formatPersonalizedGreeting,
+  formatWibDateOnly,
+  formatWibTimeOnly,
+  getRoleCompanionMessage,
+} from '../lib/wib';
+import {
   ARTICLE_KIND_LABELS,
   formatEditorialWib,
   isFieldVisibleByBranching,
@@ -61,7 +67,7 @@ import {
 import { SafeMarkdownView } from '../components/cms/MarkdownRenderer';
 import { PartnerLogoMarquee, type MarqueePartnerItem } from '../components/public/PartnerLogoMarquee';
 import { PublicFooter, PublicNavbar, PublicPageBanner } from '../components/public/PublicChrome';
-import { Badge, DataErrorState, EmptyState, ErrorView, FormErrorSummary, GlassCard, LoadingSkeleton, Modal, Pagination, SearchBar, SkeletonNews, StatusIndicator } from '../components/ui';
+import { Avatar, Badge, DataErrorState, EmptyState, ErrorView, FormErrorSummary, GlassCard, LoadingSkeleton, Modal, Pagination, SearchBar, SkeletonNews, StatusIndicator } from '../components/ui';
 import { Button } from '../components/ui/Button';
 
 interface PublicCmsMap {
@@ -3528,10 +3534,55 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
           </GlassCard>
         )}
 
-        {(cleanSub === 'dashboard' || (partner && !cleanSub)) && dashboard && (
+        {(cleanSub === 'dashboard' || (partner && !cleanSub)) && dashboard && (() => {
+          const nowWib = new Date();
+          const partnerGreeting = formatPersonalizedGreeting(partner.picName || partner.organizationName, nowWib);
+          const partnerCompanion = getRoleCompanionMessage('mitra', {
+            organizationName: partner.organizationName,
+          });
+          return (
           <div className="space-y-5">
+            <GlassCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-slate-900/[0.08] dark:border-white/[0.12]">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <Avatar
+                  name={partner.picName || partner.organizationName || 'Mitra DPBI'}
+                  src={partner.logoUrl ? apiUrl(partner.logoUrl) : null}
+                  size="lg"
+                />
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] font-mono font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                      <Clock className="w-3 h-3 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
+                      {formatWibTimeOnly(nowWib)}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">{formatWibDateOnly(nowWib, false)}</span>
+                    <Badge tone="sky">Portal Mitra Resmi</Badge>
+                  </div>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    {partnerGreeting.headline}
+                  </h2>
+                  {partnerGreeting.greetingText && (
+                    <p className="text-xs sm:text-sm font-semibold text-[#0369A1] dark:text-sky-300">
+                      {partnerGreeting.greetingText}
+                    </p>
+                  )}
+                  <p className="text-xs text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+                    {partnerCompanion}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button size="sm" onClick={() => setDashTab('proposal')}>
+                  Ajukan Proposal
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setDashTab('dokumen')}>
+                  Kelengkapan Dokumen
+                </Button>
+              </div>
+            </GlassCard>
+
             {/* Sub-Navigasi Dashboard Mitra Lengkap */}
-            <div className="flex flex-wrap p-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 gap-1 text-xs">
+            <div className="flex flex-wrap p-1 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.05] backdrop-blur-md gap-1 text-xs">
               {[
                 ['ringkasan', 'Ringkasan'],
                 ['profil', 'Profil Organisasi'],
@@ -4154,7 +4205,8 @@ export function PublicPartnerPage({ subPath = '' }: { subPath?: string }) {
               )}
             </Modal>
           </div>
-        )}
+          );
+        })()}
 
         {isPartnerSlugDetail && (
           <div className="space-y-5">

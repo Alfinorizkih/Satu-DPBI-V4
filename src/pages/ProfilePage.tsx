@@ -369,17 +369,19 @@ export function ProfilePage() {
             <button
               type="button"
               onClick={() => navigate('/pengaturan/keamanan')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              title="Kelola kata sandi dan keamanan akun"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]"
             >
-              <KeyRound className="w-3.5 h-3.5 text-[#0284C7]" />
+              <KeyRound className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
               <span>Kata Sandi</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('/pengaturan/sesi')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              title="Lihat dan kelola sesi perangkat aktif"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]"
             >
-              <MonitorSmartphone className="w-3.5 h-3.5 text-[#0284C7]" />
+              <MonitorSmartphone className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
               <span>Perangkat & Sesi</span>
             </button>
           </div>

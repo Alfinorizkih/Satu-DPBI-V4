@@ -57,7 +57,7 @@ import { CommandPalette } from './CommandPalette';
 import { ContextualHelpDrawer, RoleTourModal } from './HelpTourDrawer';
 import { OfflineBanner } from './ui';
 import { OfflineSyncStatusStrip } from './ui/PageScaffold';
-import { formatTanggalIndonesia } from '../lib/rbac';
+import { formatWibRelative } from '../lib/wib';
 
 const MOBILE_TAB_ICONS: Record<MobileTabIcon, React.ComponentType<{ className?: string }>> = {
   home: Home,
@@ -458,7 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-[#0284C7] rounded-xl"
         >
           {collapsed ? (
-            <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shadow-2xs">
+            <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-900/[0.10] dark:border-white/[0.14] flex items-center justify-center p-1 shadow-2xs">
               <img
                 src="/assets/optimized/icon-app-sd_f7fda3a9.webp"
                 alt="Ikon SATU DPBI"
@@ -471,7 +471,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ) : (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shadow-2xs">
+              <div className="w-9 h-9 aspect-square shrink-0 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-900/[0.10] dark:border-white/[0.14] flex items-center justify-center p-1 shadow-2xs">
                 <img
                   src="/assets/optimized/icon-utama_7bb14cc7.webp"
                   alt="Logo Utama SATU DPBI"
@@ -502,6 +502,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setMobileOpen(false)}
           aria-label="Tutup menu navigasi"
+          title="Tutup menu navigasi"
           className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="w-5 h-5" />
@@ -666,10 +667,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <img
                     src={apiUrl(`/api/files/${user.avatarFileId}/preview`)}
                     alt={`Avatar ${user.fullName}`}
-                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    className="w-8 h-8 rounded-lg object-cover border border-slate-900/[0.10] dark:border-white/[0.15] shrink-0"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-lg bg-[#0284C7]/12 text-[#0284C7] font-bold text-xs flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#0284C7]/12 dark:bg-sky-500/20 border border-[#0284C7]/20 dark:border-sky-400/25 text-[#0284C7] dark:text-sky-300 font-bold text-xs flex items-center justify-center shrink-0">
                     {initials}
                   </div>
                 )}
@@ -772,6 +773,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Buka menu navigasi"
+              title="Buka menu navigasi"
               className="lg:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
             >
               <Menu className="w-5 h-5" />
@@ -802,7 +804,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Buka pencarian global"
-              className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs text-slate-500 dark:text-slate-300 hover:border-[#0284C7] transition-colors"
+              title="Pencarian cepat (Ctrl+K)"
+              className="motion-cta cursor-pointer inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs text-slate-500 dark:text-slate-300 hover:border-[#0284C7] transition-colors"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden sm:inline whitespace-nowrap">Cari cepat...</span>
@@ -816,7 +819,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => promptInstall()}
                 aria-label="Pasang aplikasi SATU DPBI"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7] transition-colors whitespace-nowrap"
+                title="Pasang aplikasi SATU DPBI ke perangkat"
+                className="motion-cta cursor-pointer hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7] transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Pasang Aplikasi</span>
@@ -828,7 +832,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setHelpDrawerOpen(true)}
               aria-label="Buka panduan halaman ini"
               title="Bantuan halaman ini (pintasan ?)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs font-medium text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors whitespace-nowrap"
+              className="motion-cta cursor-pointer hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-xs font-medium text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors whitespace-nowrap"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[#0284C7]" />
               <span>Panduan</span>
@@ -838,7 +842,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
-              className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
+              title={theme === 'light' ? 'Aktifkan mode gelap' : 'Aktifkan mode terang'}
+              className="motion-cta cursor-pointer p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -852,9 +857,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   setProfileOpen(false);
                 }}
                 aria-label="Pusat Notifikasi"
+                title="Notifikasi terbaru"
                 aria-haspopup="true"
                 aria-expanded={notifOpen}
-                className="relative p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
+                className="motion-cta cursor-pointer relative p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-200 hover:border-[#0284C7] transition-colors"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
@@ -894,7 +900,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             {n.title}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">{n.message}</p>
-                          <p className="text-[10px] text-slate-400 mt-1 tabular-nums">{formatTanggalIndonesia(n.createdAt, true)}</p>
+                          <p className="text-[10px] text-slate-400 mt-1 tabular-nums">{formatWibRelative(n.createdAt)}</p>
                         </button>
                       ))
                     )}
@@ -923,9 +929,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     setNotifOpen(false);
                   }}
                   aria-label="Menu profil pengguna"
+                  title="Menu akun & pengaturan pribadi"
                   aria-haspopup="menu"
                   aria-expanded={profileOpen}
-                  className="inline-flex items-center gap-2 pl-2 pr-2.5 py-1 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] transition-colors"
+                  className="motion-cta cursor-pointer inline-flex items-center gap-2 pl-2 pr-2.5 py-1 min-h-[36px] rounded-lg border border-slate-900/[0.10] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] transition-colors"
                 >
                   {user.avatarFileId ? (
                     <img

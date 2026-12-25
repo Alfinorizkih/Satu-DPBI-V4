@@ -17,23 +17,34 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiGet } from '../lib/api';
+import { apiGet, apiUrl } from '../lib/api';
 import { formatTanggalIndonesia } from '../lib/rbac';
+import {
+  formatPersonalizedGreeting,
+  formatWibDateOnly,
+  formatWibRelative,
+  formatWibTimeOnly,
+  getRoleCompanionMessage,
+} from '../lib/wib';
 import type { PersonalWorkspacePayload } from '../lib/types';
 import {
   AnimatedCounter,
+  Avatar,
+  Badge,
   CharacterHeroCard,
   EmptyState,
   ErrorView,
   GlassCard,
   PageContainer,
   PageHeader,
-  Skeleton,
+  SkeletonCard,
+  SkeletonStats,
   StatusIndicator,
 } from '../components/ui';
 
 export function BerandaPage() {
   const { user, navigate, preferences, setTourOpen, setHelpDrawerOpen } = useAuth();
+  const [now, setNow] = useState(() => new Date());
   const [data, setData] = useState<PersonalWorkspacePayload | null>(null);
   const [priorities, setPriorities] = useState<
     { id: string; priority: string; title: string; detail: string; count: number; targetPath: string; ctaLabel: string }[]
@@ -41,6 +52,11 @@ export function BerandaPage() {
   const [alumniWindow, setAlumniWindow] = useState<{ daysRemaining: number; expiresAtIso: string; expired: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadWorkspace = () => {
     setLoading(true);
@@ -69,7 +85,12 @@ export function BerandaPage() {
     return (
       <PageContainer>
         <PageHeader title="Beranda Saya" description="Menyiapkan ruang kerja personal sesuai peran Anda..." />
-        <Skeleton rows={6} />
+        <SkeletonCard lines={2} />
+        <SkeletonStats count={4} />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <SkeletonCard lines={4} />
+          <SkeletonCard lines={4} />
+        </div>
       </PageContainer>
     );
   }
@@ -78,7 +99,7 @@ export function BerandaPage() {
     return (
       <ErrorView
         code={500}
-        message={error || 'Data Beranda Saya belum dapat dimuat.'}
+        message={error || 'Maaf, data Beranda Saya belum dapat dimuat saat ini. Silakan muat ulang atau coba beberapa saat lagi.'}
         onRetry={loadWorkspace}
         onBack={() => navigate('/dashboard')}
         onReportIssue={() => navigate('/kendala?from=/beranda')}
@@ -89,6 +110,16 @@ export function BerandaPage() {
   const tourDone = user ? preferences.tourCompletedRoles.includes(user.role) : true;
   const totalAttentionCount =
     data.revisionsRequired.length + data.pendingApprovals.length + data.tasksToDo.length;
+
+  const personalized = formatPersonalizedGreeting(data.identity.fullName || user?.fullName, now);
+  const companionCopy = getRoleCompanionMessage(user?.role, {
+    provinceName: data.identity.provinceName,
+    bidang: user?.bidang,
+  });
+  const attentionSummary =
+    totalAttentionCount === 0
+      ? 'Seluruh antrean revisi, persetujuan, dan tugas prioritas Anda saat ini terkendali dengan baik.'
+      : `Anda memiliki ${totalAttentionCount} item prioritas (${data.tasksToDo.length} tugas, ${data.revisionsRequired.length} revisi, ${data.pendingApprovals.length} persetujuan) yang perlu ditindaklanjuti.`;
 
   const heroAssetSrc =
     user?.role === 'koordinator_wilayah'
@@ -119,33 +150,37 @@ export function BerandaPage() {
             <button
               type="button"
               onClick={() => navigate('/obrolan')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+              title="Buka Ruang Obrolan & Channel DPBI"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] dark:hover:bg-white/[0.10]"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7]" />
+              <MessageSquare className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
               <span>Ruang Obrolan</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('/analitik')}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-[#0284C7] hover:border-[#0284C7]"
+              title="Lihat ringkasan dampak & capaian"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0284C7] dark:text-sky-300 hover:border-[#0284C7] dark:hover:bg-white/[0.10]"
             >
-              <BarChart3 className="w-3.5 h-3.5" />
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Analitik Dampak</span>
             </button>
             <button
               type="button"
               onClick={() => setTourOpen(true)}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+              title="Mulai tur interaktif sesuai peran Anda"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] dark:hover:bg-white/[0.10]"
             >
-              <Compass className="w-3.5 h-3.5 text-[#0284C7]" />
+              <Compass className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
               <span>Tur Panduan Peran</span>
             </button>
             <button
               type="button"
               onClick={() => setHelpDrawerOpen(true)}
-              className="motion-cta inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+              title="Buka panduan penggunaan halaman ini"
+              className="motion-cta cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] dark:hover:bg-white/[0.10]"
             >
-              <LifeBuoy className="w-3.5 h-3.5 text-slate-500" />
+              <LifeBuoy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
               <span>Panduan Halaman</span>
             </button>
           </div>
@@ -172,7 +207,7 @@ export function BerandaPage() {
           <button
             type="button"
             onClick={() => navigate('/arsip')}
-            className="px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold shrink-0"
+            className="motion-cta cursor-pointer px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold shrink-0"
           >
             Buka Arsip &amp; Unduh
           </button>
@@ -183,13 +218,27 @@ export function BerandaPage() {
       <CharacterHeroCard
         variant="brand"
         titleAs="h2"
-        eyebrow={`${formatTanggalIndonesia(new Date().toISOString())} · ${data.identity.roleLabel}`}
-        title={`Selamat Datang Kembali, ${data.identity.fullName}`}
-        subtitle={
-          totalAttentionCount === 0
-            ? 'Seluruh antrean revisi, persetujuan, dan tugas prioritas Anda saat ini terkendali dengan baik.'
-            : `Anda memiliki ${totalAttentionCount} item prioritas (${data.tasksToDo.length} tugas, ${data.revisionsRequired.length} revisi, ${data.pendingApprovals.length} persetujuan) yang perlu ditindaklanjuti.`
+        headerSlot={
+          <>
+            <Avatar
+              name={data.identity.fullName || user?.fullName || 'Anggota DPBI'}
+              src={user?.avatarFileId ? apiUrl(`/api/files/${user.avatarFileId}/preview`) : null}
+              size="md"
+            />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-900/[0.10] dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.06] text-[11px] font-mono font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" aria-hidden="true" />
+              <span>{formatWibTimeOnly(now)}</span>
+            </span>
+            <Badge tone="sky">{data.identity.roleLabel}</Badge>
+          </>
         }
+        eyebrow={`${formatWibDateOnly(now, false)} · Wilayah ${data.identity.provinceName}`}
+        title={personalized.headline}
+        greetingLine={personalized.greetingText || undefined}
+        subtitle={`${companionCopy} ${attentionSummary}`}
+        metaLine={`${data.identity.positionTitle}${data.identity.batchName ? ` · ${data.identity.batchName}` : ''}${
+          data.identity.memberNumber ? ` · No. Anggota ${data.identity.memberNumber}` : ''
+        }`}
         characterSrc={heroAssetSrc}
         characterAlt={heroAssetAlt}
         actions={
@@ -201,12 +250,12 @@ export function BerandaPage() {
                 className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-bold shadow-xs cursor-pointer"
               >
                 <span>{data.quickActions[0].label}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer"
+                className="motion-cta inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.15] bg-white/80 dark:bg-white/[0.06] hover:border-[#0284C7] dark:hover:bg-white/[0.10] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold cursor-pointer"
               >
                 <span>Buka Ringkasan Eksekutif</span>
               </button>
@@ -338,19 +387,19 @@ export function BerandaPage() {
               key={act.path}
               type="button"
               onClick={() => navigate(act.path)}
-              className={`motion-card text-left p-3.5 rounded-lg border transition-colors flex flex-col justify-between gap-2 ${
+              className={`motion-cta text-left p-3.5 rounded-xl flex flex-col justify-between gap-2 cursor-pointer ${
                 act.primary
-                  ? 'border-[#0284C7] bg-[#0284C7] text-white hover:bg-[#0369A1]'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0284C7]'
+                  ? 'border border-[#0284C7] bg-[#0284C7] text-white hover:bg-[#0369A1] shadow-xs'
+                  : 'glass-card-interactive'
               }`}
             >
               <div>
-                <p className={`text-xs font-bold ${act.primary ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+                <p className={`text-xs font-bold ${act.primary ? 'text-white' : 'text-[#0F172A] dark:text-[#F8FAFC]'}`}>
                   {act.label}
                 </p>
                 <p
                   className={`text-[11px] mt-0.5 leading-snug ${
-                    act.primary ? 'text-sky-50' : 'text-slate-500 dark:text-slate-400'
+                    act.primary ? 'text-sky-50' : 'text-[#64748B] dark:text-[#94A3B8]'
                   }`}
                 >
                   {act.description}
@@ -358,11 +407,11 @@ export function BerandaPage() {
               </div>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                  act.primary ? 'text-white' : 'text-[#0284C7]'
+                  act.primary ? 'text-white' : 'text-[#0284C7] dark:text-sky-400'
                 }`}
               >
                 <span>Buka</span>
-                <ArrowRight className="w-3 h-3" />
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
               </span>
             </button>
           ))}
@@ -674,7 +723,7 @@ export function BerandaPage() {
                       </p>
                     </div>
                     <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                      {formatTanggalIndonesia(act.createdAt)}
+                      {formatWibRelative(act.createdAt, now)}
                     </span>
                   </li>
                 ))}

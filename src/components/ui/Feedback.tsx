@@ -509,7 +509,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold hover:border-[#0284C7] cursor-pointer"
+              className="motion-cta inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] text-sm font-semibold hover:border-[#0284C7] cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" /> Coba Lagi
             </button>
@@ -518,9 +518,9 @@ export function ErrorView({
             <button
               type="button"
               onClick={onBack}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 min-h-[42px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+              className={`motion-cta inline-flex items-center gap-2 px-5 py-2.5 min-h-[42px] rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
                 (code === 401 || code === 419 || code === 503) && onLogin
-                  ? 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0284C7]'
+                  ? 'border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7]'
                   : 'bg-[#0284C7] hover:bg-[#0369A1] text-white'
               }`}
             >
@@ -531,7 +531,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400 hover:text-rose-600 cursor-pointer"
+              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-rose-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
             >
               Keluar Akun
             </button>
@@ -540,7 +540,7 @@ export function ErrorView({
             <button
               type="button"
               onClick={onReportIssue}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0284C7]"
+              className="motion-cta inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-lg border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] cursor-pointer"
             >
               Laporkan Kendala
             </button>

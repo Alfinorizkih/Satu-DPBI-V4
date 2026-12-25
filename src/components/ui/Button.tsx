@@ -75,8 +75,8 @@ export function IconButton({
     variant === 'danger'
       ? 'border border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
       : variant === 'ghost'
-      ? 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-      : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0284C7] hover:text-[#0284C7]';
+      ? 'text-[#475569] dark:text-[#E2E8F0] hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.08]'
+      : 'border border-slate-900/[0.12] dark:border-white/[0.14] bg-white/85 dark:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC] hover:border-[#0284C7] hover:text-[#0284C7] dark:hover:bg-white/[0.10] dark:hover:text-sky-300';
   return (
     <button
       type={type}

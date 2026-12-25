@@ -2,9 +2,11 @@ import React from 'react';
 
 export interface CharacterHeroCardProps {
   variant?: 'brand' | 'subtle';
+  headerSlot?: React.ReactNode;
   eyebrow?: string;
   title: string;
   titleAs?: 'h1' | 'h2';
+  greetingLine?: string;
   subtitle?: string;
   metaLine?: string;
   actions?: React.ReactNode;
@@ -16,9 +18,11 @@ export interface CharacterHeroCardProps {
 
 export function CharacterHeroCard({
   variant = 'brand',
+  headerSlot,
   eyebrow,
   title,
   titleAs = 'h1',
+  greetingLine,
   subtitle,
   metaLine,
   actions,
@@ -32,10 +36,10 @@ export function CharacterHeroCard({
 
   return (
     <section
-      className={`relative overflow-hidden rounded-xl border backdrop-blur-md ${
+      className={`relative overflow-hidden rounded-xl border backdrop-blur-xl ${
         isBrand
-          ? 'border-slate-900/[0.08] dark:border-white/[0.12] bg-[#F8FAFC]/90 dark:bg-[#111318]/90 text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
-          : 'border-slate-900/[0.08] dark:border-white/[0.10] bg-white/85 dark:bg-white/[0.055] text-[#0F172A] dark:text-[#F8FAFC]'
+          ? 'glass-panel-readable border-slate-900/[0.08] dark:border-white/[0.12] text-[#0F172A] dark:text-[#F8FAFC]'
+          : 'glass-surface border-slate-900/[0.08] dark:border-white/[0.11] text-[#0F172A] dark:text-[#F8FAFC]'
       } ${className}`}
     >
       {/* Subtle geometric accent */}
@@ -58,7 +62,8 @@ export function CharacterHeroCard({
             compactMobile ? 'p-4 sm:p-6 gap-2.5' : 'p-5 sm:p-7 gap-4'
           }`}
         >
-          <div className="space-y-1.5">
+          <div className="space-y-2">
+            {headerSlot && <div className="flex flex-wrap items-center gap-2.5">{headerSlot}</div>}
             {eyebrow && (
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0284C7] dark:text-sky-400">
                 {eyebrow}
@@ -71,6 +76,11 @@ export function CharacterHeroCard({
             >
               {title}
             </HeadingTag>
+            {greetingLine && (
+              <p className="text-sm sm:text-base font-semibold text-[#0369A1] dark:text-sky-300 leading-snug">
+                {greetingLine}
+              </p>
+            )}
             {subtitle && (
               <p className="text-xs sm:text-sm leading-relaxed max-w-2xl text-[#475569] dark:text-[#CBD5E1]">
                 {subtitle}
