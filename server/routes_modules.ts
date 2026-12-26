@@ -5,8 +5,9 @@ import type { Express, Response } from 'express';
 import multer from 'multer';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
-import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, ensureUniqueAnnouncementSlug, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection } from './db';
+import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, ensureUniqueAnnouncementSlug, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection, UPLOADS_DIR, verifySqliteSnapshotIntegrity } from './db';
 import { getEmailSchedulerStatus, getLastSmtpVerificationSnapshot } from './email';
+import { resolveEffectiveBatchIdForRole, syncUserAndPersonnelOnRoleOrStatusChange, syncUserRegionalChatRooms } from './syncService';
 import {
   type AuthenticatedRequest,
   createNotificationIdempotent,
@@ -2977,48 +2978,162 @@ export function registerModuleRoutes(app: Express): void {
     });
   });
 
+  let activeBackupLock: { op: 'create' | 'restore' | 'delete'; targetId?: string; startedAt: string } | null = null;
+
+  const resolveSafeBackupPath = (rawFileName: string): string => {
+    const cleanName = path.basename(String(rawFileName || '').trim());
+    if (!cleanName || cleanName === '.' || cleanName === '..' || cleanName !== String(rawFileName || '').trim()) {
+      throw Object.assign(new Error('Nama berkas backup tidak valid (traversal ditolak).'), { statusCode: 403 });
+    }
+    const baseDir = path.resolve(BACKUP_STORAGE_DIR);
+    const resolved = path.resolve(baseDir, cleanName);
+    if (!resolved.startsWith(`${baseDir}${path.sep}`)) {
+      throw Object.assign(new Error('Lokasi berkas backup berada di luar direktori penyimpanan yang diizinkan.'), { statusCode: 403 });
+    }
+    if (resolved === path.resolve(DB_PATH)) {
+      throw Object.assign(new Error('Operasi ditolak pada database aktif.'), { statusCode: 403 });
+    }
+    return resolved;
+  };
+
+  const addDirectoryRecursiveToZip = (folderZip: JSZip | null, dirPath: string, excludePrefixes: string[] = []): number => {
+    if (!folderZip || !fs.existsSync(dirPath)) return 0;
+    let count = 0;
+    const walk = (currDir: string, relBase: string) => {
+      for (const entry of fs.readdirSync(currDir, { withFileTypes: true })) {
+        const fullPath = path.join(currDir, entry.name);
+        const relPath = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (excludePrefixes.some((pref) => relPath === pref || relPath.startsWith(`${pref}/`))) continue;
+        if (entry.isDirectory()) {
+          walk(fullPath, relPath);
+        } else if (entry.isFile()) {
+          folderZip.file(relPath, fs.readFileSync(fullPath));
+          count += 1;
+        }
+      }
+    };
+    walk(dirPath, '');
+    return count;
+  };
+
   app.post('/api/system/backup', requireAuth, requirePermission('sistem', 'manage'), async (req: AuthenticatedRequest, res: Response) => {
+    if (activeBackupLock) {
+      res.status(409).json({
+        error: `Operasi backup/restore lain (${activeBackupLock.op}) sedang berjalan sejak ${activeBackupLock.startedAt}. Mohon tunggu hingga selesai.`,
+        code: 409,
+      });
+      return;
+    }
+    activeBackupLock = { op: 'create', startedAt: new Date().toISOString() };
     const db = getDb();
-    const now = new Date();
-    const stamp = now.toISOString().replace(/[:.]/g, '-');
-    const backupName = `satu_dpbi_backup_${stamp}.zip`;
-    const zip = new JSZip();
-
-    if (fs.existsSync(DB_PATH)) {
-      const tempSnapPath = path.join(BACKUP_STORAGE_DIR, `tmp_snap_${crypto.randomBytes(6).toString('hex')}.sqlite`);
+    try {
       try {
-        createWalSafeSqliteSnapshot(db, tempSnapPath);
-        zip.file('database.sqlite', fs.readFileSync(tempSnapPath));
-      } finally {
-        if (fs.existsSync(tempSnapPath)) {
-          fs.unlinkSync(tempSnapPath);
+        if (typeof fs.statfsSync === 'function') {
+          const stat = fs.statfsSync(BACKUP_STORAGE_DIR);
+          const freeBytes = Number(stat.bavail) * Number(stat.bsize);
+          if (Number.isFinite(freeBytes) && freeBytes < 25 * 1024 * 1024) {
+            res.status(507).json({
+              error: `Ruang disk penyimpanan backup tidak mencukupi (${Math.round(freeBytes / (1024 * 1024))} MB tersisa; minimal 25 MB).`,
+              code: 507,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Proceed gracefully if statfsSync is unsupported on this container FS
+      }
+
+      const now = new Date();
+      const stamp = now.toISOString().replace(/[:.]/g, '-');
+      const backupName = `satu_dpbi_backup_${stamp}.zip`;
+      const zip = new JSZip();
+      let integritySummary = { ok: true, integrityCheck: 'ok', foreignKeyViolations: 0 };
+
+      if (fs.existsSync(DB_PATH)) {
+        const tempSnapPath = path.join(BACKUP_STORAGE_DIR, `tmp_snap_${crypto.randomBytes(6).toString('hex')}.sqlite`);
+        try {
+          createWalSafeSqliteSnapshot(db, tempSnapPath);
+          integritySummary = verifySqliteSnapshotIntegrity(tempSnapPath);
+          if (!integritySummary.ok) {
+            res.status(500).json({
+              error: `Verifikasi snapshot SQLite gagal (integrity=${integritySummary.integrityCheck}, fk_errors=${integritySummary.foreignKeyViolations}). Backup dibatalkan.`,
+            });
+            return;
+          }
+          zip.file('database.sqlite', fs.readFileSync(tempSnapPath));
+        } finally {
+          if (fs.existsSync(tempSnapPath)) {
+            fs.unlinkSync(tempSnapPath);
+          }
         }
       }
-    }
-    const filesFolder = zip.folder('private_files');
-    if (filesFolder && fs.existsSync(PRIVATE_STORAGE_DIR)) {
-      for (const fn of fs.readdirSync(PRIVATE_STORAGE_DIR)) {
-        const fp = path.join(PRIVATE_STORAGE_DIR, fn);
-        if (fs.statSync(fp).isFile()) {
-          filesFolder.file(fn, fs.readFileSync(fp));
-        }
+
+      let includedFilesCount = 0;
+      includedFilesCount += addDirectoryRecursiveToZip(zip.folder('private_files'), PRIVATE_STORAGE_DIR, ['backups']);
+      includedFilesCount += addDirectoryRecursiveToZip(zip.folder('public_banners'), PUBLIC_BANNERS_DIR);
+      if (fs.existsSync(UPLOADS_DIR)) {
+        includedFilesCount += addDirectoryRecursiveToZip(zip.folder('uploads'), UPLOADS_DIR);
       }
+
+      zip.file(
+        'manifest.json',
+        JSON.stringify(
+          {
+            createdAt: now.toISOString(),
+            version: readAppVersion(),
+            walSafeSnapshot: true,
+            sqliteIntegrityCheck: integritySummary.integrityCheck,
+            foreignKeyViolations: integritySummary.foreignKeyViolations,
+            includedFilesCount,
+            isDemoMode: IS_DEMO_MODE,
+            createdBy: req.authUser!.fullName,
+          },
+          null,
+          2
+        )
+      );
+
+      const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+      const outPath = resolveSafeBackupPath(backupName);
+      fs.writeFileSync(outPath, zipBuf);
+      const checksum = sha256(zipBuf);
+      const id = crypto.randomUUID();
+
+      db.prepare(
+        `INSERT INTO backups (id, backup_name, backup_type, size_bytes, checksum_sha256, status, notes, created_by, created_at)
+         VALUES (?, ?, 'manual', ?, ?, 'berhasil', ?, ?, ?)`
+      ).run(
+        id,
+        backupName,
+        zipBuf.length,
+        checksum,
+        `Backup WAL-safe terverifikasi (integrity=${integritySummary.integrityCheck}, fk=0), ${includedFilesCount} berkas lampiran, SHA-256 valid.`,
+        req.authUser!.fullName,
+        now.toISOString()
+      );
+
+      createNotificationIdempotent(db, {
+        userId: req.authUser!.id,
+        title: 'Backup Sistem Berhasil Dibuat',
+        message: `${backupName} (${(zipBuf.length / 1024).toFixed(1)} KB) lolos integrity_check & siap diunduh.`,
+        category: 'sistem',
+        targetPath: '/sistem',
+        eventKey: `backup-created:${id}`,
+      });
+      writeAuditLog(db, req.authUser!, 'CREATE_BACKUP', 'backup', backupName, 'berhasil', `size=${zipBuf.length} files=${includedFilesCount}`);
+      res.status(201).json({
+        ok: true,
+        id,
+        backupName,
+        sizeBytes: zipBuf.length,
+        checksum,
+        includedFilesCount,
+        integrityCheck: integritySummary.integrityCheck,
+        foreignKeyViolations: integritySummary.foreignKeyViolations,
+      });
+    } finally {
+      activeBackupLock = null;
     }
-    zip.file('manifest.json', JSON.stringify({ createdAt: now.toISOString(), version: readAppVersion(), walSafeSnapshot: true, isDemoMode: IS_DEMO_MODE, createdBy: req.authUser!.fullName }, null, 2));
-
-    const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
-    const outPath = path.join(BACKUP_STORAGE_DIR, backupName);
-    fs.writeFileSync(outPath, zipBuf);
-    const checksum = sha256(zipBuf);
-    const id = crypto.randomUUID();
-
-    db.prepare(
-      `INSERT INTO backups (id, backup_name, backup_type, size_bytes, checksum_sha256, status, notes, created_by, created_at)
-       VALUES (?, ?, 'manual', ?, ?, 'berhasil', 'Backup WAL-safe (VACUUM INTO) & berkas privat tervalidasi SHA-256.', ?, ?)`
-    ).run(id, backupName, zipBuf.length, checksum, req.authUser!.fullName, now.toISOString());
-
-    writeAuditLog(db, req.authUser!, 'CREATE_BACKUP', 'backup', backupName);
-    res.status(201).json({ ok: true, id, backupName, sizeBytes: zipBuf.length, checksum });
   });
 
   app.get('/api/system/backup/:id/download', requireAuth, requirePermission('sistem', 'manage'), (req: AuthenticatedRequest, res: Response) => {
@@ -3028,13 +3143,19 @@ export function registerModuleRoutes(app: Express): void {
       res.status(404).json({ error: 'Arsip backup tidak ditemukan.' });
       return;
     }
-    const filePath = path.join(BACKUP_STORAGE_DIR, path.basename(String(b.backup_name)));
+    let filePath: string;
+    try {
+      filePath = resolveSafeBackupPath(String(b.backup_name));
+    } catch (err: any) {
+      res.status(Number(err?.statusCode) || 403).json({ error: err instanceof Error ? err.message : 'Path tidak sah.' });
+      return;
+    }
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'Berkas backup fisik tidak tersedia.' });
       return;
     }
     writeAuditLog(db, req.authUser!, 'DOWNLOAD_BACKUP', 'backup', String(b.backup_name));
-    res.download(filePath, String(b.backup_name));
+    res.download(filePath, path.basename(filePath));
   });
 
   app.post('/api/system/backup/:id/validate', requireAuth, requirePermission('sistem', 'restore'), (req: AuthenticatedRequest, res: Response) => {
@@ -3044,7 +3165,13 @@ export function registerModuleRoutes(app: Express): void {
       res.status(404).json({ error: 'Backup tidak ditemukan.' });
       return;
     }
-    const filePath = path.join(BACKUP_STORAGE_DIR, path.basename(String(b.backup_name)));
+    let filePath: string;
+    try {
+      filePath = resolveSafeBackupPath(String(b.backup_name));
+    } catch (err: any) {
+      res.status(Number(err?.statusCode) || 403).json({ error: err instanceof Error ? err.message : 'Path tidak sah.' });
+      return;
+    }
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'Berkas fisik backup hilang.' });
       return;
@@ -3055,43 +3182,95 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ ok: true, valid, actualChecksum, expectedChecksum: String(b.checksum_sha256) });
   });
 
+  app.delete('/api/system/backup/:id', requireAuth, requirePermission('sistem', 'manage'), (req: AuthenticatedRequest, res: Response) => {
+    if (activeBackupLock) {
+      res.status(409).json({
+        error: `Tidak dapat menghapus backup saat operasi '${activeBackupLock.op}' sedang berlangsung.`,
+        code: 409,
+      });
+      return;
+    }
+    const targetId = String(req.params.id);
+    activeBackupLock = { op: 'delete', targetId, startedAt: new Date().toISOString() };
+    const db = getDb();
+    try {
+      const b = db.prepare('SELECT * FROM backups WHERE id = ?').get(targetId) as Record<string, unknown> | undefined;
+      if (!b) {
+        res.status(404).json({ error: 'Arsip backup tidak ditemukan.' });
+        return;
+      }
+      const backupName = String(b.backup_name || '');
+      let filePath: string;
+      try {
+        filePath = resolveSafeBackupPath(backupName);
+      } catch (err: any) {
+        res.status(Number(err?.statusCode) || 403).json({ error: err instanceof Error ? err.message : 'Lokasi berkas backup tidak sah.' });
+        return;
+      }
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+      db.prepare('DELETE FROM backups WHERE id = ?').run(targetId);
+      writeAuditLog(
+        db,
+        req.authUser!,
+        'DELETE_BACKUP',
+        'backup',
+        backupName,
+        'berhasil',
+        `Ukuran terhapus: ${Number(b.size_bytes || 0)} byte`
+      );
+      res.json({ ok: true, id: targetId, backupName, deletedSizeBytes: Number(b.size_bytes || 0) });
+    } finally {
+      activeBackupLock = null;
+    }
+  });
+
   const executeBackupRestoreArchive = async (
     backupId: string,
     actor: { id: string; fullName: string; role: string }
   ): Promise<{ backupName: string }> => {
-    const db = getDb();
-    const b = db.prepare('SELECT * FROM backups WHERE id = ?').get(backupId) as Record<string, unknown> | undefined;
-    if (!b) {
-      throw Object.assign(new Error('Backup tidak ditemukan.'), { statusCode: 404 });
+    if (activeBackupLock) {
+      throw Object.assign(new Error(`Operasi backup '${activeBackupLock.op}' sedang berlangsung.`), { statusCode: 409 });
     }
-    const filePath = path.join(BACKUP_STORAGE_DIR, path.basename(String(b.backup_name)));
-    if (!fs.existsSync(filePath)) {
-      throw Object.assign(new Error('Berkas backup tidak ditemukan.'), { statusCode: 404 });
+    activeBackupLock = { op: 'restore', targetId: backupId, startedAt: new Date().toISOString() };
+    try {
+      const db = getDb();
+      const b = db.prepare('SELECT * FROM backups WHERE id = ?').get(backupId) as Record<string, unknown> | undefined;
+      if (!b) {
+        throw Object.assign(new Error('Backup tidak ditemukan.'), { statusCode: 404 });
+      }
+      const filePath = resolveSafeBackupPath(String(b.backup_name));
+      if (!fs.existsSync(filePath)) {
+        throw Object.assign(new Error('Berkas backup tidak ditemukan.'), { statusCode: 404 });
+      }
+      const buf = fs.readFileSync(filePath);
+      if (sha256(buf) !== String(b.checksum_sha256)) {
+        throw Object.assign(new Error('Validasi integritas SHA-256 gagal. Pemulihan dibatalkan.'), { statusCode: 422 });
+      }
+      const zip = await JSZip.loadAsync(buf);
+      const dbEntry = zip.file('database.sqlite');
+      if (!dbEntry) {
+        throw Object.assign(new Error('Berkas database.sqlite tidak ada di dalam arsip backup.'), { statusCode: 422 });
+      }
+      const restoredDbBuf = await dbEntry.async('nodebuffer');
+      resetDbConnection();
+      cleanupSqliteSidecarFiles(DB_PATH);
+      fs.writeFileSync(DB_PATH, restoredDbBuf);
+      const freshDb = getDb();
+      writeAuditLog(
+        freshDb,
+        actor,
+        'RESTORE_BACKUP',
+        'backup',
+        String(b.backup_name),
+        'berhasil',
+        'Database dipulihkan (sidecar -wal/-shm dibersihkan) setelah validasi SHA-256.'
+      );
+      return { backupName: String(b.backup_name) };
+    } finally {
+      activeBackupLock = null;
     }
-    const buf = fs.readFileSync(filePath);
-    if (sha256(buf) !== String(b.checksum_sha256)) {
-      throw Object.assign(new Error('Validasi integritas SHA-256 gagal. Pemulihan dibatalkan.'), { statusCode: 422 });
-    }
-    const zip = await JSZip.loadAsync(buf);
-    const dbEntry = zip.file('database.sqlite');
-    if (!dbEntry) {
-      throw Object.assign(new Error('Berkas database.sqlite tidak ada di dalam arsip backup.'), { statusCode: 422 });
-    }
-    const restoredDbBuf = await dbEntry.async('nodebuffer');
-    resetDbConnection();
-    cleanupSqliteSidecarFiles(DB_PATH);
-    fs.writeFileSync(DB_PATH, restoredDbBuf);
-    const freshDb = getDb();
-    writeAuditLog(
-      freshDb,
-      actor,
-      'RESTORE_BACKUP',
-      'backup',
-      String(b.backup_name),
-      'berhasil',
-      'Database dipulihkan (sidecar -wal/-shm dibersihkan) setelah validasi SHA-256.'
-    );
-    return { backupName: String(b.backup_name) };
   };
 
   app.post('/api/system/backup/:id/restore', requireAuth, requirePermission('sistem', 'restore'), async (req: AuthenticatedRequest, res: Response) => {
@@ -3207,6 +3386,7 @@ export function registerModuleRoutes(app: Express): void {
       role,
       provinceCode,
       bidang,
+      batchId,
       linkMode,
       personnelId,
       allowMultipleAccounts,
@@ -3217,6 +3397,11 @@ export function registerModuleRoutes(app: Express): void {
 
     if (!email || !password || !role) {
       res.status(422).json({ error: 'Email, kata sandi, dan role wajib diisi.' });
+      return;
+    }
+    const roleStr = String(role);
+    if (!ROLE_LABELS[roleStr as RoleCode]) {
+      res.status(422).json({ error: 'Peran pengguna tidak valid.' });
       return;
     }
     const db = getDb();
@@ -3231,7 +3416,14 @@ export function registerModuleRoutes(app: Express): void {
     const userId = crypto.randomUUID();
     let finalPersId: string | null = null;
     let finalFullName = String(fullName || '').trim();
-    let finalProvCode = provinceCode ? String(provinceCode) : '31';
+    let finalProvCode = provinceCode ? String(provinceCode).trim() : '31';
+
+    if (roleStr === 'koordinator_wilayah' && !PROVINCE_BY_CODE.has(finalProvCode)) {
+      res.status(422).json({ error: 'Koordinator Wilayah wajib memiliki provinsi penugasan yang valid.' });
+      return;
+    }
+
+    const resolvedBatchId = resolveEffectiveBatchIdForRole(db, roleStr, batchId ? String(batchId) : undefined);
 
     if (mode === 'link_existing') {
       if (!personnelId) {
@@ -3257,8 +3449,15 @@ export function registerModuleRoutes(app: Express): void {
       }
       finalPersId = pRow.id;
       finalFullName = finalFullName || pRow.full_name;
-      finalProvCode = provinceCode ? String(provinceCode) : pRow.province_code;
-      db.prepare('UPDATE personnel SET user_id = ?, updated_at = ? WHERE id = ?').run(userId, now, pRow.id);
+      finalProvCode = provinceCode ? String(provinceCode).trim() : pRow.province_code;
+      db.prepare('UPDATE personnel SET user_id = ?, role_code = ?, position_title = ?, batch_id = ?, updated_at = ? WHERE id = ?').run(
+        userId,
+        roleStr,
+        ROLE_LABELS[roleStr as RoleCode] ?? roleStr,
+        resolvedBatchId,
+        now,
+        pRow.id
+      );
     } else if (mode === 'create_both') {
       if (!finalFullName) {
         res.status(422).json({ error: 'Nama lengkap wajib diisi untuk membuat profil personel dan akun sekaligus.' });
@@ -3266,14 +3465,13 @@ export function registerModuleRoutes(app: Express): void {
       }
       const persId = crypto.randomUUID();
       const refNo = nextReferenceNumber(db, 'PERS');
-      const memberNo = assignPersonnelMemberCode(db, String(role), refNo);
+      const memberNo = assignPersonnelMemberCode(db, roleStr, refNo);
       db.prepare(
         `INSERT INTO personnel (id, member_number, reference_number, user_id, full_name, email, province_code, batch_id, position_title, bidang, role_code, personnel_status, verification_status, docs_checklist_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'batch-3', ?, ?, ?, 'aktif', 'terverifikasi', '{}', ?, ?)`
-      ).run(persId, memberNo, refNo, userId, finalFullName, cleanEmail, finalProvCode, ROLE_LABELS[role as RoleCode] ?? String(role), String(bidang || 'Umum'), String(role), now, now);
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'terverifikasi', '{}', ?, ?)`
+      ).run(persId, memberNo, refNo, userId, finalFullName, cleanEmail, finalProvCode, resolvedBatchId, ROLE_LABELS[roleStr as RoleCode] ?? roleStr, String(bidang || 'Umum'), roleStr, now, now);
       finalPersId = persId;
     } else {
-      // operational_only: do NOT create a dummy personnel record
       if (!finalFullName) {
         res.status(422).json({ error: 'Nama akun operasional wajib diisi.' });
         return;
@@ -3283,8 +3481,10 @@ export function registerModuleRoutes(app: Express): void {
 
     db.prepare(
       `INSERT INTO users (id, email, password_hash, full_name, role, bidang, province_code, batch_id, personnel_id, account_status, is_demo, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'batch-3', ?, 'aktif', ?, ?)`
-    ).run(userId, cleanEmail, hashPassword(String(password)), finalFullName, String(role), String(bidang || 'Umum'), finalProvCode, finalPersId, IS_DEMO_MODE ? 1 : 0, now);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, ?)`
+    ).run(userId, cleanEmail, hashPassword(String(password)), finalFullName, roleStr, String(bidang || 'Umum'), finalProvCode, resolvedBatchId || null, finalPersId, IS_DEMO_MODE ? 1 : 0, now);
+
+    syncUserRegionalChatRooms(db, userId);
 
     writeAuditLog(
       db,
@@ -3293,13 +3493,13 @@ export function registerModuleRoutes(app: Express): void {
       'user',
       cleanEmail,
       'berhasil',
-      `Mode: ${mode} | Role: ${role}${finalPersId ? ` | Personnel: ${finalPersId}` : ' | Tanpa profil personel'}`
+      `Mode: ${mode} | Role: ${roleStr}${finalPersId ? ` | Personnel: ${finalPersId}` : ' | Tanpa profil personel'}`
     );
-    res.status(201).json({ ok: true, id: userId, personnelId: finalPersId, linkMode: mode });
+    res.status(201).json({ ok: true, id: userId, personnelId: finalPersId, linkMode: mode, batchId: resolvedBatchId });
   });
 
   app.patch('/api/settings/users/:id/status', requireAuth, requirePermission('pengaturan', 'manage'), async (req: AuthenticatedRequest, res: Response) => {
-    const { accountStatus, role, suspendedReason, lockedUntil } = req.body ?? {};
+    const { accountStatus, role, provinceCode, bidang, batchId, suspendedReason, lockedUntil } = req.body ?? {};
     const validStatuses = new Set(['aktif', 'nonaktif', 'terkunci', 'ditangguhkan', 'dibatalkan', 'menunggu_aktivasi', 'alumni_terbatas']);
     if (accountStatus !== undefined && !validStatuses.has(String(accountStatus))) {
       res.status(422).json({ error: 'Status akun tidak valid.' });
@@ -3318,81 +3518,54 @@ export function registerModuleRoutes(app: Express): void {
       return;
     }
 
-    const currentRole = String(target.role);
-    const currentStatus = String(target.account_status);
-    const nextRole = role ? String(role) : currentRole;
-    const nextStatus = accountStatus ? String(accountStatus) : currentStatus;
-    const actor = req.authUser!;
-
-    // Hard security safeguard: strictly protect all super_admin accounts from role demotion, suspension, or disabling
-    if (currentRole === 'super_admin' && (nextRole !== 'super_admin' || nextStatus !== 'aktif')) {
-      writeAuditLog(db, actor, 'BLOCKED_SUPER_ADMIN_MUTATION', 'user', targetId, 'ditolak', `nextRole=${nextRole} nextStatus=${nextStatus}`);
-      res.status(403).json({
-        error: 'Akun Super Admin dilindungi penuh oleh kebijakan keamanan dan tidak dapat diturunkan perannya, ditangguhkan, atau dinonaktifkan.',
-        code: 403,
+    const reasonText = suspendedReason !== undefined ? String(suspendedReason).trim() : '';
+    let syncRes;
+    try {
+      syncRes = syncUserAndPersonnelOnRoleOrStatusChange(db, req.authUser!, targetId, {
+        role: role ? String(role) : undefined,
+        accountStatus: accountStatus ? String(accountStatus) : undefined,
+        provinceCode: provinceCode !== undefined ? (provinceCode ? String(provinceCode).trim() : null) : undefined,
+        bidang: bidang !== undefined ? String(bidang) : undefined,
+        batchId: batchId !== undefined ? (batchId ? String(batchId).trim() : '') : undefined,
+        suspendedReason: suspendedReason !== undefined ? reasonText : undefined,
+        lockedUntil: lockedUntil !== undefined ? (lockedUntil ? String(lockedUntil) : null) : undefined,
+        reason: reasonText || 'Pembaruan akun pengguna melalui pengaturan',
+      });
+    } catch (err: any) {
+      const status = Number(err?.statusCode) || 422;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Gagal menyinkronkan peran dan status pengguna.',
+        code: status,
       });
       return;
     }
 
-    // Only an active super_admin may grant or elevate an account to super_admin
-    if (role && nextRole === 'super_admin' && currentRole !== 'super_admin' && actor.role !== 'super_admin') {
-      writeAuditLog(db, actor, 'BLOCKED_SUPER_ADMIN_ELEVATION', 'user', targetId, 'ditolak', `actorRole=${actor.role}`);
-      res.status(403).json({
-        error: 'Hanya Super Admin yang berwenang menetapkan peran Super Admin.',
-        code: 403,
-      });
-      return;
-    }
-
-    const reasonText = suspendedReason !== undefined ? String(suspendedReason).trim() : (nextStatus === 'aktif' ? null : (target.suspended_reason ? String(target.suspended_reason) : null));
-    db.prepare(
-      `UPDATE users SET
-        account_status = COALESCE(?, account_status),
-        role = COALESCE(?, role),
-        suspended_reason = ?,
-        locked_until = COALESCE(?, locked_until)
-       WHERE id = ?`
-    ).run(
-      accountStatus ?? null,
-      role ?? null,
-      reasonText,
-      lockedUntil ?? null,
-      targetId
-    );
-    if (nextStatus === 'aktif') {
-      db.prepare('UPDATE users SET locked_until = NULL, suspended_reason = NULL WHERE id = ?').run(targetId);
-    }
-
-    // Security rule: invalidate existing sessions immediately whenever role or non-active status changes
-    if ((accountStatus && accountStatus !== currentStatus) || (role && role !== currentRole)) {
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
-    }
-
-    if (accountStatus && accountStatus !== currentStatus) {
+    if (accountStatus && syncRes.nextStatus !== syncRes.previousStatus) {
       const targetEmail = String(target.email);
       const targetName = String(target.full_name);
-      const provName = target.province_code ? PROVINCE_BY_CODE.get(String(target.province_code))?.name ?? 'Nasional' : 'Nasional';
-      if (['ditangguhkan', 'terkunci', 'nonaktif'].includes(nextStatus)) {
+      const effProv = syncRes.nextProvinceCode;
+      const provName = effProv ? PROVINCE_BY_CODE.get(effProv)?.name ?? 'Nasional' : 'Nasional';
+      if (['ditangguhkan', 'terkunci', 'nonaktif'].includes(syncRes.nextStatus)) {
         await sendTransactionalEmail(db, {
           templateCode: 'akun_ditangguhkan',
           toEmail: targetEmail,
           toName: targetName,
           userId: targetId,
-          role: ROLE_LABELS[nextRole as RoleCode] ?? nextRole,
+          role: ROLE_LABELS[syncRes.nextRole as RoleCode] ?? syncRes.nextRole,
           provinsi: provName,
-          catatanPemeriksa: reasonText || `Status akun diubah menjadi ${nextStatus}.`,
+          catatanPemeriksa: reasonText || `Status akun diubah menjadi ${syncRes.nextStatus}.`,
           fallbackSubject: `[SATU DPBI] Pemberitahuan Status Akun — ${targetName}`,
-          fallbackBody: `Yth. ${targetName},\n\nStatus akun ${targetEmail} berubah menjadi ${nextStatus}. Catatan: ${reasonText || '-'}`,
+          fallbackBody: `Yth. ${targetName},\n\nStatus akun ${targetEmail} berubah menjadi ${syncRes.nextStatus}. Catatan: ${reasonText || '-'}`,
           actorId: req.authUser!.id,
           actorName: req.authUser!.fullName,
         });
-      } else if (nextStatus === 'aktif' && currentStatus !== 'aktif') {
+      } else if (syncRes.nextStatus === 'aktif' && syncRes.previousStatus !== 'aktif') {
         await sendTransactionalEmail(db, {
           templateCode: 'akun_diaktifkan_kembali',
           toEmail: targetEmail,
           toName: targetName,
           userId: targetId,
-          role: ROLE_LABELS[nextRole as RoleCode] ?? nextRole,
+          role: ROLE_LABELS[syncRes.nextRole as RoleCode] ?? syncRes.nextRole,
           provinsi: provName,
           fallbackSubject: `[SATU DPBI] Akun Anda Diaktifkan Kembali — ${targetName}`,
           fallbackBody: `Yth. ${targetName},\n\nAkun ${targetEmail} kini berstatus aktif kembali.`,
@@ -3409,16 +3582,23 @@ export function registerModuleRoutes(app: Express): void {
       'user',
       targetId,
       'berhasil',
-      `${accountStatus || ''} ${role || ''} ${reasonText ? `| ${reasonText}` : ''}`,
+      `${syncRes.nextStatus} ${syncRes.nextRole} ${reasonText ? `| ${reasonText}` : ''}`,
       {
-        before: { role: currentRole, accountStatus: currentStatus, email: target.email },
-        after: { role: nextRole, accountStatus: nextStatus, email: target.email },
+        before: { role: syncRes.previousRole, accountStatus: syncRes.previousStatus, provinceCode: syncRes.previousProvinceCode, email: target.email },
+        after: { role: syncRes.nextRole, accountStatus: syncRes.nextStatus, provinceCode: syncRes.nextProvinceCode, email: target.email, personnelId: syncRes.personnelId },
         reason: reasonText || 'Pembaruan akun pengguna melalui pengaturan',
-        provinceCode: target.province_code ? String(target.province_code) : null,
-        riskLevel: role && role !== currentRole ? 'high' : 'medium',
+        provinceCode: syncRes.nextProvinceCode,
+        riskLevel: syncRes.nextRole !== syncRes.previousRole ? 'high' : 'medium',
       }
     );
-    res.json({ ok: true, accountStatus: nextStatus, role: nextRole });
+    res.json({
+      ok: true,
+      accountStatus: syncRes.nextStatus,
+      role: syncRes.nextRole,
+      provinceCode: syncRes.nextProvinceCode,
+      personnelId: syncRes.personnelId,
+      sessionsRevoked: syncRes.sessionsRevoked,
+    });
   });
 
   app.get('/api/settings/users/:id/sessions', requireAuth, requirePermission('pengaturan', 'manage'), (req: AuthenticatedRequest, res: Response) => {
@@ -4461,35 +4641,44 @@ export function registerModuleRoutes(app: Express): void {
           res.status(422).json({ error: 'Target peran tidak valid.' });
           return;
         }
-        const targetUser = db.prepare('SELECT id, role FROM users WHERE id = ? LIMIT 1').get(targetId) as
-          | { id: string; role: string }
-          | undefined;
-        if (!targetUser) {
-          res.status(404).json({ error: 'Akun target tidak lagi ditemukan.' });
-          return;
-        }
-        if (targetUser.role === 'super_admin') {
-          writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_DECIDE', 'two_person_approval', targetId, 'ditolak', id);
-          res.status(403).json({
-            error: 'Eksekusi diblokir: akun Super Admin tidak dapat diubah perannya.',
-            code: 403,
+        try {
+          const syncRes = syncUserAndPersonnelOnRoleOrStatusChange(db, user, targetId, {
+            role: nextRole,
+            provinceCode: payload.provinceCode ? String(payload.provinceCode) : undefined,
+            reason: decisionNote || String(reqRow.reason || 'Persetujuan perubahan peran'),
+          });
+          executionSummary = `Peran disinkronkan ke ${nextRole} (personel: ${syncRes.personnelId || '-'}, ${syncRes.sessionsRevoked} sesi dirotasi)`;
+        } catch (syncErr: any) {
+          const status = Number(syncErr?.statusCode) || 422;
+          res.status(status).json({
+            error: syncErr instanceof Error ? syncErr.message : 'Gagal menyinkronkan peran pengguna.',
+            code: status,
           });
           return;
         }
-        if (nextRole === 'super_admin' && user.role !== 'super_admin') {
-          writeAuditLog(db, user, 'BLOCKED_SUPER_ADMIN_ESCALATION_DECIDE', 'two_person_approval', targetId, 'ditolak', id);
-          res.status(403).json({
-            error: 'Hanya Super Admin yang dapat mengesahkan peningkatan peran ke Super Admin.',
-            code: 403,
-          });
-          return;
-        }
-        db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, targetId);
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
-        executionSummary = `Peran diubah ke ${nextRole} & sesi dirotasi`;
       } else if (actionType === 'batch_closure') {
+        const transitionToAlumni = payload.transitionToAlumni !== false;
+        const alumniExp = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        let transitionedCount = 0;
         db.prepare("UPDATE batches SET status = 'selesai' WHERE id = ?").run(targetId);
-        executionSummary = `Angkatan ${targetId} ditutup resmi (selesai)`;
+        if (transitionToAlumni) {
+          const dutaRows = db
+            .prepare("SELECT id, user_id FROM personnel WHERE batch_id = ? AND role_code = 'duta' AND archived_at IS NULL")
+            .all(targetId) as Array<{ id: string; user_id: string | null }>;
+          for (const dp of dutaRows) {
+            db.prepare("UPDATE personnel SET personnel_status = 'alumni', role_code = 'alumni', updated_at = ? WHERE id = ?").run(now, dp.id);
+            db.prepare("UPDATE personnel_batch_history SET action = 'TRANSISI_ALUMNI', ended_at = ? WHERE personnel_id = ? AND to_batch_id = ? AND ended_at IS NULL").run(now, dp.id, targetId);
+            if (dp.user_id) {
+              db.prepare(
+                "UPDATE users SET role = 'alumni', account_status = 'alumni_terbatas', alumni_access_expires_at = ? WHERE id = ? AND role = 'duta'"
+              ).run(alumniExp, dp.user_id);
+              db.prepare('DELETE FROM sessions WHERE user_id = ?').run(dp.user_id);
+              syncUserRegionalChatRooms(db, dp.user_id);
+            }
+            transitionedCount += 1;
+          }
+        }
+        executionSummary = `Angkatan ${targetId} ditutup resmi (selesai${transitionToAlumni ? `, ${transitionedCount} Duta bertransisi ke Alumni` : ''})`;
       } else if (actionType === 'permanent_delete_personnel') {
         const hasLinked =
           Boolean(db.prepare('SELECT 1 FROM users WHERE personnel_id = ? LIMIT 1').get(targetId)) ||

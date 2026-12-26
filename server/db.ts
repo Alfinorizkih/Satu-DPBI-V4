@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { generateCsprngMemberCode } from '../src/lib/memberCode';
 import { buildDefaultFieldRulesForType, OFFICIAL_DOCUMENT_TYPES } from '../src/lib/documentVerify';
+import { INDONESIA_PROVINCES } from '../src/lib/provinces';
 
 export const IS_DEMO_MODE =
   process.env.DEMO_MODE === 'true' ||
@@ -17,6 +18,7 @@ export const PRIVATE_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'private')
 export const WATERMARK_CACHE_DIR = path.resolve(DATA_ROOT, 'storage', 'watermarked_cache');
 export const PUBLIC_BANNERS_DIR = path.resolve(DATA_ROOT, 'storage', 'public_banners');
 export const BACKUP_STORAGE_DIR = path.resolve(DATA_ROOT, 'storage', 'backups');
+export const UPLOADS_DIR = path.resolve(DATA_ROOT, 'uploads');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
@@ -4440,6 +4442,80 @@ function initSchema(db: DatabaseSync): void {
   }
 
   migStmt.run(40, 'v412_portal_org_partners_api_gateway', migNow);
+
+  // Migration 41: v4.13.0 Full Cross-Module Sync, Google Drive Bulk Doc Metadata, Non-Duta Batch Isolation, & Chat Province Guard
+  const hasMigration41 = Boolean(
+    db.prepare('SELECT 1 FROM schema_migrations WHERE version = 41 LIMIT 1').get()
+  );
+
+  addColumnIfMissing('personnel_documents', 'drive_file_id', 'TEXT');
+  addColumnIfMissing('personnel_documents', 'drive_access_status', 'TEXT');
+  addColumnIfMissing('personnel_documents', 'drive_checked_at', 'TEXT');
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_personnel_role_batch
+      ON personnel(role_code, batch_id, soft_deleted_at, archived_at);
+    CREATE INDEX IF NOT EXISTS idx_pers_docs_status
+      ON personnel_documents(verification_status, source_type);
+  `);
+
+  // Ensure all 38 Indonesian province chat rooms exist & scrub stale cross-province or alumni/inactive memberships
+  const findProvRoom = db.prepare('SELECT id FROM chat_rooms WHERE id = ? LIMIT 1');
+  const insProvRoom = db.prepare(
+    `INSERT OR IGNORE INTO chat_rooms
+     (id, slug, name, description, room_type, room_kind, scope_province_code, is_read_only_for_members, is_private, created_by_id, created_by_name, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'wilayah', 'group', ?, 0, 0, 'system', 'Sistem SATU DPBI', ?, ?)`
+  );
+  for (const prv of INDONESIA_PROVINCES) {
+    const roomId = `room-prov-${prv.code}`;
+    if (!findProvRoom.get(roomId)) {
+      insProvRoom.run(
+        roomId,
+        `ruang-wilayah-${prv.code}`,
+        `Grup Wilayah · ${prv.name}`,
+        `Ruang koordinasi resmi Duta dan Koordinator Wilayah Provinsi ${prv.name}.`,
+        prv.code,
+        migNow,
+        migNow
+      );
+    }
+  }
+
+  db.exec(`
+    DELETE FROM chat_room_members
+    WHERE room_id LIKE 'room-prov-%'
+      AND user_id IN (
+        SELECT u.id
+        FROM users u
+        WHERE u.account_status != 'aktif'
+           OR u.role = 'alumni'
+           OR u.province_code IS NULL
+           OR TRIM(u.province_code) = ''
+           OR ('room-prov-' || u.province_code) != chat_room_members.room_id
+      );
+  `);
+
+  if (!hasMigration41) {
+    // Isolate non-Duta structural staff from Duta cohort batch counters while preserving Duta & Alumni cohorts
+    db.exec(`
+      UPDATE personnel
+      SET batch_id = ''
+      WHERE role_code NOT IN ('duta', 'alumni')
+        AND personnel_status != 'alumni'
+        AND COALESCE(batch_id, '') != '';
+      UPDATE users
+      SET batch_id = NULL
+      WHERE role NOT IN ('duta', 'alumni')
+        AND batch_id IS NOT NULL;
+    `);
+  }
+
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '4.13.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(41, 'v413_full_integration_sync_rbac_drive_chat_backup', migNow);
 }
 
 export function rollbackMigration40(db: DatabaseSync): void {
@@ -4464,12 +4540,41 @@ export function rollbackMigration40(db: DatabaseSync): void {
   db.prepare('DELETE FROM schema_migrations WHERE version = 40').run();
 }
 
+export function rollbackMigration41(db: DatabaseSync): void {
+  db.exec(`
+    DROP INDEX IF EXISTS idx_personnel_role_batch;
+    DROP INDEX IF EXISTS idx_pers_docs_status;
+  `);
+  db.prepare("UPDATE system_settings SET value = '4.12.0' WHERE key = 'app_version'").run();
+  db.prepare('DELETE FROM schema_migrations WHERE version = 41').run();
+}
+
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {
   const escaped = destFilePath.replace(/'/g, "''");
   if (fs.existsSync(destFilePath)) {
     fs.unlinkSync(destFilePath);
   }
   db.exec(`VACUUM INTO '${escaped}';`);
+}
+
+export function verifySqliteSnapshotIntegrity(snapshotPath: string): {
+  ok: boolean;
+  integrityCheck: string;
+  foreignKeyViolations: number;
+} {
+  const checkDb = new DatabaseSync(snapshotPath, { readOnly: true });
+  try {
+    const integ = checkDb.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;
+    const fkRows = checkDb.prepare('PRAGMA foreign_key_check').all() as unknown[];
+    const integrityCheck = String(integ?.integrity_check || 'unknown');
+    return {
+      ok: integrityCheck.toLowerCase() === 'ok' && fkRows.length === 0,
+      integrityCheck,
+      foreignKeyViolations: fkRows.length,
+    };
+  } finally {
+    checkDb.close();
+  }
 }
 
 export function cleanupSqliteSidecarFiles(dbPath: string): void {

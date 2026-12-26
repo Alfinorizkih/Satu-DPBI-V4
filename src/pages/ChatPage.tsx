@@ -274,6 +274,10 @@ export function ChatPage({
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatQuery, setInChatQuery] = useState('');
   const [showScheduledUpdates, setShowScheduledUpdates] = useState(false);
+  const [roomBatchFilter, setRoomBatchFilter] = useState('');
+  const [roomAvailableBatches, setRoomAvailableBatches] = useState<
+    Array<{ id: string; name: string; batchNumber: number; status: string }>
+  >([]);
 
   // Typing & live toast
   const [typingUser, setTypingUser] = useState<string | null>(null);
@@ -435,6 +439,7 @@ export function ChatPage({
         if (inChatQuery.trim()) params.set('q', inChatQuery.trim());
         if (opts?.before) params.set('before', opts.before);
         if (showScheduledUpdates) params.set('includeScheduled', '1');
+        if (roomBatchFilter) params.set('batchId', roomBatchFilter);
         const res = await apiGet<{
           room: ChatRoomSummary;
           messages: ChatMessageItem[];
@@ -442,11 +447,13 @@ export function ChatPage({
           hasMore: boolean;
           oldestCursor: string | null;
           members: ChatMemberItem[];
+          availableBatches?: Array<{ id: string; name: string; batchNumber: number; status: string }>;
         }>(`/api/chat/rooms/${roomId}/messages?${params.toString()}`);
 
         setActiveRoom(res.room);
         setPinnedMessages(res.pinnedMessages || []);
         setMembers(res.members || []);
+        setRoomAvailableBatches(res.availableBatches || []);
         setHasMore(Boolean(res.hasMore));
         setOldestCursor(res.oldestCursor);
 
@@ -472,12 +479,16 @@ export function ChatPage({
         setLoadingMsgs(false);
       }
     },
-    [inChatQuery, showScheduledUpdates, showToast]
+    [inChatQuery, roomBatchFilter, showScheduledUpdates, showToast]
   );
 
   useEffect(() => {
     void fetchRoomsAndDir();
   }, [fetchRoomsAndDir]);
+
+  useEffect(() => {
+    setRoomBatchFilter('');
+  }, [selectedRoomId]);
 
   useEffect(() => {
     if (!selectedRoomId) return;
@@ -1239,7 +1250,9 @@ export function ChatPage({
                         ) : activeRoom.roomKind === 'dm' ? (
                           activeRoom.dmPeer?.roleLabel || 'Obrolan Pribadi 1-on-1'
                         ) : activeRoom.roomKind === 'channel' ? (
-                          `${activeRoom.followerCount} pengikut · /saluran/${activeRoom.slug}`
+                          `Saluran Informasi Resmi · ${activeRoom.followerCount} pengikut · /saluran/${activeRoom.slug}`
+                        ) : activeRoom.roomType === 'wilayah' ? (
+                          `Grup Koordinasi Wilayah · ${activeRoom.memberCount > 0 ? `${activeRoom.memberCount} anggota` : 'Ruang wilayah'} · ${activeRoom.whoCanPost === 'admins' ? 'Hanya admin mengirim pesan' : 'Diskusi lintas angkatan'}`
                         ) : (
                           `${activeRoom.memberCount > 0 ? `${activeRoom.memberCount} anggota` : 'Ruang terbuka'} · ${activeRoom.whoCanPost === 'admins' ? 'Hanya admin mengirim pesan' : 'Diskusi terbuka'}`
                         )}
@@ -1248,7 +1261,22 @@ export function ChatPage({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {activeRoom.roomType === 'wilayah' && roomAvailableBatches.length > 0 && (
+                    <select
+                      aria-label="Filter Angkatan Ruang Wilayah"
+                      value={roomBatchFilter}
+                      onChange={(e) => setRoomBatchFilter(e.target.value)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 max-w-[160px]"
+                    >
+                      <option value="">Semua Angkatan</option>
+                      {roomAvailableBatches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          Angkatan {b.batchNumber} ({b.status})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {activeRoom.roomKind === 'channel' && (
                     <>
                       <Button
@@ -1423,10 +1451,21 @@ export function ChatPage({
                           }`}
                         >
                           {/* Sender Header */}
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className={`font-bold truncate ${isMine && m.messageType !== 'announcement' ? 'text-sky-100' : 'text-[#0284C7] dark:text-sky-300'}`}>
-                              {m.senderName}
-                              <span className="font-normal opacity-80"> · {m.senderRoleLabel}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className={`font-bold flex flex-wrap items-center gap-1 ${isMine && m.messageType !== 'announcement' ? 'text-sky-100' : 'text-[#0284C7] dark:text-sky-300'}`}>
+                              <span>{m.senderName}</span>
+                              <span className="font-normal opacity-80">· {m.senderRoleLabel}</span>
+                              {(m.senderBatchName || m.senderBatchId) && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                    isMine && m.messageType !== 'announcement'
+                                      ? 'bg-sky-700/70 text-sky-50'
+                                      : 'bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 border border-sky-200/70 dark:border-sky-800'
+                                  }`}
+                                >
+                                  {m.senderBatchName || m.senderBatchId}
+                                </span>
+                              )}
                             </span>
                             {m.publishStatus !== 'published' && (
                               <Badge tone="amber">

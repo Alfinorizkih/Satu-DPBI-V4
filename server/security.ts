@@ -568,7 +568,7 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 }
 
 export function requireSafeOrigin(req: Request, res: Response, next: NextFunction): void {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+  if (req.path.startsWith('/v1/') || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     next();
     return;
   }
@@ -1334,9 +1334,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.12.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.13.0';
   } catch {
-    cachedAppVersion = '4.12.0';
+    cachedAppVersion = '4.13.0';
   }
   return cachedAppVersion;
 }

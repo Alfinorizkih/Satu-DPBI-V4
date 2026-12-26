@@ -219,6 +219,7 @@ export function EmailCenterPage({
 }) {
   const { user, can, notify, navigate } = useAuth();
   const [data, setData] = useState<EmailOverviewResponse | null>(null);
+  const [batches, setBatches] = useState<{ id: string; name: string; status: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('composer');
 
@@ -390,8 +391,14 @@ export function EmailCenterPage({
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiGet<EmailOverviewResponse>('/api/email/overview');
+      const [res, batchesRes] = await Promise.all([
+        apiGet<EmailOverviewResponse>('/api/email/overview'),
+        apiGet<{ batches: { id: string; name: string; status: string }[] }>('/api/batches').catch(() => ({ batches: [] })),
+      ]);
       setData(res);
+      if (Array.isArray(batchesRes?.batches) && batchesRes.batches.length > 0) {
+        setBatches(batchesRes.batches);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat Pusat Email.', 'error');
     } finally {
@@ -1653,9 +1660,20 @@ export function EmailCenterPage({
                       </Select>
                       <Select label="Filter Angkatan" value={editBatchId} onChange={(e) => setEditBatchId(e.target.value)}>
                         <option value="">Semua Angkatan</option>
-                        <option value="batch-3">Angkatan 3 (Aktif)</option>
-                        <option value="batch-2">Angkatan 2</option>
-                        <option value="batch-1">Angkatan 1</option>
+                        {batches.length > 0 ? (
+                          batches.map((bt) => (
+                            <option key={bt.id} value={bt.id}>
+                              {bt.name}
+                              {bt.status === 'aktif' ? ' (Aktif)' : ''}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="batch-3">Angkatan 3 (Aktif)</option>
+                            <option value="batch-2">Angkatan 2</option>
+                            <option value="batch-1">Angkatan 1</option>
+                          </>
+                        )}
                       </Select>
                     </div>
                   </div>
@@ -2515,9 +2533,20 @@ export function EmailCenterPage({
 
                 <Select label="Filter Angkatan" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
                   <option value="">Semua Angkatan</option>
-                  <option value="batch-3">Angkatan 3 (Aktif)</option>
-                  <option value="batch-2">Angkatan 2</option>
-                  <option value="batch-1">Angkatan 1</option>
+                  {batches.length > 0 ? (
+                    batches.map((bt) => (
+                      <option key={bt.id} value={bt.id}>
+                        {bt.name}
+                        {bt.status === 'aktif' ? ' (Aktif)' : ''}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="batch-3">Angkatan 3 (Aktif)</option>
+                      <option value="batch-2">Angkatan 2</option>
+                      <option value="batch-1">Angkatan 1</option>
+                    </>
+                  )}
                 </Select>
               </div>
             )}

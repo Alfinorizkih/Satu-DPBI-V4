@@ -27,33 +27,81 @@ export interface PublicAnnouncementStrip {
 
 export function AnnouncementBanner({
   announcement,
+  announcements,
 }: {
   announcement?: PublicAnnouncementStrip | null;
+  announcements?: PublicAnnouncementStrip[] | null;
 }) {
   const { navigate } = useAuth();
-  if (!announcement || !announcement.title?.trim()) return null;
+  const items = (
+    announcements && announcements.length > 0
+      ? announcements
+      : announcement
+      ? [announcement]
+      : []
+  ).filter((item) => Boolean(item?.title?.trim()));
+
+  if (items.length === 0) return null;
+
+  const renderStripItem = (item: PublicAnnouncementStrip, idx: number, isClone = false) => {
+    const content = (
+      <>
+        <span className="font-semibold text-[#B45309] dark:text-amber-300 uppercase tracking-wider text-[11px] shrink-0">
+          {item.label || 'Pengumuman Resmi'}
+        </span>
+        <span aria-hidden="true" className="text-slate-300 dark:text-white/25">·</span>
+        <span className="text-[#0F172A] dark:text-[#F8FAFC] font-medium whitespace-nowrap">
+          {item.title}
+        </span>
+        {item.path && (
+          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0284C7] dark:text-sky-400 whitespace-nowrap shrink-0">
+            <span>Rincian</span>
+            <ArrowRight className="w-3 h-3" aria-hidden="true" />
+          </span>
+        )}
+      </>
+    );
+
+    return (
+      <span
+        key={`${isClone ? 'clone' : 'orig'}-${idx}-${item.title}`}
+        className={`inline-flex items-center gap-2 shrink-0 ${isClone ? 'announcement-marquee-clone' : ''}`}
+      >
+        {item.path ? (
+          <button
+            type="button"
+            tabIndex={isClone ? -1 : 0}
+            onClick={() => navigate(item.path!)}
+            className="inline-flex items-center gap-2 hover:underline cursor-pointer transition-colors text-left"
+          >
+            {content}
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-2">{content}</span>
+        )}
+      </span>
+    );
+  };
 
   return (
     <div className="border-b border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC]/85 dark:bg-[#111318]/85 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-3 text-xs text-[#475569] dark:text-[#CBD5E1]">
+        <span className="inline-flex items-center gap-1.5 shrink-0 font-bold text-[#B45309] dark:text-amber-300 text-[11px] uppercase tracking-wider">
           <Megaphone className="w-3.5 h-3.5 text-[#D97706] dark:text-amber-400 shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-[#B45309] dark:text-amber-300 uppercase tracking-wider text-[11px] shrink-0">
-            {announcement.label || 'Pengumuman Resmi'}
-          </span>
-          <span aria-hidden="true" className="text-slate-300 dark:text-white/25">·</span>
-          <span className="truncate text-[#0F172A] dark:text-[#F8FAFC] font-medium">{announcement.title}</span>
+          <span className="hidden sm:inline">Info Terkini</span>
+        </span>
+        <div
+          className="announcement-marquee-viewport flex-1"
+          role="region"
+          aria-label="Pengumuman Resmi Berjalan"
+        >
+          <div className="announcement-marquee-track">
+            {items.map((item, idx) => renderStripItem(item, idx, false))}
+            <span aria-hidden="true" className="announcement-marquee-clone contents">
+              {items.map((item, idx) => renderStripItem(item, idx, true))}
+            </span>
+          </div>
         </div>
-        {announcement.path && (
-          <button
-            type="button"
-            onClick={() => navigate(announcement.path!)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            <span>Lihat Rincian</span>
-            <ArrowRight className="w-3 h-3" aria-hidden="true" />
-          </button>
-        )}
       </div>
     </div>
   );
@@ -320,7 +368,7 @@ export function PublicFooter({
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-[#111318] pt-10 pb-20 md:pb-8 px-4 sm:px-6 text-xs text-[#475569] dark:text-[#94A3B8] no-print">
+    <footer className="border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-[#111318] pt-10 pb-24 lg:pb-8 px-4 sm:px-6 text-xs text-[#475569] dark:text-[#94A3B8] no-print">
       <div className="max-w-7xl mx-auto space-y-8">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-3">
@@ -422,7 +470,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.12.0</p>
+          <p className="font-mono">SATU DPBI v4.13.0</p>
         </div>
       </div>
     </footer>

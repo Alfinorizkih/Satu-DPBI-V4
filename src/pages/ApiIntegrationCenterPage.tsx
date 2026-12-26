@@ -8,6 +8,7 @@ import {
   Copy,
   Edit3,
   KeyRound,
+  Play,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -25,6 +26,7 @@ interface ScopeCatalogItem {
   label: string;
   description: string;
   endpoint: string;
+  group?: 'public' | 'integration';
 }
 
 interface ApiKeyItem {
@@ -98,13 +100,31 @@ const CATEGORY_OPTIONS = [
 
 export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: boolean }) {
   const { user, notify, navigate } = useAuth();
-  const [subTab, setSubTab] = useState<'ringkasan' | 'buat' | 'dokumentasi' | 'log'>('ringkasan');
+  const [subTab, setSubTab] = useState<'ringkasan' | 'buat' | 'uji' | 'dokumentasi' | 'log'>('ringkasan');
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [integrations, setIntegrations] = useState<ApiIntegrationItem[]>([]);
   const [logKind, setLogKind] = useState<'usage' | 'audit'>('usage');
   const [logs, setLogs] = useState<Record<string, unknown>[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+
+  // Live API Connection Tester state (Super Admin only, API key never persisted)
+  const [testPreset, setTestPreset] = useState('public_org');
+  const [testMethod, setTestMethod] = useState<'GET' | 'POST' | 'PATCH'>('GET');
+  const [testEndpoint, setTestEndpoint] = useState('/api/v1/public/organization');
+  const [testApiKey, setTestApiKey] = useState('');
+  const [testOrigin, setTestOrigin] = useState('');
+  const [testBodyText, setTestBodyText] = useState('{\n  "fullName": "Calon Duta Uji Integrasi",\n  "provinceCode": "32",\n  "schoolName": "SMAN 1 Bandung"\n}');
+  const [testingConn, setTestingConn] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    status: number;
+    latencyMs: number;
+    endpoint: string;
+    method: string;
+    headers?: Record<string, string>;
+    responseBody: unknown;
+  } | null>(null);
 
   // Create Integration + Initial Key state
   const [createForm, setCreateForm] = useState({
@@ -331,7 +351,74 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
     }
   };
 
+  const applyTestPreset = (presetKey: string) => {
+    setTestPreset(presetKey);
+    if (presetKey === 'public_org') {
+      setTestMethod('GET');
+      setTestEndpoint('/api/v1/public/organization');
+    } else if (presetKey === 'public_dir') {
+      setTestMethod('GET');
+      setTestEndpoint('/api/v1/public/directory?page=1&limit=10');
+    } else if (presetKey === 'integ_members_get') {
+      setTestMethod('GET');
+      setTestEndpoint('/api/v1/integrations/members?page=1&limit=10');
+    } else if (presetKey === 'integ_apps_post') {
+      setTestMethod('POST');
+      setTestEndpoint('/api/v1/integrations/applications');
+      setTestBodyText(
+        JSON.stringify(
+          {
+            fullName: 'Alya Putri Uji Integrasi',
+            email: `uji.api.${Date.now()}@example.id`,
+            phone: '081234567890',
+            provinceCode: '32',
+            schoolName: 'SMAN 3 Bandung',
+            guardianName: 'Orang Tua Uji',
+          },
+          null,
+          2
+        )
+      );
+    }
+  };
+
+  const handleRunConnectionTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testApiKey.trim()) {
+      notify('Masukkan API key rahasia untuk menjalankan uji koneksi nyata.', 'error');
+      return;
+    }
+    let parsedBody: unknown = undefined;
+    if (testMethod !== 'GET' && testBodyText.trim()) {
+      try {
+        parsedBody = JSON.parse(testBodyText);
+      } catch {
+        notify('Payload JSON tidak valid. Periksa sintaks JSON terlebih dahulu.', 'error');
+        return;
+      }
+    }
+    setTestingConn(true);
+    try {
+      const res = await apiPost<NonNullable<typeof testResult>>('/api/system/integrations/test-connection', {
+        endpoint: testEndpoint.trim(),
+        method: testMethod,
+        apiKey: testApiKey.trim(),
+        originHeader: testOrigin.trim() || undefined,
+        body: parsedBody,
+      });
+      setTestResult(res);
+      notify(`Uji koneksi selesai: HTTP ${res.status} (${res.latencyMs} ms).`, res.ok ? 'success' : 'warning');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan uji koneksi API.', 'error');
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
   const scopesCatalog = overview?.scopesCatalog || [];
+  const publicScopesCatalog = scopesCatalog.filter((s) => s.group !== 'integration' && !s.scope.startsWith('integrations:'));
+  const integrationScopesCatalog = scopesCatalog.filter((s) => s.group === 'integration' || s.scope.startsWith('integrations:'));
   const kpis = overview?.kpis;
 
   return (
@@ -372,6 +459,7 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
         {[
           { key: 'ringkasan' as const, label: 'Ringkasan & Key Aktif', icon: Activity },
           { key: 'buat' as const, label: 'Buat Integrasi & Key Baru', icon: Plus },
+          { key: 'uji' as const, label: 'Uji Koneksi API', icon: Play },
           { key: 'dokumentasi' as const, label: 'Dokumentasi API v1 & Contoh Proxy', icon: BookOpen },
           { key: 'log' as const, label: 'Log Penggunaan & Audit', icon: Terminal },
         ].map((t) => {
@@ -672,41 +760,83 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                   />
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <label className="font-bold text-slate-900 dark:text-white">
                       Pilih Scope Hak Akses Granular ({createForm.scopes.length} dipilih) *
                     </label>
                     <span className="text-[11px] text-slate-500">Hanya centang endpoint yang benar-benar dibutuhkan</span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {scopesCatalog.map((sc) => {
-                      const checked = createForm.scopes.includes(sc.scope);
-                      return (
-                        <label
-                          key={sc.scope}
-                          className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
-                            checked
-                              ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
-                              : 'border-slate-200 dark:border-slate-800'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleCreateScope(sc.scope)}
-                            className="mt-0.5"
-                          />
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-900 dark:text-white">{sc.label}</p>
-                            <p className="font-mono text-[10px] text-[#0284C7] truncate">{sc.scope}</p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">{sc.description}</p>
-                            <p className="font-mono text-[10px] text-slate-400 mt-0.5">{sc.endpoint}</p>
-                          </div>
-                        </label>
-                      );
-                    })}
+
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      1. Scope Baca Data Publik (/api/v1/public/*)
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {publicScopesCatalog.map((sc) => {
+                        const checked = createForm.scopes.includes(sc.scope);
+                        return (
+                          <label
+                            key={sc.scope}
+                            className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                              checked
+                                ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
+                                : 'border-slate-200 dark:border-slate-800'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCreateScope(sc.scope)}
+                              className="mt-0.5"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 dark:text-white">{sc.label}</p>
+                              <p className="font-mono text-[10px] text-[#0284C7] truncate">{sc.scope}</p>
+                              <p className="text-[11px] text-slate-500 mt-0.5">{sc.description}</p>
+                              <p className="font-mono text-[10px] text-slate-400 mt-0.5">{sc.endpoint}</p>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
+
+                  {integrationScopesCatalog.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                        2. Scope Integrasi Dua Arah (/api/v1/integrations/* · Sinkronisasi Anggota &amp; Pendaftaran)
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {integrationScopesCatalog.map((sc) => {
+                          const checked = createForm.scopes.includes(sc.scope);
+                          return (
+                            <label
+                              key={sc.scope}
+                              className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                                checked
+                                  ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
+                                  : 'border-slate-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleCreateScope(sc.scope)}
+                                className="mt-0.5"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 dark:text-white">{sc.label}</p>
+                                <p className="font-mono text-[10px] text-[#0284C7] truncate">{sc.scope}</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">{sc.description}</p>
+                                <p className="font-mono text-[10px] text-slate-400 mt-0.5">{sc.endpoint}</p>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -729,17 +859,161 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
             </GlassCard>
           )}
 
-          {/* TAB 3: PUBLIC API V1 DOCS & SERVER-SIDE PROXY GUIDE */}
+          {/* TAB UJI: LIVE CONNECTION TESTER */}
+          {subTab === 'uji' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+              <GlassCard className="lg:col-span-6 p-5 space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Play className="w-4 h-4 text-[#0284C7]" /> Uji Koneksi Langsung API Gateway
+                  </h2>
+                  <p className="text-slate-500 mt-0.5">
+                    Mengirim permintaan HTTP nyata ke endpoint <code className="font-mono">/api/v1/*</code> pada server ini dengan Bearer API key untuk menguji otentikasi, scope, CORS <code className="font-mono">allowed_domains</code>, dan payload respons.
+                  </p>
+                </div>
+                <form onSubmit={handleRunConnectionTest} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Preset Endpoint</label>
+                      <select
+                        value={testPreset}
+                        onChange={(e) => applyTestPreset(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                      >
+                        <option value="public_org">GET /api/v1/public/organization</option>
+                        <option value="public_dir">GET /api/v1/public/directory</option>
+                        <option value="integ_members_get">GET /api/v1/integrations/members</option>
+                        <option value="integ_apps_post">POST /api/v1/integrations/applications</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Metode HTTP</label>
+                      <select
+                        value={testMethod}
+                        onChange={(e) => setTestMethod(e.target.value as 'GET' | 'POST' | 'PATCH')}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                      >
+                        <option value="GET">GET</option>
+                        <option value="POST">POST</option>
+                        <option value="PATCH">PATCH</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Path Endpoint (`/api/v1/...`) *</label>
+                    <input
+                      required
+                      value={testEndpoint}
+                      onChange={(e) => setTestEndpoint(e.target.value)}
+                      placeholder="/api/v1/public/organization"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Bearer API Key (Tidak Disimpan) *</label>
+                    <input
+                      required
+                      type="password"
+                      value={testApiKey}
+                      onChange={(e) => setTestApiKey(e.target.value)}
+                      placeholder="dpbi_live_... atau dpbi_dev_..."
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Simulasi Header Origin (Opsional · Uji CORS `allowed_domains`)</label>
+                    <input
+                      value={testOrigin}
+                      onChange={(e) => setTestOrigin(e.target.value)}
+                      placeholder="https://dutapelajarberbudaya.web.id"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                    />
+                  </div>
+
+                  {testMethod !== 'GET' && (
+                    <div>
+                      <label className="block font-semibold mb-1">JSON Request Body</label>
+                      <textarea
+                        rows={6}
+                        value={testBodyText}
+                        onChange={(e) => setTestBodyText(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 font-mono text-[11px]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="submit"
+                      disabled={testingConn}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      {testingConn ? 'Menjalankan Uji Koneksi...' : 'Kirim Permintaan Uji'}
+                    </button>
+                  </div>
+                </form>
+              </GlassCard>
+
+              <GlassCard className="lg:col-span-6 p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Hasil Respons Gateway</h3>
+                  {testResult && (
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono font-bold ${
+                          testResult.status >= 200 && testResult.status < 300
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        HTTP {testResult.status}
+                      </span>
+                      <span className="font-mono text-slate-500 tabular-nums">{testResult.latencyMs} ms</span>
+                    </div>
+                  )}
+                </div>
+
+                {!testResult ? (
+                  <EmptyState
+                    title="Belum ada hasil uji"
+                    description="Pilih endpoint, tempel API key aktif, lalu klik 'Kirim Permintaan Uji' untuk memverifikasi konektivitas gateway."
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {testResult.headers && Object.keys(testResult.headers).length > 0 && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-1 font-mono text-[11px]">
+                        <p className="font-sans font-bold text-slate-700 dark:text-slate-200">Header Rate-Limit &amp; CORS:</p>
+                        {Object.entries(testResult.headers).map(([hk, hv]) => (
+                          <p key={hk} className="text-slate-600 dark:text-slate-300 break-all">
+                            <span className="text-[#0284C7]">{hk}:</span> {hv}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                    <pre className="rounded-xl bg-slate-950 text-emerald-300 p-4 font-mono text-[11px] overflow-x-auto max-h-[420px] overflow-y-auto">
+                      {JSON.stringify(testResult.responseBody, null, 2)}
+                    </pre>
+                  </div>
+                )}
+              </GlassCard>
+            </div>
+          )}
+
+          {/* TAB 3: PUBLIC & BIDIRECTIONAL API V1 DOCS & SERVER-SIDE PROXY GUIDE */}
           {subTab === 'dokumentasi' && (
             <div className="space-y-5 text-xs">
               <GlassCard className="p-5 space-y-3">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">Otentikasi &amp; Format Respons Gateway /api/v1/public/*</h2>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Otentikasi, CORS Domain &amp; Format Respons Gateway /api/v1/*</h2>
                 <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Kirim header <span className="font-mono font-semibold text-[#0284C7]">Authorization: Bearer dpbi_live_...</span> dari backend aplikasi konsumen Anda (server-side proxy / SSR / edge worker). Jangan pernah menanamkan API key di kode JavaScript frontend browser atau query URL.
+                  Kirim header <span className="font-mono font-semibold text-[#0284C7]">Authorization: Bearer dpbi_live_...</span> dari backend aplikasi konsumen Anda (server-side proxy / SSR / edge worker). Jika integrasi mendefinisikan <code className="font-mono">allowed_domains</code>, header <code className="font-mono">Origin</code> yang tidak cocok akan ditolak dengan <code className="font-mono text-rose-600">403 ORIGIN_NOT_ALLOWED</code>. Semua endpoint daftar mendukung paginasi <code className="font-mono">?page=1&amp;limit=20</code> dan menyertakan header <code className="font-mono">X-RateLimit-Limit</code> / <code className="font-mono">X-RateLimit-Remaining</code>.
                 </p>
                 <div className="rounded-xl bg-slate-950 text-slate-100 p-4 font-mono text-[11px] overflow-x-auto space-y-1">
                   <p className="text-sky-400">// Contoh Server-Side Fetch (Node / Next.js Route Handler)</p>
-                  <p>{`const res = await fetch('https://satu.dutapelajarberbudaya.web.id/api/v1/public/directory', {`}</p>
+                  <p>{`const res = await fetch('https://satu.dutapelajarberbudaya.web.id/api/v1/public/directory?page=1&limit=20', {`}</p>
                   <p>{`  headers: { Authorization: \`Bearer \${process.env.SATU_DPBI_API_KEY}\` }`}</p>
                   <p>{`});`}</p>
                   <p>{`const payload = await res.json(); // { success: true, data: {...}, meta: { version: 'v1', request_id, generated_at } }`}</p>
@@ -747,7 +1021,7 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
               </GlassCard>
 
               <GlassCard className="p-5 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Katalog Endpoint Resmi Publik v1</h3>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Katalog Endpoint Resmi Publik &amp; Integrasi Dua Arah v1</h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
@@ -769,6 +1043,10 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                         { ep: 'GET /api/v1/public/news', sc: 'public:news:read', desc: 'Berita, artikel, dan opini terbit.' },
                         { ep: 'GET /api/v1/public/announcements', sc: 'public:announcements:read', desc: 'Pengumuman resmi publik DPBI.' },
                         { ep: 'GET /api/v1/public/documents, /documents/:slug', sc: 'public:documents:read', desc: 'Hanya dokumen & SOP berstatus terbit + klasifikasi publik (is_public_portal=1).' },
+                        { ep: 'GET /api/v1/integrations/members', sc: 'integrations:members:read', desc: 'Daftar anggota/Duta & status angkatan non-PII (tanpa email/telepon/NIK/NISN).' },
+                        { ep: 'POST & PATCH /api/v1/integrations/members', sc: 'integrations:members:write', desc: 'Sinkronisasi data anggota eksternal ke tabel induk personalia dengan isolasi angkatan otomatis.' },
+                        { ep: 'GET /api/v1/integrations/applications', sc: 'integrations:applications:read', desc: 'Memantau antrean pengajuan akun calon Duta dari situs registrasi eksternal (non-PII).' },
+                        { ep: 'POST /api/v1/integrations/applications', sc: 'integrations:applications:write', desc: 'Menerima pengajuan calon anggota baru dari formulir resmi eksternal masuk ke antrean Persetujuan Akun.' },
                       ].map((row) => (
                         <tr key={row.ep}>
                           <td className="py-2.5 pr-4 font-mono text-[11px] font-semibold text-slate-900 dark:text-white">{row.ep}</td>
@@ -953,9 +1231,10 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
               </div>
             </div>
 
-            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               <p className="font-bold">Pilih Scope Izin Key Baru:</p>
-              {scopesCatalog.map((sc) => (
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Publik (/api/v1/public/*)</p>
+              {publicScopesCatalog.map((sc) => (
                 <label key={sc.scope} className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -976,6 +1255,34 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                   </div>
                 </label>
               ))}
+              {integrationScopesCatalog.length > 0 && (
+                <>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 pt-1">
+                    Integrasi Dua Arah (/api/v1/integrations/*)
+                  </p>
+                  {integrationScopesCatalog.map((sc) => (
+                    <label key={sc.scope} className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={addKeyForm.scopes.includes(sc.scope)}
+                        onChange={() =>
+                          setAddKeyForm((prev) => ({
+                            ...prev,
+                            scopes: prev.scopes.includes(sc.scope)
+                              ? prev.scopes.filter((s) => s !== sc.scope)
+                              : [...prev.scopes, sc.scope],
+                          }))
+                        }
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <p className="font-semibold">{sc.label}</p>
+                        <p className="font-mono text-[10px] text-[#0284C7]">{sc.scope}</p>
+                      </div>
+                    </label>
+                  ))}
+                </>
+              )}
             </div>
 
             <div className="flex justify-end gap-2">
@@ -1011,9 +1318,10 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
               />
             </div>
 
-            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               <p className="font-bold">Scope Izin Aktif:</p>
-              {scopesCatalog.map((sc) => (
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Publik (/api/v1/public/*)</p>
+              {publicScopesCatalog.map((sc) => (
                 <label key={sc.scope} className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1034,6 +1342,34 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                   </div>
                 </label>
               ))}
+              {integrationScopesCatalog.length > 0 && (
+                <>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 pt-1">
+                    Integrasi Dua Arah (/api/v1/integrations/*)
+                  </p>
+                  {integrationScopesCatalog.map((sc) => (
+                    <label key={sc.scope} className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editKeyForm.scopes.includes(sc.scope)}
+                        onChange={() =>
+                          setEditKeyForm((prev) => ({
+                            ...prev,
+                            scopes: prev.scopes.includes(sc.scope)
+                              ? prev.scopes.filter((s) => s !== sc.scope)
+                              : [...prev.scopes, sc.scope],
+                          }))
+                        }
+                        className="mt-0.5"
+                      />
+                      <div>
+                        <p className="font-semibold">{sc.label}</p>
+                        <p className="font-mono text-[10px] text-[#0284C7]">{sc.scope}</p>
+                      </div>
+                    </label>
+                  ))}
+                </>
+              )}
             </div>
 
             <div className="flex justify-end gap-2">

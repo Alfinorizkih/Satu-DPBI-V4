@@ -5,13 +5,17 @@ import {
   ArrowLeft,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Download,
   Edit3,
   ExternalLink,
   Eye,
   FileSpreadsheet,
   FileText,
+  FolderTree,
   Link2,
+  List,
   Lock,
   Plus,
   Printer,
@@ -137,6 +141,28 @@ type DetailTab = 'identitas' | 'pendidikan' | 'domisili' | 'penugasan' | 'dokume
 
 const PAGE_SIZE = 10;
 
+function resolveDefaultBatchId(batchList: BatchRecord[]): string {
+  if (!Array.isArray(batchList) || batchList.length === 0) return 'batch-3';
+  const active = batchList.find((b) => b.status === 'aktif');
+  if (active) return active.id;
+  const reg = batchList.find((b) => b.status === 'pendaftaran');
+  if (reg) return reg.id;
+  const sorted = [...batchList].sort((a, b) => (b.batchNumber || 0) - (a.batchNumber || 0));
+  return sorted[0]?.id || 'batch-3';
+}
+
+function triggerCsvDownload(fileName: string, csvTextContent: string) {
+  const blob = new Blob([csvTextContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function computeSha256Hex(text: string): Promise<string> {
   if (typeof crypto !== 'undefined' && crypto.subtle) {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -180,8 +206,10 @@ export function PersonnelPage({
   const [verifFilter, setVerifFilter] = useState('');
   const [sortBy, setSortBy] = useState<'name_asc' | 'name_desc' | 'code_asc' | 'completeness_desc'>('name_asc');
   const [groupBy, setGroupBy] = useState<'none' | 'province' | 'batch' | 'role'>('none');
+  const [directoryViewMode, setDirectoryViewMode] = useState<'hierarchy' | 'flat'>('hierarchy');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [importBatchId, setImportBatchId] = useState('batch-3');
+  const [importBatchId, setImportBatchId] = useState('');
   const [page, setPage] = useState(1);
 
   const [selected, setSelected] = useState<PersonnelRecord | null>(null);
@@ -270,6 +298,7 @@ export function PersonnelPage({
     roleCode: 'duta' as RoleCode,
     positionTitle: 'Duta Pelajar Berbudaya',
     bidang: (OFFICIAL_BIDANGS[3]?.id || 'Bidang Pendidikan & Kebudayaan') as string,
+    batchId: '',
     memberNumber: '',
     accountAction: 'none' as 'none' | 'invite' | 'create_active',
     initialPassword: '',
@@ -310,7 +339,7 @@ export function PersonnelPage({
     email: '',
     phone: '',
     provinceCode: user?.provinceCode || '32',
-    batchId: 'batch-3',
+    batchId: '',
     schoolName: '',
     schoolNpsn: '',
     guardianName: '',
@@ -320,7 +349,7 @@ export function PersonnelPage({
   // Bulk CSV Import state & column mapping
   const [csvFileName, setCsvFileName] = useState('impor-personel.csv');
   const [csvText, setCsvText] = useState(
-    'fullName,email,provinceCode,schoolName,batchId,nisn,phone,regency\nPutri Andini,putri.andini@simulasi.dpbi.or.id,32,SMAN 2 Bandung,batch-3,0089112233,08123456789,Kota Bandung'
+    'fullName,email,provinceCode,schoolName,batchId,nisn,phone,regency,driveLinkCv,driveLinkRekomendasi,driveLinkSuratPernyataan,driveLinkPendukung\nPutri Andini,putri.andini@simulasi.dpbi.or.id,32,SMAN 2 Bandung,,0089112233,08123456789,Kota Bandung,,,,'
   );
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [csvColumnMap, setCsvColumnMap] = useState<Record<string, number>>({
@@ -332,11 +361,30 @@ export function PersonnelPage({
     nisn: 5,
     phone: 6,
     regency: 7,
+    driveLinkCv: 8,
+    driveLinkRekomendasi: 9,
+    driveLinkSuratPernyataan: 10,
+    driveLinkPendukung: 11,
   });
   const [csvPreview, setCsvPreview] = useState<
-    { fullName: string; email: string; provinceCode: string; schoolName: string; batchId?: string; nisn?: string; phone?: string; regency?: string }[]
+    {
+      fullName: string;
+      email: string;
+      provinceCode: string;
+      schoolName: string;
+      batchId?: string;
+      nisn?: string;
+      phone?: string;
+      regency?: string;
+      driveLinkCv?: string;
+      driveLinkRekomendasi?: string;
+      driveLinkSuratPernyataan?: string;
+      driveLinkPendukung?: string;
+    }[]
   >([]);
   const [csvChecksum, setCsvChecksum] = useState<string | null>(null);
+  const [csvValidating, setCsvValidating] = useState(false);
+  const [csvImporting, setCsvImporting] = useState(false);
   const [createInvitationsOnImport, setCreateInvitationsOnImport] = useState(true);
   const [allowDuplicateFile, setAllowDuplicateFile] = useState(false);
   const [importPreviewReport, setImportPreviewReport] = useState<{
@@ -349,8 +397,10 @@ export function PersonnelPage({
   const [importResult, setImportResult] = useState<{
     batchId?: string;
     inserted: number;
+    importedDocsCount?: number;
     skipped: { row?: number; email: string; reason: string }[];
     failedRowsData?: Array<Record<string, string>>;
+    summaryCsv?: string;
   } | null>(null);
   const [retryingFailed, setRetryingFailed] = useState(false);
 
@@ -361,7 +411,7 @@ export function PersonnelPage({
     email: '',
     role: 'duta' as RoleCode,
     provinceCode: user?.provinceCode || '32',
-    batchId: 'batch-3',
+    batchId: '',
     personnelId: '',
   });
   const [latestInviteLink, setLatestInviteLink] = useState<{ link?: string; token?: string; email: string } | null>(null);
@@ -370,6 +420,12 @@ export function PersonnelPage({
   // v4.7 Excel (.xlsx/.csv) Unified Import Wizard state
   const [xlsxUploading, setXlsxUploading] = useState(false);
   const [xlsxCommitting, setXlsxCommitting] = useState(false);
+  const [xlsxCommitResult, setXlsxCommitResult] = useState<{
+    committedRows: number;
+    importedDocsCount?: number;
+    batchId: string;
+    summaryCsv?: string;
+  } | null>(null);
   const [xlsxPreview, setXlsxPreview] = useState<{
     fileName: string;
     totalRows: number;
@@ -391,6 +447,10 @@ export function PersonnelPage({
         phone: string;
         schoolName: string;
         regency: string;
+        driveLinkCv?: string;
+        driveLinkRekomendasi?: string;
+        driveLinkSuratPernyataan?: string;
+        driveLinkPendukung?: string;
       };
     }>;
   } | null>(null);
@@ -426,10 +486,13 @@ export function PersonnelPage({
         apiGet<{ logs: typeof xlsxLogs }>('/api/v47/import/history').catch(() => ({ logs: [] })),
       ]);
       setPersonnel(pRes.personnel);
-      setBatches(bRes.batches || []);
-      const activeBatch = (bRes.batches || []).find((b) => b.status === 'aktif') || (bRes.batches || [])[0];
-      if (activeBatch) {
-        setImportBatchId((prev) => prev || activeBatch.id);
+      const batchList = bRes.batches || [];
+      setBatches(batchList);
+      const resolvedBatchId = resolveDefaultBatchId(batchList);
+      if (resolvedBatchId) {
+        setImportBatchId((prev) => prev || resolvedBatchId);
+        setNewReq((prev) => (prev.batchId ? prev : { ...prev, batchId: resolvedBatchId }));
+        setInvForm((prev) => (prev.batchId ? prev : { ...prev, batchId: resolvedBatchId }));
       }
       setRequests(rRes.requests);
       setInvitations(invRes.invitations || []);
@@ -593,7 +656,7 @@ export function PersonnelPage({
   const openCreateForm = (updateUrl = true) => {
     setEditingId(null);
     setSelected(null);
-    setPersonForm(emptyPersonForm);
+    setPersonForm({ ...emptyPersonForm, batchId: resolveDefaultBatchId(batches) });
     setStagedDocs({});
     setDriveDrafts({});
     setDocUploadMode('per_item');
@@ -646,6 +709,7 @@ export function PersonnelPage({
       roleCode: (p.roleCode || 'duta') as RoleCode,
       positionTitle: p.positionTitle || 'Duta Pelajar Berbudaya',
       bidang: p.bidang || OFFICIAL_BIDANGS[3]?.id || 'Bidang Pendidikan & Kebudayaan',
+      batchId: p.batchId || (['duta', 'alumni'].includes(p.roleCode || '') ? resolveDefaultBatchId(batches) : ''),
       memberNumber: p.memberNumber || '',
       accountAction: 'none',
       initialPassword: '',
@@ -752,8 +816,13 @@ export function PersonnelPage({
     setSaving(true);
     try {
       if (formMode === 'create') {
+        const effectiveBatch =
+          personForm.roleCode === 'duta' || personForm.roleCode === 'alumni'
+            ? personForm.batchId || resolveDefaultBatchId(batches)
+            : '';
         const res = await apiPost<{ referenceNumber: string; inviteToken?: string }>('/api/personnel', {
           ...personForm,
+          batchId: effectiveBatch,
           documents: Object.values(stagedDocs),
         });
         if (res.inviteToken) {
@@ -764,7 +833,13 @@ export function PersonnelPage({
         }
       } else if (formMode === 'edit' && editingId) {
         const payload = isNationalAdmin
-          ? personForm
+          ? {
+              ...personForm,
+              batchId:
+                personForm.roleCode === 'duta' || personForm.roleCode === 'alumni'
+                  ? personForm.batchId || resolveDefaultBatchId(batches)
+                  : '',
+            }
           : (() => {
               const { fullName: _fn, email: _em, memberNumber: _mn, roleCode: _rc, accountAction: _aa, initialPassword: _ip, ...rest } = personForm;
               return rest;
@@ -1052,6 +1127,10 @@ export function PersonnelPage({
         else if (hl.includes('nisn')) autoMap.nisn = idx;
         else if (hl.includes('telp') || hl.includes('phone') || hl.includes('hp')) autoMap.phone = idx;
         else if (hl.includes('kab') || hl.includes('regency')) autoMap.regency = idx;
+        else if (hl.includes('cv')) autoMap.driveLinkCv = idx;
+        else if (hl.includes('rekomendasi')) autoMap.driveLinkRekomendasi = idx;
+        else if (hl.includes('pernyataan') || hl.includes('izin')) autoMap.driveLinkSuratPernyataan = idx;
+        else if (hl.includes('pendukung') || hl.includes('portofolio')) autoMap.driveLinkPendukung = idx;
       });
       colMap = autoMap;
       setCsvColumnMap(autoMap);
@@ -1062,6 +1141,7 @@ export function PersonnelPage({
       return (data[headers[idx]] || '').trim();
     };
 
+    const defaultBatchFallback = importBatchId || resolveDefaultBatchId(batches);
     const parsed = records
       .filter(({ data }) => Boolean(pick(data, colMap.fullName) || pick(data, colMap.email)))
       .map(({ data }) => ({
@@ -1069,10 +1149,14 @@ export function PersonnelPage({
         email: pick(data, colMap.email),
         provinceCode: pick(data, colMap.provinceCode) || user?.provinceCode || '31',
         schoolName: pick(data, colMap.schoolName),
-        batchId: colMap.batchId !== undefined ? pick(data, colMap.batchId) || 'batch-3' : 'batch-3',
+        batchId: colMap.batchId !== undefined ? pick(data, colMap.batchId) || defaultBatchFallback : defaultBatchFallback,
         nisn: colMap.nisn !== undefined ? pick(data, colMap.nisn) : '',
         phone: colMap.phone !== undefined ? pick(data, colMap.phone) : '',
         regency: colMap.regency !== undefined ? pick(data, colMap.regency) : '',
+        driveLinkCv: colMap.driveLinkCv !== undefined ? pick(data, colMap.driveLinkCv) : '',
+        driveLinkRekomendasi: colMap.driveLinkRekomendasi !== undefined ? pick(data, colMap.driveLinkRekomendasi) : '',
+        driveLinkSuratPernyataan: colMap.driveLinkSuratPernyataan !== undefined ? pick(data, colMap.driveLinkSuratPernyataan) : '',
+        driveLinkPendukung: colMap.driveLinkPendukung !== undefined ? pick(data, colMap.driveLinkPendukung) : '',
       }));
     setCsvPreview(parsed);
     setImportResult(null);
@@ -1082,6 +1166,7 @@ export function PersonnelPage({
       setImportPreviewReport(null);
       return;
     }
+    setCsvValidating(true);
     try {
       const checksum = await computeSha256Hex(raw);
       setCsvChecksum(checksum);
@@ -1095,6 +1180,8 @@ export function PersonnelPage({
       setImportPreviewReport(previewRes);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memvalidasi pratinjau CSV.', 'error');
+    } finally {
+      setCsvValidating(false);
     }
   };
 
@@ -1112,25 +1199,25 @@ export function PersonnelPage({
     const body = failedRows
       .map((r) => [csvSafeCell(r.row), csvSafeCell(r.fullName), csvSafeCell(r.email), csvSafeCell(r.reason)].join(','))
       .join('\n');
-    const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `baris-gagal-${csvFileName || 'impor.csv'}`;
-    a.click();
+    triggerCsvDownload(`baris-gagal-${csvFileName || 'impor.csv'}`, header + body);
   };
 
   const executeCsvImport = async () => {
+    if (csvImporting) return;
+    setCsvImporting(true);
     try {
       const res = await apiPost<{
         batchId?: string;
         inserted: number;
+        importedDocsCount?: number;
         skipped: { row?: number; email: string; reason: string }[];
         failedRowsData?: Array<Record<string, string>>;
+        summaryCsv?: string;
       }>(
         '/api/personnel/import',
         {
           rows: csvPreview,
-          batchId: importBatchId || 'batch-3',
+          batchId: importBatchId || resolveDefaultBatchId(batches),
           fileName: csvFileName,
           fileChecksum: csvChecksum,
           createInvitations: createInvitationsOnImport,
@@ -1138,10 +1225,15 @@ export function PersonnelPage({
         }
       );
       setImportResult(res);
-      notify(`Impor selesai: ${res.inserted} masuk, ${res.skipped.length} dilewati.`, 'success');
+      notify(
+        `Impor selesai: ${res.inserted} personel & ${res.importedDocsCount || 0} berkas Drive masuk antrean verifikasi.`,
+        'success'
+      );
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal impor massal.', 'error');
+    } finally {
+      setCsvImporting(false);
     }
   };
 
@@ -1152,11 +1244,13 @@ export function PersonnelPage({
       const res = await apiPost<{
         batchId?: string;
         inserted: number;
+        importedDocsCount?: number;
         skipped: { row?: number; email: string; reason: string }[];
         failedRowsData?: Array<Record<string, string>>;
+        summaryCsv?: string;
       }>('/api/personnel/import', {
         rows: importResult.failedRowsData,
-        batchId: importBatchId || 'batch-3',
+        batchId: importBatchId || resolveDefaultBatchId(batches),
         fileName: `retry-${csvFileName || 'gagal.csv'}`,
         createInvitations: createInvitationsOnImport,
         allowDuplicateFile: true,
@@ -1189,11 +1283,16 @@ export function PersonnelPage({
   const handleCreateInvitation = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await apiPost<{ activationLink?: string; inviteToken?: string }>('/api/invitations', invForm);
+      const isDutaInv = invForm.role === 'duta' || invForm.role === 'alumni';
+      const payload = {
+        ...invForm,
+        batchId: isDutaInv ? invForm.batchId || resolveDefaultBatchId(batches) : '',
+      };
+      const res = await apiPost<{ activationLink?: string; inviteToken?: string }>('/api/invitations', payload);
       notify(`Undangan akun untuk ${invForm.fullName} berhasil diterbitkan.`, 'success');
       setLatestInviteLink({ link: res.activationLink, token: res.inviteToken, email: invForm.email });
       setInvModalOpen(false);
-      setInvForm({ fullName: '', email: '', role: 'duta', provinceCode: user?.provinceCode || '32', batchId: 'batch-3', personnelId: '' });
+      setInvForm({ fullName: '', email: '', role: 'duta', provinceCode: user?.provinceCode || '32', batchId: resolveDefaultBatchId(batches), personnelId: '' });
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menerbitkan undangan.', 'error');
@@ -1292,16 +1391,25 @@ export function PersonnelPage({
     }
     setXlsxCommitting(true);
     try {
-      const res = await apiPost<{ committedRows: number; batchId: string }>('/api/v47/import/commit', {
+      const res = await apiPost<{
+        committedRows: number;
+        importedDocsCount?: number;
+        batchId: string;
+        summaryCsv?: string;
+      }>('/api/v47/import/commit', {
         importType: 'personnel',
-        batchId: importBatchId || 'batch-3',
+        batchId: importBatchId || resolveDefaultBatchId(batches),
         fileName: xlsxPreview.fileName,
         totalRows: xlsxPreview.totalRows,
         duplicateRows: xlsxPreview.duplicateCount,
         errorRows: xlsxPreview.errorCount,
         rows: rowsToCommit,
       });
-      notify(`Impor atomik berhasil: ${res.committedRows} personel disimpan (Batch ${res.batchId}).`, 'success');
+      setXlsxCommitResult(res);
+      notify(
+        `Impor atomik berhasil: ${res.committedRows} personel & ${res.importedDocsCount || 0} berkas Drive disimpan (Batch ${res.batchId}).`,
+        'success'
+      );
       setXlsxPreview(null);
       setXlsxSelectedIds([]);
       load();
@@ -1463,7 +1571,12 @@ export function PersonnelPage({
                         value={personForm.roleCode}
                         onChange={(e) => {
                           const rc = e.target.value as RoleCode;
-                          updateForm({ roleCode: rc, positionTitle: ROLE_LABELS[rc] || personForm.positionTitle });
+                          const isCohort = rc === 'duta' || rc === 'alumni';
+                          updateForm({
+                            roleCode: rc,
+                            positionTitle: ROLE_LABELS[rc] || personForm.positionTitle,
+                            batchId: isCohort ? personForm.batchId || resolveDefaultBatchId(batches) : '',
+                          });
                         }}
                         className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
                       >
@@ -1476,9 +1589,35 @@ export function PersonnelPage({
                       </select>
                       <p className="text-[11px] text-slate-500 mt-1">
                         {personForm.roleCode === 'duta' || personForm.roleCode === 'alumni'
-                          ? 'Mendapat Nomor Anggota resmi DPBI-YYYY-XXXX.'
-                          : 'Pengurus/Korwil/Sekretariat dicatat dengan kode staf internal (tanpa nomor anggota Duta).'}
+                          ? 'Mendapat Nomor Anggota resmi DPBI-YYYY-XXXX dan masuk kelompok Angkatan Duta.'
+                          : 'Pengurus/Korwil/Sekretariat dicatat dengan kode staf internal (terpisah dari jumlah Angkatan Duta).'}
                       </p>
+                    </div>
+                    <div>
+                      {personForm.roleCode === 'duta' || personForm.roleCode === 'alumni' ? (
+                        <>
+                          <label className="block font-semibold mb-1">Angkatan / Cohort Duta *</label>
+                          <select
+                            disabled={formMode === 'edit' && !isNationalAdmin}
+                            value={personForm.batchId || resolveDefaultBatchId(batches)}
+                            onChange={(e) => updateForm({ batchId: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-60"
+                          >
+                            {batches.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                Angkatan {b.batchNumber} · {b.name} ({b.status})
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      ) : (
+                        <div className="rounded-xl border border-violet-200 dark:border-violet-800/70 bg-violet-50/70 dark:bg-violet-950/30 p-3 text-[11px] text-violet-900 dark:text-violet-200">
+                          <p className="font-bold">Isolasi Struktural Non-Duta Aktif</p>
+                          <p className="mt-0.5 leading-relaxed">
+                            Peran {ROLE_LABELS[personForm.roleCode]} tidak terikat ke Angkatan Duta agar statistik &amp; kuota Angkatan Duta tetap akurat.
+                          </p>
+                        </div>
+                      )}
                     </div>
                     <div>
                       <label className="block font-semibold mb-1">Bidang Tugas</label>
@@ -2694,7 +2833,11 @@ export function PersonnelPage({
                 </select>
                 <select
                   value={groupBy}
-                  onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
+                  onChange={(e) => {
+                    const next = e.target.value as typeof groupBy;
+                    setGroupBy(next);
+                    if (next !== 'none') setDirectoryViewMode('flat');
+                  }}
                   className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
                 >
                   <option value="none">Tanpa Pengelompokan</option>
@@ -2702,6 +2845,26 @@ export function PersonnelPage({
                   <option value="batch">Kelompok: Angkatan</option>
                   <option value="role">Kelompok: Peran</option>
                 </select>
+                <div className="inline-flex p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => setDirectoryViewMode('hierarchy')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
+                      directoryViewMode === 'hierarchy' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <FolderTree className="w-3.5 h-3.5" /> Hierarki Angkatan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDirectoryViewMode('flat')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
+                      directoryViewMode === 'flat' ? 'bg-[#0284C7] text-white' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" /> Daftar Datar
+                  </button>
+                </div>
                 {['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'koordinator_wilayah'].includes(user?.role || '') && (
                   <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer px-2 py-1">
                     <input
@@ -2725,220 +2888,311 @@ export function PersonnelPage({
               title="Belum ada data personel"
               description="Sesuaikan filter pencarian atau tambahkan data personel baru."
             />
-          ) : (
-            <>
-              {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <tr>
-                      <th className="py-2.5 pr-4">Kode ID Anggota / Staf</th>
-                      <th className="py-2.5 pr-4">Nama Lengkap</th>
-                      <th className="py-2.5 pr-4">Provinsi &amp; Sekolah</th>
-                      <th className="py-2.5 pr-4">Status Akun</th>
-                      <th className="py-2.5 pr-4">Personel &amp; Dokumen</th>
-                      <th className="py-2.5 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
-                    {paged.map((p) => (
-                      <tr key={p.id} className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${p.archivedAt ? 'opacity-75' : ''}`}>
-                        <td className="py-3 pr-4 font-mono tabular-nums">
-                          <div className="space-y-1">
-                            <span
-                              className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
-                                p.codeKind === 'staff'
-                                  ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
-                                  : 'bg-sky-50 text-[#0284C7] dark:bg-sky-950/50 dark:text-sky-300'
-                              }`}
-                            >
-                              {p.displayCode || p.memberNumber || p.staffCode || '—'}
-                            </span>
-                            <p className="font-sans text-[10px] text-slate-400">
-                              {p.codeKindLabel || (p.codeKind === 'staff' ? 'Kode Staf' : 'ID Duta')}
-                              {p.codeIsLegacy ? ' · Legacy' : ''}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="flex items-center gap-2.5">
-                            {p.avatarFileId ? (
-                              <img
-                                src={apiUrl(`/api/files/${p.avatarFileId}/preview`)}
-                                alt={p.fullName}
-                                className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded-lg bg-[#0284C7]/10 text-[#0284C7] font-bold text-[11px] flex items-center justify-center shrink-0">
-                                {p.fullName.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <div>
-                              <p className="font-semibold text-slate-900 dark:text-white">{p.fullName}</p>
-                              <p className="text-[11px] text-slate-500">
-                                {p.positionTitle} · {p.batchName}
-                                {p.archivedAt ? ' · Diarsipkan' : ''}
+          ) : (() => {
+            const renderPersonnelRows = (rows: PersonnelRecord[]) => (
+              <>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <tr>
+                        <th className="py-2.5 pr-4">Kode ID Anggota / Staf</th>
+                        <th className="py-2.5 pr-4">Nama Lengkap</th>
+                        <th className="py-2.5 pr-4">Provinsi &amp; Sekolah</th>
+                        <th className="py-2.5 pr-4">Status Akun</th>
+                        <th className="py-2.5 pr-4">Personel &amp; Dokumen</th>
+                        <th className="py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800">
+                      {rows.map((p) => (
+                        <tr key={p.id} className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${p.archivedAt ? 'opacity-75' : ''}`}>
+                          <td className="py-3 pr-4 font-mono tabular-nums">
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                  p.codeKind === 'staff'
+                                    ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
+                                    : 'bg-sky-50 text-[#0284C7] dark:bg-sky-950/50 dark:text-sky-300'
+                                }`}
+                              >
+                                {p.displayCode || p.memberNumber || p.staffCode || '—'}
+                              </span>
+                              <p className="font-sans text-[10px] text-slate-400">
+                                {p.codeKindLabel || (p.codeKind === 'staff' ? 'Kode Staf' : 'ID Duta')}
+                                {p.codeIsLegacy ? ' · Legacy' : ''}
                               </p>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <p>{p.provinceName}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {p.schoolName || 'Sekolah belum diisi'} · <span className="font-mono tabular-nums">{p.completenessScore}%</span>
-                          </p>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="space-y-1">
-                            <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
-                            {p.invitationStatus && p.accountStatus !== 'aktif' && (
-                              <p className="text-[10px] text-slate-400">Undangan: {p.invitationStatus.replace(/_/g, ' ')}</p>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 pr-4">
-                          <div className="flex flex-col items-start gap-1">
-                            <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.personnelStatus} />
-                            <StatusIndicator status={p.verificationStatus} />
-                            {typeof p.requiredDocsCount === 'number' && p.requiredDocsCount > 0 && (
-                              <span className="text-[10px] text-slate-500 tabular-nums">
-                                Berkas: {p.uploadedDocsCount ?? 0}/{p.requiredDocsCount}
-                                {p.documentCompletenessStatus === 'belum_lengkap' ? ' (belum lengkap)' : ''}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
-                          {can('personalia', 'edit') && !p.archivedAt && (
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(p, true)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-xs font-semibold"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" /> Ubah
-                            </button>
-                          )}
-                          {can('personalia', 'edit') && !['duta', 'alumni'].includes(user?.role || '') && (
-                            p.archivedAt ? (
+                          </td>
+                          <td className="py-3 pr-4">
+                            <div className="flex items-center gap-2.5">
+                              {p.avatarFileId ? (
+                                <img
+                                  src={apiUrl(`/api/files/${p.avatarFileId}/preview`)}
+                                  alt={p.fullName}
+                                  className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-lg bg-[#0284C7]/10 text-[#0284C7] font-bold text-[11px] flex items-center justify-center shrink-0">
+                                  {p.fullName.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div>
+                                <p className="font-semibold text-slate-900 dark:text-white">{p.fullName}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  {p.positionTitle} · {p.batchName}
+                                  {p.archivedAt ? ' · Diarsipkan' : ''}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <p>{p.provinceName}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {p.schoolName || 'Sekolah belum diisi'} · <span className="font-mono tabular-nums">{p.completenessScore}%</span>
+                            </p>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <div className="space-y-1">
+                              <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
+                              {p.invitationStatus && p.accountStatus !== 'aktif' && (
+                                <p className="text-[10px] text-slate-400">Undangan: {p.invitationStatus.replace(/_/g, ' ')}</p>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4">
+                            <div className="flex flex-col items-start gap-1">
+                              <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.personnelStatus} />
+                              <StatusIndicator status={p.verificationStatus} />
+                              {typeof p.requiredDocsCount === 'number' && p.requiredDocsCount > 0 && (
+                                <span className="text-[10px] text-slate-500 tabular-nums">
+                                  Berkas: {p.uploadedDocsCount ?? 0}/{p.requiredDocsCount}
+                                  {p.documentCompletenessStatus === 'belum_lengkap' ? ' (belum lengkap)' : ''}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
+                            {can('personalia', 'edit') && !p.archivedAt && (
                               <button
                                 type="button"
-                                onClick={() => setConfirmRestore({ id: p.id, fullName: p.fullName })}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold"
+                                onClick={() => openEditForm(p, true)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-xs font-semibold"
                               >
-                                <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                                <Edit3 className="w-3.5 h-3.5" /> Ubah
                               </button>
-                            ) : (
+                            )}
+                            {can('personalia', 'edit') && !['duta', 'alumni'].includes(user?.role || '') && (
+                              p.archivedAt ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRestore({ id: p.id, fullName: p.fullName })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmArchive({ id: p.id, fullName: p.fullName, reason: '' })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold"
+                                >
+                                  <Archive className="w-3.5 h-3.5" /> Arsipkan
+                                </button>
+                              )
+                            )}
+                            {user?.role === 'super_admin' && (
                               <button
                                 type="button"
-                                onClick={() => setConfirmArchive({ id: p.id, fullName: p.fullName, reason: '' })}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold"
+                                onClick={() => setConfirmDeletePerm({ id: p.id, fullName: p.fullName })}
+                                aria-label={`Hapus permanen ${p.fullName}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold"
                               >
-                                <Archive className="w-3.5 h-3.5" /> Arsipkan
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            )
-                          )}
-                          {user?.role === 'super_admin' && (
+                            )}
                             <button
                               type="button"
-                              onClick={() => setConfirmDeletePerm({ id: p.id, fullName: p.fullName })}
-                              aria-label={`Hapus permanen ${p.fullName}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold"
+                              onClick={() => {
+                                setSelected(p);
+                                setDetailTab('identitas');
+                                setHistory(null);
+                                navigate(`/personalia/${p.id}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white text-xs font-semibold transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Eye className="w-3.5 h-3.5" /> Detail
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelected(p);
-                              setDetailTab('identitas');
-                              setHistory(null);
-                              navigate(`/personalia/${p.id}`);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#0284C7] hover:text-white text-xs font-semibold transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Detail
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-              {/* Mobile Cards (< md) */}
-              <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800">
-                {paged.map((p) => (
-                  <div key={p.id} className={`py-3.5 space-y-2 text-xs ${p.archivedAt ? 'opacity-75' : ''}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        {(p.displayCode || p.memberNumber || p.staffCode) && (
-                          <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">
-                            {p.displayCode || p.memberNumber || p.staffCode}
+                <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {rows.map((p) => (
+                    <div key={p.id} className={`py-3.5 space-y-2 text-xs ${p.archivedAt ? 'opacity-75' : ''}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          {(p.displayCode || p.memberNumber || p.staffCode) && (
+                            <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">
+                              {p.displayCode || p.memberNumber || p.staffCode}
+                            </p>
+                          )}
+                          <p className="text-sm font-bold text-slate-900 dark:text-white">{p.fullName}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {p.positionTitle} · {p.provinceName}
+                            {p.archivedAt ? ' · Diarsipkan' : ''}
                           </p>
-                        )}
-                        <p className="text-sm font-bold text-slate-900 dark:text-white">{p.fullName}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {p.positionTitle} · {p.provinceName}
-                          {p.archivedAt ? ' · Diarsipkan' : ''}
-                        </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
+                          <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.verificationStatus} />
+                        </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <StatusIndicator status={p.accountStatus || 'belum_diundang'} />
-                        <StatusIndicator status={p.archivedAt ? 'diarsipkan' : p.verificationStatus} />
-                      </div>
-                    </div>
-                    <p className="text-slate-600 dark:text-slate-400">
-                      {p.schoolName || 'Sekolah belum diisi'} · Kelengkapan <span className="font-mono tabular-nums font-semibold">{p.completenessScore}%</span>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelected(p);
-                          setDetailTab('identitas');
-                          setHistory(null);
-                        }}
-                        className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> Detail Profil
-                      </button>
-                      {can('personalia', 'edit') && !p.archivedAt && (
+                      <p className="text-slate-600 dark:text-slate-400">
+                        {p.schoolName || 'Sekolah belum diisi'} · Kelengkapan <span className="font-mono tabular-nums font-semibold">{p.completenessScore}%</span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => openEditForm(p)}
-                          className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                          onClick={() => {
+                            setSelected(p);
+                            setDetailTab('identitas');
+                            setHistory(null);
+                          }}
+                          className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold"
                         >
-                          <Edit3 className="w-3.5 h-3.5" /> Ubah
+                          <Eye className="w-3.5 h-3.5" /> Detail Profil
                         </button>
-                      )}
-                      {can('personalia', 'edit') && !['duta', 'alumni'].includes(user?.role || '') && (
-                        p.archivedAt ? (
+                        {can('personalia', 'edit') && !p.archivedAt && (
                           <button
                             type="button"
-                            onClick={() => setConfirmRestore({ id: p.id, fullName: p.fullName })}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                            onClick={() => openEditForm(p)}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
                           >
-                            <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                            <Edit3 className="w-3.5 h-3.5" /> Ubah
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmArchive({ id: p.id, fullName: p.fullName, reason: '' })}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold"
-                          >
-                            <Archive className="w-3.5 h-3.5" /> Arsipkan
-                          </button>
-                        )
-                      )}
+                        )}
+                        {can('personalia', 'edit') && !['duta', 'alumni'].includes(user?.role || '') && (
+                          p.archivedAt ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRestore({ id: p.id, fullName: p.fullName })}
+                              className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Pulihkan
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmArchive({ id: p.id, fullName: p.fullName, reason: '' })}
+                              className="min-h-[40px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-semibold"
+                            >
+                              <Archive className="w-3.5 h-3.5" /> Arsipkan
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </>
+            );
 
-              <Pagination page={page} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
-            </>
-          )}
+            if (directoryViewMode === 'flat' || user?.role === 'duta') {
+              return (
+                <>
+                  {renderPersonnelRows(paged)}
+                  <Pagination page={page} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+                </>
+              );
+            }
+
+            const toggleSection = (key: string) =>
+              setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+
+            const dutaRecords = filtered.filter((p) => p.roleCode === 'duta' || p.roleCode === 'alumni');
+            const nonDutaRecords = filtered.filter((p) => p.roleCode !== 'duta' && p.roleCode !== 'alumni');
+
+            const batchMap = new Map<string, PersonnelRecord[]>();
+            for (const p of dutaRecords) {
+              const key = p.batchId || 'tanpa-angkatan';
+              const list = batchMap.get(key) || [];
+              list.push(p);
+              batchMap.set(key, list);
+            }
+            const orderedBatchEntries = Array.from(batchMap.entries()).sort((a, b) => {
+              const ba = batches.find((x) => x.id === a[0])?.batchNumber ?? -1;
+              const bb = batches.find((x) => x.id === b[0])?.batchNumber ?? -1;
+              return bb - ba;
+            });
+
+            return (
+              <div className="space-y-4">
+                {dutaRecords.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('group-duta')}
+                      className="w-full px-4 py-3 bg-sky-50/70 dark:bg-sky-950/30 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-900 dark:text-white"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {collapsedSections['group-duta'] ? <ChevronRight className="w-4 h-4 text-[#0284C7]" /> : <ChevronDown className="w-4 h-4 text-[#0284C7]" />}
+                        <span>Duta Pelajar &amp; Alumni Berdasarkan Angkatan ({dutaRecords.length} Personel)</span>
+                      </span>
+                      <span className="text-[11px] font-normal text-slate-500">{orderedBatchEntries.length} Angkatan</span>
+                    </button>
+                    {!collapsedSections['group-duta'] && (
+                      <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {orderedBatchEntries.map(([bId, rows]) => {
+                          const meta = batches.find((x) => x.id === bId);
+                          const secKey = `batch-${bId}`;
+                          const isCollapsed = Boolean(collapsedSections[secKey]);
+                          return (
+                            <div key={bId}>
+                              <button
+                                type="button"
+                                onClick={() => toggleSection(secKey)}
+                                className="w-full px-4 py-2.5 bg-slate-50/70 dark:bg-slate-900/50 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-800 dark:text-slate-200"
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  {isCollapsed ? <ChevronRight className="w-3.5 h-3.5 text-[#0284C7]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#0284C7]" />}
+                                  <span>{meta ? `Angkatan ${meta.batchNumber} — ${meta.name}` : rows[0]?.batchName || bId}</span>
+                                  {meta?.status && <StatusIndicator status={meta.status} />}
+                                </span>
+                                <span className="font-mono text-[11px] text-[#0284C7] font-bold">{rows.length} Duta</span>
+                              </button>
+                              {!isCollapsed && <div className="p-3 sm:p-4">{renderPersonnelRows(rows)}</div>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {nonDutaRecords.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('group-nonduta')}
+                      className="w-full px-4 py-3 bg-violet-50/70 dark:bg-violet-950/30 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-900 dark:text-white"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {collapsedSections['group-nonduta'] ? <ChevronRight className="w-4 h-4 text-violet-600" /> : <ChevronDown className="w-4 h-4 text-violet-600" />}
+                        <span>Pengurus, Koordinator Wilayah &amp; Struktural Non-Duta ({nonDutaRecords.length} Personel)</span>
+                      </span>
+                      <span className="text-[11px] font-normal text-slate-500">Terpisah dari Angkatan Duta</span>
+                    </button>
+                    {!collapsedSections['group-nonduta'] && (
+                      <div className="p-3 sm:p-4">{renderPersonnelRows(nonDutaRecords)}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </GlassCard>
       )}
 
@@ -3597,7 +3851,7 @@ export function PersonnelPage({
                   <FileSpreadsheet className="w-4 h-4 text-[#0284C7]" /> Wizard Impor Excel (.xlsx) &amp; CSV Terstruktur
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Unggah berkas Excel (.xlsx) atau CSV untuk validasi format, deteksi duplikat otomatis, penautan ke angkatan pilihan, dan transaksi atomik.
+                  Unggah berkas Excel (.xlsx) atau CSV (mendukung kolom opsional <code className="font-mono">driveLinkCv</code>, <code className="font-mono">driveLinkRekomendasi</code>, <code className="font-mono">driveLinkSuratPernyataan</code>, <code className="font-mono">driveLinkPendukung</code> berprotokol HTTPS <code className="font-mono">drive.google.com</code>). Dokumen Drive otomatis masuk antrean <strong>Menunggu Verifikasi</strong>.
                 </p>
               </div>
               <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold cursor-pointer">
@@ -3614,6 +3868,23 @@ export function PersonnelPage({
                 />
               </label>
             </div>
+
+            {xlsxCommitResult && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Impor Excel selesai: {xlsxCommitResult.committedRows} personel &amp; {xlsxCommitResult.importedDocsCount || 0} berkas Drive tercatat ke sistem.
+                </p>
+                {xlsxCommitResult.summaryCsv && (
+                  <button
+                    type="button"
+                    onClick={() => triggerCsvDownload(`ringkasan-impor-${xlsxCommitResult.batchId}.csv`, xlsxCommitResult.summaryCsv!)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Unduh Ringkasan Hasil (.csv)
+                  </button>
+                )}
+              </div>
+            )}
 
             {xlsxPreview && (
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs bg-slate-50/70 dark:bg-slate-900/50">
@@ -3774,17 +4045,24 @@ export function PersonnelPage({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void parseCsvPreview()} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
-                1. Validasi &amp; Pratinjau File CSV
+              <button
+                type="button"
+                disabled={csvValidating || csvImporting}
+                onClick={() => void parseCsvPreview()}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold disabled:opacity-50"
+              >
+                {csvValidating ? 'Memvalidasi...' : '1. Validasi & Pratinjau File CSV'}
               </button>
               {csvPreview.length > 0 && (
                 <button
                   type="button"
                   onClick={executeCsvImport}
-                  disabled={Boolean(importPreviewReport?.duplicateFileWarning && !allowDuplicateFile)}
+                  disabled={csvImporting || csvValidating || Boolean(importPreviewReport?.duplicateFileWarning && !allowDuplicateFile)}
                   className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  2. Konfirmasi &amp; Jalankan Impor ({importPreviewReport ? `${importPreviewReport.validCount} Valid / ${csvPreview.length} Total` : `${csvPreview.length} Baris`})
+                  {csvImporting
+                    ? 'Menyimpan Impor...'
+                    : `2. Konfirmasi & Jalankan Impor (${importPreviewReport ? `${importPreviewReport.validCount} Valid / ${csvPreview.length} Total` : `${csvPreview.length} Baris`})`}
                 </button>
               )}
             </div>
@@ -3848,21 +4126,36 @@ export function PersonnelPage({
               <div className="text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-semibold">
-                    Hasil Impor: {importResult.inserted} personel berhasil masuk, {importResult.skipped.length} dilewati.
+                    Hasil Impor: {importResult.inserted} personel berhasil masuk
+                    {typeof importResult.importedDocsCount === 'number' && importResult.importedDocsCount > 0
+                      ? ` (${importResult.importedDocsCount} berkas Drive masuk antrean verifikasi)`
+                      : ''}
+                    , {importResult.skipped.length} dilewati.
                   </p>
-                  {importResult.failedRowsData && importResult.failedRowsData.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={retryingFailed}
-                      onClick={retryFailedCsvImport}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] disabled:opacity-50"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      {retryingFailed
-                        ? 'Mengulangi...'
-                        : `Ulangi Hanya Baris Gagal (${importResult.failedRowsData.length} Baris)`}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {importResult.summaryCsv && (
+                      <button
+                        type="button"
+                        onClick={() => triggerCsvDownload(`ringkasan-csv-${importResult.batchId || 'impor'}.csv`, importResult.summaryCsv!)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Ringkasan Hasil (.csv)
+                      </button>
+                    )}
+                    {importResult.failedRowsData && importResult.failedRowsData.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={retryingFailed}
+                        onClick={retryFailedCsvImport}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        {retryingFailed
+                          ? 'Mengulangi...'
+                          : `Ulangi Hanya Baris Gagal (${importResult.failedRowsData.length} Baris)`}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {importResult.skipped.map((s, i) => (
                   <p key={i} className="text-amber-600">

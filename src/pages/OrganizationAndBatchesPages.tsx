@@ -1067,7 +1067,7 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
                       Selesaikan Langsung
                     </button>
                   )}
-                {['super_admin', 'wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '') &&
+                {['wakil_super_admin', 'sekretariat_nasional'].includes(user?.role || '') &&
                   b.status !== 'selesai' &&
                   b.status !== 'diarsipkan' && (
                     <button

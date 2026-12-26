@@ -58,6 +58,92 @@ export const PUBLIC_API_SCOPE_META: Record<PublicApiScope, { label: string; desc
   },
 };
 
+export const BIDIRECTIONAL_INTEGRATION_SCOPES = [
+  'integrations:members:read',
+  'integrations:members:write',
+  'integrations:applications:read',
+  'integrations:applications:write',
+] as const;
+
+export type BidirectionalIntegrationScope = (typeof BIDIRECTIONAL_INTEGRATION_SCOPES)[number];
+
+export const ALL_API_SCOPES = [...PUBLIC_API_SCOPES, ...BIDIRECTIONAL_INTEGRATION_SCOPES] as const;
+
+export type ApiScope = (typeof ALL_API_SCOPES)[number];
+
+export const BIDIRECTIONAL_SCOPE_META: Record<
+  BidirectionalIntegrationScope,
+  { label: string; description: string }
+> = {
+  'integrations:members:read': {
+    label: 'Integrasi Anggota (Baca)',
+    description: 'Membaca direktori Duta/personel tersinkronisasi (non-PII) dengan filter angkatan & provinsi.',
+  },
+  'integrations:members:write': {
+    label: 'Integrasi Anggota (Tulis)',
+    description: 'Mendaftarkan atau memperbarui data non-struktural Duta/personel dari portal mitra terautentikasi.',
+  },
+  'integrations:applications:read': {
+    label: 'Integrasi Pendaftaran (Baca)',
+    description: 'Memantau antrean pengajuan akun & kandidat dari portal eksternal tanpa eksposur data sensitif.',
+  },
+  'integrations:applications:write': {
+    label: 'Integrasi Pendaftaran (Kirim)',
+    description: 'Mengirim pengajuan kandidat/akun baru ke antrean review Sekretariat SATU DPBI.',
+  },
+};
+
+export const ALL_API_SCOPE_META: Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' }> = {
+  ...Object.fromEntries(
+    Object.entries(PUBLIC_API_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'public' as const }])
+  ),
+  ...Object.fromEntries(
+    Object.entries(BIDIRECTIONAL_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'integration' as const }])
+  ),
+} as Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' }>;
+
+export function validateCorsOriginForIntegration(
+  originHeader: string | undefined,
+  allowedDomainsCsv: string | null | undefined
+): { allowed: boolean; matchedOrigin: string | null } {
+  const origin = String(originHeader || '').trim();
+  const rawList = String(allowedDomainsCsv || '')
+    .split(/[\n,]+/)
+    .map((s) => s.trim().toLowerCase().replace(/\/$/, ''))
+    .filter(Boolean);
+  if (!origin) {
+    return { allowed: true, matchedOrigin: null };
+  }
+  if (rawList.length === 0) {
+    return { allowed: true, matchedOrigin: origin };
+  }
+  let originHost = '';
+  let normalizedOrigin = origin.toLowerCase().replace(/\/$/, '');
+  try {
+    const parsed = new URL(origin);
+    originHost = parsed.hostname.toLowerCase();
+    normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
+  } catch {
+    return { allowed: false, matchedOrigin: null };
+  }
+  for (const entry of rawList) {
+    if (entry === '*') {
+      return { allowed: true, matchedOrigin: origin };
+    }
+    if (entry.startsWith('http://') || entry.startsWith('https://')) {
+      if (normalizedOrigin === entry) return { allowed: true, matchedOrigin: origin };
+    } else if (entry.startsWith('*.')) {
+      const suffix = entry.slice(1); // '.example.com'
+      if (originHost.endsWith(suffix) && originHost.length > suffix.length) {
+        return { allowed: true, matchedOrigin: origin };
+      }
+    } else if (originHost === entry) {
+      return { allowed: true, matchedOrigin: origin };
+    }
+  }
+  return { allowed: false, matchedOrigin: null };
+}
+
 export function hashApiKey(rawKey: string): string {
   return crypto.createHash('sha256').update(String(rawKey || ''), 'utf8').digest('hex');
 }
@@ -98,14 +184,14 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
   return token;
 }
 
-export function normalizeAllowedScopes(rawScopes: unknown): PublicApiScope[] {
+export function normalizeAllowedScopes(rawScopes: unknown): ApiScope[] {
   if (!Array.isArray(rawScopes)) return [];
-  const validSet = new Set<string>(PUBLIC_API_SCOPES);
-  const out: PublicApiScope[] = [];
+  const validSet = new Set<string>(ALL_API_SCOPES);
+  const out: ApiScope[] = [];
   for (const s of rawScopes) {
     const candidate = String(s || '').trim();
-    if (validSet.has(candidate) && !out.includes(candidate as PublicApiScope)) {
-      out.push(candidate as PublicApiScope);
+    if (validSet.has(candidate) && !out.includes(candidate as ApiScope)) {
+      out.push(candidate as ApiScope);
     }
   }
   return out;

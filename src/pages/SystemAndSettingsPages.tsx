@@ -272,6 +272,11 @@ export function SystemAdminPage({
   const [resultFilter, setResultFilter] = useState<'SEMUA' | LaunchReadinessResult>('SEMUA');
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState<string | null>(null);
   const [restoreChecked, setRestoreChecked] = useState(false);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [validatingBackupId, setValidatingBackupId] = useState<string | null>(null);
+  const [downloadingBackupId, setDownloadingBackupId] = useState<string | null>(null);
+  const [deleteBackupTarget, setDeleteBackupTarget] = useState<{ id: string; name: string; sizeBytes: number } | null>(null);
+  const [deletingBackup, setDeletingBackup] = useState(false);
   const [tpaBackupTarget, setTpaBackupTarget] = useState<{ id: string; name: string } | null>(null);
   const [tpaBackupReason, setTpaBackupReason] = useState('');
   const [submittingBackupTpa, setSubmittingBackupTpa] = useState(false);
@@ -518,16 +523,22 @@ export function SystemAdminPage({
   };
 
   const handleBackup = async () => {
+    if (creatingBackup) return;
+    setCreatingBackup(true);
     try {
       const res = await apiPost<{ backupName: string }>('/api/system/backup');
-      notify(`Backup ${res.backupName} berhasil dibuat & diverifikasi SHA-256.`, 'success');
+      notify(`Backup ${res.backupName} berhasil dibuat & diverifikasi SHA-256 + integritas SQLite.`, 'success');
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Backup gagal.', 'error');
+    } finally {
+      setCreatingBackup(false);
     }
   };
 
   const handleValidateBackup = async (id: string) => {
+    if (validatingBackupId) return;
+    setValidatingBackupId(id);
     try {
       const res = await apiPost<{ valid: boolean }>(`/api/system/backup/${id}/validate`);
       notify(
@@ -536,6 +547,59 @@ export function SystemAdminPage({
       );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Validasi gagal.', 'error');
+    } finally {
+      setValidatingBackupId(null);
+    }
+  };
+
+  const handleDownloadBackup = async (id: string, backupName: string) => {
+    if (downloadingBackupId) return;
+    setDownloadingBackupId(id);
+    try {
+      const res = await fetch(apiUrl(`/api/system/backup/${encodeURIComponent(id)}/download`), {
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        let msg = `Gagal mengunduh arsip backup (HTTP ${res.status}).`;
+        try {
+          const payload = await res.json();
+          if (payload?.message || payload?.error) msg = String(payload.message || payload.error);
+        } catch {
+          // ignore non-json body
+        }
+        notify(msg, 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = backupName || `backup-${id}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify(`Arsip ${backupName} selesai diunduh.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunduh arsip backup.', 'error');
+    } finally {
+      setDownloadingBackupId(null);
+    }
+  };
+
+  const handleDeleteBackup = async () => {
+    if (!deleteBackupTarget || deletingBackup) return;
+    setDeletingBackup(true);
+    try {
+      const res = await apiDelete<{ message?: string }>(`/api/system/backup/${encodeURIComponent(deleteBackupTarget.id)}`);
+      notify(res.message || `Backup ${deleteBackupTarget.name} berhasil dihapus.`, 'success');
+      setDeleteBackupTarget(null);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus arsip backup.', 'error');
+    } finally {
+      setDeletingBackup(false);
     }
   };
 
@@ -840,7 +904,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.12.0'}
+              v{data.version || '4.13.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -1004,6 +1068,47 @@ export function SystemAdminPage({
             </GlassCard>
           )}
 
+          {deleteBackupTarget && (
+            <GlassCard className="p-5 border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-rose-900 dark:text-rose-200">Konfirmasi Hapus Arsip Backup</h3>
+                  <p className="text-rose-800 dark:text-rose-300 mt-1">
+                    Anda akan menghapus permanen arsip{' '}
+                    <code className="font-mono font-bold">{deleteBackupTarget.name}</code> ({(deleteBackupTarget.sizeBytes / 1024).toFixed(1)} KB) dari penyimpanan server.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteBackupTarget(null)}
+                  aria-label="Tutup konfirmasi hapus backup"
+                  className="p-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deletingBackup}
+                  onClick={() => setDeleteBackupTarget(null)}
+                  className="px-3.5 py-2 rounded-xl border border-rose-300 dark:border-rose-800 font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingBackup}
+                  onClick={handleDeleteBackup}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingBackup ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+                </button>
+              </div>
+            </GlassCard>
+          )}
+
           {tpaBackupTarget && (
             <GlassCard className="p-5 border border-sky-200 dark:border-sky-800 space-y-3 text-xs">
               <div className="flex items-start justify-between gap-2">
@@ -1066,8 +1171,14 @@ export function SystemAdminPage({
                 </p>
               </div>
               {can('sistem', 'manage') && (
-                <button type="button" onClick={handleBackup} className="px-4 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold">
-                  Buat Backup Sekarang
+                <button
+                  type="button"
+                  disabled={creatingBackup}
+                  onClick={handleBackup}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${creatingBackup ? 'animate-spin' : ''}`} />
+                  {creatingBackup ? 'Membuat Backup...' : 'Buat Backup Sekarang'}
                 </button>
               )}
             </div>
@@ -1082,13 +1193,24 @@ export function SystemAdminPage({
                       <p className="text-slate-500 tabular-nums">{(b.size_bytes / 1024).toFixed(1)} KB · {formatTanggalIndonesia(b.created_at, true)} · Oleh {b.created_by}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" onClick={() => handleValidateBackup(b.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
-                        Validasi SHA-256
+                      <button
+                        type="button"
+                        disabled={validatingBackupId === b.id}
+                        onClick={() => handleValidateBackup(b.id)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-50"
+                      >
+                        {validatingBackupId === b.id ? 'Memvalidasi...' : 'Validasi SHA-256'}
                       </button>
-                      <a href={apiUrl(`/api/system/backup/${b.id}/download`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold">
-                        <Download className="w-3.5 h-3.5" /> Unduh ZIP
-                      </a>
-                      {['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                      <button
+                        type="button"
+                        disabled={downloadingBackupId === b.id}
+                        onClick={() => handleDownloadBackup(b.id, b.backup_name)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950 text-[#0284C7] font-semibold disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {downloadingBackupId === b.id ? 'Mengunduh...' : 'Unduh ZIP'}
+                      </button>
+                      {user?.role === 'wakil_super_admin' && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1103,6 +1225,15 @@ export function SystemAdminPage({
                       {can('sistem', 'restore') && (
                         <button type="button" onClick={() => setRestoreConfirmOpen(b.id)} className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white font-semibold">
                           Restore
+                        </button>
+                      )}
+                      {can('sistem', 'manage') && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteBackupTarget({ id: b.id, name: b.backup_name, sizeBytes: Number(b.size_bytes || 0) })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Hapus
                         </button>
                       )}
                     </div>
@@ -4848,7 +4979,7 @@ export function SettingsPage({
                           ))}
                         </select>
                       )}
-                      {u.id !== user?.id && u.role !== 'super_admin' && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                      {u.id !== user?.id && u.role !== 'super_admin' && user?.role === 'wakil_super_admin' && (
                         <button
                           type="button"
                           onClick={() => {
@@ -4926,7 +5057,7 @@ export function SettingsPage({
                       ))}
                     </select>
                   )}
-                  {u.id !== user?.id && u.role !== 'super_admin' && ['super_admin', 'wakil_super_admin'].includes(user?.role || '') && (
+                  {u.id !== user?.id && u.role !== 'super_admin' && user?.role === 'wakil_super_admin' && (
                     <button
                       type="button"
                       onClick={() => {

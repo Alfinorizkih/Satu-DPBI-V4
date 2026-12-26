@@ -110,6 +110,8 @@ export interface ChatMessageItem {
   senderName: string;
   senderRole: string;
   senderRoleLabel: string;
+  senderBatchId?: string | null;
+  senderBatchName?: string | null;
   replyTo: { id: string; senderName: string; body: string } | null;
   messageType: string;
   body: string;

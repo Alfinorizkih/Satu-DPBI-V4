@@ -197,8 +197,10 @@ test('v4.2.0: branded HTML email shell renders Dark Hero, Dual Logos, Floating W
   assert.ok(html.includes('#C9972C'), 'Expected DPBI gold #C9972C accent border');
   assert.ok(html.includes('background-color:#FFFFFF'), 'Expected floating white card');
   assert.ok(html.includes('max-width:600px'), 'Expected 600px responsive table container');
+  assert.ok(html.includes('icon-utama_7bb14cc7.png'), 'Expected SATU DPBI emblem asset');
   assert.ok(html.includes('logotp_bf31c116.png'), 'Expected DPBI official logo asset');
   assert.ok(html.includes('Pusat Bantuan SATU DPBI'), 'Expected Pusat Bantuan attribution in footer');
+  assert.equal(html.includes('Kotak masuk ini tidak dipantau'), false, 'Old stiff no-reply phrase must be replaced');
   assert.ok(html.includes(String(new Date().getFullYear())), 'Expected dynamic year in footer');
   assert.ok(html.includes('DPBI/001/&lt;script&gt;'), 'Expected HTML escaping on data box values');
   assert.equal(html.includes('<script>'), false);

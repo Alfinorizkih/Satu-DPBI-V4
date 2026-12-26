@@ -809,14 +809,11 @@ export function PublicPortalPage({
     const selectedProv = provincesList.find((p) => p.code === selectedCode) || null;
     const stats = overview?.publicStats;
 
-    const latestAnnouncement = overview?.publicAnnouncements?.[0];
-    const announcementStrip = latestAnnouncement
-      ? {
-          label: latestAnnouncement.scope === 'nasional' ? 'Pengumuman Nasional' : `Pengumuman · ${latestAnnouncement.scope}`,
-          title: latestAnnouncement.title,
-          path: `/pengumuman/${encodeURIComponent(latestAnnouncement.slug || latestAnnouncement.id)}`,
-        }
-      : null;
+    const announcementItems = (overview?.publicAnnouncements || []).map((a) => ({
+      label: a.scope === 'nasional' ? 'Pengumuman Nasional' : `Pengumuman · ${a.scope}`,
+      title: a.title,
+      path: `/pengumuman/${encodeURIComponent(a.slug || a.id)}`,
+    }));
 
     return (
       <div className="min-h-screen flex flex-col bg-white dark:bg-[#09090B] text-[#0F172A] dark:text-[#F8FAFC]">
@@ -825,7 +822,7 @@ export function PublicPortalPage({
         <main className="flex-1 motion-page-enter">
           {/* Unified White & Carbon-Black Glass Hero Section */}
           <section className="relative bg-white dark:bg-[#09090B] border-b border-slate-900/[0.08] dark:border-white/[0.10] overflow-hidden">
-            <AnnouncementBanner announcement={announcementStrip} />
+            <AnnouncementBanner announcements={announcementItems} />
 
             {/* Admin-Managed Visual Promo Banner */}
             {(overview?.publicBanners?.length || 0) > 0 && (

@@ -17,6 +17,7 @@ import {
 import { ROLE_LABELS } from '../src/lib/rbac';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { dispatchAutomationEvent } from './automationEngine';
+import { syncUserRegionalChatRooms } from './syncService';
 import type { RoleCode } from '../src/lib/types';
 
 const chatUpload = multer({
@@ -155,10 +156,25 @@ function canUserAccessRoom(
   if (room.soft_deleted_at) return false;
   if (room.archived_at && !ELEVATED_CHAT_MODERATORS.has(user.role)) return false;
 
-  if (rawMember && String(rawMember.status || 'active') === 'active') return true;
-
   // Suspended rooms hidden from non-elevated users unless they moderate
   if (room.suspended_at && !ELEVATED_CHAT_MODERATORS.has(user.role)) return false;
+
+  const rType = String(room.room_type || 'organisasi');
+
+  // Strict province isolation for wilayah rooms: stale chat_room_members rows NEVER bypass province/alumni checks
+  if (rType === 'wilayah') {
+    if (ELEVATED_CHAT_MODERATORS.has(user.role)) return true;
+    if (rawMember && String(rawMember.status || '') === 'kicked') {
+      return Boolean(rawMember.kicked_at);
+    }
+    const scopeProv = room.scope_province_code ? String(room.scope_province_code) : null;
+    if (!scopeProv) {
+      return ['koordinator_wilayah', 'pengurus_nasional'].includes(user.role);
+    }
+    return Boolean(user.provinceCode && user.provinceCode === scopeProv && user.role !== 'alumni');
+  }
+
+  if (rawMember && String(rawMember.status || 'active') === 'active') return true;
 
   // Kicked member policy: may view read-only pre-kick history (`created_at <= kicked_at`) for rooms they belonged to; posting & post-kick messages stay blocked
   if (rawMember && String(rawMember.status || '') === 'kicked') {
@@ -179,16 +195,8 @@ function canUserAccessRoom(
     return true;
   }
 
-  const rType = String(room.room_type || 'organisasi');
   if (rType === 'pengumuman_resmi' || rType === 'organisasi') {
     return true;
-  }
-  if (rType === 'wilayah') {
-    const scopeProv = room.scope_province_code ? String(room.scope_province_code) : null;
-    if (!scopeProv) {
-      return ['koordinator_wilayah', 'pengurus_nasional'].includes(user.role);
-    }
-    return Boolean(user.provinceCode && user.provinceCode === scopeProv && user.role !== 'alumni');
   }
   if (rType === 'bidang') {
     return Boolean(
@@ -580,6 +588,11 @@ export function registerChatRoutes(app: Express): void {
   // Real-time Server-Sent Events stream (cookie auth, safe under CSP connect-src 'self')
   app.get('/api/chat/stream', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
+    try {
+      syncUserRegionalChatRooms(getDb(), user.id);
+    } catch {
+      // non-fatal during SSE connect
+    }
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -618,6 +631,7 @@ export function registerChatRoutes(app: Express): void {
   app.get('/api/chat/unread-summary', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
+    syncUserRegionalChatRooms(db, user.id);
     ensureRegionalRoomForUser(db, user);
     const rooms = db.prepare('SELECT * FROM chat_rooms WHERE soft_deleted_at IS NULL AND archived_at IS NULL AND suspended_at IS NULL').all() as Record<string, unknown>[];
     let totalUnread = 0;
@@ -833,6 +847,7 @@ export function registerChatRoutes(app: Express): void {
   app.get('/api/chat/rooms', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const user = req.authUser!;
+    syncUserRegionalChatRooms(db, user.id);
     ensureRegionalRoomForUser(db, user);
 
     const allRooms = db
@@ -2308,37 +2323,53 @@ export function registerChatRoutes(app: Express): void {
 
     const q = String(req.query.q || '').trim().toLowerCase();
     const before = String(req.query.before || '').trim();
+    const filterBatchId = String(req.query.batchId || '').trim();
     const isMod = canUserModerateRoom(db, user, room);
     const includeScheduled = String(req.query.includeScheduled || '') === '1';
     const limit = Math.max(10, Math.min(120, Number(req.query.limit || 50) || 50));
 
-    const conds = ['room_id = ?', 'deleted_at IS NULL'];
+    const conds = ['cm.room_id = ?', 'cm.deleted_at IS NULL'];
     const params: (string | number)[] = [roomId];
     if (clearedBeforeAt) {
-      conds.push('created_at > ?');
+      conds.push('cm.created_at > ?');
       params.push(clearedBeforeAt);
     }
     if (isKicked && kickedAt) {
-      conds.push('created_at <= ?');
+      conds.push('cm.created_at <= ?');
       params.push(kickedAt);
     }
     if (!includeScheduled) {
-      conds.push("COALESCE(publish_status, 'published') = 'published'");
+      conds.push("COALESCE(cm.publish_status, 'published') = 'published'");
     } else if (!isMod) {
-      conds.push("(COALESCE(publish_status, 'published') = 'published' OR sender_user_id = ?)");
+      conds.push("(COALESCE(cm.publish_status, 'published') = 'published' OR cm.sender_user_id = ?)");
       params.push(user.id);
     }
     if (q) {
-      conds.push('(LOWER(body) LIKE ? OR LOWER(sender_name) LIKE ?)');
+      conds.push('(LOWER(cm.body) LIKE ? OR LOWER(cm.sender_name) LIKE ?)');
       params.push(`%${q}%`, `%${q}%`);
     }
     if (before) {
-      conds.push('created_at < ?');
+      conds.push('cm.created_at < ?');
       params.push(before);
+    }
+    if (filterBatchId) {
+      conds.push("COALESCE(NULLIF(p.batch_id, ''), NULLIF(u.batch_id, ''), '') = ?");
+      params.push(filterBatchId);
     }
 
     const rowsPlusOne = db
-      .prepare(`SELECT * FROM chat_messages WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT ?`)
+      .prepare(
+        `SELECT cm.*,
+                COALESCE(NULLIF(p.batch_id, ''), NULLIF(u.batch_id, ''), '') AS sender_batch_id,
+                b.name AS sender_batch_name
+         FROM chat_messages cm
+         LEFT JOIN users u ON u.id = cm.sender_user_id
+         LEFT JOIN personnel p ON p.id = u.personnel_id
+         LEFT JOIN batches b ON b.id = COALESCE(NULLIF(p.batch_id, ''), NULLIF(u.batch_id, ''))
+         WHERE ${conds.join(' AND ')}
+         ORDER BY cm.created_at DESC
+         LIMIT ?`
+      )
       .all(...params, limit + 1) as Record<string, unknown>[];
     const hasMore = rowsPlusOne.length > limit;
     const rows = rowsPlusOne.slice(0, limit);
@@ -2473,6 +2504,8 @@ export function registerChatRoutes(app: Express): void {
         senderName: String(m.sender_name),
         senderRole: String(m.sender_role),
         senderRoleLabel: ROLE_LABELS[m.sender_role as RoleCode] || String(m.sender_role),
+        senderBatchId: m.sender_batch_id ? String(m.sender_batch_id) : null,
+        senderBatchName: m.sender_batch_name ? String(m.sender_batch_name) : null,
         replyTo: replyRow
           ? { id: replyRow.id, senderName: replyRow.sender_name, body: replyRow.body.slice(0, 120) }
           : null,
@@ -2540,12 +2573,24 @@ export function registerChatRoutes(app: Express): void {
       db.prepare('UPDATE chat_room_members SET last_delivered_at = ? WHERE room_id = ? AND user_id = ?').run(nowIso, roomId, user.id);
     }
 
+    const availableBatches =
+      String(room.room_type || '') === 'wilayah'
+        ? (db
+            .prepare(
+              `SELECT id, name, batch_number AS batchNumber, status
+               FROM batches
+               ORDER BY batch_number ASC`
+            )
+            .all() as Array<{ id: string; name: string; batchNumber: number; status: string }>)
+        : [];
+
     res.json({
       room: hydrateRoomSummary(db, user, room),
       messages: rows.map(formatMsg),
       pinnedMessages: pinnedRows.map(formatMsg),
       hasMore,
       oldestCursor: rows[0] ? String(rows[0].created_at) : null,
+      availableBatches,
       members: members.map((mb) => ({
         userId: String(mb.user_id),
         fullName: String(mb.full_name),

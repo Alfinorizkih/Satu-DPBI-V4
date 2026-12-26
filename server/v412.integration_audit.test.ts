@@ -174,16 +174,16 @@ after(async () => {
 test('v4.12.0 I1: Version consistency across health, system/overview, launch-readiness, and system_settings', async () => {
   const healthRes = await requestApi('/api/health');
   assert.equal(healthRes.status, 200);
-  assert.equal(healthRes.json?.version, '4.12.0');
+  assert.equal(healthRes.json?.version, '4.13.0');
 
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const overviewRes = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(overviewRes.status, 200);
-  assert.equal(overviewRes.json?.version, '4.12.0');
+  assert.equal(overviewRes.json?.version, '4.13.0');
 
   const db = getDb();
   const verRow = db.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get() as { value: string };
-  assert.equal(verRow.value, '4.12.0');
+  assert.equal(verRow.value, '4.13.0');
 });
 
 test('v4.12.0 I2: Personnel Document verification validation parity, profile sync, and dashboard sync', async () => {
@@ -855,7 +855,7 @@ try {
 } catch {
   upgraded.exec('ROLLBACK;');
   const afterRollback = upgraded.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get() as { value: string };
-  rollbackRestored = afterRollback.value === '4.12.0';
+  rollbackRestored = afterRollback.value === '4.13.0';
 }
 
 resetDbConnection();
@@ -892,7 +892,7 @@ console.log(JSON.stringify({ privDoc, pubDoc1, pubDoc2, histOd, cancelRow, integ
     assert.equal(res.cancelRow.document_number, '050/DPBI-SK/XII/2026', 'Cancelled numbers log preserved intact');
     assert.equal(res.integ.integrity_check, 'ok');
     assert.equal(res.fkLen, 0);
-    assert.equal(res.appVer.value, '4.12.0');
+    assert.equal(res.appVer.value, '4.13.0');
     assert.equal(res.rollbackRestored, true, 'Transaction rollback on simulated migration failure must cleanly restore prior state');
   } finally {
     fs.rmSync(tempMigRoot, { recursive: true, force: true });

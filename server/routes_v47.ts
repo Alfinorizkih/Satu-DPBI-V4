@@ -20,6 +20,7 @@ import {
 } from './security';
 import { INDONESIA_PROVINCES, PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { calculateAlumniWindow, csvSafeCell, hasPermission, ROLE_LABELS } from '../src/lib/rbac';
+import { resolveActiveDutaBatchId, resolveEffectiveBatchIdForRole, validateGoogleDriveDocUrl } from './syncService';
 import type { RoleCode } from '../src/lib/types';
 
 const importUpload = multer({
@@ -1320,7 +1321,7 @@ export function registerV47Routes(app: Express): void {
     );
     const seenEmails = new Set<string>();
 
-    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || 'batch-2026-a1').trim() || 'batch-2026-a1';
+    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || resolveActiveDutaBatchId(db)).trim();
     const previewRows = parsedRows.slice(0, 500).map((raw, idx) => {
       const fullName = raw.fullname || raw.nama_lengkap || raw.nama || raw['nama lengkap'] || '';
       const email = (raw.email || raw.surel || '').toLowerCase();
@@ -1335,7 +1336,12 @@ export function registerV47Routes(app: Express): void {
       const phone = raw.phone || raw.telepon || raw.hp || '';
       const schoolName = raw.schoolname || raw.sekolah || raw.instansi || '';
       const regency = raw.regency || raw.kabupaten || raw.kota || '';
-      const rowBatchId = String(raw.batchid || raw.angkatan || defaultBatchId).trim() || defaultBatchId;
+      const rowBatchId = resolveEffectiveBatchIdForRole(db, roleCode, raw.batchid || raw.angkatan || defaultBatchId);
+
+      const driveLinkCv = String(raw.drivelinkcv || raw.drive_link_cv || raw.link_cv || '').trim();
+      const driveLinkRekomendasi = String(raw.drivelinkrekomendasi || raw.drive_link_rekomendasi || raw.link_rekomendasi || '').trim();
+      const driveLinkSuratPernyataan = String(raw.drivelinksuratpernyataan || raw.drive_link_surat_pernyataan || raw.link_surat_pernyataan || '').trim();
+      const driveLinkPendukung = String(raw.drivelinkpendukung || raw.drive_link_pendukung || raw.link_pendukung || '').trim();
 
       const errors: string[] = [];
       if (fullName.trim().length < 3) errors.push('Nama lengkap minimal 3 karakter');
@@ -1343,6 +1349,18 @@ export function registerV47Routes(app: Express): void {
       if (!provCode) errors.push(`Provinsi '${rawProv || '-'}' tidak dikenali`);
       if (user.role === 'koordinator_wilayah' && user.provinceCode && provCode && provCode !== user.provinceCode) {
         errors.push('Di luar wilayah provinsi Anda');
+      }
+      for (const [docLabel, rawLink] of [
+        ['CV', driveLinkCv],
+        ['Rekomendasi', driveLinkRekomendasi],
+        ['Surat Pernyataan', driveLinkSuratPernyataan],
+        ['Dokumen Pendukung', driveLinkPendukung],
+      ]) {
+        if (!rawLink) continue;
+        const chk = validateGoogleDriveDocUrl(rawLink);
+        if (!chk.valid) {
+          errors.push(`${docLabel}: ${chk.reason}`);
+        }
       }
 
       const isDuplicate = email ? existingEmails.has(email) || seenEmails.has(email) : false;
@@ -1365,6 +1383,10 @@ export function registerV47Routes(app: Express): void {
           schoolName,
           regency,
           batchId: rowBatchId,
+          driveLinkCv,
+          driveLinkRekomendasi,
+          driveLinkSuratPernyataan,
+          driveLinkPendukung,
         },
       };
     });
@@ -1402,9 +1424,10 @@ export function registerV47Routes(app: Express): void {
       res.status(403).json({ error: 'Anda tidak memiliki izin mengonfirmasi impor data.', code: 403 });
       return;
     }
+    const db = getDb();
     const importType = String(req.body?.importType || 'personnel');
     const fileName = String(req.body?.fileName || 'impor-excel.xlsx');
-    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || 'batch-2026-a1').trim() || 'batch-2026-a1';
+    const defaultBatchId = String(req.body?.batchId || req.body?.defaultBatchId || resolveActiveDutaBatchId(db)).trim();
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     const totalRows = Number(req.body?.totalRows || rows.length);
     const duplicateRows = Number(req.body?.duplicateRows || 0);
@@ -1415,10 +1438,17 @@ export function registerV47Routes(app: Express): void {
       return;
     }
 
-    const db = getDb();
     const now = new Date().toISOString();
     const batchId = `imp-${crypto.randomUUID().slice(0, 8)}`;
     let committed = 0;
+    let importedDocsCount = 0;
+
+    const DRIVE_DOC_COLUMNS: Array<{ field: string; docKey: string; label: string }> = [
+      { field: 'driveLinkCv', docKey: 'cv', label: 'Curriculum Vitae (Google Drive)' },
+      { field: 'driveLinkRekomendasi', docKey: 'suratSekolah', label: 'Surat Rekomendasi (Google Drive)' },
+      { field: 'driveLinkSuratPernyataan', docKey: 'paktaIntegritas', label: 'Surat Pernyataan / Pakta Integritas (Google Drive)' },
+      { field: 'driveLinkPendukung', docKey: 'dokumenPendukung', label: 'Dokumen Pendukung (Google Drive)' },
+    ];
 
     db.exec('BEGIN IMMEDIATE;');
     try {
@@ -1432,17 +1462,38 @@ export function registerV47Routes(app: Express): void {
         const exists = db.prepare('SELECT id FROM personnel WHERE LOWER(email) = ? LIMIT 1').get(email);
         if (exists) continue;
 
+        const validDocs: Array<{ docKey: string; label: string; url: string; fileId: string | null; status: string | null }> = [];
+        let badDrive = false;
+        for (const colDef of DRIVE_DOC_COLUMNS) {
+          const rawUrl = String(norm[colDef.field] || '').trim();
+          if (!rawUrl) continue;
+          const chk = validateGoogleDriveDocUrl(rawUrl);
+          if (!chk.valid || !chk.normalizedUrl) {
+            badDrive = true;
+            break;
+          }
+          validDocs.push({
+            docKey: colDef.docKey,
+            label: colDef.label,
+            url: chk.normalizedUrl,
+            fileId: chk.driveFileId,
+            status: chk.driveAccessStatus,
+          });
+        }
+        if (badDrive) continue;
+
         const persId = crypto.randomUUID();
         const refNo = nextReferenceNumber(db, 'PERS');
         const roleCode = String(norm.roleCode || 'duta');
-        const targetBatchId = String(norm.batchId || defaultBatchId || 'batch-2026-a1').trim() || defaultBatchId;
+        const targetBatchId = resolveEffectiveBatchIdForRole(db, roleCode, String(norm.batchId || defaultBatchId));
         const memberNo = assignPersonnelMemberCode(db, roleCode, refNo);
+        const verifStatus = validDocs.length > 0 ? 'menunggu_verifikasi' : 'belum_lengkap';
         db.prepare(
           `INSERT INTO personnel (
             id, member_number, reference_number, full_name, email, phone, province_code, regency,
             school_name, batch_id, position_title, bidang, role_code, personnel_status, verification_status,
             docs_checklist_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', 'menunggu_verifikasi', '{}', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?, '{}', ?, ?)`
         ).run(
           persId,
           memberNo,
@@ -1457,23 +1508,42 @@ export function registerV47Routes(app: Express): void {
           ROLE_LABELS[roleCode as RoleCode] || 'Duta Pelajar',
           String(norm.bidang || 'Bidang Pendidikan & Kebudayaan'),
           roleCode,
+          verifStatus,
           now,
           now
         );
-        db.prepare(
-          `INSERT INTO personnel_batch_history
-           (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
-           VALUES (?, ?, NULL, ?, ?, 'IMPOR_EXCEL', ?, ?, ?, ?)`
-        ).run(
-          `bh-${crypto.randomUUID().slice(0, 10)}`,
-          persId,
-          targetBatchId,
-          roleCode,
-          `Impor massal dari ${fileName}`,
-          user.fullName,
-          now,
-          now
-        );
+
+        for (const doc of validDocs) {
+          const docId = crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO personnel_documents (
+              id, personnel_id, role_code, doc_key, label, source_type, file_id, file_name, mime_type, drive_url,
+              drive_file_id, drive_access_status, drive_access_confirmed, verification_status, version_number, uploaded_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'drive', NULL, NULL, NULL, ?, ?, ?, 0, 'menunggu_verifikasi', 1, ?, ?, ?)`
+          ).run(docId, persId, roleCode, doc.docKey, doc.label, doc.url, doc.fileId, doc.status, user.fullName, now, now);
+          db.prepare(
+            `INSERT INTO personnel_document_versions (id, document_id, personnel_id, doc_key, version_number, source_type, file_id, file_name, drive_url, uploaded_by_id, uploaded_by_name, note, created_at)
+             VALUES (?, ?, ?, ?, 1, 'drive', NULL, '', ?, ?, ?, ?, ?)`
+          ).run(crypto.randomUUID(), docId, persId, doc.docKey, doc.url, user.id, user.fullName, `Impor Excel (${fileName})`, now);
+          importedDocsCount += 1;
+        }
+
+        if (targetBatchId) {
+          db.prepare(
+            `INSERT INTO personnel_batch_history
+             (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+             VALUES (?, ?, NULL, ?, ?, 'IMPOR_EXCEL', ?, ?, ?, ?)`
+          ).run(
+            `bh-${crypto.randomUUID().slice(0, 10)}`,
+            persId,
+            targetBatchId,
+            roleCode,
+            `Impor massal dari ${fileName}`,
+            user.fullName,
+            now,
+            now
+          );
+        }
         committed += 1;
       }
 
@@ -1490,7 +1560,7 @@ export function registerV47Routes(app: Express): void {
         duplicateRows,
         errorRows,
         committed,
-        `Impor atomik ${committed} data ${importType} (angkatan target ${defaultBatchId}) selesai.`,
+        `Impor atomik ${committed} data ${importType}, ${importedDocsCount} tautan Drive (angkatan target ${defaultBatchId}) selesai.`,
         user.id,
         user.fullName,
         now
@@ -1501,11 +1571,11 @@ export function registerV47Routes(app: Express): void {
       throw err;
     }
 
-    writeAuditLog(db, user, 'COMMIT_EXCEL_IMPORT', 'personnel', batchId, 'berhasil', `${committed} baris disimpan dari ${fileName}`, {
-      after: { batchId, committed, fileName, defaultBatchId },
+    writeAuditLog(db, user, 'COMMIT_EXCEL_IMPORT', 'personnel', batchId, 'berhasil', `${committed} baris, ${importedDocsCount} tautan Drive disimpan dari ${fileName}`, {
+      after: { batchId, committed, importedDocsCount, fileName, defaultBatchId },
       riskLevel: 'medium',
     });
-    res.status(201).json({ ok: true, batchId, committedRows: committed });
+    res.status(201).json({ ok: true, batchId, committedRows: committed, importedDocsCount });
   });
 
   app.get('/api/v47/import/history', requireAuth, (_req: AuthenticatedRequest, res: Response) => {

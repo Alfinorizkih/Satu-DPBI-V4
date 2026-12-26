@@ -1,0 +1,1154 @@
+# MASTER PROMPT FINALISASI MENYELURUH SATU DPBI v4.13.0
+## System-Wide Completion, Integration, Security, and User Experience
+
+**Repository:** `Alfinorizkih/Satu-DPBI-V4`  
+**Branch:** `main`  
+**Versi saat ini:** `4.12.0`  
+**Target finalisasi:** `4.13.0`  
+**Production:** `https://satu.dutapelajarberbudaya.web.id`
+
+---
+
+# A. MISI UTAMA
+
+Lakukan audit, analisis, perbaikan, integrasi, dan finalisasi menyeluruh terhadap seluruh sistem SATU DPBI sampai ke akar arsitektur aplikasi.
+
+Target v4.13.0 bukan sekadar pembaruan tampilan atau penambahan fitur. Targetnya adalah menjadikan SATU DPBI sebagai sistem administrasi terpadu yang benar-benar saling terhubung, memiliki alur kerja yang konsisten, aman, cepat, responsif, serta dapat digunakan oleh seluruh role sesuai kewenangannya.
+
+Saya tidak ingin menemukan lagi kondisi seperti:
+
+- Tombol tampil tetapi tidak merespons.
+- Tombol diklik berkali-kali sehingga data tercatat berulang.
+- Fitur terlihat tersedia tetapi backend belum bekerja.
+- Data pada satu halaman berbeda dengan halaman lainnya.
+- Perubahan role tidak memengaruhi akses dan tanggung jawab pengguna.
+- Data Duta di Angkatan tidak terhubung dengan Personil.
+- Peserta atau personil harus didaftarkan ulang untuk modul berbeda.
+- API hanya menjadi pajangan dan belum dapat digunakan website eksternal.
+- Notifikasi berhasil muncul padahal proses backend gagal.
+- Halaman dapat dibuka tetapi proses utamanya tidak dapat diselesaikan.
+
+**Jangan hanya membuat dokumentasi atau daftar rekomendasi. Kerjakan perbaikan langsung pada repository, periksa seluruh dependensi antarmodul, jalankan pengujian, dan tuntaskan setiap temuan yang dapat diselesaikan dengan aman.**
+
+Semua fitur yang ditampilkan harus memiliki fungsi nyata.
+
+# B. ARSITEKTUR UTAMA: SEMUA MODUL HARUS SALING TERHUBUNG
+
+Ini merupakan persyaratan paling penting dalam finalisasi v4.13.0.
+
+Audit seluruh sistem untuk membangun hubungan data yang benar-benar konsisten.
+
+Jangan membangun fitur sebagai bagian terpisah yang memiliki data sendiri padahal seharusnya terhubung dengan modul lain.
+
+Buat pemetaan hubungan antarmodul terlebih dahulu. Periksa struktur database, relasi tabel, API, service, event, middleware, frontend, permission, dan seluruh proses bisnis yang sudah ada.
+
+Contoh hubungan yang wajib dianalisis dan diterapkan:
+
+| Sumber perubahan | Modul yang harus ikut menyesuaikan |
+|---|---|
+| Data identitas Duta | Angkatan, Personil, Profil, Verifikasi, Statistik, dan dokumen terkait |
+| Perubahan angkatan Duta | Kelompok Personil, filter angkatan, statistik, dan akses percakapan yang relevan |
+| Perubahan provinsi | Penempatan wilayah, grup provinsi, data Korwil, serta filter wilayah |
+| Perubahan role | Permission, menu, dashboard, cakupan data, fitur, dan penugasan |
+| Perubahan status akun | Akses login, status pengguna, verifikasi, notifikasi, dan audit log |
+| Persetujuan pengajuan | Status pengajuan, notifikasi, dokumen, dan riwayat aktivitas |
+| Perubahan kepengurusan | Struktur organisasi, Personil, profil, serta hak akses sesuai ketentuan |
+| Perubahan data berita | Portal publik, kategori, detail artikel, pencarian, dan SEO |
+| Perubahan kemitraan | Daftar mitra, tampilan publik, dashboard, dan status kerja sama |
+
+Tabel tersebut bukan daftar terbatas. Analisis juga seluruh hubungan lain yang ditemukan di dalam repository.
+
+## Prinsip integrasi
+
+1. Satu data utama tidak boleh dibuat berulang tanpa kebutuhan.
+2. Setiap modul menggunakan sumber data yang benar.
+3. Perubahan data harus tersinkronisasi dengan modul terkait.
+4. Hindari proses sinkronisasi manual yang membuat data mudah berbeda.
+5. Gunakan transaksi database ketika satu tindakan mengubah beberapa entitas penting.
+6. Gunakan mekanisme event atau service bersama jika memang diperlukan oleh arsitektur.
+7. Tangani kegagalan sinkronisasi agar data tidak berada dalam keadaan setengah berubah.
+8. Hindari circular dependency dan duplikasi logika.
+9. Seluruh perubahan harus tercatat sesuai kebutuhan audit.
+10. Pastikan integrasi tetap aman berdasarkan role dan cakupan kewenangan.
+
+Jangan memaksakan hubungan antarmodul yang tidak memiliki hubungan bisnis. Setiap integrasi harus mempunyai tujuan dan aturan yang jelas.
+
+# C. FINALISASI HUBUNGAN ANGKATAN DAN PERSONIL
+
+## 1. Masalah yang harus diselesaikan
+
+Saat ini terdapat ketidaksesuaian antara informasi kelompok angkatan pada fitur Angkatan dan Personil.
+
+Contohnya, seseorang dapat muncul sebagai personil Batch 3, padahal data keanggotaannya berada pada Angkatan Batch 2.
+
+Masalah semacam ini harus diselesaikan dari struktur data dan sumber kebenaran, bukan hanya dengan mengganti label pada tampilan.
+
+## 2. Arsitektur yang ditetapkan
+
+Gunakan Angkatan sebagai sumber data utama keanggotaan Duta.
+
+Gunakan Personil sebagai direktori terpadu untuk menampilkan identitas dan akun orang-orang yang terdaftar dalam organisasi.
+
+Terapkan alur berikut:
+
+### A. Penambahan Duta
+
+- Penambahan Duta dilakukan melalui fitur Angkatan.
+- Pengguna memilih angkatan yang memang tersedia dan berstatus dapat menerima anggota.
+- Sistem mengambil identitas angkatan dari data resmi, bukan teks yang diketik bebas.
+- Setiap Duta terhubung dengan satu identitas Personil.
+- Sistem membuat atau memperbarui relasi Personil secara otomatis.
+- Data Duta tidak boleh dibuat sebagai duplikat saat tampil di Personil.
+- Informasi angkatan harus selalu mengikuti relasi pada data keanggotaan Duta.
+
+### B. Tampilan Personil
+
+Di halaman Personil, tampilkan direktori yang lebih terstruktur.
+
+Duta ditampilkan dalam kelompok yang dapat dibuka dan ditutup, misalnya:
+
+**Duta Pelajar**
+- Batch 1 (jumlah anggota)
+- Batch 2 (jumlah anggota)
+- Batch 3 (jumlah anggota)
+
+Saat kelompok diklik, tampilkan daftar Duta dalam angkatan tersebut.
+
+Ketentuan:
+
+- Kelompok dibuat berdasarkan data angkatan yang benar-benar ada.
+- Jumlah anggota berasal dari database.
+- Dapat dicari berdasarkan nama.
+- Dapat difilter berdasarkan angkatan dan status.
+- Profil mengarah ke detail orang yang benar.
+- Tidak membuat salinan personil baru hanya karena kelompok dibuka.
+- Angkatan baru yang dibuat akan otomatis muncul pada direktori apabila memiliki data yang sesuai.
+
+### C. Personil non-Duta
+
+Personil tetap digunakan untuk pembuatan akun dan pencatatan personil selain Duta, seperti pengurus, admin, operator, dan pihak lain sesuai role yang tersedia.
+
+Personil non-Duta tidak wajib memiliki relasi Angkatan.
+
+Jangan memberikan angkatan secara otomatis kepada personil yang bukan Duta.
+
+### D. Kewenangan mengelola Duta dan angkatan
+
+Khusus penambahan, penempatan, dan perubahan keanggotaan Duta pada angkatan, pengelolaan dilakukan oleh role Pengurus Nasional yang memang diberi kewenangan tersebut serta Super Admin.
+
+Role lain hanya dapat melakukan tindakan sesuai permission yang ditetapkan.
+
+Jika tetap disediakan opsi menambahkan Duta melalui Personil, wajib gunakan pilihan angkatan resmi dan aturan permission yang sama. Jangan membuat mekanisme penambahan kedua yang berjalan sendiri dan menghasilkan data berbeda.
+
+**Pilih satu alur transaksi utama agar data Duta, Personil, dan Angkatan selalu konsisten.**
+
+## 3. Siklus hidup keanggotaan
+
+Analisis dan implementasikan alur untuk:
+
+- Duta baru ditambahkan.
+- Duta memiliki akun atau belum memiliki akun.
+- Duta berpindah angkatan jika diizinkan aturan organisasi.
+- Data Duta dikoreksi.
+- Status Duta dinonaktifkan.
+- Duta mengundurkan diri.
+- Duta menyelesaikan masa keanggotaan.
+- Data Duta diarsipkan.
+- Data Duta dihapus sesuai ketentuan dan hak akses.
+
+Ketika status atau angkatan berubah, perbarui semua modul terkait tanpa membuat identitas baru.
+
+Riwayat perubahan keanggotaan harus tetap dapat diperiksa oleh pihak berwenang.
+
+# D. SISTEM ROLE DAN PERMISSION HARUS TUNTAS
+
+Semua role yang benar-benar tersedia pada repository wajib diaudit satu per satu.
+
+Jangan membuat role fiktif. Identifikasi semua role dari sumber kode, database, konfigurasi, dan alur aplikasi.
+
+Buat matriks yang menjelaskan:
+
+- Role.
+- Dashboard.
+- Menu yang dapat diakses.
+- Data yang dapat dilihat.
+- Data yang dapat ditambah.
+- Data yang dapat diubah.
+- Data yang dapat dihapus.
+- Tindakan yang memerlukan persetujuan.
+- Cakupan wilayah.
+- Kewenangan terhadap pengguna lain.
+
+## 1. Perubahan role harus memiliki dampak nyata
+
+Contoh: apabila akun diubah menjadi Korwil, sistem tidak boleh hanya mengganti teks role.
+
+Sistem harus melakukan proses terintegrasi:
+
+1. Memastikan pengguna yang melakukan perubahan memiliki permission.
+2. Memeriksa kelengkapan dan persyaratan role Korwil.
+3. Memeriksa penempatan provinsi.
+4. Memeriksa status akun dan verifikasi yang dipersyaratkan.
+5. Mengaktifkan permission sesuai role Korwil.
+6. Menyesuaikan menu dan dashboard.
+7. Menyesuaikan cakupan data agar hanya mengakses wilayah kewenangannya.
+8. Menyesuaikan keanggotaan grup provinsi.
+9. Memperbarui status dan relasi organisasi yang terkait.
+10. Mengirim notifikasi perubahan.
+11. Mencatat perubahan ke audit log.
+
+Jika syarat belum terpenuhi, sistem harus menyampaikan alasan dan menahan aktivasi permission yang belum layak diberikan.
+
+Jangan memberikan akses tinggi hanya karena nama role berhasil diganti.
+
+Jika role berubah kembali, akses lama yang tidak lagi relevan harus dicabut.
+
+## 2. Pembatasan akses wajib di backend
+
+- Menu yang disembunyikan di frontend bukan pengganti pemeriksaan backend.
+- Setiap endpoint harus memvalidasi autentikasi dan otorisasi.
+- Pembatasan wilayah harus diperiksa di server.
+- Jangan mengandalkan ID atau parameter dari frontend tanpa validasi.
+- Periksa kemungkinan IDOR dan akses lintas wilayah.
+- Gunakan kebijakan permission yang konsisten pada seluruh modul.
+
+## 3. Ketentuan khusus Super Admin
+
+Super Admin memiliki kewenangan penuh sesuai desain sistem.
+
+**Super Admin tidak perlu persetujuan dua pihak atau persetujuan dua orang.**
+
+Apabila sistem memiliki mekanisme persetujuan bertingkat:
+
+- Super Admin dapat menjalankan tindakan yang menjadi kewenangannya tanpa persetujuan kedua.
+- Jangan memaksa Super Admin mencari approver tambahan untuk menyelesaikan tindakan.
+- Jangan menerapkan aturan dua orang secara tidak sengaja pada tindakan Super Admin.
+- Tetap simpan audit log atas tindakan penting.
+- Tetap gunakan konfirmasi untuk tindakan berisiko tinggi, tetapi jangan menjadikannya persetujuan pihak kedua.
+
+Ketentuan ini tidak berarti semua role lain otomatis bebas dari alur persetujuan yang memang diwajibkan.
+
+# E. GRUP PERCAKAPAN PROVINSI DAN CHANNEL NASIONAL
+
+Sempurnakan fitur percakapan organisasi agar tidak membutuhkan pemindahan anggota secara manual.
+
+## 1. Channel Nasional
+
+Sediakan channel nasional sebagai ruang komunikasi lintas provinsi sesuai hak akses.
+
+Channel ini digunakan untuk informasi, pengumuman, dan komunikasi nasional.
+
+Atur hak membaca dan menulis sesuai jenis channel dan role.
+
+## 2. Grup Provinsi
+
+Setiap provinsi memiliki grup percakapannya sendiri.
+
+Anggota masuk secara otomatis berdasarkan data provinsi resmi yang tersimpan pada profil atau penempatan organisasinya.
+
+Contoh:
+
+- Grup Provinsi Lampung.
+- Grup Provinsi Kalimantan Utara.
+- Grup Provinsi Jawa Barat.
+- Dan seterusnya sesuai daftar provinsi resmi.
+
+Jangan menentukan provinsi hanya berdasarkan input teks yang tidak divalidasi.
+
+## 3. Filter angkatan di dalam grup
+
+Sediakan filter berdasarkan angkatan atau batch.
+
+Misalnya, saat pengguna membuka Grup Provinsi Lampung, tersedia filter:
+
+- Semua Angkatan.
+- Batch 1.
+- Batch 2.
+- Batch 3.
+- Angkatan lain yang tersedia.
+
+Filter tersebut harus menggunakan relasi Angkatan dari database.
+
+Pastikan desainnya tidak menciptakan duplikasi grup yang tidak diperlukan.
+
+Tetapkan dengan jelas perbedaan antara:
+
+- Grup percakapan provinsi.
+- Filter anggota berdasarkan angkatan.
+- Channel nasional.
+- Pengumuman satu arah.
+
+## 4. Sinkronisasi keanggotaan
+
+Ketika provinsi Duta atau personil berubah:
+
+- Keanggotaan grup harus menyesuaikan.
+- Hak akses lama yang tidak lagi berlaku harus dicabut.
+- Keanggotaan baru harus ditambahkan.
+- Riwayat pesan harus tetap konsisten sesuai kebijakan.
+- Pengguna tidak boleh melihat percakapan provinsi yang tidak menjadi kewenangannya.
+
+Periksa pula status akun nonaktif, Duta yang telah menyelesaikan masa keanggotaan, dan role yang memerlukan akses lintas provinsi.
+
+Pastikan fungsi grup benar-benar berjalan, bukan hanya daftar grup dengan label.
+
+# F. API INTEGRATION CENTER — SATU DATABASE UNTUK BEBERAPA WEBSITE
+
+Sempurnakan API Integration Center menjadi layanan integrasi resmi SATU DPBI.
+
+Tujuan akhirnya adalah agar beberapa website yang menggunakan hosting berbeda dapat mengakses data organisasi melalui satu layanan API dan satu sumber database utama.
+
+Contoh arsitektur:
+
+**Website SATU DPBI → API SATU DPBI → Database Utama**
+
+**Website Kedua → API SATU DPBI → Database Utama**
+
+Artinya:
+
+- Website pertama dan website kedua dapat memiliki hosting terpisah.
+- Keduanya tidak perlu memiliki database organisasi yang berbeda.
+- Data utama tetap berada di database SATU DPBI.
+- Kedua website mengambil atau mengirim data melalui API sesuai kewenangannya.
+- Perubahan data yang berhasil melalui API akan tercermin pada sistem utama dan integrasi lain yang relevan.
+
+## 1. Sistem pembuatan API key
+
+Super Admin dapat:
+
+- Membuat API key baru.
+- Menentukan nama aplikasi atau website.
+- Menentukan tujuan integrasi.
+- Menentukan scope akses.
+- Mengatur masa berlaku.
+- Melakukan pengujian koneksi.
+- Melihat status penggunaan.
+- Melakukan rotasi API key.
+- Menonaktifkan atau mencabut API key.
+- Melihat log aktivitas.
+
+Setiap website atau aplikasi eksternal memiliki identitas integrasinya sendiri.
+
+## 2. Scope akses
+
+Pisahkan izin API menjadi beberapa jenis, misalnya:
+
+- Read public data.
+- Read organization data.
+- Read member data sesuai izin.
+- Create permitted records.
+- Update permitted records.
+- Submit applications.
+- Read permitted application status.
+
+Jangan memberikan akses seluruh database kepada setiap API key.
+
+## 3. Keamanan API
+
+Wajib menerapkan:
+
+- API authentication.
+- Authorization berbasis scope.
+- Pembatasan rate limit.
+- Expiration dan rotation.
+- Revocation.
+- Audit log.
+- Input validation.
+- Pagination.
+- CORS sesuai kebutuhan.
+- Pembatasan akses berdasarkan integrasi.
+- Penanganan error yang konsisten.
+- Perlindungan data pribadi.
+- Pencegahan akses tidak sah dan penyalahgunaan endpoint.
+
+API secret tidak boleh ditampilkan berulang kali setelah dibuat dan tidak boleh disimpan dalam bentuk plaintext yang tidak aman.
+
+Jangan pernah menaruh secret API privat di JavaScript frontend website eksternal. Integrasi untuk data privat harus menggunakan backend website yang bersangkutan.
+
+## 4. Jangan memberikan akses database secara langsung
+
+Jangan membuat API yang memungkinkan website luar mengirim SQL bebas atau membaca seluruh tabel sesuka hati.
+
+Semua koneksi harus melalui endpoint dan service yang telah diberi aturan akses.
+
+Database utama tetap berada di SATU DPBI.
+
+Gunakan API sebagai pintu integrasi yang aman, bukan memberikan kredensial database utama kepada website lain.
+
+## 5. Dokumentasi API
+
+Buat dokumentasi yang benar-benar dapat digunakan pengembang website eksternal.
+
+Dokumentasi meliputi:
+
+- Base URL.
+- Authentication.
+- Pembuatan API key.
+- Contoh request.
+- Contoh response.
+- Daftar endpoint.
+- Parameter.
+- Scope.
+- Pagination.
+- Error code.
+- Rate limit.
+- Cara pengujian.
+- Cara mencabut atau merotasi key.
+
+Sediakan fitur tes koneksi yang benar-benar mengirim request dan menampilkan hasilnya.
+
+Jika ada fitur yang belum tersedia, jangan membuat dokumentasi endpoint palsu.
+
+# G. EMAIL SYSTEM DAN DESAIN EMAIL RESMI
+
+Sempurnakan seluruh email otomatis yang dikirim sistem.
+
+Desain harus profesional, resmi, rapi, mudah dibaca, dan sesuai identitas DPBI serta SATU DPBI.
+
+## 1. Identitas visual
+
+**Logo DPBI dan logo SATU DPBI wajib ada di desain email.**
+
+Gunakan aset logo resmi yang tersedia di repository.
+
+Jangan mengganti logo dengan teks biasa, ikon generik, atau hasil rekayasa yang tidak sesuai identitas.
+
+Susunan logo harus proporsional, tidak terpotong, tidak gepeng, dan tetap terbaca pada perangkat mobile.
+
+## 2. Hindari kalimat yang tidak profesional
+
+Jangan menggunakan tulisan seperti:
+
+- "Kotak masuk ini tidak dipantau."
+- "Jangan membalas email ini."
+- "Jika terjadi masalah, itu bukan tanggung jawab kami."
+
+Gunakan bahasa resmi, ramah, dan membantu.
+
+Apabila email bersifat otomatis dan tidak ditujukan untuk menerima balasan, gunakan penjelasan yang lebih baik, misalnya:
+
+"Email ini dikirim secara otomatis oleh sistem administrasi SATU DPBI. Untuk pertanyaan, koreksi data, atau bantuan lebih lanjut, silakan kunjungi Pusat Bantuan SATU DPBI."
+
+Sesuaikan dengan fungsi emailnya.
+
+## 3. Template email wajib konsisten
+
+Audit seluruh template email, termasuk:
+
+- Pendaftaran.
+- Verifikasi akun.
+- Perubahan role.
+- Persetujuan dan penolakan.
+- Pengajuan dokumen.
+- Pengumuman.
+- Perubahan status.
+- Notifikasi administrasi.
+- Reset password.
+- Keamanan akun.
+- Notifikasi sistem.
+- Pengiriman informasi penting.
+
+Setiap template wajib memiliki:
+
+- Logo resmi.
+- Identitas SATU DPBI.
+- Judul yang jelas.
+- Isi sesuai konteks.
+- Informasi tindakan atau status.
+- Tombol atau tautan yang benar.
+- Informasi Pusat Bantuan.
+- Identitas pengirim.
+- Footer yang profesional.
+
+## 4. Klarifikasi dan kesalahan
+
+Apabila terjadi kesalahan, gunakan bahasa yang tidak langsung menyalahkan pengguna.
+
+Contoh:
+
+"Data yang dikirim belum dapat diproses. Silakan periksa kembali informasi yang diperlukan. Apabila Anda membutuhkan bantuan atau ingin mengajukan klarifikasi, silakan menghubungi Pusat Bantuan SATU DPBI melalui kanal resmi."
+
+Jangan meminta pengguna mengulangi tindakan yang sudah berhasil.
+
+Berikan nomor referensi atau informasi status jika tersedia.
+
+Jangan menampilkan stack trace, informasi server, API secret, atau data sensitif di email.
+
+Pastikan logo, tautan, tombol, dan template email diuji pada desktop maupun mobile.
+
+# H. DESAIN UI/UX — PROFESIONAL, BERKARAKTER, TANPA AI SLOP
+
+Saya tidak menginginkan tampilan yang terasa seperti hasil generator dashboard AI generik.
+
+SATU DPBI harus memiliki karakter visual tersendiri sebagai sistem administrasi organisasi pelajar Indonesia.
+
+Pertahankan identitas yang sudah ada. Lakukan penyempurnaan, bukan redesain total.
+
+## Prinsip visual
+
+- Institusional.
+- Profesional.
+- Modern.
+- Bersih.
+- Mudah dipahami.
+- Konsisten.
+- Tidak berlebihan.
+- Memiliki hierarki informasi yang jelas.
+- Tidak terlihat seperti template dashboard generik.
+
+Pertahankan sistem warna dan desain yang telah digunakan:
+
+**Light Mode:** putih dan off-white.
+
+**Dark Mode:** hitam dan charcoal.
+
+Glassmorphism tetap digunakan secara terukur pada navbar, floating card, panel informasi, profil, dan komponen yang sesuai.
+
+Jangan menggunakan gradient dekoratif sebagai jalan pintas untuk membuat tampilan terlihat menarik.
+
+## Hal yang harus dihindari
+
+- Kartu statistik berlebihan yang tidak memberikan informasi penting.
+- Semua halaman memiliki susunan template yang sama tanpa memperhatikan fungsi.
+- Ikon dekoratif yang tidak relevan.
+- Animasi berlebihan.
+- Ruang kosong yang tidak memiliki tujuan.
+- Tombol yang tidak memiliki fungsi.
+- Label teknis yang sulit dipahami pengguna.
+- Teks placeholder yang tertinggal.
+- Tampilan halaman yang terlalu ramai.
+- Elemen dengan ukuran tidak konsisten.
+- Desain yang terlihat bagus di desktop tetapi rusak di mobile.
+
+Setiap halaman harus memiliki karakter sesuai fungsi dan tetap menggunakan design system yang konsisten.
+
+Pastikan setiap halaman benar-benar selesai secara visual, bukan sekadar bisa dibuka.
+
+# I. RUNNING TEXT PENGUMUMAN NASIONAL
+
+Pada area dekat header yang memuat tulisan "Pengumuman Nasional", sempurnakan menjadi running text atau marquee.
+
+Ketentuan:
+
+- Mengambil data dari pengumuman yang benar-benar dipublikasikan.
+- Mengutamakan pengumuman nasional yang masih aktif.
+- Dapat menampilkan lebih dari satu pengumuman.
+- Klik mengarah ke detail pengumuman yang tepat jika tersedia.
+- Tidak menampilkan data dummy.
+- Berjalan dengan kecepatan yang nyaman dibaca.
+- Dapat dihentikan sementara saat pengguna berinteraksi.
+- Mendukung reduced motion.
+- Tidak mengganggu navigasi atau isi halaman.
+- Jika tidak ada pengumuman aktif, tampilkan kondisi kosong yang tetap rapi atau sembunyikan bagian tersebut.
+
+Jangan membuat running text yang bergerak terlalu cepat atau mengganggu pembacaan.
+
+# J. RESPONSIVE MOBILE DAN NAVIGASI
+
+Lakukan penyempurnaan navigasi pada perangkat mobile.
+
+Apabila aplikasi sudah menggunakan bottom navigation, jangan menampilkan navigasi yang sama secara berulang pada header atas.
+
+Pada mobile:
+
+- Gunakan bottom navigation sebagai navigasi utama.
+- Header cukup berisi identitas halaman dan elemen yang memang dibutuhkan.
+- Hilangkan menu navigasi duplikat.
+- Pastikan konten tidak tertutup bottom navigation.
+- Sesuaikan menu berdasarkan role dan prioritas penggunaan.
+- Gunakan pola mobile yang wajar dan mudah dipahami.
+- Pastikan tombol dapat disentuh dengan nyaman.
+- Pastikan form dan tabel tetap mudah digunakan.
+
+Pada desktop, pertahankan navigasi yang sesuai dengan struktur aplikasi.
+
+Lakukan pengujian minimal pada resolusi:
+
+- 1440 × 900.
+- 1280 × 800.
+- 768 × 1024.
+- 390 × 844.
+- 360 × 800.
+
+Jangan hanya memeriksa overflow. Periksa juga hierarki tampilan, posisi menu, ukuran komponen, keterbacaan, dan alur interaksi.
+
+# K. SEMUA TINDAKAN HARUS MEMILIKI PROSES DAN HASIL
+
+Ini merupakan standar wajib bagi seluruh fitur.
+
+Setiap tombol, formulir, dan tindakan harus mengikuti alur:
+
+**Klik → Validasi → Loading → Proses Backend → Hasil → Pembaruan Tampilan.**
+
+Jangan biarkan pengguna mengklik berkali-kali hingga data tercipta berulang.
+
+## 1. Loading state
+
+Setiap tindakan yang membutuhkan proses harus memiliki loading state yang jelas.
+
+Contoh:
+
+- Menyimpan...
+- Mengirim...
+- Memproses...
+- Membuat backup...
+- Mengimpor data...
+- Memverifikasi...
+- Menghapus...
+- Memuat data...
+
+Indikator loading harus berada pada tindakan yang sedang dikerjakan.
+
+## 2. Pencegahan duplikasi
+
+Terapkan:
+
+- Disable tombol ketika proses berlangsung.
+- Pending state.
+- Pencegahan double submission.
+- Idempotency key untuk operasi yang berisiko menghasilkan duplikasi.
+- Validasi duplikasi di backend.
+- Transaction handling.
+- Penanganan request yang timeout.
+- Pengelolaan retry secara aman.
+
+Jangan hanya mengandalkan debounce pada frontend.
+
+## 3. Hasil proses
+
+Setiap tindakan harus menampilkan hasil yang sesuai.
+
+Contohnya:
+
+- Data berhasil ditambahkan.
+- Data berhasil diperbarui.
+- Pengajuan berhasil dikirim.
+- Permintaan belum dapat diproses.
+- Pengguna tidak memiliki kewenangan.
+- Terdapat data yang tidak valid.
+- File berhasil diimpor.
+- Sebagian data gagal diimpor.
+
+Apabila gagal, tampilkan informasi yang bisa membantu pengguna memperbaiki masalahnya.
+
+Jangan menampilkan notifikasi sukses sebelum backend mengonfirmasi keberhasilan.
+
+## 4. Tindakan yang perlu konfirmasi
+
+Tindakan sensitif seperti menghapus, mencabut akses, mengubah role, dan tindakan administratif penting harus memiliki konfirmasi yang sesuai.
+
+Konfirmasi tindakan tidak boleh disamakan dengan persetujuan dua pihak.
+
+Super Admin tetap dapat menyelesaikan tindakan tanpa approver kedua sesuai ketentuan pada bagian D.
+
+# L. BACKUP DAN MANAJEMEN BACKUP
+
+Perbaiki seluruh fungsi backup karena pada versi sebelumnya tombol **Buat Backup Sistem Sekarang** terlihat tetapi tidak memberikan respons yang semestinya.
+
+Audit frontend pada:
+
+`src/pages/SystemAndSettingsPages.tsx`
+
+Audit backend pada:
+
+`server/routes_modules.ts`
+
+Periksa endpoint:
+
+`POST /api/system/backup`
+
+Pastikan:
+
+1. Tombol benar-benar mengirim request.
+2. Permission diperiksa di backend.
+3. Terdapat loading state.
+4. Tidak dapat dipencet berulang ketika proses berlangsung.
+5. Database SQLite dicadangkan dengan mekanisme online backup yang aman terhadap WAL.
+6. Hasil backup benar-benar terbentuk.
+7. Hasil backup diperiksa dengan integrity check.
+8. Informasi backup ditampilkan dengan benar.
+9. Kegagalan disampaikan dengan jelas.
+10. Aktivitas backup dicatat dalam audit log.
+11. Lokasi penyimpanan dan kapasitas disk diperiksa.
+12. Hasil backup dapat diunduh oleh pengguna berwenang.
+
+## Backup harus dapat dihapus
+
+Tambahkan atau perbaiki fungsi penghapusan backup.
+
+Ketentuannya:
+
+- Super Admin dapat menghapus backup yang dipilih.
+- Penghapusan membutuhkan konfirmasi.
+- Backup yang sedang dibuat atau sedang digunakan untuk proses pemulihan tidak boleh dihapus.
+- File yang dihapus harus benar-benar dihapus dari penyimpanan sesuai kebijakan.
+- Metadata dan audit log tetap mencatat peristiwa penghapusan.
+- Pastikan penghapusan backup tidak menghapus database utama.
+- Tampilkan nama dan ukuran file sebelum penghapusan.
+- Jangan menghapus backup lain yang tidak dipilih.
+
+Pastikan sistem dapat membedakan database produksi, file backup, dan file pendukung.
+
+Jangan pernah menyalin atau menghapus database aktif secara sembarangan ketika SQLite WAL sedang digunakan.
+
+# M. BULK PERSONIL DAN DOKUMEN GOOGLE DRIVE
+
+Sempurnakan bulk personil agar proses pendaftaran dan verifikasi benar-benar praktis.
+
+Saat ini kebutuhan sistem adalah agar data personil dapat diimpor lengkap bersama informasi dokumen pendukung.
+
+## 1. Format impor
+
+Sediakan template CSV dan/atau XLSX yang resmi.
+
+Kolom harus mengikuti struktur data aktual dan mencakup informasi yang dibutuhkan, seperti:
+
+- Nama lengkap.
+- Email.
+- Nomor kontak jika diperlukan.
+- Role atau jenis personil.
+- Provinsi jika relevan.
+- Angkatan jika merupakan Duta.
+- Status data.
+- Tautan dokumen pendukung Google Drive.
+- Informasi tambahan yang memang diperlukan.
+
+Jangan membuat kolom yang tidak digunakan oleh sistem.
+
+Untuk dokumen, gunakan kolom tautan yang jelas. Contohnya:
+
+- Link CV.
+- Link dokumen rekomendasi.
+- Link surat pernyataan.
+- Link dokumen pendukung lainnya sesuai jenis pendaftaran.
+
+## 2. Proses bulk import
+
+Alurnya harus:
+
+1. Pengguna mengunduh template resmi.
+2. Pengguna mengisi data dan tautan dokumen.
+3. File diunggah.
+4. Sistem membaca seluruh data.
+5. Sistem memvalidasi setiap baris.
+6. Sistem memeriksa email dan data duplikat.
+7. Sistem memeriksa format tautan dokumen.
+8. Sistem menampilkan preview sebelum impor.
+9. Pengguna dapat memperbaiki baris yang bermasalah.
+10. Data yang valid diimpor.
+11. Dokumen terhubung ke profil yang benar.
+12. Data masuk ke antrean verifikasi.
+13. Petugas dapat membuka dokumen dan memverifikasi data.
+14. Status setiap personil diperbarui setelah verifikasi.
+
+## 3. Integrasi Google Drive
+
+Tautan dokumen harus tersimpan sebagai relasi dokumen pada personil yang tepat.
+
+Jangan hanya menyimpan URL sebagai teks tanpa konteks.
+
+Periksa:
+
+- Format URL.
+- Akses dokumen.
+- Nama dokumen jika dapat diambil melalui integrasi resmi.
+- Kesesuaian dokumen dengan personil.
+- Status dokumen.
+- Riwayat perubahan dokumen.
+- Hak akses dokumen.
+
+Jika Google Drive API tersedia dan sudah terkonfigurasi, gunakan integrasi resmi untuk memeriksa metadata atau akses.
+
+Jika belum tersedia, jangan berpura-pura melakukan verifikasi akses. Tampilkan status yang jujur dan sediakan tautan untuk diperiksa petugas.
+
+Jangan meminta pengguna menjadikan semua dokumen pribadi dapat diakses publik. Terapkan akses terbatas sesuai kebutuhan verifikasi.
+
+## 4. Hasil impor
+
+Tampilkan ringkasan:
+
+- Total baris.
+- Berhasil diimpor.
+- Gagal diimpor.
+- Data duplikat.
+- Data yang memerlukan koreksi.
+- Dokumen yang belum dapat diakses.
+- Data yang menunggu verifikasi.
+
+Buat laporan hasil impor yang dapat diunduh.
+
+Bulk import tidak boleh menganggap seluruh data otomatis terverifikasi hanya karena berhasil diimpor.
+
+Tujuannya adalah agar semua data dan dokumen telah tersedia sehingga petugas cukup melakukan pemeriksaan dan verifikasi.
+
+# N. PUSAT NOTIFIKASI DAN PUSAT BANTUAN
+
+Audit seluruh notifikasi sistem agar terhubung dengan tindakan sebenarnya.
+
+Contoh:
+
+- Role berubah.
+- Status akun berubah.
+- Pengajuan diterima.
+- Pengajuan ditolak.
+- Dokumen perlu diperbaiki.
+- Duta ditambahkan pada Angkatan.
+- Data provinsi berubah.
+- Pengguna masuk grup provinsi.
+- Backup selesai.
+- Proses impor selesai.
+
+Pastikan notifikasi:
+
+- Dikirim kepada pengguna yang tepat.
+- Tidak dikirim berulang tanpa alasan.
+- Mengarah ke halaman atau tindakan yang tepat.
+- Memiliki status dibaca dan belum dibaca.
+- Memiliki timestamp yang benar.
+- Tidak menampilkan informasi sensitif kepada penerima yang tidak berwenang.
+
+Sempurnakan Pusat Bantuan sebagai tempat pengguna menyampaikan pertanyaan, klarifikasi, atau laporan kesalahan.
+
+Gunakan bahasa yang profesional dan tidak menyalahkan pengguna.
+
+Jika suatu proses gagal, berikan informasi yang membantu pengguna memahami langkah selanjutnya dan cara menghubungi pusat bantuan melalui kanal resmi.
+
+# O. KEAMANAN, PRIVASI, DAN KEANDALAN SISTEM
+
+Audit keamanan seluruh aplikasi sampai ke backend.
+
+Periksa:
+
+- Authentication.
+- Authorization.
+- Session management.
+- Password handling.
+- API security.
+- Input validation.
+- SQL injection.
+- XSS.
+- CSRF apabila relevan.
+- IDOR.
+- Rate limiting.
+- Upload validation.
+- File access control.
+- Permission boundaries.
+- Audit log.
+- Error handling.
+- Data exposure.
+- Secret management.
+- Database integrity.
+
+Untuk data pribadi dan dokumen pendukung:
+
+- Terapkan prinsip data minimum.
+- Batasi akses berdasarkan kebutuhan pekerjaan.
+- Jangan menampilkan informasi pribadi di halaman publik tanpa dasar.
+- Pastikan tautan dokumen tidak membuka akses kepada semua orang tanpa sengaja.
+- Pastikan data anak atau pelajar yang masih di bawah umur mendapat perlindungan yang layak.
+- Jangan mencatat password, API secret, token, atau informasi sensitif dalam log.
+
+Pastikan pula sistem memiliki respons yang stabil ketika terjadi gangguan jaringan, kegagalan database, layanan email tidak tersedia, atau API eksternal mengalami gangguan.
+
+# P. PENGALAMAN PENGGUNA HARUS MENJADI PRIORITAS
+
+SATU DPBI harus terasa sebagai sistem yang nyaman dan memiliki karakter sendiri.
+
+Terapkan prinsip:
+
+**Easy to Understand.  
+Easy to Navigate.  
+Difficult to Misuse.  
+Easy to Recover.**
+
+Setiap role harus dapat memahami:
+
+- Sedang berada di halaman apa.
+- Data apa yang sedang dilihat.
+- Tindakan apa yang tersedia.
+- Apa yang terjadi setelah tindakan dilakukan.
+- Mengapa suatu tindakan tidak dapat dilakukan.
+- Bagaimana memperbaiki kesalahan.
+- Ke mana harus meminta bantuan.
+
+Pastikan sistem terasa cepat dan tanggap.
+
+Gunakan optimasi query, pagination, caching yang tepat, lazy loading apabila dibutuhkan, serta pengurangan proses yang tidak perlu.
+
+Jangan mengorbankan konsistensi data demi kecepatan.
+
+Periksa performa halaman yang banyak datanya dan endpoint yang sering digunakan.
+
+# Q. AUDIT MENYELURUH SELURUH MODUL
+
+Jangan hanya memeriksa modul yang disebutkan dalam prompt.
+
+Inventarisasikan seluruh halaman, komponen, endpoint, service, tabel, migration, job, cron, dan integrasi yang ada dalam repository.
+
+Pastikan setidaknya seluruh kategori berikut diperiksa:
+
+- Dashboard.
+- Personil.
+- Angkatan.
+- Profil.
+- Data Duta.
+- Pengurus Nasional.
+- Koordinator Wilayah.
+- Manajemen provinsi.
+- Struktur organisasi.
+- Percakapan dan grup.
+- Channel nasional.
+- Administrasi.
+- Surat-menyurat.
+- Pengumuman.
+- Berita.
+- Artikel.
+- Galeri Nusantara.
+- Formulir.
+- Pengajuan.
+- Persetujuan.
+- Kemitraan.
+- Verifikasi publik.
+- Notifikasi.
+- Email.
+- Pusat Bantuan.
+- Sistem dan pengaturan.
+- Backup.
+- Pemulihan.
+- API Integration Center.
+- Audit log.
+- Impor dan ekspor.
+- Seluruh modul tambahan yang ditemukan.
+
+Periksa setiap fitur dengan menelusuri:
+
+**UI → Event Handler → API Client → Endpoint → Middleware → Permission → Validation → Service → Database → Response → UI Update.**
+
+Jika salah satu bagian tidak bekerja, perbaiki akar masalahnya.
+
+Jangan mengganti masalah backend dengan trik frontend.
+
+# R. PENGUJIAN WAJIB SEBELUM v4.13.0 DINYATAKAN SELESAI
+
+Pengujian tidak boleh berhenti pada `npm run build`.
+
+Jalankan sesuai teknologi dan konfigurasi aktual repository:
+
+1. TypeScript check.
+2. Unit test.
+3. Integration test.
+4. Production build.
+5. Dependency security audit.
+6. API endpoint test.
+7. Authentication test.
+8. Role dan permission test.
+9. CRUD test.
+10. Relasi Angkatan–Personil.
+11. Perubahan role dan sinkronisasi akses.
+12. Penempatan provinsi dan sinkronisasi grup.
+13. Pengujian channel nasional.
+14. Pengujian API key dan scope.
+15. Integrasi dua aplikasi melalui satu API dan database.
+16. Pengujian email.
+17. Pengujian bulk import dan dokumen.
+18. Backup dan pemeriksaan integritas hasil backup.
+19. Penghapusan backup.
+20. Pengujian notifikasi.
+21. Pengujian seluruh tombol dan interaksi.
+22. Pengujian responsive desktop, tablet, dan mobile.
+23. Pengujian Light, Dark, dan System.
+24. Pengujian error handling dan request ganda.
+
+## Pengujian seluruh role
+
+Buat matriks uji berdasarkan seluruh role nyata yang ditemukan.
+
+Jangan hanya menguji Super Admin.
+
+Untuk masing-masing role, pastikan:
+
+- Login berhasil sesuai status akun.
+- Dashboard menampilkan informasi yang sesuai.
+- Menu yang tersedia benar.
+- Menu yang tidak diizinkan tidak dapat diakses.
+- Endpoint menolak akses ilegal.
+- Data lintas wilayah tidak dapat diakses.
+- Tindakan sesuai kewenangan berhasil.
+- Tindakan di luar kewenangan ditolak.
+- Perubahan role memperbarui akses dengan benar.
+
+Jangan menggunakan data produksi untuk pengujian destruktif. Gunakan fixture atau lingkungan pengujian yang aman.
+
+# S. PENANGANAN DATABASE DAN DEPLOYMENT
+
+Versi saat ini adalah 4.12.0 dan targetnya 4.13.0.
+
+Sebelum melakukan perubahan:
+
+- Pelajari struktur database yang sudah ada.
+- Identifikasi migration terakhir.
+- Periksa seluruh relasi.
+- Periksa tabel yang sudah digunakan.
+- Identifikasi risiko perubahan skema.
+- Pastikan perubahan kompatibel dengan data lama.
+
+Jika memerlukan migrasi:
+
+- Buat migrasi baru.
+- Jangan mengubah sejarah migration lama secara sembarangan.
+- Jangan melakukan reset database.
+- Jangan menghapus data produksi.
+- Jangan melakukan operasi destruktif tanpa mekanisme pemulihan.
+- Uji migration pada database pengujian terlebih dahulu.
+
+Pertahankan kompatibilitas dengan lingkungan produksi saat ini, termasuk Node.js 22, SQLite, dan konfigurasi deployment yang telah digunakan.
+
+Jangan menimpa atau menghapus:
+
+- `.env`.
+- Database produksi.
+- Folder `storage`.
+- Folder `uploads`.
+- Konfigurasi `.htaccess`.
+- Konfigurasi Passenger.
+- File penting di direktori `tmp`.
+- Kredensial dan konfigurasi layanan produksi.
+
+Sebelum migrasi produksi, wajib tersedia backup valid yang dapat dipulihkan.
+
+**Jangan melakukan deployment produksi otomatis.** Selesaikan pekerjaan, pengujian, dan commit terlebih dahulu untuk kemudian ditinjau.
+
+# T. STANDAR KODE DAN KEBERSIHAN REPOSITORY
+
+- Jangan meninggalkan tombol dengan event handler kosong.
+- Jangan meninggalkan endpoint placeholder yang dianggap selesai.
+- Jangan menyembunyikan error menggunakan catch kosong.
+- Jangan menggunakan data dummy sebagai data produksi.
+- Jangan menambahkan duplikasi service.
+- Jangan menyalin logika permission ke banyak tempat tanpa konsistensi.
+- Jangan menambahkan dependency yang tidak diperlukan.
+- Jangan menghapus pengujian yang gagal hanya agar build terlihat lulus.
+- Jangan mengubah fitur yang sudah benar tanpa alasan.
+- Hapus kode mati hanya setelah memastikan tidak memiliki dependensi.
+- Perbaiki warning atau error yang relevan.
+- Dokumentasikan perubahan arsitektur yang penting.
+
+Gunakan komponen, service, dan utilitas bersama apabila memang diperlukan untuk menjaga konsistensi.
+
+# U. PENAMAAN DAN RELEASE v4.13.0
+
+Setelah seluruh perbaikan selesai:
+
+1. Perbarui versi menjadi `4.13.0` pada seluruh sumber versi yang digunakan.
+2. Pastikan endpoint informasi versi menunjukkan versi yang sesuai.
+3. Buat changelog yang merinci penyempurnaan.
+4. Pastikan dokumentasi tetap sesuai implementasi aktual.
+5. Pastikan CI/CD lulus.
+6. Jalankan build produksi final.
+7. Buat commit dengan pesan yang jelas.
+8. Jangan deploy sebelum hasilnya ditinjau.
+
+Gunakan istilah **penyempurnaan sistem**, bukan redesain total.
+
+# V. LAPORAN FINAL WAJIB
+
+Setelah pekerjaan selesai, berikan laporan yang faktual dan dapat diverifikasi.
+
+Isi laporan:
+
+**1. Ringkasan**
+- Kondisi sistem sebelum perbaikan.
+- Masalah utama yang ditemukan.
+- Penyempurnaan terbesar v4.13.0.
+
+**2. Angkatan dan Personil**
+- Struktur relasi yang digunakan.
+- Alur penambahan Duta.
+- Mekanisme kelompok angkatan.
+- Sinkronisasi Personil.
+- Hasil pengujian.
+
+**3. Integrasi Modul**
+- Modul yang saling terhubung.
+- Alur perubahan data.
+- Sinkronisasi yang berhasil.
+- Masalah yang masih tersisa.
+
+**4. Role dan Permission**
+- Daftar role yang ditemukan.
+- Matriks permission.
+- Hasil pengujian setiap role.
+- Implementasi kewenangan Super Admin.
+
+**5. Percakapan**
+- Mekanisme grup provinsi.
+- Sinkronisasi anggota.
+- Filter angkatan.
+- Channel nasional.
+
+**6. API Integration Center**
+- Arsitektur API dan database.
+- Pengujian dua website.
+- Keamanan API key.
+- Dokumentasi endpoint.
+
+**7. Email dan UI/UX**
+- Template email.
+- Penggunaan logo resmi.
+- Perbaikan running text.
+- Responsiveness.
+- Hasil pemeriksaan desain.
+
+**8. Backup dan Bulk Import**
+- Hasil backup dan integrity check.
+- Penghapusan backup.
+- Hasil pengujian bulk import.
+- Status integrasi dokumen.
+
+**9. Pengujian Teknis**
+- TypeScript.
+- Unit test.
+- Integration test.
+- Security audit.
+- Production build.
+- CI/CD.
+- Catat jumlah pengujian berhasil dan gagal.
+
+**10. Release**
+- Versi.
+- Commit ID.
+- Daftar file penting yang diubah.
+- Status deployment: belum dilakukan atau sudah dilakukan.
+- Risiko atau pekerjaan yang masih tersisa.
+
+Jangan menyatakan 100% selesai hanya karena halaman dapat dibuka atau build berhasil.
+
+Jika suatu integrasi membutuhkan kredensial eksternal, konfigurasi hosting, persetujuan pemilik layanan, atau layanan yang belum tersedia, sebutkan secara spesifik. Jangan membuat hasil pengujian fiktif.
+
+---
+
+# INSTRUKSI PENUTUP
+
+**Jadikan v4.13.0 sebagai finalisasi menyeluruh fondasi sistem SATU DPBI.**
+
+Lakukan analisis dari akar sistem, bukan hanya memperbaiki gejala yang terlihat.
+
+Pastikan seluruh modul terhubung, seluruh role berfungsi sesuai kewenangan, seluruh tindakan memiliki proses dan hasil, seluruh data konsisten, dan seluruh tampilan nyaman digunakan.
+
+Saya tidak ingin ada fitur setengah jadi yang disembunyikan di balik tampilan profesional.
+
+Saya tidak ingin ada tombol yang hanya terlihat dapat digunakan.
+
+Saya tidak ingin ada data yang harus dimasukkan berulang kali karena modul tidak terhubung.
+
+Saya tidak ingin ada perubahan role yang sekadar mengganti label tanpa memperbarui hak akses.
+
+Saya tidak ingin integrasi API yang hanya dapat membaca dokumentasi tetapi tidak dapat dipakai website lain.
+
+Saya tidak ingin sistem yang hanya bagus di desktop tetapi membingungkan di mobile.
+
+**Semua harus benar-benar bekerja dari frontend sampai database.**
+
+Jangan berhenti pada temuan pertama. Audit seluruh repository, perbaiki seluruh masalah yang dapat diselesaikan dengan aman, uji hasilnya, dan dokumentasikan setiap keterbatasan yang masih ada.
+
+Target akhir: **SATU DPBI v4.13.0 — sistem administrasi terpadu yang matang, saling terhubung, aman, responsif, profesional, dan siap digunakan secara nyata oleh seluruh role.**

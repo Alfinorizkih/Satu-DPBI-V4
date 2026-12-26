@@ -221,7 +221,7 @@ after(async () => {
 });
 
 test('v4.6.0 T1: Super Admin cannot be demoted, disabled, TPA-targeted, or elevated by non-super_admin', async () => {
-  assert.equal(readAppVersion(), '4.12.0');
+  assert.equal(readAppVersion(), '4.13.0');
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const wakilCookie = await loginAs('wakil@simulasi.dpbi.or.id');
 

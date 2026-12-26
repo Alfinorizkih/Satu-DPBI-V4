@@ -15,7 +15,11 @@ export type CanonicalImportField =
   | 'nik'
   | 'nisn'
   | 'memberNumber'
-  | 'personnelStatus';
+  | 'personnelStatus'
+  | 'driveLinkCv'
+  | 'driveLinkRekomendasi'
+  | 'driveLinkSuratPernyataan'
+  | 'driveLinkPendukung';
 
 export const IMPORT_FIELD_LABELS: Record<CanonicalImportField, string> = {
   fullName: 'Nama Lengkap *',
@@ -35,6 +39,10 @@ export const IMPORT_FIELD_LABELS: Record<CanonicalImportField, string> = {
   nisn: 'NISN',
   memberNumber: 'Nomor Anggota (Opsional / Legacy)',
   personnelStatus: 'Status Personel',
+  driveLinkCv: 'Link Google Drive CV',
+  driveLinkRekomendasi: 'Link Google Drive Rekomendasi',
+  driveLinkSuratPernyataan: 'Link Google Drive Surat Pernyataan',
+  driveLinkPendukung: 'Link Google Drive Pendukung',
 };
 
 const ALIAS_TO_FIELD: Record<string, CanonicalImportField> = {
@@ -94,6 +102,24 @@ const ALIAS_TO_FIELD: Record<string, CanonicalImportField> = {
   status_personel: 'personnelStatus',
   personnelstatus: 'personnelStatus',
   personnel_status: 'personnelStatus',
+  drivelinkcv: 'driveLinkCv',
+  drive_link_cv: 'driveLinkCv',
+  link_cv: 'driveLinkCv',
+  cv_drive: 'driveLinkCv',
+  link_google_drive_cv: 'driveLinkCv',
+  drivelinkrekomendasi: 'driveLinkRekomendasi',
+  drive_link_rekomendasi: 'driveLinkRekomendasi',
+  link_rekomendasi: 'driveLinkRekomendasi',
+  surat_rekomendasi: 'driveLinkRekomendasi',
+  drivelinksuratpernyataan: 'driveLinkSuratPernyataan',
+  drive_link_surat_pernyataan: 'driveLinkSuratPernyataan',
+  link_surat_pernyataan: 'driveLinkSuratPernyataan',
+  surat_pernyataan: 'driveLinkSuratPernyataan',
+  pakta_integritas: 'driveLinkSuratPernyataan',
+  drivelinkpendukung: 'driveLinkPendukung',
+  drive_link_pendukung: 'driveLinkPendukung',
+  link_pendukung: 'driveLinkPendukung',
+  dokumen_pendukung: 'driveLinkPendukung',
 };
 
 function normalizeHeaderToken(raw: string): string {
@@ -145,6 +171,10 @@ export interface NormalizedImportRow {
   nisn: string;
   memberNumber: string;
   personnelStatus: string;
+  driveLinkCv: string;
+  driveLinkRekomendasi: string;
+  driveLinkSuratPernyataan: string;
+  driveLinkPendukung: string;
 }
 
 export interface ImportRowIssue {
@@ -155,12 +185,30 @@ export interface ImportRowIssue {
     | 'missing_required'
     | 'invalid_email'
     | 'invalid_province'
+    | 'invalid_drive_link'
     | 'forbidden_province'
     | 'duplicate_in_file'
     | 'duplicate_in_db'
     | 'duplicate_in_same_batch'
     | (string & {});
   message: string;
+}
+
+export function isValidGoogleDriveDocLink(rawUrl: string): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return true;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'drive.google.com' && host !== 'docs.google.com') return false;
+    const pathname = parsed.pathname || '';
+    const hasPathId = /\/(?:file\/d|document\/d|spreadsheets\/d|presentation\/d|folders)\/[a-zA-Z0-9_-]{8,}/i.test(pathname);
+    const hasQueryId = /^[a-zA-Z0-9_-]{8,}$/.test(parsed.searchParams.get('id') || '');
+    return hasPathId || hasQueryId;
+  } catch {
+    return false;
+  }
 }
 
 const VALID_ROLES = new Set([
@@ -265,6 +313,29 @@ export function validateAndNormalizeImportRows(params: {
       return;
     }
 
+    const driveLinkCv = String(mapped.driveLinkCv || '').trim();
+    const driveLinkRekomendasi = String(mapped.driveLinkRekomendasi || '').trim();
+    const driveLinkSuratPernyataan = String(mapped.driveLinkSuratPernyataan || '').trim();
+    const driveLinkPendukung = String(mapped.driveLinkPendukung || '').trim();
+
+    for (const [docLabel, linkVal] of [
+      ['CV', driveLinkCv],
+      ['Rekomendasi', driveLinkRekomendasi],
+      ['Surat Pernyataan', driveLinkSuratPernyataan],
+      ['Dokumen Pendukung', driveLinkPendukung],
+    ]) {
+      if (linkVal && !isValidGoogleDriveDocLink(linkVal)) {
+        errorRows.push({
+          rowNumber,
+          fullName,
+          email,
+          code: 'invalid_drive_link',
+          message: `Tautan Google Drive ${docLabel} tidak valid (wajib HTTPS drive.google.com / docs.google.com dengan ID berkas/folder).`,
+        });
+        return;
+      }
+    }
+
     const rawRole = String(mapped.roleCode || 'duta')
       .trim()
       .toLowerCase()
@@ -272,6 +343,7 @@ export function validateAndNormalizeImportRows(params: {
     const roleCode = VALID_ROLES.has(rawRole) ? rawRole : 'duta';
     const rawStatus = String(mapped.personnelStatus || 'aktif').trim().toLowerCase();
     const personnelStatus = ['aktif', 'alumni', 'nonaktif', 'diarsipkan'].includes(rawStatus) ? rawStatus : 'aktif';
+    const isDutaCohort = roleCode === 'duta' || roleCode === 'alumni';
 
     validRows.push({
       rowNumber,
@@ -282,7 +354,7 @@ export function validateAndNormalizeImportRows(params: {
       roleCode,
       positionTitle: String(mapped.positionTitle || (roleCode === 'duta' ? 'Duta Pelajar Berbudaya' : 'Pengurus')),
       bidang: String(mapped.bidang || 'Kajian Budaya & Literasi'),
-      batchId: String(mapped.batchId || params.defaultBatchId || 'batch-2026-a1'),
+      batchId: isDutaCohort ? String(mapped.batchId || params.defaultBatchId || 'batch-3') : '',
       schoolName: String(mapped.schoolName || ''),
       educationLevel: String(mapped.educationLevel || 'SMA'),
       gradeClass: String(mapped.gradeClass || 'XI'),
@@ -292,6 +364,10 @@ export function validateAndNormalizeImportRows(params: {
       nisn: String(mapped.nisn || ''),
       memberNumber: String(mapped.memberNumber || ''),
       personnelStatus,
+      driveLinkCv,
+      driveLinkRekomendasi,
+      driveLinkSuratPernyataan,
+      driveLinkPendukung,
     });
   });
 

@@ -4,6 +4,30 @@ Seluruh perubahan besar pada arsitektur, antarmuka, keamanan, pemetaan wilayah, 
 
 ---
 
+## [4.13.0] — Finalisasi Menyeluruh Integrasi Lintas Modul, Sinkronisasi RBAC, Portal Pengumuman, Gateway API Dua Arah & Keamanan Rilis
+
+**Tanggal Rilis:** 26 Desember 2026
+**Upgrade:** `4.12.0` → `4.13.0` (Minor release, kompatibel penuh ke belakang melalui Migrasi 41)
+
+### Pembaruan Utama v4.13.0
+- **Migrasi 41 & Keselarasan Versi (`server/db.ts`, `package.json`, `package-lock.json`, `security.ts`)**:
+  - Memperbarui `system_settings.app_version = '4.13.0'`, mempertahankan seluruh migrasi historis 1–40 tanpa mutasi, menormalkan `users.batch_id = NULL` dan `personnel.batch_id = ''` untuk seluruh peran Non-Duta/Non-Alumni secara idempoten, menambahkan kolom `allowed_domains` pada `api_integrations` & `api_clients`, membackfill 38 ruang chat provinsi beserta hak akses korwil & duta aktif, serta menyediakan `rollbackMigration41(db)` dan `verifySqliteSnapshotIntegrity()`.
+- **Sinkronisasi Lintas Modul & Isolasi Kohort Non-Duta (`server/syncService.ts`, `routes.ts`, `routes_v47.ts`, `PersonnelPage.tsx`)**:
+  - Menetapkan peran struktural (`super_admin`, `wakil_super_admin`, `sekretariat_nasional`, `pengurus_pusat`, `koordinator_wilayah`, `mitra`) terisolasi dari kohort Duta/Alumni; statistik `/api/batches` mengecualikan Non-Duta (`nonDutaCount`); tampilan `/personalia` kini menyediakan **Hierarki Angkatan** dengan seksi terpisah untuk Struktural/Non-Duta.
+  - Perubahan peran/status akun pada Pengguna, Personalia, Kepengurusan, dan Persetujuan Dua Orang otomatis menyinkronkan `users` ↔ `personnel` ↔ `regional_chapters` ↔ sesi aktif ↔ keanggotaan grup obrolan wilayah ↔ notifikasi, dengan perlindungan mutlak bagi `super_admin` dan validasi `provinceCode` untuk Koordinator Wilayah.
+- **Impor Massal Google Drive & Antrean Verifikasi (`bulkImport.ts`, `routes_v47.ts`, `PersonnelPage.tsx`)**:
+  - Mendukung 4 kolom tautan Google Drive tervalidasi HTTPS (`driveLinkCv`, `driveLinkRekomendasi`, `driveLinkSuratPernyataan`, `driveLinkPendukung`) saat pratinjau & impor CSV/XLSX. Tautan valid masuk ke `personnel_documents` dengan status wajib **`menunggu_verifikasi`** (tidak pernah otomatis terverifikasi) serta mengembalikan ringkasan `importedDocsCount` & unduhan `summaryCsv`.
+- **Pusat Komunikasi & Keamanan Ruang Wilayah (`routes_chat.ts`, `ChatPage.tsx`)**:
+  - Menutup celah IDOR pada `canUserAccessRoom` dengan memeriksa akses provinsi/status duta sebelum *membership bypass*, menyinkronkan keanggotaan 38 provinsi secara otomatis, serta menambahkan filter angkatan (`?batchId=`) dan badge angkatan pengirim di grup koordinasi wilayah.
+- **Gateway API v1 Dua Arah & Tester Koneksi (`gatewaySecurity.ts`, `routes_api_gateway.ts`, `ApiIntegrationCenterPage.tsx`)**:
+  - Menambahkan scope baca-tulis terarah (`/api/v1/integrations/members`, `/api/v1/integrations/applications`) dengan zero PII leakage, penegakan CORS `allowed_domains` (`403 ORIGIN_NOT_ALLOWED`), serta tab **`Uji Koneksi API`** bagi Super Admin (`POST /api/system/integrations/test-connection`).
+- **Backup WAL Aman, Penghapusan Terproteksi & Penyederhanaan UI Super Admin (`routes_modules.ts`, `SystemAndSettingsPages.tsx`, `OrganizationAndBatchesPages.tsx`)**:
+  - Backup SQLite kini memakai kunci serentak (`409`), pemeriksaan ruang disk (`507`), `VACUUM INTO` + verifikasi `PRAGMA integrity_check` & `foreign_key_check`, serta `DELETE /api/system/backup/:id` dengan proteksi path traversal (`403`). Tombol redundan `(2 Orang)` disembunyikan untuk `super_admin`.
+- **Ticker Pengumuman Publik, Footer & Email Dual-Logo (`PublicChrome.tsx`, `PublicPortalPage.tsx`, `index.css`, `server/email.ts`)**:
+  - Menambahkan banner marquee pengumuman publik responsif, menyesuaikan clearance footer di tablet/mobile (`pb-24 lg:pb-8`), memperbarui footer ke `SATU DPBI v4.13.0`, serta menyematkan dual logo resmi & kalimat hangat *Pusat Bantuan SATU DPBI* pada templat email.
+
+---
+
 ## [4.12.0] — Finalisasi Integrasi Lintas Modul, Ketepatan Otomatisasi & Kesiapan Rilis Produksi
 
 **Tanggal Rilis:** 23 Desember 2026

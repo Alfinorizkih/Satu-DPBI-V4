@@ -1608,7 +1608,7 @@ function seedDefaultEmailTemplates(db: DatabaseSync, now: string) {
     `UPDATE email_templates
      SET body_html = ?
      WHERE code = ?
-       AND (body_html IS NULL OR TRIM(body_html) = '' OR body_html LIKE '%Didukung oleh%' OR body_html NOT LIKE '%Kotak masuk ini tidak dipantau%')`
+       AND (body_html IS NULL OR TRIM(body_html) = '' OR body_html LIKE '%Didukung oleh%' OR body_html LIKE '%Kotak masuk ini tidak dipantau%' OR body_html NOT LIKE '%icon-utama_7bb14cc7.png%')`
   );
 
   for (const [id, code, name, cat, subj, bodyText] of templates) {

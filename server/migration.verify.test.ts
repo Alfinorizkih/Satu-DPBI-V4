@@ -67,13 +67,13 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       appVer: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 40);
-    assert.equal(parsed.migs2.maxVer, 40);
+    assert.equal(parsed.migs1.maxVer, 41);
+    assert.equal(parsed.migs2.maxVer, 41);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
     assert.equal(parsed.kem, undefined);
-    assert.equal(parsed.appVer?.value, '4.12.0');
+    assert.equal(parsed.appVer?.value, '4.13.0');
 
     const directDb = new DatabaseSync(parsed.dbPath);
     const campCols = directDb.prepare('PRAGMA table_info(email_campaigns)').all() as { name: string }[];
@@ -228,11 +228,12 @@ test('Migration 40 rollbackMigration40 and clean re-apply preserves schema & for
     fs.writeFileSync(
       runnerPath,
       `
-import { getDb, resetDbConnection, rollbackMigration40 } from ${JSON.stringify(repoDbModule)};
+import { getDb, resetDbConnection, rollbackMigration40, rollbackMigration41 } from ${JSON.stringify(repoDbModule)};
 import { ensureSeeded } from ${JSON.stringify(repoSeedModule)};
 
 const db1 = getDb();
 ensureSeeded(db1);
+rollbackMigration41(db1);
 rollbackMigration40(db1);
 const maxAfterRb = db1.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get();
 resetDbConnection();
@@ -258,7 +259,7 @@ console.log(JSON.stringify({ maxAfterRb, maxAfterReapply, fkLen: fk.length, chap
       chapters: { c: number };
     };
     assert.equal(parsed.maxAfterRb.maxVer, 39);
-    assert.equal(parsed.maxAfterReapply.maxVer, 40);
+    assert.equal(parsed.maxAfterReapply.maxVer, 41);
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.chapters.c, 38);
   } finally {

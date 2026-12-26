@@ -1,13 +1,17 @@
 import crypto from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { getDb } from './db';
+import { assignPersonnelMemberCode, getDb, nextReferenceNumber } from './db';
 import {
   type AuthenticatedRequest,
+  createNotificationIdempotent,
   requireAuth,
   writeAuditLog,
 } from './security';
 import {
+  ALL_API_SCOPE_META,
+  ALL_API_SCOPES,
+  type ApiScope,
   buildPublicApiEnvelope,
   computeApiKeyExpiryIso,
   extractBearerToken,
@@ -16,12 +20,10 @@ import {
   isApiKeyExpired,
   maskClientIp,
   normalizeAllowedScopes,
-  PUBLIC_API_SCOPE_META,
-  PUBLIC_API_SCOPES,
-  type PublicApiScope,
   sanitizePublicRecord,
   SlidingWindowKeyRateLimiter,
   timingSafeHexEquals,
+  validateCorsOriginForIntegration,
 } from './gatewaySecurity';
 import {
   buildPublicDirectorySnapshot,
@@ -29,6 +31,10 @@ import {
   buildPublicPartnersSnapshot,
   buildPublicProvinceDirectoryDetail,
 } from './routes_org_board';
+import { PROVINCE_BY_CODE } from '../src/lib/provinces';
+import { ROLE_LABELS } from '../src/lib/rbac';
+import { isDutaCohortRole, resolveEffectiveBatchIdForRole } from './syncService';
+import type { RoleCode } from '../src/lib/types';
 
 const apiGatewayRateLimiter = new SlidingWindowKeyRateLimiter();
 
@@ -119,7 +125,7 @@ function absolutizePublicAssetUrls<T>(input: T, baseUrl: string): T {
   return input;
 }
 
-function authenticateGateway(requiredScope: PublicApiScope) {
+function authenticateGateway(requiredScope: ApiScope) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const startMs = performance.now();
     const requestId = `req-${crypto.randomUUID().slice(0, 12)}`;
@@ -175,7 +181,8 @@ function authenticateGateway(requiredScope: PublicApiScope) {
     const presentedHash = hashApiKey(token);
     const keyRow = db
       .prepare(
-        `SELECT k.*, i.name AS integration_name, i.status AS integration_status, i.rate_limit_per_min AS integ_rate_limit
+        `SELECT k.*, i.name AS integration_name, i.status AS integration_status,
+                i.rate_limit_per_min AS integ_rate_limit, i.allowed_domains AS allowed_domains
          FROM api_keys k
          JOIN api_integrations i ON i.id = k.integration_id
          WHERE k.key_hash = ?
@@ -209,6 +216,22 @@ function authenticateGateway(requiredScope: PublicApiScope) {
     if (String(keyRow.status) !== 'aktif') {
       fail(401, 'API_KEY_INACTIVE', 'API key tidak aktif.', keyRow);
       return;
+    }
+
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const corsCheck = validateCorsOriginForIntegration(
+      originHeader,
+      keyRow.allowed_domains ? String(keyRow.allowed_domains) : ''
+    );
+    if (!corsCheck.allowed) {
+      fail(403, 'ORIGIN_NOT_ALLOWED', 'Origin permintaan eksternal tidak tercantum dalam daftar domain yang diizinkan (allowed_domains).', keyRow);
+      return;
+    }
+    if (corsCheck.matchedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', corsCheck.matchedOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
     }
 
     const normalizedScopes = db
@@ -355,11 +378,95 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
       usageByIntegration,
       nearLimitKeys,
       recentLogs,
-      scopesCatalog: PUBLIC_API_SCOPES.map((scope) => ({
+      scopesCatalog: ALL_API_SCOPES.map((scope) => ({
         scope,
-        ...PUBLIC_API_SCOPE_META[scope],
+        ...ALL_API_SCOPE_META[scope],
       })),
     });
+  });
+
+  // Live API Connection Tester (Super Admin only, executes real HTTP request against local Express /api/v1/*)
+  app.post('/api/system/integrations/test-connection', requireAuth, requireSuperAdminOnly, async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const b = req.body ?? {};
+    const method = String(b.method || 'GET').trim().toUpperCase();
+    const rawPath = String(b.path || '').trim();
+    const apiKey = b.apiKey !== undefined ? String(b.apiKey).trim() : '';
+    const originHeader = b.origin !== undefined ? String(b.origin).trim() : '';
+
+    if (!['GET', 'POST', 'PATCH'].includes(method)) {
+      res.status(422).json({ error: 'Metode HTTP tidak didukung untuk uji koneksi (gunakan GET, POST, atau PATCH).' });
+      return;
+    }
+    if (!rawPath.startsWith('/api/v1/') || rawPath.includes('..') || rawPath.includes('://') || !/^\/api\/v1\/[a-zA-Z0-9/_?&=%.+-]+$/.test(rawPath)) {
+      res.status(422).json({ error: 'Path endpoint wajib berada di bawah /api/v1/ dan bebas karakter tidak aman.' });
+      return;
+    }
+
+    const localPort = req.socket?.localPort || Number(process.env.PORT || 3000) || 3000;
+    const targetUrl = `http://127.0.0.1:${localPort}${rawPath}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    if (apiKey) headers.Authorization = apiKey.toLowerCase().startsWith('bearer ') ? apiKey : `Bearer ${apiKey}`;
+    if (originHeader) headers.Origin = originHeader;
+    let bodyStr: string | undefined;
+    if ((method === 'POST' || method === 'PATCH') && b.body !== undefined && b.body !== null) {
+      headers['Content-Type'] = 'application/json';
+      bodyStr = typeof b.body === 'string' ? b.body : JSON.stringify(b.body);
+    }
+
+    const t0 = performance.now();
+    try {
+      const upstream = await fetch(targetUrl, {
+        method,
+        headers,
+        body: bodyStr,
+        signal: AbortSignal.timeout(10_000),
+      });
+      const latencyMs = Math.round(performance.now() - t0);
+      const rawText = await upstream.text();
+      let parsedBody: unknown = rawText;
+      try {
+        parsedBody = JSON.parse(rawText);
+      } catch {
+        // leave as raw text
+      }
+
+      writeAuditLog(
+        db,
+        user,
+        'TEST_API_GATEWAY_CONNECTION',
+        'api_gateway',
+        rawPath.slice(0, 120),
+        upstream.ok ? 'berhasil' : 'gagal',
+        `${method} status=${upstream.status} latency=${latencyMs}ms`
+      );
+
+      res.json({
+        ok: upstream.ok,
+        statusCode: upstream.status,
+        latencyMs,
+        headers: {
+          contentType: upstream.headers.get('content-type') || null,
+          requestId: upstream.headers.get('x-request-id') || null,
+          rateLimit: upstream.headers.get('x-ratelimit-limit') || null,
+          rateLimitRemaining: upstream.headers.get('x-ratelimit-remaining') || null,
+          allowOrigin: upstream.headers.get('access-control-allow-origin') || null,
+        },
+        body: parsedBody,
+      });
+    } catch (err) {
+      const latencyMs = Math.round(performance.now() - t0);
+      writeAuditLog(db, user, 'TEST_API_GATEWAY_CONNECTION', 'api_gateway', rawPath.slice(0, 120), 'gagal', (err as Error).message.slice(0, 120));
+      res.status(502).json({
+        ok: false,
+        statusCode: 502,
+        latencyMs,
+        error: 'Gagal menghubungi endpoint API Gateway lokal.',
+      });
+    }
   });
 
   app.get('/api/system/integrations', requireAuth, requireSuperAdminOnly, (_req: AuthenticatedRequest, res: Response) => {
@@ -1033,5 +1140,395 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
       return;
     }
     sendV1(req, res, { document: legacy });
+  });
+
+  // ==================== BIDIRECTIONAL INTEGRATIONS (/api/v1/integrations/*) ====================
+
+  app.options('/api/v1/*', (req: Request, res: Response) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    if (!origin) {
+      res.status(204).end();
+      return;
+    }
+    const db = getDb();
+    const activeIntegs = db
+      .prepare("SELECT allowed_domains FROM api_integrations WHERE status = 'aktif'")
+      .all() as Array<{ allowed_domains: string | null }>;
+    const allowed = activeIntegs.some((row) => validateCorsOriginForIntegration(origin, row.allowed_domains).allowed);
+    if (!allowed) {
+      res.status(403).json({ success: false, error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Origin tidak diizinkan untuk preflight API Gateway.' } });
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+    res.status(204).end();
+  });
+
+  const sendV1NoStore = (req: Request, res: Response, data: unknown, extraMeta?: Record<string, unknown>, status = 200) => {
+    const ctx = (req as Request & { apiGatewayContext?: { requestId: string } }).apiGatewayContext;
+    const baseUrl = resolveRequestBaseUrl(req);
+    const cleaned = absolutizePublicAssetUrls(sanitizePublicRecord(data), baseUrl);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(status).json(buildPublicApiEnvelope(cleaned, ctx?.requestId || `req-${crypto.randomUUID().slice(0, 8)}`, extraMeta));
+  };
+
+  app.get('/api/v1/integrations/members', authenticateGateway('integrations:members:read'), (req, res) => {
+    const db = getDb();
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50) || 50));
+    const offset = (page - 1) * limit;
+    const conds = ['p.soft_deleted_at IS NULL', 'p.archived_at IS NULL'];
+    const params: (string | number)[] = [];
+
+    if (req.query.batchId) {
+      conds.push('p.batch_id = ?');
+      params.push(String(req.query.batchId).trim());
+    }
+    if (req.query.provinceCode) {
+      conds.push('COALESCE(p.assignment_province_code, p.province_code) = ?');
+      params.push(String(req.query.provinceCode).trim());
+    }
+    if (req.query.roleCode) {
+      conds.push('p.role_code = ?');
+      params.push(String(req.query.roleCode).trim());
+    }
+
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) AS c FROM personnel p WHERE ${conds.join(' AND ')}`)
+      .get(...params) as { c: number };
+
+    const rows = db
+      .prepare(
+        `SELECT p.id, p.member_number AS memberNumber, p.reference_number AS referenceNumber,
+                p.full_name AS fullName, p.role_code AS roleCode, p.position_title AS positionTitle,
+                p.bidang, p.province_code AS provinceCode, p.assignment_province_code AS assignmentProvinceCode,
+                p.batch_id AS batchId, b.name AS batchName, p.school_name AS schoolName,
+                p.regency, p.personnel_status AS personnelStatus, p.verification_status AS verificationStatus,
+                p.updated_at AS updatedAt
+         FROM personnel p
+         LEFT JOIN batches b ON b.id = p.batch_id
+         WHERE ${conds.join(' AND ')}
+         ORDER BY p.created_at DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...params, limit, offset) as Record<string, unknown>[];
+
+    sendV1NoStore(req, res, { members: rows }, { page, limit, total: Number(totalRow?.c || 0) });
+  });
+
+  app.post('/api/v1/integrations/members', authenticateGateway('integrations:members:write'), (req, res) => {
+    const db = getDb();
+    const b = req.body ?? {};
+    const fullName = String(b.fullName || '').trim();
+    const email = String(b.email || '').trim().toLowerCase();
+    const provinceCode = String(b.provinceCode || '').trim();
+    const requestedRole = String(b.roleCode || 'duta').trim();
+    const ALLOWED_EXT_ROLES = new Set(['duta', 'alumni', 'koordinator_wilayah', 'pengurus_nasional', 'sekretariat_nasional']);
+
+    if (fullName.length < 3) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_FULL_NAME', message: 'fullName minimal 3 karakter wajib diisi.' } });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_EMAIL', message: 'Format email tidak valid.' } });
+      return;
+    }
+    if (!PROVINCE_BY_CODE.has(provinceCode)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_PROVINCE', message: 'provinceCode wajib berupa kode provinsi resmi 38 provinsi.' } });
+      return;
+    }
+    if (!ALLOWED_EXT_ROLES.has(requestedRole)) {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN_ROLE', message: 'Peran yang diminta tidak diizinkan melalui integrasi eksternal.' } });
+      return;
+    }
+
+    const dup = db
+      .prepare('SELECT id FROM personnel WHERE LOWER(email) = ? AND soft_deleted_at IS NULL LIMIT 1')
+      .get(email) as { id: string } | undefined;
+    if (dup) {
+      res.status(409).json({ success: false, error: { code: 'DUPLICATE_EMAIL', message: 'Email personel sudah terdaftar di SATU DPBI.' } });
+      return;
+    }
+
+    const effectiveBatchId = resolveEffectiveBatchIdForRole(db, requestedRole, b.batchId ? String(b.batchId) : undefined);
+    const id = `pers-${crypto.randomUUID().slice(0, 10)}`;
+    const refNo = nextReferenceNumber(db, 'PERS');
+    const memberNo = assignPersonnelMemberCode(db, requestedRole, refNo);
+    const now = new Date().toISOString();
+    const posTitle = String(b.positionTitle || ROLE_LABELS[requestedRole as RoleCode] || 'Duta Pelajar Berbudaya').trim();
+    const ctx = (req as Request & { apiGatewayContext?: { integrationId: string; keyPrefix: string } }).apiGatewayContext;
+
+    db.prepare(
+      `INSERT INTO personnel (
+         id, member_number, reference_number, full_name, email, phone, province_code, assignment_province_code,
+         regency, school_name, education_level, batch_id, position_title, bidang, role_code,
+         personnel_status, verification_status, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_verifikasi', ?, ?)`
+    ).run(
+      id,
+      memberNo,
+      refNo,
+      fullName,
+      email,
+      String(b.phone || '').trim(),
+      provinceCode,
+      String(b.assignmentProvinceCode || provinceCode).trim(),
+      String(b.regency || '').trim(),
+      String(b.schoolName || '').trim(),
+      String(b.educationLevel || 'SMA/SMK/MA').trim(),
+      effectiveBatchId,
+      posTitle,
+      String(b.bidang || 'Kebudayaan').trim(),
+      requestedRole,
+      requestedRole === 'alumni' ? 'alumni' : 'aktif',
+      now,
+      now
+    );
+
+    if (effectiveBatchId) {
+      db.prepare(
+        `INSERT INTO personnel_batch_history (id, personnel_id, from_batch_id, to_batch_id, role_in_batch, action, reason, actor_name, started_at, created_at)
+         VALUES (?, ?, NULL, ?, ?, 'INTEGRASI_API', ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        id,
+        effectiveBatchId,
+        requestedRole,
+        `Sinkronisasi masuk melalui API Gateway (${ctx?.keyPrefix || 'api'})`,
+        `Integrasi API (${ctx?.integrationId || 'external'})`,
+        now,
+        now
+      );
+    }
+
+    writeAuditLog(
+      db,
+      { id: ctx?.integrationId || 'api-gateway', fullName: `API Key ${ctx?.keyPrefix || 'v1'}`, role: 'api_gateway' },
+      'API_INTEGRATION_CREATE_MEMBER',
+      'personnel',
+      id,
+      'berhasil',
+      `role=${requestedRole} batch=${effectiveBatchId || 'non_duta'}`
+    );
+
+    sendV1NoStore(
+      req,
+      res,
+      {
+        member: {
+          id,
+          memberNumber: memberNo,
+          referenceNumber: refNo,
+          fullName,
+          roleCode: requestedRole,
+          provinceCode,
+          batchId: effectiveBatchId || null,
+          isDutaCohort: isDutaCohortRole(requestedRole),
+          verificationStatus: 'menunggu_verifikasi',
+        },
+      },
+      undefined,
+      201
+    );
+  });
+
+  app.patch('/api/v1/integrations/members/:id', authenticateGateway('integrations:members:write'), (req, res) => {
+    const db = getDb();
+    const id = String(req.params.id || '').trim();
+    const existing = db
+      .prepare('SELECT * FROM personnel WHERE (id = ? OR member_number = ?) AND soft_deleted_at IS NULL LIMIT 1')
+      .get(id, id) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ success: false, error: { code: 'MEMBER_NOT_FOUND', message: 'Personel tidak ditemukan.' } });
+      return;
+    }
+
+    const b = req.body ?? {};
+    if (b.provinceCode !== undefined && !PROVINCE_BY_CODE.has(String(b.provinceCode))) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_PROVINCE', message: 'provinceCode tidak valid.' } });
+      return;
+    }
+    const roleCode = String(existing.role_code || 'duta');
+    const nextBatch =
+      b.batchId !== undefined
+        ? resolveEffectiveBatchIdForRole(db, roleCode, String(b.batchId || ''))
+        : String(existing.batch_id || '');
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE personnel SET
+         full_name = COALESCE(?, full_name),
+         school_name = COALESCE(?, school_name),
+         regency = COALESCE(?, regency),
+         bidang = COALESCE(?, bidang),
+         province_code = COALESCE(?, province_code),
+         assignment_province_code = COALESCE(?, assignment_province_code),
+         batch_id = ?,
+         updated_at = ?
+       WHERE id = ?`
+    ).run(
+      b.fullName !== undefined ? String(b.fullName).trim() : null,
+      b.schoolName !== undefined ? String(b.schoolName).trim() : null,
+      b.regency !== undefined ? String(b.regency).trim() : null,
+      b.bidang !== undefined ? String(b.bidang).trim() : null,
+      b.provinceCode !== undefined ? String(b.provinceCode).trim() : null,
+      b.assignmentProvinceCode !== undefined ? String(b.assignmentProvinceCode).trim() : null,
+      nextBatch,
+      now,
+      String(existing.id)
+    );
+
+    const ctx = (req as Request & { apiGatewayContext?: { integrationId: string; keyPrefix: string } }).apiGatewayContext;
+    writeAuditLog(
+      db,
+      { id: ctx?.integrationId || 'api-gateway', fullName: `API Key ${ctx?.keyPrefix || 'v1'}`, role: 'api_gateway' },
+      'API_INTEGRATION_UPDATE_MEMBER',
+      'personnel',
+      String(existing.id),
+      'berhasil',
+      `batch=${nextBatch || 'non_duta'}`
+    );
+
+    sendV1NoStore(req, res, {
+      updated: true,
+      memberId: String(existing.id),
+      memberNumber: String(existing.member_number),
+      batchId: nextBatch || null,
+    });
+  });
+
+  app.get('/api/v1/integrations/applications', authenticateGateway('integrations:applications:read'), (req, res) => {
+    const db = getDb();
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50) || 50));
+    const offset = (page - 1) * limit;
+    const conds: string[] = ['1=1'];
+    const params: (string | number)[] = [];
+    if (req.query.status) {
+      conds.push('status = ?');
+      params.push(String(req.query.status).trim());
+    }
+    if (req.query.provinceCode) {
+      conds.push('province_code = ?');
+      params.push(String(req.query.provinceCode).trim());
+    }
+    if (req.query.batchId) {
+      conds.push('batch_id = ?');
+      params.push(String(req.query.batchId).trim());
+    }
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) AS c FROM account_requests WHERE ${conds.join(' AND ')}`)
+      .get(...params) as { c: number };
+    const rows = db
+      .prepare(
+        `SELECT id, reference_number AS referenceNumber, full_name AS fullName,
+                province_code AS provinceCode, batch_id AS batchId, school_name AS schoolName,
+                status, created_at AS createdAt, decided_at AS decidedAt
+         FROM account_requests
+         WHERE ${conds.join(' AND ')}
+         ORDER BY created_at DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(...params, limit, offset) as Record<string, unknown>[];
+
+    sendV1NoStore(req, res, { applications: rows }, { page, limit, total: Number(totalRow?.c || 0) });
+  });
+
+  app.post('/api/v1/integrations/applications', authenticateGateway('integrations:applications:write'), (req, res) => {
+    const db = getDb();
+    const b = req.body ?? {};
+    const fullName = String(b.fullName || '').trim();
+    const email = String(b.email || '').trim().toLowerCase();
+    const phone = String(b.phone || '').trim();
+    const provinceCode = String(b.provinceCode || '').trim();
+    const schoolName = String(b.schoolName || '').trim();
+
+    if (fullName.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !PROVINCE_BY_CODE.has(provinceCode) || schoolName.length < 3) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_APPLICATION_PAYLOAD', message: 'fullName, email valid, provinceCode resmi, dan schoolName wajib diisi.' },
+      });
+      return;
+    }
+
+    const dupPending = db
+      .prepare("SELECT id FROM account_requests WHERE LOWER(email) = ? AND status IN ('menunggu', 'perlu_revisi') LIMIT 1")
+      .get(email) as { id: string } | undefined;
+    if (dupPending) {
+      res.status(409).json({ success: false, error: { code: 'DUPLICATE_APPLICATION', message: 'Pengajuan dengan email tersebut masih berada dalam antrean review.' } });
+      return;
+    }
+
+    const batchId = resolveEffectiveBatchIdForRole(db, 'duta', b.batchId ? String(b.batchId) : undefined);
+    const id = `accreq-${crypto.randomUUID().slice(0, 10)}`;
+    const refNo = nextReferenceNumber(db, 'AKUN');
+    const now = new Date().toISOString();
+    const ctx = (req as Request & { apiGatewayContext?: { integrationId: string; keyPrefix: string } }).apiGatewayContext;
+
+    db.prepare(
+      `INSERT INTO account_requests
+       (id, reference_number, full_name, email, phone, province_code, batch_id, school_name, school_npsn, guardian_name, docs_checklist_json, revision_count, auto_approved, requested_by_user_id, requested_by_name, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 'menunggu', ?)`
+    ).run(
+      id,
+      refNo,
+      fullName,
+      email,
+      phone,
+      provinceCode,
+      batchId,
+      schoolName,
+      String(b.npsn || '').trim(),
+      String(b.guardianName || '').trim(),
+      JSON.stringify({ source: 'api_gateway', keyPrefix: ctx?.keyPrefix || 'v1' }),
+      ctx?.integrationId || 'api-gateway',
+      `Integrasi API (${ctx?.keyPrefix || 'v1'})`,
+      now
+    );
+
+    const admins = db
+      .prepare("SELECT id FROM users WHERE account_status = 'aktif' AND (role IN ('super_admin', 'sekretariat_nasional') OR (role = 'koordinator_wilayah' AND province_code = ?))")
+      .all(provinceCode) as { id: string }[];
+    for (const adm of admins) {
+      createNotificationIdempotent(db, {
+        userId: adm.id,
+        title: 'Pengajuan Kandidat Baru via Integrasi API',
+        message: `${fullName} (${PROVINCE_BY_CODE.get(provinceCode)?.name || provinceCode}) masuk ke antrean peninjauan.`,
+        category: 'sistem',
+        targetPath: '/personalia?tab=persetujuan',
+        eventKey: `api-app:${id}:${adm.id}`,
+      });
+    }
+
+    writeAuditLog(
+      db,
+      { id: ctx?.integrationId || 'api-gateway', fullName: `API Key ${ctx?.keyPrefix || 'v1'}`, role: 'api_gateway' },
+      'API_INTEGRATION_SUBMIT_APPLICATION',
+      'account_request',
+      id,
+      'berhasil',
+      `ref=${refNo} prov=${provinceCode}`
+    );
+
+    sendV1NoStore(
+      req,
+      res,
+      {
+        application: {
+          id,
+          referenceNumber: refNo,
+          fullName,
+          provinceCode,
+          batchId,
+          schoolName,
+          status: 'menunggu',
+          createdAt: now,
+        },
+      },
+      undefined,
+      201
+    );
   });
 }

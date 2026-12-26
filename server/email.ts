@@ -585,6 +585,7 @@ export function wrapBrandedEmailShell(
   preheaderOrOptions?: string | BrandedEmailShellOptions
 ): string {
   const appUrl = (process.env.APP_URL || 'https://satu.dutapelajarberbudaya.web.id').replace(/\/$/, '');
+  const logoSatuUrl = `${appUrl}/assets/aistudio/icon-utama_7bb14cc7.png`;
   const logoDpbiUrl = `${appUrl}/assets/aistudio/logotp_bf31c116.png`;
   const opts: BrandedEmailShellOptions =
     typeof preheaderOrOptions === 'string'
@@ -644,8 +645,17 @@ export function wrapBrandedEmailShell(
       <td bgcolor="#0B1F3A" style="padding:20px 28px;background-color:#0B1F3A;border-bottom:3px solid #C9972C;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
           <tr>
-            <td width="48" style="vertical-align:middle;padding-right:14px;">
-              <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo Resmi Duta Pelajar Berbudaya Indonesia" height="40" style="display:block;height:40px;width:auto;border:0;" />
+            <td width="98" style="vertical-align:middle;padding-right:14px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:8px;">
+                    <img src="${escapeHtmlEmail(logoSatuUrl)}" alt="Logo Resmi SATU DPBI" height="38" style="display:block;height:38px;width:auto;border:0;border-radius:6px;" />
+                  </td>
+                  <td style="vertical-align:middle;border-left:1px solid rgba(255,255,255,0.28);padding-left:8px;">
+                    <img src="${escapeHtmlEmail(logoDpbiUrl)}" alt="Logo Resmi Duta Pelajar Berbudaya Indonesia" height="38" style="display:block;height:38px;width:auto;border:0;" />
+                  </td>
+                </tr>
+              </table>
             </td>
             <td style="vertical-align:middle;">
               <p style="margin:0;font-size:15px;font-weight:700;color:#FFFFFF;letter-spacing:0.03em;line-height:1.2;">SATU DPBI</p>
@@ -674,7 +684,7 @@ export function wrapBrandedEmailShell(
           <tr>
             <td style="font-size:12px;color:#475569;line-height:1.6;">
               <p style="margin:0 0 8px 0;padding:10px 12px;background-color:#FFFFFF;border:1px solid #E2E8F0;font-size:11px;color:#334155;line-height:1.55;">
-                Email ini dikirim secara otomatis oleh sistem SATU DPBI. Kotak masuk ini tidak dipantau, sehingga mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan gunakan Pusat Bantuan SATU DPBI.
+                Email ini dikirim secara otomatis oleh sistem SATU DPBI. Mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan kunjungi Pusat Bantuan SATU DPBI.
               </p>
               <p style="margin:0 0 4px 0;font-weight:700;color:#0B1F3A;">SATU DPBI — ${escapeHtmlEmail(orgDisplayName)}</p>
               <p style="margin:0 0 6px 0;font-size:11px;color:#64748B;">
@@ -716,11 +726,11 @@ export type EmailDispatchStatus =
   | 'tidak_dapat_dipastikan';
 
 export const NO_REPLY_TEXT_NOTICE =
-  'Email ini dikirim secara otomatis oleh sistem SATU DPBI. Kotak masuk ini tidak dipantau, sehingga mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan gunakan Pusat Bantuan SATU DPBI.';
+  'Email ini dikirim secara otomatis oleh sistem SATU DPBI. Mohon tidak membalas email ini. Apabila memerlukan bantuan, silakan kunjungi Pusat Bantuan SATU DPBI.';
 
 export function appendNoReplyFooterText(bodyText: string): string {
   const clean = String(bodyText || '').trimEnd();
-  if (/kotak masuk ini tidak dipantau|pusat bantuan satu dpbi/i.test(clean)) {
+  if (/pusat bantuan satu dpbi/i.test(clean)) {
     return clean;
   }
   return `${clean}\n\n---\n${NO_REPLY_TEXT_NOTICE}\nWebsite: https://satu.dutapelajarberbudaya.web.id | Pusat Bantuan: https://satu.dutapelajarberbudaya.web.id/bantuan\n© ${new Date().getFullYear()} Duta Pelajar Berbudaya Indonesia`;
@@ -744,7 +754,7 @@ export async function dispatchSingleEmail(
   const safeHtml = bodyHtml ? sanitizeEmailHtmlFragment(bodyHtml) : '';
   const effectiveHtml = !safeHtml
     ? wrapBrandedEmailHtml(subject, bodyText)
-    : /<!doctype\s+html/i.test(safeHtml) && safeHtml.includes('Kotak masuk ini tidak dipantau')
+    : /<!doctype\s+html/i.test(safeHtml) && safeHtml.includes('Pusat Bantuan SATU DPBI') && safeHtml.includes('icon-utama_7bb14cc7.png')
     ? safeHtml
     : /<!doctype\s+html/i.test(safeHtml)
     ? wrapBrandedEmailHtml(subject, bodyText)

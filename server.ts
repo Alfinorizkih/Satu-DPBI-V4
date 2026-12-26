@@ -77,6 +77,10 @@ async function startServer() {
     .map((o) => o.trim())
     .filter(Boolean);
   app.use('/api', (req, res, next) => {
+    if (req.path.startsWith('/v1/')) {
+      next();
+      return;
+    }
     const origin = req.headers.origin;
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
