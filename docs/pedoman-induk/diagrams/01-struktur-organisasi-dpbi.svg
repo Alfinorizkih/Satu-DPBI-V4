@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 565" width="960" height="565" role="img" aria-label="Diagram 1 — Bagan Struktur Organisasi DPBI &amp; Pemetaan Kewenangan">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="565" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 1 — Bagan Struktur Organisasi DPBI &amp; Pemetaan Kewenangan</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="310" y="64" width="340" height="72" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    <text x="321" y="79" class="t-badge">TINGKAT PEMBINAAN</text>
+    <text x="321" y="92" class="t-hw">Naungan Yayasan (Konteks: YASSPI)</text>
+    <text x="321" y="107" class="t-bw">Dewan Pembina Yayasan · Penanggung Jawab Organisasi</text>
+<text x="321" y="120.5" class="t-bw">Otoritas legalitas kelembagaan &amp; pengawasan kepatuhan</text>
+  </g>
+  
+  <line x1="480" y1="136" x2="480" y2="168" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="90" y="168" width="330" height="72" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    <text x="101" y="183" class="t-badge">PIMPINAN PENDIRI</text>
+    <text x="101" y="196" class="t-h">Founder &amp; Co-Founder DPBI</text>
+    <text x="101" y="211" class="t-b">Unit Kepemimpinan Historis &amp; Arah Gerakan</text>
+<text x="101" y="224.5" class="t-b">Role teknis aplikasi: Super Admin / Penanggung Jawab</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="540" y="168" width="330" height="72" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    <text x="551" y="183" class="t-badge">OTORITAS TEKNIS TERTINGGI</text>
+    <text x="551" y="196" class="t-h">Super Admin &amp; Wakil Super Admin</text>
+    <text x="551" y="211" class="t-b">Kendali Penuh Aplikasi SATU DPBI (sistem:*)</text>
+<text x="551" y="224.5" class="t-b">Bypass TPA teraudit, Backup WAL, API Key, Lock Akun</text>
+  </g>
+  
+  <line x1="420" y1="204" x2="540" y2="204" stroke="#B48327" stroke-width="1.7" marker-end="url(#arrow-gold)" />
+  <rect x="436.3" y="195.5" width="87.39999999999999" height="15" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.8" />
+  <text x="480" y="206.5" text-anchor="middle" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 8.5px; font-weight: 600; fill: #0F294A;">Mandat Teknis</text>
+  
+  <line x1="255" y1="240" x2="255" y2="276" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <line x1="705" y1="240" x2="705" y2="276" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="40" y="276" width="425" height="114" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="51" y="296" class="t-h">Pengurus Nasional — 6 Bidang Resmi (OFFICIAL_BIDANGS)</text>
+    <text x="51" y="312" class="t-b">01. Administrasi &amp; Organisasi    02. Program &amp; Operasional</text>
+<text x="51" y="325.5" class="t-b">03. Pengembangan Wilayah         04. Pendidikan &amp; Kebudayaan</text>
+<text x="51" y="339" class="t-b">05. Hubungan &amp; Kemitraan         06. Media, Publikasi &amp; Teknologi</text>
+<text x="51" y="352.5" class="t-b">Meninjau &amp; menyetujui proposal risiko sedang/tinggi &amp; lintas provinsi</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="495" y="276" width="425" height="114" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="506" y="296" class="t-h">Sekretariat Nasional (sekretariat_nasional)</text>
+    <text x="506" y="312" class="t-b">Verifikasi akun &amp; personalia nasional, impor massal CSV/XLSX</text>
+<text x="506" y="325.5" class="t-b">Penomoran surat, sertifikat massal ZIP, pengelolaan CMS publik</text>
+<text x="506" y="339" class="t-b">Pengecekan laporan Koordinator &amp; pengajuan penutupan angkatan</text>
+  </g>
+  
+  <line x1="255" y1="390" x2="255" y2="426" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <line x1="705" y1="390" x2="705" y2="426" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="40" y="426" width="290" height="108" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="51" y="446" class="t-h">Koordinator Wilayah (38 Provinsi)</text>
+    <text x="51" y="462" class="t-b">role: koordinator_wilayah (isolasi 1 prov)</text>
+<text x="51" y="475.5" class="t-b">Pengajuan akun Duta, verifikasi LKL,</text>
+<text x="51" y="489" class="t-b">laporan bulanan, approval proposal lokal,</text>
+<text x="51" y="502.5" class="t-b">dan pengelolaan ruang chat wilayah</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="350" y="426" width="295" height="108" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="361" y="446" class="t-h">Duta Pelajar &amp; Alumni (Kohort Batch)</text>
+    <text x="361" y="462" class="t-b">role: duta (aktif) -&gt; alumni (jendela 30h)</text>
+<text x="361" y="475.5" class="t-b">Pelaksana program, Proposal, LKL, Portofolio</text>
+<text x="361" y="489" class="t-b">Wajib verifikasi dokumen pribadi;</text>
+<text x="361" y="502.5" class="t-b">tidak tercampur dengan kohort Non-Duta</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="665" y="426" width="255" height="108" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="676" y="446" class="t-h">Mitra Eksternal &amp; Non-Duta</text>
+    <text x="676" y="462" class="t-b">Portal Mitra terpisah (dpbi_partner_sid)</text>
+<text x="676" y="475.5" class="t-b">Staf/Pengurus Struktural Non-Duta:</text>
+<text x="676" y="489" class="t-b">users.batch_id=NULL &amp;</text>
+<text x="676" y="502.5" class="t-b">personnel.batch_id="" (di luar kuota batch)</text>
+  </g>
+
+</svg>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" role="img" aria-label="Diagram 13 — Alur Penanganan Insiden Teknis, Darurat Sistem &amp; Safeguarding">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="460" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 13 — Alur Penanganan Insiden Teknis, Darurat Sistem &amp; Safeguarding</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="70" width="435" height="174" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="43" y="90" class="t-h">Jalur A — Insiden Teknis, Error &amp; Kesiapan Sistem</text>
+    <text x="43" y="106" class="t-b">1. Deteksi: Pengguna terima pesan ramah + Kode Referensi ERR-...</text>
+<text x="43" y="119.5" class="t-b">   atau lonjakan 401/403/429/500 pada /audit-log &amp; /status-sistem.</text>
+<text x="43" y="133" class="t-b">2. Isolasi Aman: Super Admin dapat mengaktifkan Mode Pemeliharaan</text>
+<text x="43" y="146.5" class="t-b">   HTTP 503 (global / halaman spesifik) tanpa memutus jalur pemulihan</text>
+<text x="43" y="160" class="t-b">   /admin-access, /superadmin-access, &amp; /pemeliharaan.</text>
+<text x="43" y="173.5" class="t-b">3. Investigasi: Telusuri system_errors berdasarkan reference_id,</text>
+<text x="43" y="187" class="t-b">   cek disk/WAL/scheduler di /status-sistem.</text>
+<text x="43" y="200.5" class="t-b">4. Pemulihan: Perbaiki konfigurasi atau pulihkan snapshot WAL-safe.</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="493" y="70" width="435" height="174" rx="8" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5" />
+    
+    <text x="504" y="90" class="t-h">Jalur B — Insiden Perlindungan Peserta &amp; Whistleblowing</text>
+    <text x="504" y="106" class="t-b">1. Pencegahan: Risk Assessment kegiatan (&lt;18 tahun wajib &gt;= 2</text>
+<text x="504" y="119.5" class="t-b">   pendamping dewasa) &amp; pencatatan Consent wali/publikasi terpisah.</text>
+<text x="504" y="133" class="t-b">2. Pelaporan Insiden (/perlindungan): Laporan insiden lapangan atau</text>
+<text x="504" y="146.5" class="t-b">   laporan rahasia Whistleblowing (nomor DPBI/ADU/...).</text>
+<text x="504" y="160" class="t-b">3. Conflict Rerouting Otomatis: Bila pengaduan menyangkut pejabat</text>
+<text x="504" y="173.5" class="t-b">   internal, akses dibuka secara otomatis &amp; terbatas ke Penanggung</text>
+<text x="504" y="187" class="t-b">   Jawab / Wakil Super Admin non-terlapor (menjaga kerahasiaan).</text>
+<text x="504" y="200.5" class="t-b">4. Tindak Lanjut: Bukti pesan chat berstatus evidence_hold -&gt; HTTP 423.</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="270" width="896" height="154" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="43" y="290" class="t-hw">Eskalasi &amp; Dokumentasi Penutupan Insiden</text>
+    <text x="43" y="306" class="t-bw">• Tingkat 1 (Operasional/Akun): Ditangani Koordinator Wilayah (batas provinsi) atau Sekretariat Nasional (/kendala/:id).</text>
+<text x="43" y="319.5" class="t-bw">• Tingkat 2 (Hak Akses/Data/Safeguarding): Ditangani Penanggung Jawab Organisasi, Wakil Super Admin, atau Pengurus Nasional terkait.</text>
+<text x="43" y="333" class="t-bw">• Tingkat 3 (Keamanan Kritis, Kebocoran Key, Pemulihan DB, Bug Aplikasi): Eksklusif Super Admin &amp; Tim Pengembang — wajib mencabut</text>
+<text x="43" y="346.5" class="t-bw">  API Key/Sesi terdampak, mencatat root cause di audit_logs, dan memperbarui pedoman serta pengujian regresi.</text>
+  </g>
+
+</svg>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 450" width="960" height="450" role="img" aria-label="Diagram 11 — Alur Pencadangan WAL-Safe &amp; Pemulihan Darurat (Restore)">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="450" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 11 — Alur Pencadangan WAL-Safe &amp; Pemulihan Darurat (Restore)</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="72" width="200" height="114" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="92" class="t-h">1. Kunci &amp; Ruang Disk</text>
+    <text x="43" y="108" class="t-b">POST /api/system/backup</text>
+<text x="43" y="121.5" class="t-b">Concurrency lock -&gt; 409 jika sibuk</text>
+<text x="43" y="135" class="t-b">Cek disk statfs -&gt; 507 jika penuh</text>
+<text x="43" y="148.5" class="t-b">Hanya izin sistem:manage</text>
+  </g>
+  
+  <line x1="232" y1="129" x2="260" y2="129" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="260" y="72" width="215" height="114" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="271" y="92" class="t-h">2. Konsolidasi &amp; Snapshot</text>
+    <text x="271" y="108" class="t-b">SQLite Mode WAL: VACUUM INTO</text>
+<text x="271" y="121.5" class="t-b">ke berkas sementara bersih</text>
+<text x="271" y="135" class="t-b">Uji PRAGMA integrity_check = ok</text>
+<text x="271" y="148.5" class="t-b">Uji foreign_key_check = 0</text>
+  </g>
+  
+  <line x1="475" y1="129" x2="503" y2="129" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="503" y="72" width="205" height="114" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="514" y="92" class="t-hw">3. Kemas ZIP + SHA-256</text>
+    <text x="514" y="108" class="t-bw">Arsip DB + storage/private +</text>
+<text x="514" y="121.5" class="t-bw">manifest.json metadata</text>
+<text x="514" y="135" class="t-bw">Simpan di storage/backups/</text>
+<text x="514" y="148.5" class="t-bw">Catat checksum SHA-256 ke DB</text>
+  </g>
+  
+  <line x1="708" y1="129" x2="736" y2="129" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="736" y="72" width="192" height="114" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="747" y="92" class="t-h">4. Validasi &amp; Hapus Aman</text>
+    <text x="747" y="108" class="t-b">Validasi hash ZIP arsip</text>
+<text x="747" y="121.5" class="t-b">DELETE /:id cegah traversal</text>
+<text x="747" y="135" class="t-b">(tolak ../ -&gt; HTTP 403)</text>
+<text x="747" y="148.5" class="t-b">Unduh arsip off-site aman</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="224" width="896" height="190" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="43" y="244" class="t-h">Alur Pemulihan Sistem (Restore) dengan Pengaman Ganda</text>
+    <text x="43" y="260" class="t-b">1. Gerbang Otoritas: Memerlukan peran Super Admin (izin sistem:restore) serta verifikasi ulang / pencatatan Audit Log.</text>
+<text x="43" y="273.5" class="t-b">2. Validasi Pra-Pulih: Wajib memverifikasi checksum SHA-256 arsip ZIP &amp; isi SQLite sebelum menyentuh basis data berjalan.</text>
+<text x="43" y="287" class="t-b">3. Pre-Restore Safety Snapshot: Server otomatis membuat cadangan darurat database kondisi terakhir sesaat sebelum menimpa data.</text>
+<text x="43" y="300.5" class="t-b">4. Pembersihan WAL/SHM &amp; Penggantian Atomik: Reset koneksi DB -&gt; hapus sisa -wal / -shm -&gt; salin DB hasil restore -&gt; re-inisialisasi koneksi.</text>
+<text x="43" y="314" class="t-b">5. Verifikasi Pasca-Pulih: Pastikan /api/health &amp; /api/ready ok, seluruh pengguna diarahkan login ulang dengan sesi baru.</text>
+  </g>
+
+</svg>

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 505" width="960" height="505" role="img" aria-label="Diagram 3 — Alur Pengajuan, Matriks Persetujuan &amp; Otoritas Super Admin">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="505" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 3 — Alur Pengajuan, Matriks Persetujuan &amp; Otoritas Super Admin</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="68" width="220" height="84" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="88" class="t-h">Pengaju (Duta / Korwil / Staf)</text>
+    <text x="43" y="104" class="t-b">Buat Proposal, LKL, Akun, Dokumen,</text>
+<text x="43" y="117.5" class="t-b">atau Pengajuan Tutup Angkatan</text>
+<text x="43" y="131" class="t-b">ID Referensi Atomik (DPBI/...)</text>
+  </g>
+  
+  <line x1="252" y1="110" x2="298" y2="110" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  <rect x="251.60000000000002" y="101.5" width="46.8" height="15" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.8" />
+  <text x="275" y="112.5" text-anchor="middle" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 8.5px; font-weight: 600; fill: #0F294A;">Submit</text>
+  
+  <g data-box="1">
+    <rect x="298" y="64" width="310" height="92" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="309" y="84" class="t-h">Mesin Perutean Otomatis (workflow.ts)</text>
+    <text x="309" y="100" class="t-b">resolveProposalApprover():</text>
+<text x="309" y="113.5" class="t-b">Risiko Tinggi / Izin Eksternal -&gt; Pengurus Nasional</text>
+<text x="309" y="127" class="t-b">Identitas DPBI / Nasional -&gt; Pengurus Nasional Bidang</text>
+<text x="309" y="140.5" class="t-b">Lokal Risiko Rendah -&gt; Koordinator Wilayah</text>
+  </g>
+  
+  <line x1="608" y1="110" x2="650" y2="110" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="650" y="68" width="278" height="84" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="661" y="88" class="t-h">Antrean Pusat Persetujuan &amp; SLA</text>
+    <text x="661" y="104" class="t-b">sla_due_at dipantau scheduler WIB</text>
+<text x="661" y="117.5" class="t-b">Filter ?bidangOnly=1 bagi Pengurus Nasional</text>
+<text x="661" y="131" class="t-b">Blokir Self-Approval (HTTP 403)</text>
+  </g>
+  
+  <line x1="453" y1="156" x2="453" y2="194" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="32" y="194" width="282" height="110" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="43" y="214" class="t-h">Keputusan Penyetuju Reguler</text>
+    <text x="43" y="230" class="t-b">Setuju -&gt; Status disetujui; jika Proposal,</text>
+<text x="43" y="243.5" class="t-b">otomatis Program Kerja -&gt; aktif</text>
+<text x="43" y="257" class="t-b">Revisi/Tolak -&gt; Wajib alasan min. 4-5 huruf</text>
+<text x="43" y="270.5" class="t-b">Tercatat ke approval_history + notifikasi</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="334" y="194" width="292" height="110" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="345" y="214" class="t-h">Persetujuan Dua Pimpinan (TPA)</text>
+    <text x="345" y="230" class="t-b">Aksi kritikal (elevasi role, hapus permanen,</text>
+<text x="345" y="243.5" class="t-b">restore backup, tutup batch oleh Seknas):</text>
+<text x="345" y="257" class="t-b">Memerlukan Pengaju + Penyetuju BERBEDA</text>
+<text x="345" y="270.5" class="t-b">Self-approval ditolak tegas HTTP 403</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="646" y="194" width="282" height="110" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="657" y="214" class="t-hw">Override Eksklusif Super Admin</text>
+    <text x="657" y="230" class="t-bw">super_admin dikecualikan dari TPA dengan</text>
+<text x="657" y="243.5" class="t-bw">catatan alasan wajib min. 8 karakter</text>
+<text x="657" y="257" class="t-bw">Diaudit: SUPER_ADMIN_DIRECT_OVERRIDE_TPA</text>
+<text x="657" y="270.5" class="t-bw">Akun super_admin tidak bisa di-demote</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="330" width="896" height="146" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="350" class="t-h">Sinkronisasi Lintas Modul Otomatis Saat Persetujuan (v4.12.0 - v4.13.0)</text>
+    <text x="43" y="366" class="t-b">1. Proposal Disetujui -&gt; Flagship Program status "aktif" (log SYNC_PROPOSAL_TO_PROGRAM) + trigger automation event proposal.approved.</text>
+<text x="43" y="379.5" class="t-b">2. LKL Diterima -&gt; Rekap realisasi wilayah &amp; Dashboard dampak diperbarui; timestamp program kerja terhubung disinkronkan.</text>
+<text x="43" y="393" class="t-b">3. Perubahan Peran/Status/Wilayah Disetujui -&gt; syncUserAndPersonnelOnRoleOrStatusChange(): sinkron atomik users &lt;-&gt; personnel &lt;-&gt;</text>
+<text x="43" y="406.5" class="t-b">   personnel_batch_history &lt;-&gt; regional_chapters &lt;-&gt; pencabutan sesi lama &lt;-&gt; keanggotaan chat 38 provinsi &lt;-&gt; notifikasi &amp; audit_logs.</text>
+<text x="43" y="420" class="t-b">4. Seluruh persetujuan tercatat di approval_history dan menghentikan eskalasi SLA yang tertunda pada scheduler.</text>
+  </g>
+
+</svg>

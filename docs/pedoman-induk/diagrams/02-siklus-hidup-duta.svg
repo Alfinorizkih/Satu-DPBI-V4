@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 535" width="960" height="535" role="img" aria-label="Diagram 2 — Siklus Hidup Duta Pelajar Berbudaya Indonesia (15 Tahap)">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="535" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 2 — Siklus Hidup Duta Pelajar Berbudaya Indonesia (15 Tahap)</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="70" width="205" height="76" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="90" class="t-h">1-3. Pendaftaran &amp; Seleksi</text>
+    <text x="43" y="106" class="t-b">Calon peserta masuk antrean</text>
+<text x="43" y="119.5" class="t-b">account_requests / Impor XLSX</text>
+<text x="43" y="133" class="t-b">Data awal menunggu periksa</text>
+  </g>
+  
+  <line x1="237" y1="108" x2="265" y2="108" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="265" y="70" width="205" height="76" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="276" y="90" class="t-h">4-5. Pengumuman &amp; Akun</text>
+    <text x="276" y="106" class="t-b">Undangan token sekali pakai</text>
+<text x="276" y="119.5" class="t-b">Aktivasi di /aktivasi -&gt; status</text>
+<text x="276" y="133" class="t-b">akun aktif &amp; personnel terhubung</text>
+  </g>
+  
+  <line x1="470" y1="108" x2="498" y2="108" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="498" y="70" width="205" height="76" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="509" y="90" class="t-h">6-7. Kode Anggota &amp; Batch</text>
+    <text x="509" y="106" class="t-b">ID CSPRNG DPBI-YYYY-XXXXXXXX</text>
+<text x="509" y="119.5" class="t-b">Penetapan batch aktif + provinsi</text>
+<text x="509" y="133" class="t-b">Sync otomatis chat room wilayah</text>
+  </g>
+  
+  <line x1="703" y1="108" x2="730" y2="108" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="730" y="70" width="198" height="76" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="741" y="90" class="t-h">8. Pembekalan &amp; Verifikasi</text>
+    <text x="741" y="106" class="t-b">Dokumen: menunggu_verifikasi</text>
+<text x="741" y="119.5" class="t-b">Diperiksa Korwil/Seknas -&gt; sah</text>
+<text x="741" y="133" class="t-b">Status docs terpisah dari akun</text>
+  </g>
+  
+  <line x1="829" y1="146" x2="829" y2="184" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="718" y="184" width="210" height="84" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="729" y="204" class="t-h">9-10. Penugasan &amp; LKL</text>
+    <text x="729" y="220" class="t-b">Ajukan Proposal -&gt; Program Aktif</text>
+<text x="729" y="233.5" class="t-b">Pelaksanaan Daring / Luring</text>
+<text x="729" y="247" class="t-b">Lapor LKL + bukti foto/PDF/GPS</text>
+  </g>
+  
+  <line x1="718" y1="226" x2="682" y2="226" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="472" y="184" width="210" height="84" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="483" y="204" class="t-h">11-12. Verifikasi &amp; SK Resmi</text>
+    <text x="483" y="220" class="t-b">Korwil/Nasional verifikasi LKL</text>
+<text x="483" y="233.5" class="t-b">Penerbitan SK/Surat Tugas resmi</text>
+<text x="483" y="247" class="t-b">Pembubuhan TTE Internal + QR</text>
+  </g>
+  
+  <line x1="472" y1="226" x2="436" y2="226" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="226" y="184" width="210" height="84" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="237" y="204" class="t-h">13. Sertifikasi &amp; Benefit</text>
+    <text x="237" y="220" class="t-b">Sertifikat tunggal / Batch ZIP</text>
+<text x="237" y="233.5" class="t-b">Tertaut recipient_personnel_id</text>
+<text x="237" y="247" class="t-b">Verifikasi publik /verify/:id</text>
+  </g>
+  
+  <line x1="226" y1="226" x2="192" y2="226" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="32" y="184" width="160" height="84" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="204" class="t-h">14. Mutasi / Cuti</text>
+    <text x="43" y="220" class="t-b">Aktif / Nonaktif /</text>
+<text x="43" y="233.5" class="t-b">Ditangguhkan /</text>
+<text x="43" y="247" class="t-b">Pindah Wilayah</text>
+  </g>
+  
+  <line x1="112" y1="268" x2="112" y2="306" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="32" y="306" width="430" height="106" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="43" y="326" class="t-hw">15. Transisi Alumni (Jendela Akses 30 Hari)</text>
+    <text x="43" y="342" class="t-bw">Saat batch selesai / mutasi -&gt; alumni_access_expires_at = +30 hari</text>
+<text x="43" y="355.5" class="t-bw">Pengingat H-7, H-3, Hari Terakhir; ekspor arsip &amp; sertifikat (/alumni)</text>
+<text x="43" y="369" class="t-bw">Hari ke-31: account_status = arsip_terkunci</text>
+<text x="43" y="382.5" class="t-bw">(dapat diperpanjang sementara oleh Super Admin)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="482" y="306" width="446" height="106" rx="8" fill="#FFFFFF" stroke="#B91C1C" stroke-width="1.5" />
+    
+    <text x="493" y="326" class="t-h">Pemisahan 3 Dimensi Status (Prinsip Keamanan Data)</text>
+    <text x="493" y="342" class="t-b">1. Status Akun (users.account_status): menunggu_persetujuan, aktif,</text>
+<text x="493" y="355.5" class="t-b">   ditangguhkan, arsip_terkunci</text>
+<text x="493" y="369" class="t-b">2. Status Keanggotaan (personnel_status/role): aktif, cuti, nonaktif, alumni</text>
+<text x="493" y="382.5" class="t-b">3. Status Dokumen: menunggu_verifikasi, sah, revisi, ditolak</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="430" width="896" height="76" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="43" y="450" class="t-h">Aturan Isolasi Kohort Non-Duta (v4.13.0)</text>
+    <text x="43" y="466" class="t-b">Peran struktural (Super Admin, Wakil, Penanggung Jawab, Pengurus Nasional, Sekretariat Nasional, Korwil) &amp; Mitra memiliki</text>
+<text x="43" y="479.5" class="t-b">personnel.batch_id = "" dan users.batch_id = NULL. Mereka TIDAK dihitung dalam kuota Duta Angkatan dan ditampilkan terpisah</text>
+<text x="43" y="493" class="t-b">pada tab Hierarki Angkatan -&gt; Staf Struktural / Non-Duta.</text>
+  </g>
+
+</svg>

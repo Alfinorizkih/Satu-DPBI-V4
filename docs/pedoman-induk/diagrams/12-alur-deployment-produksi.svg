@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 455" width="960" height="455" role="img" aria-label="Diagram 12 — Alur Deployment Produksi, Migrasi 1–41 &amp; Worker Cron">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="455" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 12 — Alur Deployment Produksi, Migrasi 1–41 &amp; Worker Cron</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="72" width="200" height="108" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="92" class="t-h">1. Repository &amp; CI GitHub</text>
+    <text x="43" y="108" class="t-b">Push ke branch main</text>
+<text x="43" y="121.5" class="t-b">.github/workflows/ci.yml:</text>
+<text x="43" y="135" class="t-b">npm run lint (tsc --noEmit)</text>
+<text x="43" y="148.5" class="t-b">npm test &amp; npm run build</text>
+<text x="43" y="162" class="t-b">npm audit --omit=dev high</text>
+  </g>
+  
+  <line x1="232" y1="126" x2="260" y2="126" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="260" y="72" width="210" height="108" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="271" y="92" class="t-h">2. Pra-Deploy &amp; Backup</text>
+    <text x="271" y="108" class="t-b">Wajib backup DB produksi,</text>
+<text x="271" y="121.5" class="t-b">WAL/SHM, storage/, &amp; .env</text>
+<text x="271" y="135" class="t-b">Uji migrasi di salinan DB</text>
+<text x="271" y="148.5" class="t-b">Jaga jangan menimpa .env,</text>
+<text x="271" y="162" class="t-b">data/, storage/, &amp; .htaccess</text>
+  </g>
+  
+  <line x1="470" y1="126" x2="498" y2="126" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="498" y="72" width="215" height="108" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="509" y="92" class="t-hw">3. Build &amp; Runtime Hosting</text>
+    <text x="509" y="108" class="t-bw">Node.js &gt;= 22 + npm 10+</text>
+<text x="509" y="121.5" class="t-bw">npm run build -&gt; dist/ &amp; server.js</text>
+<text x="509" y="135" class="t-bw">Passenger cPanel / VPS PM2</text>
+<text x="509" y="148.5" class="t-bw">Atau Split: Vercel (SPA) +</text>
+<text x="509" y="162" class="t-bw">API VPS (NODE_ENV=production)</text>
+  </g>
+  
+  <line x1="713" y1="126" x2="741" y2="126" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="741" y="72" width="187" height="108" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="752" y="92" class="t-h">4. Migrasi &amp; Verifikasi</text>
+    <text x="752" y="108" class="t-b">Migrasi 1-41 idempoten</text>
+<text x="752" y="121.5" class="t-b">saat startup getDb()</text>
+<text x="752" y="135" class="t-b">Cek /api/health v4.13.0</text>
+<text x="752" y="148.5" class="t-b">Cek /api/ready &amp; SSO/SSL</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="218" width="896" height="202" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="238" class="t-h">Topologi Penjadwalan Hosting Passenger &amp; Pemulihan Cepat (Rollback)</text>
+    <text x="43" y="254" class="t-b">• Tantangan Passenger Node.js: Proses dapat idle/sleep saat tidak ada trafik HTTPS masuk.</text>
+<text x="43" y="267.5" class="t-b">• Solusi Repository: Selain timer internal server.ts, jalankan Cron cPanel setiap 5 menit ke:</text>
+<text x="43" y="281" class="t-b">  (a) Endpoint HTTP: POST/GET /api/cron/tick dengan header X-Cron-Secret, ATAU</text>
+<text x="43" y="294.5" class="t-b">  (b) CLI Worker: npx tsx scripts/email-worker-cron.ts (aman dari duplikasi berkat atomic lock_owner di SQLite).</text>
+<text x="43" y="308" class="t-b">• Rollback Rilis: Kembalikan commit Git stabil -&gt; npm ci &amp;&amp; npm run build -&gt; restart Passenger (tmp/restart.txt) / PM2;</text>
+<text x="43" y="321.5" class="t-b">  bila migrasi DB terbaru perlu dibatalkan, tersedia rollbackMigration40/41 atau pulihkan pre-upgrade snapshot backup.</text>
+  </g>
+
+</svg>

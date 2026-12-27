@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 510" width="960" height="510" role="img" aria-label="Diagram 4 — Arsitektur Teknologi &amp; Topologi Runtime SATU DPBI v4.13.0">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="510" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 4 — Arsitektur Teknologi &amp; Topologi Runtime SATU DPBI v4.13.0</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="68" width="225" height="134" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="43" y="88" class="t-h">Klien Browser &amp; PWA</text>
+    <text x="43" y="104" class="t-b">React 19 + TypeScript + Vite 8</text>
+<text x="43" y="117.5" class="t-b">Tailwind CSS v4 (White/Dark Glass)</text>
+<text x="43" y="131" class="t-b">React.lazy Code Splitting</text>
+<text x="43" y="144.5" class="t-b">Service Worker &amp; Offline LKL Queue</text>
+<text x="43" y="158" class="t-b">GeoJSON 38 Prov + 517 Kab/Kota</text>
+<text x="43" y="171.5" class="t-b">A4PrintEngine &amp; Scanner QR (jsQR)</text>
+  </g>
+  
+  <line x1="257" y1="135" x2="315" y2="135" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  <rect x="239.4" y="126.5" width="93.2" height="15" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.8" />
+  <text x="286" y="137.5" text-anchor="middle" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 8.5px; font-weight: 600; fill: #0F294A;">HTTPS + Cookie</text>
+  
+  <g data-box="1">
+    <rect x="315" y="68" width="300" height="142" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="326" y="88" class="t-hw">Server Node.js 22+ &amp; Express 4</text>
+    <text x="326" y="104" class="t-bw">Entrypoint: server.ts -&gt; dist/server.js</text>
+<text x="326" y="117.5" class="t-bw">CORS, CSP, HSTS, Origin Guard, CSRF</text>
+<text x="326" y="131" class="t-bw">Session SHA-256 + Idle 60m + OTP Guard</text>
+<text x="326" y="144.5" class="t-bw">RBAC Middleware (18 router, 690 endpoint)</text>
+<text x="326" y="158" class="t-bw">Hosting: Monolit Passenger / Split Vercel+VPS</text>
+  </g>
+  
+  <line x1="615" y1="110" x2="665" y2="110" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <line x1="615" y1="168" x2="665" y2="168" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="665" y="64" width="263" height="92" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="676" y="84" class="t-h">Basis Data SQLite Mode WAL</text>
+    <text x="676" y="100" class="t-b">node:sqlite bawaan Node.js 22+</text>
+<text x="676" y="113.5" class="t-b">PRAGMA journal_mode=WAL; foreign_keys=ON</text>
+<text x="676" y="127" class="t-b">182 Tabel · 41 Migrasi Idempoten</text>
+<text x="676" y="140.5" class="t-b">(Ref MySQL 86 tbl: schema_mysql.sql)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="665" y="172" width="263" height="92" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="676" y="192" class="t-h">Penyimpanan Berkas &amp; Biner</text>
+    <text x="676" y="208" class="t-b">storage/private/ (deduplikasi SHA-256)</text>
+<text x="676" y="221.5" class="t-b">storage/backups/ (ZIP + manifest JSON)</text>
+<text x="676" y="235" class="t-b">PDF Tools: pdf-lib, jsPDF, jszip, exceljs</text>
+<text x="676" y="248.5" class="t-b">Opsional Server: Ghostscript &amp; Poppler</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="290" width="435" height="190" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="43" y="310" class="t-h">Mesin Otomatisasi &amp; Penjadwal Terpusat WIB</text>
+    <text x="43" y="326" class="t-b">Central Scheduler (server/scheduler.ts, 60s) &amp; Email Scheduler (30s)</text>
+<text x="43" y="339.5" class="t-b">19 Automation Jobs + 14 Event-Driven Rules + Retry Backoff</text>
+<text x="43" y="353" class="t-b">Zona Waktu Baku: Asia/Jakarta (WIB) + Stale Lock Recovery (&gt;5m)</text>
+<text x="43" y="366.5" class="t-b">Pemicu Eksternal: HTTP Cron POST/GET /api/cron/tick (X-Cron-Secret)</text>
+<text x="43" y="380" class="t-b">atau cPanel Cron Job CLI: scripts/email-worker-cron.ts (passenger-safe)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="493" y="290" width="435" height="190" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="504" y="310" class="t-h">Integrasi Eksternal &amp; Gateway API v1</text>
+    <text x="504" y="326" class="t-b">Gateway API v1: 14 Scope (10 Public Read + 4 Bidirectional Integration)</text>
+<text x="504" y="339.5" class="t-b">API Key SHA-256, Bearer Auth Only, Allowed Domains CORS, Rate Limit</text>
+<text x="504" y="353" class="t-b">SMTP Relay (Nodemailer): Aktif jika SMTP_* ada; fallback sandbox_outbox</text>
+<text x="504" y="366.5" class="t-b">Validasi URL Drive: HTTPS drive/docs.google.com + GOOGLE_DRIVE_API_KEY</text>
+<text x="504" y="380" class="t-b">Portal Mitra (dpbi_partner_sid) &amp; Asisten Penulisan Terkurasi Bebas-PII</text>
+  </g>
+
+</svg>

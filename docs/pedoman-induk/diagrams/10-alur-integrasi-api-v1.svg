@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="Diagram 10 — Alur Gateway API v1 &amp; Integrasi Eksternal Terkendali">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="470" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 10 — Alur Gateway API v1 &amp; Integrasi Eksternal Terkendali</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="72" width="225" height="114" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="92" class="t-h">Sistem Eksternal / Website</text>
+    <text x="43" y="108" class="t-b">Kirim HTTPS ke /api/v1/*</text>
+<text x="43" y="121.5" class="t-b">Wajib Header:</text>
+<text x="43" y="135" class="t-b">Authorization: Bearer &lt;API_KEY&gt;</text>
+<text x="43" y="148.5" class="t-b">Dilarang key di URL query (401)</text>
+<text x="43" y="162" class="t-b">Origin header diperiksa CORS</text>
+  </g>
+  
+  <line x1="257" y1="129" x2="294" y2="129" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="294" y="72" width="305" height="114" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="305" y="92" class="t-hw">authenticateGateway(scope)</text>
+    <text x="305" y="108" class="t-bw">1. Hash SHA-256 key -&gt; cocokkan api_keys</text>
+<text x="305" y="121.5" class="t-bw">2. Cek status aktif &amp; masa berlaku kedaluwarsa</text>
+<text x="305" y="135" class="t-bw">3. Validasi Origin thd allowed_domains (403)</text>
+<text x="305" y="148.5" class="t-bw">4. Cek Scope granular api_key_scopes (403)</text>
+<text x="305" y="162" class="t-bw">5. SlidingWindowRateLimiter per key (429)</text>
+  </g>
+  
+  <line x1="599" y1="129" x2="636" y2="129" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="636" y="72" width="292" height="114" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="647" y="92" class="t-h">Endpoint API v1 (14 Scope)</text>
+    <text x="647" y="108" class="t-b">10 Scope Publik (read): org, regions,</text>
+<text x="647" y="121.5" class="t-b">  coordinators, directory, partners, dll.</text>
+<text x="647" y="135" class="t-b">4 Scope Integrasi Dua Arah:</text>
+<text x="647" y="148.5" class="t-b">  /api/v1/integrations/members (GET/POST/PATCH)</text>
+<text x="647" y="162" class="t-b">  /api/v1/integrations/applications (GET/POST)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="222" width="435" height="214" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="242" class="t-h">Kontrol Super Admin (/pengaturan/integrasi)</text>
+    <text x="43" y="258" class="t-b">• Eksklusif Super Admin (non-Super Admin ditolak HTTP 403).</text>
+<text x="43" y="271.5" class="t-b">• API Key mentah hanya tampil SATU KALI saat dibuat/rotasi.</text>
+<text x="43" y="285" class="t-b">• Uji Koneksi API (POST /api/system/integrations/test-connection)</text>
+<text x="43" y="298.5" class="t-b">  dilengkapi anti-SSRF (blokir localhost/127.0.0.1/IP privat -&gt; 422).</text>
+<text x="43" y="312" class="t-b">• Setiap akses dicatat ke api_usage_logs dgn IP tersamarkan.</text>
+<text x="43" y="325.5" class="t-b">• Menjaga isolasi Non-Duta &amp; Zero PII (tanpa NISN/alamat/HP).</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="493" y="222" width="435" height="214" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="504" y="242" class="t-h">Integrasi Eksternal Lainnya di Repository</text>
+    <text x="504" y="258" class="t-b">• SMTP Relay (Nodemailer): Kirim email nyata jika SMTP_HOST/USER/PASS</text>
+<text x="504" y="271.5" class="t-b">  terpasang; bila kosong berjalan aman pada mode sandbox_outbox.</text>
+<text x="504" y="285" class="t-b">• Google Drive Links (bulkImport &amp; Personalia): Validasi URL HTTPS</text>
+<text x="504" y="298.5" class="t-b">  drive.google.com / docs.google.com + ID berkas. Pengecekan live</text>
+<text x="504" y="312" class="t-b">  memakai GOOGLE_DRIVE_API_KEY (tanpa OAuth upload penuh).</text>
+<text x="504" y="325.5" class="t-b">• Kemendikdasmen: Dinonaktifkan (KEMENDIKDASMEN_INTEGRATION_ENABLED=false).</text>
+  </g>
+
+</svg>

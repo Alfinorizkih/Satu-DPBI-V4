@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 465" width="960" height="465" role="img" aria-label="Diagram 7 — Alur Autentikasi, Keamanan Sesi, OTP &amp; Otorisasi RBAC">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="465" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 7 — Alur Autentikasi, Keamanan Sesi, OTP &amp; Otorisasi RBAC</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="72" width="205" height="110" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="92" class="t-h">1. Login / Aktivasi</text>
+    <text x="43" y="108" class="t-b">POST /api/auth/login</text>
+<text x="43" y="121.5" class="t-b">Rate limit: 5 gagal / 15 menit</text>
+<text x="43" y="135" class="t-b">(HTTP 429 Too Many Req)</text>
+<text x="43" y="148.5" class="t-b">Verifikasi scrypt + timingSafeEqual</text>
+<text x="43" y="162" class="t-b">Cek locked_until &amp; account_status</text>
+  </g>
+  
+  <line x1="237" y1="127" x2="268" y2="127" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="268" y="72" width="215" height="110" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="279" y="92" class="t-h">2. OTP &amp; Trusted Device</text>
+    <text x="279" y="108" class="t-b">Jika otp_required aktif:</text>
+<text x="279" y="121.5" class="t-b">otp_challenges + cookie HttpOnly</text>
+<text x="279" y="135" class="t-b">Persist lintas app switch seluler</text>
+<text x="279" y="148.5" class="t-b">Trusted device token (30 hari)</text>
+<text x="279" y="162" class="t-b">Demo Switcher khusus DEMO_MODE</text>
+  </g>
+  
+  <line x1="483" y1="127" x2="514" y2="127" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="514" y="72" width="205" height="110" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="525" y="92" class="t-h">3. Sesi HttpOnly Rotatif</text>
+    <text x="525" y="108" class="t-b">Cookie satu_dpbi_sid</text>
+<text x="525" y="121.5" class="t-b">DB simpan sha256(token)</text>
+<text x="525" y="135" class="t-b">TTL 8 jam, Idle 60m -&gt; 419</text>
+<text x="525" y="148.5" class="t-b">Rotasi ID saat login/ganti sandi</text>
+<text x="525" y="162" class="t-b">Cabut semua sesi per user</text>
+  </g>
+  
+  <line x1="719" y1="127" x2="748" y2="127" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="748" y="72" width="180" height="110" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="759" y="92" class="t-hw">4. Izin Efektif</text>
+    <text x="759" y="108" class="t-bw">BASE_ROLE_PERMISSIONS</text>
+<text x="759" y="121.5" class="t-bw">+ Delegasi Aktif</text>
+<text x="759" y="135" class="t-bw">+ Temp Permissions</text>
+<text x="759" y="148.5" class="t-bw">Resolve 8 Peran</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="222" width="896" height="212" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="242" class="t-h">Penegakan Isolasi Data Berlapis di Sisi Server (Zero Trust UI)</text>
+    <text x="43" y="258" class="t-b">Lapisan 1 — Role Guard: requirePermission(module, action) menolak akses modul tanpa hak dengan HTTP 403.</text>
+<text x="43" y="271.5" class="t-b">Lapisan 2 — Province Scope Isolation: Koordinator Wilayah dibatasi ketat pada province_code miliknya (termasuk ruang chat</text>
+<text x="43" y="285" class="t-b">            38 provinsi, personalia, proposal wilayah, LKL, kop surat provinsi, dan pengajuan akun Duta).</text>
+<text x="43" y="298.5" class="t-b">Lapisan 3 — Ownership &amp; Privacy Isolation: Duta hanya mengelola profil/proposal/LKL/dokumen pribadinya; DM chat terisolasi</text>
+<text x="43" y="312" class="t-b">            bahkan dari Super Admin; pengaduan whistleblowing menerapkan conflict rerouting; Alumni read-only 30 hari.</text>
+<text x="43" y="325.5" class="t-b">Lapisan 4 — Super Admin Immunity: Akun Super Admin kebal dari downgrade peran, suspensi, penghapusan, maupun TPA (HTTP 403).</text>
+  </g>
+
+</svg>

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="Diagram 9 — Alur Komunikasi, Ruang Obrolan 38 Provinsi, Email &amp; Notifikasi">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="470" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 9 — Alur Komunikasi, Ruang Obrolan 38 Provinsi, Email &amp; Notifikasi</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="70" width="282" height="130" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="43" y="90" class="t-h">Pusat Obrolan (/obrolan)</text>
+    <text x="43" y="106" class="t-b">• Grup Wilayah Otomatis (38 room-prov-XX)</text>
+<text x="43" y="119.5" class="t-b">  Filter angkatan (?batchId=) &amp; badge</text>
+<text x="43" y="133" class="t-b">• DM Terisolasi (privat dr Super Admin)</text>
+<text x="43" y="146.5" class="t-b">• Channel Organisasi (terjadwal/baca-saja)</text>
+<text x="43" y="160" class="t-b">• Perlindungan Evidence Hold (HTTP 423)</text>
+<text x="43" y="173.5" class="t-b">• Panggilan WebRTC nonaktif (HTTP 410)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="336" y="70" width="282" height="130" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="347" y="90" class="t-h">Pengumuman &amp; Portal Redaksi</text>
+    <text x="347" y="106" class="t-b">• Pengumuman Nasional/Wilayah/Angkatan</text>
+<text x="347" y="119.5" class="t-b">  Terjadwal (scheduled_announcements)</text>
+<text x="347" y="133" class="t-b">• Studio Konten (Berita / Artikel / Opini)</text>
+<text x="347" y="146.5" class="t-b">  Review berjenjang: Korwil -&gt; Nasional</text>
+<text x="347" y="160" class="t-b">• RSS Feed, Google News Sitemap &amp; JSON-LD</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="640" y="70" width="288" height="130" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="651" y="90" class="t-h">Pusat Email (69 Templat HTML)</text>
+    <text x="651" y="106" class="t-b">• Tata letak tabel Dark Hero + Dual Logo</text>
+<text x="651" y="119.5" class="t-b">• 30 variabel aman whitelist + XSS escape</text>
+<text x="651" y="133" class="t-b">• Kampanye massal filter Angkatan dinamis</text>
+<text x="651" y="146.5" class="t-b">• Nodemailer SMTP ATAU sandbox_outbox</text>
+<text x="651" y="160" class="t-b">• Unsubscribe opt-out (/berhenti-berlangganan)</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="232" width="896" height="206" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="252" class="t-h">Penyatuan Notifikasi In-App &amp; Digest Email Berbasis Zona Waktu WIB</text>
+    <text x="43" y="268" class="t-b">1. Pemicu Event (Proposal, LKL, Verifikasi Dokumen, Pengumuman, Tugas, Sinkronisasi Peran, Tiket Kendala) -&gt;</text>
+<text x="43" y="281.5" class="t-b">   createNotificationIdempotent() mencegah duplikasi notifikasi dengan event_key unik &amp; tautan target_path langsung.</text>
+<text x="43" y="295" class="t-b">2. Preferensi Pengguna (/pengaturan/notifikasi) mengatur pengiriman langsung vs Jam Tenang (Quiet Hours) vs Ringkasan Harian/Mingguan WIB.</text>
+<text x="43" y="308.5" class="t-b">3. Antrean masuk email_digest_queue &amp; email_queue dengan stale lock recovery (&gt;5 menit) dan retry exponential backoff otomatis.</text>
+<text x="43" y="322" class="t-b">4. Pusat Kendala (/kendala/:id) mendukung ruang percakapan 2-arah, lampiran .docx/.xlsx, routing kategori-&gt;PIC (Super Admin), &amp; mutual-close.</text>
+  </g>
+
+</svg>

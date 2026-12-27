@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 445" width="960" height="445" role="img" aria-label="Diagram 5 — Siklus Perjalanan Satu Permintaan Pengguna (Request Lifecycle)">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="445" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 5 — Siklus Perjalanan Satu Permintaan Pengguna (Request Lifecycle)</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="80" width="155" height="100" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="43" y="100" class="t-h">1. Browser SPA</text>
+    <text x="43" y="116" class="t-b">Klik aksi di UI React</text>
+<text x="43" y="129.5" class="t-b">apiGet / apiPost()</text>
+<text x="43" y="143" class="t-b">credentials: include</text>
+<text x="43" y="156.5" class="t-b">X-Requested-With</text>
+  </g>
+  
+  <line x1="187" y1="130" x2="215" y2="130" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="215" y="80" width="165" height="100" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="226" y="100" class="t-h">2. Security Gate</text>
+    <text x="226" y="116" class="t-b">CORS Allowlist Check</text>
+<text x="226" y="129.5" class="t-b">requireSafeOrigin()</text>
+<text x="226" y="143" class="t-b">Maintenance Guard 503</text>
+<text x="226" y="156.5" class="t-b">(kecuali /v1/ &amp; bypass)</text>
+  </g>
+  
+  <line x1="380" y1="130" x2="408" y2="130" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="408" y="80" width="165" height="100" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="419" y="100" class="t-h">3. Auth &amp; RBAC</text>
+    <text x="419" y="116" class="t-b">Cookie satu_dpbi_sid</text>
+<text x="419" y="129.5" class="t-b">Hash SHA-256 -&gt; sessions</text>
+<text x="419" y="143" class="t-b">Cek Idle 60m (419)</text>
+<text x="419" y="156.5" class="t-b">requirePermission()</text>
+  </g>
+  
+  <line x1="573" y1="130" x2="601" y2="130" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="601" y="80" width="165" height="100" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="612" y="100" class="t-h">4. Route Handler</text>
+    <text x="612" y="116" class="t-b">Validasi payload &amp; ID</text>
+<text x="612" y="129.5" class="t-b">Cek isolasi provinsi/</text>
+<text x="612" y="143" class="t-b">kepemilikan data (403)</text>
+<text x="612" y="156.5" class="t-b">Proses logika/sync</text>
+  </g>
+  
+  <line x1="766" y1="130" x2="794" y2="130" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="794" y="80" width="134" height="100" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="805" y="100" class="t-hw">5. SQLite WAL</text>
+    <text x="805" y="116" class="t-bw">Prepared stmt</text>
+<text x="805" y="129.5" class="t-bw">Savepoint / Tx</text>
+<text x="805" y="143" class="t-bw">Audit Log</text>
+<text x="805" y="156.5" class="t-bw">Commit WAL</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="218" width="896" height="194" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="238" class="t-h">Penanganan Status Respons &amp; Proteksi Kegagalan</text>
+    <text x="43" y="254" class="t-b">• HTTP 200 / 201: Respons JSON bersih bebas password_hash, token_hash, atau PII terlarang -&gt; UI memperbarui state &amp; notifikasi.</text>
+<text x="43" y="267.5" class="t-b">• HTTP 401 / 419: Tidak terautentikasi atau idle timeout terlampaui -&gt; Frontend mengunci aksi &amp; mengarahkan ke halaman login aman.</text>
+<text x="43" y="281" class="t-b">• HTTP 403 / 409 / 422 / 423: Penolakan RBAC/IDOR, konflik penomoran/status, validasi gagal, atau chat evidence hold dilindungi.</text>
+<text x="43" y="294.5" class="t-b">• HTTP 429 / 503: Pembatas laju login/API aktif atau Mode Pemeliharaan berjalan (Super Admin dapat memulihkan lewat /pemeliharaan).</text>
+<text x="43" y="308" class="t-b">• HTTP 500: Ditangkap global error handler -&gt; dicatat ke tabel system_errors dengan ID Referensi (ERR-...) tanpa stack trace di browser.</text>
+  </g>
+
+</svg>

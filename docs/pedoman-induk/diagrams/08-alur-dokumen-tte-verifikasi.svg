@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="Diagram 8 — Alur Dokumen Resmi, Penomoran WIB, TTE Internal &amp; Verifikasi QR">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4478" />
+    </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B48327" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C" />
+    </marker>
+    <style>
+      .t-h { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #0F294A; }
+      .t-hw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #FFFFFF; }
+      .t-b { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #334155; }
+      .t-bw { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 9.2px; fill: #E2E8F0; }
+      .t-badge { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.8px; font-weight: 700; fill: #B48327; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="480" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
+  <rect x="0" y="0" width="960" height="46" rx="12" fill="#0F294A" />
+  <rect x="0" y="34" width="960" height="12" fill="#0F294A" />
+  <rect x="0" y="46" width="960" height="3" fill="#B48327" />
+  <text x="20" y="29" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #FFFFFF;">Diagram 8 — Alur Dokumen Resmi, Penomoran WIB, TTE Internal &amp; Verifikasi QR</text>
+  <text x="940" y="28" text-anchor="end" style="font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #FDE68A;">SATU DPBI v4.13.0</text>
+  
+  
+  <g data-box="1">
+    <rect x="32" y="72" width="200" height="102" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="92" class="t-h">1. Draft &amp; Nomor Pengajuan</text>
+    <text x="43" y="108" class="t-b">Buat Surat / SK / Sertifikat / BA</text>
+<text x="43" y="121.5" class="t-b">atau Sertifikat Massal ZIP</text>
+<text x="43" y="135" class="t-b">ID Pengajuan: PGJ-YYYY-XXXX</text>
+<text x="43" y="148.5" class="t-b">Edit / Unggah Draf / Parse DOCX</text>
+  </g>
+  
+  <line x1="232" y1="123" x2="260" y2="123" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="260" y="72" width="210" height="102" rx="8" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" />
+    
+    <text x="271" y="92" class="t-h">2. Peninjauan &amp; Penomoran</text>
+    <text x="271" y="108" class="t-b">Penomoran terpusat Asia/Jakarta</text>
+<text x="271" y="121.5" class="t-b">Atomic counter per tahun/kategori</text>
+<text x="271" y="135" class="t-b">Pembatalan nomor dicatat ke</text>
+<text x="271" y="148.5" class="t-b">official_number_cancellations</text>
+  </g>
+  
+  <line x1="470" y1="123" x2="498" y2="123" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="498" y="72" width="222" height="102" rx="8" fill="#0F294A" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="509" y="92" class="t-hw">3. Pengesahan &amp; TTE Internal</text>
+    <text x="509" y="108" class="t-bw">Persetujuan pimpinan berwenang</text>
+<text x="509" y="121.5" class="t-bw">Tautan recipient_personnel_id</text>
+<text x="509" y="135" class="t-bw">Watermark pattern &amp; segel QR PNG</text>
+<text x="509" y="148.5" class="t-bw">Kunci lampiran pasca-terbit (409)</text>
+  </g>
+  
+  <line x1="720" y1="123" x2="748" y2="123" stroke="#1D4478" stroke-width="1.7" marker-end="url(#arrow)" />
+  
+  
+  <g data-box="1">
+    <rect x="748" y="72" width="180" height="102" rx="8" fill="#ECFDF5" stroke="#047857" stroke-width="1.5" />
+    
+    <text x="759" y="92" class="t-h">4. Terbit &amp; Riwayat</text>
+    <text x="759" y="108" class="t-b">Status: diterbitkan</text>
+<text x="759" y="121.5" class="t-b">Masuk Tab Riwayat</text>
+<text x="759" y="135" class="t-b">&amp; Profil Penerima</text>
+<text x="759" y="148.5" class="t-b">+ Notifikasi IDEMP</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="32" y="216" width="555" height="228" rx="8" fill="#FFFFFF" stroke="#1D4478" stroke-width="1.5" />
+    
+    <text x="43" y="236" class="t-h">Portal Verifikasi Publik (/verify &amp; /verify/:id) — Tanpa Ekspos PII</text>
+    <text x="43" y="252" class="t-b">• Sumber kebenaran server: /api/public/verify/:id (Cache-Control: no-store).</text>
+<text x="43" y="265.5" class="t-b">• 4 Cara Verifikasi: (1) Input Kode Verifikasi/Nomor Surat, (2) Kamera QR (jsQR),</text>
+<text x="43" y="279" class="t-b">  (3) Unggah Gambar QR, (4) Unggah Berkas PDF/DOCX (verifikasi SHA-256 hash).</text>
+<text x="43" y="292.5" class="t-b">• Dokumen Sah -&gt; Rute kanonik /verify/valid/:id (tampil metadata resmi bebas PII).</text>
+<text x="43" y="306" class="t-b">• Dokumen Dicabut/Tidak Sah -&gt; /verify/invalid/:id &amp; unduhan berkas diblokir 410 Gone.</text>
+<text x="43" y="319.5" class="t-b">• Redirect domain warisan verify.dutapelajarberbudaya.web.id -&gt;</text>
+<text x="43" y="333" class="t-b">  satu.dutapelajarberbudaya.web.id/verify.</text>
+  </g>
+  
+  <g data-box="1">
+    <rect x="608" y="216" width="320" height="228" rx="8" fill="#FEF7E6" stroke="#B48327" stroke-width="1.5" />
+    
+    <text x="619" y="236" class="t-h">Pustaka Publik &amp; Dokumen Pribadi</text>
+    <text x="619" y="252" class="t-b">• Dokumen/SOP klasifikasi publik tampil di</text>
+<text x="619" y="265.5" class="t-b">  /pustaka-dokumen dan /pustaka-sop.</text>
+<text x="619" y="279" class="t-b">• Dokumen personalia (CV, Rekomendasi,</text>
+<text x="619" y="292.5" class="t-b">  Pernyataan, Pendukung, Tautan Drive)</text>
+<text x="619" y="306" class="t-b">  tersimpan privat di storage/private/ dan</text>
+<text x="619" y="319.5" class="t-b">  status wajib menunggu_verifikasi.</text>
+<text x="619" y="333" class="t-b">• Penolakan/revisi wajib alasan &gt;= 4 huruf.</text>
+  </g>
+
+</svg>
