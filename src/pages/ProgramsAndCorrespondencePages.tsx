@@ -21,7 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiDelete, apiGet, apiPatch, apiPost, apiUploadFile } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiUploadFile, apiUrl } from '../lib/api';
 import { INDONESIA_PROVINCES } from '../lib/provinces';
 import { formatTanggalIndonesia, OFFICIAL_BIDANGS } from '../lib/rbac';
 import type { BatchRecord, CorrespondenceRecord, FlagshipProgramRecord } from '../lib/types';
@@ -126,6 +126,7 @@ export function ProgramsPage({
   const [provinceCode, setProvinceCode] = useState('');
   const [batchId, setBatchId] = useState('');
   const [regency, setRegency] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [detailSlug, setDetailSlug] = useState<string | null>(initialSlug || null);
   const [detail, setDetail] = useState<ProgramDetailPayload | null>(null);
   const [publicDetail, setPublicDetail] = useState<{
@@ -148,7 +149,9 @@ export function ProgramsPage({
     targetParticipants: 1000,
     periodLabel: '2026–2027',
     isPublic: true,
+    logoUrl: '' as string,
   });
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cms, setCms] = useState<Record<string, { title: string; body: string }>>({});
   const [deleteProgTarget, setDeleteProgTarget] = useState<ProgramItem | null>(null);
@@ -175,6 +178,7 @@ export function ProgramsPage({
         if (provinceCode) qs.set('provinceCode', provinceCode);
         if (batchId) qs.set('batchId', batchId);
         if (regency.trim()) qs.set('regency', regency.trim());
+        if (includeArchived) qs.set('includeArchived', '1');
         const [progRes, batchRes] = await Promise.all([
           apiGet<{ programs: ProgramItem[] }>(`/api/programs${qs.toString() ? `?${qs}` : ''}`),
           apiGet<{ batches: BatchRecord[] }>('/api/batches').catch(() => ({ batches: [] })),
@@ -187,7 +191,7 @@ export function ProgramsPage({
     } finally {
       setLoading(false);
     }
-  }, [isPublicMode, user, provinceCode, batchId, regency, notify]);
+  }, [isPublicMode, user, provinceCode, batchId, regency, includeArchived, notify]);
 
   useEffect(() => {
     loadPrograms();
@@ -234,7 +238,28 @@ export function ProgramsPage({
       targetParticipants: prog.targetParticipants,
       periodLabel: prog.periodLabel,
       isPublic: prog.isPublic,
+      logoUrl: prog.logoUrl || '',
     });
+  };
+
+  const handleUploadProgramLogo = async (file: File) => {
+    if (!editTarget) return;
+    setUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiPostFormData<{ ok: boolean; logoUrl: string }>(
+        `/api/programs/${encodeURIComponent(editTarget.id)}/logo`,
+        fd
+      );
+      setEditForm((prev) => ({ ...prev, logoUrl: res.logoUrl || prev.logoUrl }));
+      notify('Logo program berhasil diunggah.', 'success');
+      await loadPrograms();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengunggah logo program.', 'error');
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const handleSaveProgram = async (e: React.FormEvent) => {
@@ -242,7 +267,8 @@ export function ProgramsPage({
     if (!editTarget) return;
     setSaving(true);
     try {
-      await apiPatch(`/api/programs/${editTarget.id}`, editForm);
+      const { logoUrl: _omitLogo, ...patchPayload } = editForm;
+      await apiPatch(`/api/programs/${editTarget.id}`, patchPayload);
       notify('Detail Program Unggulan berhasil diperbarui.', 'success');
       setEditTarget(null);
       await loadPrograms();
@@ -316,7 +342,7 @@ export function ProgramsPage({
       )}
 
       {!detailSlug && user && (
-        <GlassCard className="p-4">
+        <GlassCard className="p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label htmlFor="prog-prov" className="block text-[11px] font-semibold text-slate-500 mb-1">
@@ -374,6 +400,7 @@ export function ProgramsPage({
                   setProvinceCode('');
                   setBatchId('');
                   setRegency('');
+                  setIncludeArchived(false);
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
               >
@@ -381,6 +408,14 @@ export function ProgramsPage({
               </button>
             </div>
           </div>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={(e) => setIncludeArchived(e.target.checked)}
+            />
+            <span>Tampilkan Program Arsip Historis (termasuk Program PJ periode sebelumnya)</span>
+          </label>
         </GlassCard>
       )}
 
@@ -723,11 +758,20 @@ export function ProgramsPage({
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0284C7]">
                       <Sparkles className="w-3.5 h-3.5" /> {prog.bidang}
                     </span>
-                    <StatusIndicator status={prog.status} />
+                    <StatusIndicator status={prog.isArchived ? 'diarsipkan' : prog.status} />
                   </div>
-                  <div>
-                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">{prog.name}</h2>
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">{prog.tagline}</p>
+                  <div className="flex items-start gap-3">
+                    {prog.logoUrl && (
+                      <img
+                        src={apiUrl(prog.logoUrl)}
+                        alt={`Logo ${prog.name}`}
+                        className="w-12 h-12 rounded-xl object-contain border border-slate-200 dark:border-slate-800 bg-white dark:bg-zinc-900 p-1 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">{prog.name}</h2>
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">{prog.tagline}</p>
+                    </div>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
                     {prog.description}
@@ -910,6 +954,37 @@ export function ProgramsPage({
                 />
               </div>
             </div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 bg-slate-50/70 dark:bg-zinc-900/50 space-y-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Logo Resmi Program</p>
+              <div className="flex flex-wrap items-center gap-3">
+                {editForm.logoUrl ? (
+                  <img
+                    src={apiUrl(editForm.logoUrl)}
+                    alt={`Logo ${editForm.name}`}
+                    className="w-14 h-14 rounded-xl object-contain border border-slate-200 dark:border-slate-700 bg-white dark:bg-zinc-900 p-1"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
+                    Belum ada
+                  </div>
+                )}
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer hover:border-[#0284C7]">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingLogo ? 'Mengunggah Logo...' : 'Unggah Logo Program (PNG/JPG/WebP)'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={uploadingLogo}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadProgramLogo(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
             <label className="flex items-center gap-2 text-xs">
               <input
                 type="checkbox"
@@ -1059,6 +1134,15 @@ export function CorrespondencePage({
   });
   const [showInlineDispForm, setShowInlineDispForm] = useState(false);
   const [responseNotes, setResponseNotes] = useState<Record<string, string>>({});
+  const [prefillSources, setPrefillSources] = useState<{
+    proposals: { id: string; reference_number: string; title: string }[];
+    lkl: { id: string; reference_number: string; activity_name: string }[];
+    personnel: { id: string; full_name: string; member_number?: string }[];
+  }>({ proposals: [], lkl: [], personnel: [] });
+  const [prefillType, setPrefillType] = useState<'proposal' | 'lkl' | 'personnel' | ''>('');
+  const [prefillId, setPrefillId] = useState('');
+  const [prefillLoading, setPrefillLoading] = useState(false);
+  const [showPdfPreview, setShowPdfPreview] = useState(false);
 
   const isFormDirty = Boolean(form.subject.trim() || form.senderName.trim() || form.recipientName.trim() || form.summary.trim());
   const { confirmLeaveOpen, guardAction, confirmLeave, cancelLeave } = useUnsavedChangesGuard(mode === 'create' && isFormDirty);
@@ -1090,6 +1174,50 @@ export function CorrespondencePage({
   useEffect(() => {
     loadLetters();
   }, [loadLetters]);
+
+  useEffect(() => {
+    if (mode !== 'create') return;
+    apiGet<{
+      sources?: {
+        proposals: { id: string; reference_number: string; title: string }[];
+        lkl: { id: string; reference_number: string; activity_name: string }[];
+        personnel: { id: string; full_name: string; member_number?: string }[];
+      };
+    }>('/api/correspondence/prefill')
+      .then((res) => {
+        if (res.sources) setPrefillSources(res.sources);
+      })
+      .catch(() => {});
+  }, [mode]);
+
+  const handleApplyPrefill = async () => {
+    if (!prefillType || !prefillId) return;
+    setPrefillLoading(true);
+    try {
+      const res = await apiGet<{
+        prefill?: Partial<typeof form>;
+      }>(`/api/correspondence/prefill?sourceType=${encodeURIComponent(prefillType)}&sourceId=${encodeURIComponent(prefillId)}`);
+      if (res.prefill) {
+        setForm((prev) => ({
+          ...prev,
+          direction: (res.prefill?.direction as 'masuk' | 'keluar') || prev.direction,
+          letterType: res.prefill?.letterType || prev.letterType,
+          subject: res.prefill?.subject || prev.subject,
+          senderName: res.prefill?.senderName || prev.senderName,
+          recipientName: res.prefill?.recipientName || prev.recipientName,
+          letterDate: res.prefill?.letterDate || prev.letterDate,
+          provinceCode: res.prefill?.provinceCode ?? prev.provinceCode,
+          programId: res.prefill?.programId ?? prev.programId,
+          summary: res.prefill?.summary || prev.summary,
+        }));
+        notify('Data surat otomatis diisi dari referensi internal.', 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menarik data otomatis.', 'error');
+    } finally {
+      setPrefillLoading(false);
+    }
+  };
 
   const handleUploadAttachment = async (file: File) => {
     setUploading(true);
@@ -1318,7 +1446,60 @@ export function CorrespondencePage({
           )}
         </GlassCard>
 
-        <GlassCard className="p-5 sm:p-6">
+        <GlassCard className="p-5 sm:p-6 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-zinc-900/50 p-3.5 space-y-2.5">
+            <p className="text-xs font-bold text-slate-900 dark:text-white">Ambil Data Otomatis dari Proposal / LKL / Personel</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <select
+                value={prefillType}
+                onChange={(e) => {
+                  setPrefillType(e.target.value as 'proposal' | 'lkl' | 'personnel' | '');
+                  setPrefillId('');
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              >
+                <option value="">-- Pilih Sumber Referensi --</option>
+                <option value="proposal">Proposal Kegiatan ({prefillSources.proposals.length})</option>
+                <option value="lkl">Laporan Kegiatan Lapangan ({prefillSources.lkl.length})</option>
+                <option value="personnel">Data Personel / Duta ({prefillSources.personnel.length})</option>
+              </select>
+              <select
+                value={prefillId}
+                disabled={!prefillType}
+                onChange={(e) => setPrefillId(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 disabled:opacity-50"
+              >
+                <option value="">-- Pilih Entri --</option>
+                {prefillType === 'proposal' &&
+                  prefillSources.proposals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.reference_number} · {p.title}
+                    </option>
+                  ))}
+                {prefillType === 'lkl' &&
+                  prefillSources.lkl.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.reference_number} · {l.activity_name}
+                    </option>
+                  ))}
+                {prefillType === 'personnel' &&
+                  prefillSources.personnel.map((per) => (
+                    <option key={per.id} value={per.id}>
+                      {per.full_name} {per.member_number ? `(${per.member_number})` : ''}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                disabled={!prefillType || !prefillId || prefillLoading}
+                onClick={handleApplyPrefill}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold disabled:opacity-40"
+              >
+                {prefillLoading ? 'Menarik Data...' : 'Isi Otomatis Form Surat'}
+              </button>
+            </div>
+          </div>
+
           <form onSubmit={handleCreateLetter} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -1533,6 +1714,19 @@ export function CorrespondencePage({
                   <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh Lampiran
                 </a>
               )}
+              <button
+                type="button"
+                onClick={() => setShowPdfPreview((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#0284C7]" /> {showPdfPreview ? 'Tutup Pratinjau PDF' : 'Pratinjau PDF Surat'}
+              </button>
+              <a
+                href={apiUrl(`/api/correspondence/${encodeURIComponent(letter.id)}/pdf`)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:border-[#0284C7]"
+              >
+                <FileCheck2 className="w-3.5 h-3.5 text-[#0284C7]" /> Unduh PDF Resmi
+              </a>
               {can('persuratan', 'edit') && (
                 <button
                   type="button"
@@ -1545,6 +1739,25 @@ export function CorrespondencePage({
             </div>
           }
         />
+
+        {showPdfPreview && (
+          <GlassCard className="p-4 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-900 dark:text-white">Pratinjau PDF Agenda Persuratan ({letter.referenceNumber})</span>
+              <a
+                href={apiUrl(`/api/correspondence/${encodeURIComponent(letter.id)}/pdf`)}
+                className="text-[#0284C7] font-semibold hover:underline"
+              >
+                Unduh Berkas PDF
+              </a>
+            </div>
+            <iframe
+              title={`PDF ${letter.referenceNumber}`}
+              src={apiUrl(`/api/correspondence/${encodeURIComponent(letter.id)}/pdf`)}
+              className="w-full h-[520px] rounded-xl border border-slate-200 dark:border-zinc-800 bg-white"
+            />
+          </GlassCard>
+        )}
 
         <GlassCard className="p-5 space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">

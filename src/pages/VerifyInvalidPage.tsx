@@ -201,20 +201,56 @@ export function VerifyInvalidPage({ documentId }: { documentId: string }) {
                             )}
                           </dl>
                           {granularStatus === 'dicabut' && (
-                            <div className="pt-2.5 border-t border-rose-200 dark:border-rose-800 space-y-1.5 bg-rose-50/70 dark:bg-rose-950/30 rounded-lg p-3">
+                            <div
+                              data-testid="verify-revoked-notice"
+                              className="pt-2.5 border-t border-rose-200 dark:border-rose-800 space-y-2 bg-rose-50/70 dark:bg-rose-950/30 rounded-lg p-3"
+                            >
                               <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                                DICABUT — TIDAK BERLAKU LAGI
+                                DOKUMEN TELAH DICABUT / TIDAK BERLAKU
                               </p>
                               <p className="text-slate-800 dark:text-slate-100 font-medium">
                                 Alasan Pencabutan: {result.revocationReasonPublic || 'Dicabut melalui keputusan pengesah resmi DPBI.'}
                               </p>
                               <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                                Nomor dokumen tetap disimpan di registri audit dan tidak pernah diterbitkan ulang untuk dokumen lain.
+                                Dokumen yang dicabut tetap tersimpan sebagai arsip audit organisasi, dan nomornya tidak pernah dipakai ulang untuk dokumen lain.
                               </p>
+                              {result.replacedByVerificationId && (
+                                <div className="pt-1 flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                    Dokumen Pengganti Resmi: {result.replacedByNumber || result.replacedByVerificationId}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    onClick={() =>
+                                      navigate(
+                                        `/verify/valid/${encodeURIComponent(
+                                          toSafeDocumentSlug(result.replacedByNumber || result.replacedByVerificationId || '')
+                                        )}`
+                                      )
+                                    }
+                                  >
+                                    Verifikasi Dokumen Pengganti
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
                       )}
+
+                    {granularStatus === 'dihapus' && (
+                      <div
+                        data-testid="verify-deleted-notice"
+                        className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 p-3.5 text-xs space-y-1"
+                      >
+                        <p className="font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wider">
+                          DOKUMEN DIHAPUS ATAU TIDAK TERSEDIA
+                        </p>
+                        <p className="text-slate-700 dark:text-slate-200">
+                          Isi naskah, pratinjau berkas PDF, dan identitas penerima tidak ditampilkan karena dokumen telah ditarik atau dihapus dari registri aktif.
+                        </p>
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">

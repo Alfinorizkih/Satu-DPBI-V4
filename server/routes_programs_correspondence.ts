@@ -1,24 +1,34 @@
 import crypto from 'node:crypto';
-import type { Express, Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Express, Request, Response } from 'express';
+import multer from 'multer';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { getDb, nextReferenceNumber } from './db';
+import { getDb, nextReferenceNumber, PRIVATE_STORAGE_DIR } from './db';
 import {
   type AuthenticatedRequest,
   createNotificationIdempotent,
+  inspectFileMagicBytes,
   requireAuth,
   requirePermission,
+  sha256,
   writeActivityTimeline,
   writeAuditLog,
 } from './security';
 import { sanitizeWinAnsiText } from './docPdfService';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 
+const programLogoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
 export function registerProgramAndCorrespondenceRoutes(app: Express): void {
   // ==================== PUBLIC SHOWCASE: PROGRAMS & ORG STRUCTURE ====================
   app.get('/api/public/programs', (_req, res: Response) => {
     const db = getDb();
     const rows = db
-      .prepare('SELECT * FROM flagship_programs WHERE is_public = 1 AND soft_deleted_at IS NULL ORDER BY id ASC')
+      .prepare('SELECT * FROM flagship_programs WHERE is_public = 1 AND soft_deleted_at IS NULL AND COALESCE(is_archived, 0) = 0 ORDER BY id ASC')
       .all() as Record<string, unknown>[];
 
     const programs = rows.map((p) => {
@@ -49,6 +59,12 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
         targetProvinces: Number(p.target_provinces || 38),
         targetParticipants: Number(p.target_participants || 0),
         periodLabel: String(p.period_label || '2026–2027'),
+        logoFileId: p.logo_file_id ? String(p.logo_file_id) : null,
+        logoUrl: p.logo_file_id
+          ? `/api/public/programs/${encodeURIComponent(pid)}/logo`
+          : p.logo_url
+          ? String(p.logo_url)
+          : null,
         metrics: {
           approvedProposalsCount: Number(propAgg?.prop_count || 0),
           approvedLklCount: Number(lklAgg?.lkl_count || 0),
@@ -59,6 +75,34 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     });
 
     res.json({ programs });
+  });
+
+  app.get('/api/public/programs/:id/logo', (req: Request, res: Response) => {
+    const db = getDb();
+    const idOrSlug = String(req.params.id || '').trim();
+    const prog = db
+      .prepare('SELECT id, logo_file_id, logo_url FROM flagship_programs WHERE (id = ? OR slug = ?) AND soft_deleted_at IS NULL LIMIT 1')
+      .get(idOrSlug, idOrSlug) as { id: string; logo_file_id: string | null; logo_url: string | null } | undefined;
+    if (!prog || !prog.logo_file_id) {
+      res.status(404).json({ error: 'Logo program tidak ditemukan.' });
+      return;
+    }
+    const sf = db
+      .prepare('SELECT stored_name, mime_type FROM stored_files WHERE id = ? AND is_archived = 0 LIMIT 1')
+      .get(String(prog.logo_file_id)) as { stored_name: string; mime_type: string } | undefined;
+    if (!sf) {
+      res.status(404).json({ error: 'Berkas logo program tidak ditemukan.' });
+      return;
+    }
+    const fullPath = path.resolve(PRIVATE_STORAGE_DIR, path.basename(sf.stored_name));
+    if (!fullPath.startsWith(path.resolve(PRIVATE_STORAGE_DIR) + path.sep) || !fs.existsSync(fullPath)) {
+      res.status(404).json({ error: 'Berkas logo tidak ditemukan di disk.' });
+      return;
+    }
+    res.setHeader('Content-Type', sf.mime_type || 'image/png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    fs.createReadStream(fullPath).pipe(res);
   });
 
   app.get('/api/public/organization', (_req, res: Response) => {
@@ -94,7 +138,14 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     const batchId = req.query.batchId ? String(req.query.batchId) : '';
     const regency = req.query.regency ? String(req.query.regency).trim() : '';
 
-    const rows = db.prepare('SELECT * FROM flagship_programs WHERE soft_deleted_at IS NULL ORDER BY id ASC').all() as Record<string, unknown>[];
+    const includeArchived = req.query.includeArchived === '1';
+    const rows = db
+      .prepare(
+        `SELECT * FROM flagship_programs
+         WHERE soft_deleted_at IS NULL ${includeArchived ? '' : 'AND COALESCE(is_archived, 0) = 0'}
+         ORDER BY id ASC`
+      )
+      .all() as Record<string, unknown>[];
     const programs = rows.map((p) => {
       const pid = String(p.id);
       const pConds = ['program_id = ?'];
@@ -181,6 +232,13 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
         riskNotes: String(p.risk_notes || ''),
         partnerOrg: String(p.partner_org || ''),
         provinceCode: p.province_code ? String(p.province_code) : null,
+        logoFileId: p.logo_file_id ? String(p.logo_file_id) : null,
+        logoUrl: p.logo_file_id
+          ? `/api/public/programs/${encodeURIComponent(pid)}/logo`
+          : p.logo_url
+          ? String(p.logo_url)
+          : null,
+        isArchived: Boolean(p.is_archived),
         updatedAt: String(p.updated_at),
         metrics: {
           proposalsTotal: Number(propStats?.total_c || 0),
@@ -270,6 +328,17 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     }
     const b = req.body ?? {};
     const now = new Date().toISOString();
+    let nextArchivedInt: number | null = null;
+    if (b.isArchived !== undefined) {
+      nextArchivedInt = b.isArchived ? 1 : 0;
+    } else if (b.status !== undefined) {
+      nextArchivedInt = String(b.status) === 'diarsipkan' ? 1 : 0;
+    }
+    const nextArchivedAt =
+      nextArchivedInt === 1 ? now : nextArchivedInt === 0 ? null : (existing.archived_at ? String(existing.archived_at) : null);
+    const nextArchivedBy =
+      nextArchivedInt === 1 ? req.authUser!.fullName : nextArchivedInt === 0 ? null : (existing.archived_by ? String(existing.archived_by) : null);
+
     db.prepare(
       `UPDATE flagship_programs SET
         name = COALESCE(?, name),
@@ -283,6 +352,9 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
         target_participants = COALESCE(?, target_participants),
         period_label = COALESCE(?, period_label),
         is_public = COALESCE(?, is_public),
+        is_archived = COALESCE(?, is_archived),
+        archived_at = ?,
+        archived_by = ?,
         updated_at = ?
        WHERE id = ?`
     ).run(
@@ -297,12 +369,62 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
       b.targetParticipants !== undefined ? Number(b.targetParticipants) : null,
       b.periodLabel ?? null,
       b.isPublic !== undefined ? (b.isPublic ? 1 : 0) : null,
+      nextArchivedInt,
+      nextArchivedAt,
+      nextArchivedBy,
       now,
       String(existing.id)
     );
     writeAuditLog(db, req.authUser!, 'UPDATE_FLAGSHIP_PROGRAM', 'flagship_program', String(existing.id), 'berhasil', String(b.name || existing.name));
-    res.json({ ok: true });
+    res.json({ ok: true, isArchived: nextArchivedInt !== null ? nextArchivedInt === 1 : Boolean(existing.is_archived) });
   });
+
+  app.post(
+    '/api/programs/:id/logo',
+    requireAuth,
+    requirePermission('program', 'edit'),
+    programLogoUpload.single('file'),
+    (req: AuthenticatedRequest, res: Response) => {
+      const file = req.file;
+      if (!file) {
+        res.status(422).json({ error: 'Unggah berkas logo PNG, JPG, atau WebP.' });
+        return;
+      }
+      const check = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, { allowOfficeDocs: false });
+      if (!check.valid || !['image/png', 'image/jpeg', 'image/webp'].includes(check.detectedMime)) {
+        res.status(422).json({ error: check.reason || 'Logo program wajib berformat PNG, JPG, atau WebP.' });
+        return;
+      }
+      const db = getDb();
+      const idOrSlug = String(req.params.id);
+      const existing = db
+        .prepare('SELECT id, name FROM flagship_programs WHERE (id = ? OR slug = ?) AND soft_deleted_at IS NULL LIMIT 1')
+        .get(idOrSlug, idOrSlug) as { id: string; name: string } | undefined;
+      if (!existing) {
+        res.status(404).json({ error: 'Program kerja tidak ditemukan.' });
+        return;
+      }
+      const fileId = crypto.randomUUID();
+      const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 10) || '.png';
+      const storedName = `prog-logo-${fileId}${ext}`;
+      fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(PRIVATE_STORAGE_DIR, storedName), file.buffer);
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'public_media', ?, 0, ?)`
+      ).run(fileId, file.originalname, storedName, check.detectedMime, file.size, sha256(file.buffer), req.authUser!.id, now);
+      const logoUrl = `/api/public/programs/${encodeURIComponent(existing.id)}/logo`;
+      db.prepare('UPDATE flagship_programs SET logo_file_id = ?, logo_url = ?, updated_at = ? WHERE id = ?').run(
+        fileId,
+        logoUrl,
+        now,
+        existing.id
+      );
+      writeAuditLog(db, req.authUser!, 'UPLOAD_PROGRAM_LOGO', 'flagship_program', existing.id, 'berhasil', file.originalname);
+      res.status(201).json({ ok: true, fileId, logoUrl });
+    }
+  );
 
   app.post('/api/programs', requireAuth, requirePermission('program', 'create'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
@@ -497,7 +619,7 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
     const users = db
       .prepare("SELECT id, full_name, role, province_code FROM users WHERE account_status = 'aktif' ORDER BY full_name ASC")
       .all() as Record<string, unknown>[];
-    const programs = db.prepare('SELECT id, name, slug FROM flagship_programs ORDER BY id ASC').all();
+    const programs = db.prepare('SELECT id, name, slug FROM flagship_programs WHERE soft_deleted_at IS NULL AND COALESCE(is_archived, 0) = 0 ORDER BY id ASC').all();
 
     res.json({
       letters,
@@ -509,6 +631,100 @@ export function registerProgramAndCorrespondenceRoutes(app: Express): void {
       })),
       programs,
     });
+  });
+
+  app.get('/api/correspondence/prefill', requireAuth, requirePermission('persuratan', 'view'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const sourceType = String(req.query.sourceType || '').trim();
+    const sourceId = String(req.query.sourceId || '').trim();
+    if (!sourceType || !sourceId) {
+      const recentProposals = db
+        .prepare("SELECT id, reference_number, title, applicant_name, province_code, event_date FROM proposals WHERE soft_deleted_at IS NULL ORDER BY created_at DESC LIMIT 20")
+        .all();
+      const recentLkl = db
+        .prepare("SELECT id, reference_number, activity_name, submitter_name, province_code, event_date FROM lkl_reports WHERE soft_deleted_at IS NULL ORDER BY created_at DESC LIMIT 20")
+        .all();
+      const recentPersonnel = db
+        .prepare("SELECT id, full_name, member_number, province_code, school_name, position_title FROM personnel WHERE soft_deleted_at IS NULL AND archived_at IS NULL ORDER BY full_name ASC LIMIT 30")
+        .all();
+      res.json({ sources: { proposals: recentProposals, lkl: recentLkl, personnel: recentPersonnel } });
+      return;
+    }
+
+    if (sourceType === 'proposal') {
+      const p = db.prepare('SELECT * FROM proposals WHERE id = ? AND soft_deleted_at IS NULL').get(sourceId) as Record<string, unknown> | undefined;
+      if (!p) {
+        res.status(404).json({ error: 'Proposal sumber tidak ditemukan.' });
+        return;
+      }
+      const provCode = p.province_code ? String(p.province_code) : null;
+      const provName = provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : 'Nasional';
+      res.json({
+        prefill: {
+          direction: 'keluar',
+          letterType: 'Surat Persetujuan / Pemberitahuan Kegiatan',
+          subject: `Tindak Lanjut Proposal ${String(p.reference_number)} — ${String(p.title)}`,
+          senderName: user.fullName,
+          recipientName: `${String(p.applicant_name)} (${provName})`,
+          letterDate: new Date().toISOString().slice(0, 10),
+          provinceCode: provCode,
+          programId: p.program_id ? String(p.program_id) : null,
+          summary: `Rujukan Proposal ${String(p.reference_number)} untuk kegiatan "${String(p.title)}" pada ${String(p.event_date)} di ${String(p.location || provName)}.`,
+        },
+      });
+      return;
+    }
+
+    if (sourceType === 'lkl') {
+      const l = db.prepare('SELECT * FROM lkl_reports WHERE id = ? AND soft_deleted_at IS NULL').get(sourceId) as Record<string, unknown> | undefined;
+      if (!l) {
+        res.status(404).json({ error: 'Laporan kegiatan sumber tidak ditemukan.' });
+        return;
+      }
+      const provCode = l.province_code ? String(l.province_code) : null;
+      const provName = provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : 'Nasional';
+      res.json({
+        prefill: {
+          direction: 'masuk',
+          letterType: 'Berita Acara / Laporan Pelaksanaan Kegiatan',
+          subject: `Laporan Pelaksanaan LKL ${String(l.reference_number)} — ${String(l.activity_name)}`,
+          senderName: `${String(l.submitter_name)} (${provName})`,
+          recipientName: 'Sekretariat Nasional SATU DPBI',
+          letterDate: String(l.event_date || new Date().toISOString().slice(0, 10)),
+          provinceCode: provCode,
+          programId: l.program_id ? String(l.program_id) : null,
+          summary: `Laporan kegiatan lapangan (${Number(l.participant_count || 0)} peserta) atas aktivitas "${String(l.activity_name)}".`,
+        },
+      });
+      return;
+    }
+
+    if (sourceType === 'personnel') {
+      const per = db.prepare('SELECT * FROM personnel WHERE id = ? AND soft_deleted_at IS NULL').get(sourceId) as Record<string, unknown> | undefined;
+      if (!per) {
+        res.status(404).json({ error: 'Data personel sumber tidak ditemukan.' });
+        return;
+      }
+      const provCode = per.province_code ? String(per.province_code) : null;
+      const provName = provCode ? PROVINCE_BY_CODE.get(provCode)?.name ?? provCode : 'Nasional';
+      res.json({
+        prefill: {
+          direction: 'keluar',
+          letterType: 'Surat Tugas / Keterangan Personel',
+          subject: `Surat Tugas Resmi — ${String(per.full_name)} (${String(per.member_number || '-')})`,
+          senderName: user.fullName,
+          recipientName: `${String(per.full_name)} — ${String(per.position_title || 'Duta DPBI')} (${provName})`,
+          letterDate: new Date().toISOString().slice(0, 10),
+          provinceCode: provCode,
+          programId: null,
+          summary: `Penugasan dan koordinasi resmi untuk ${String(per.full_name)} dari ${String(per.school_name || provName)}.`,
+        },
+      });
+      return;
+    }
+
+    res.status(422).json({ error: 'sourceType harus berupa proposal, lkl, atau personnel.' });
   });
 
   app.post('/api/correspondence', requireAuth, requirePermission('persuratan', 'create'), (req: AuthenticatedRequest, res: Response) => {

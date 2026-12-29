@@ -3,20 +3,26 @@ import {
   Activity,
   AlertTriangle,
   BookOpen,
+  Building2,
   Check,
   CheckCircle2,
   Copy,
+  Database,
   Edit3,
+  FileCode2,
+  FolderLock,
   KeyRound,
   Play,
   Plus,
   RefreshCw,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Terminal,
   Trash2,
+  Webhook,
 } from 'lucide-react';
-import { apiGet, apiPatch, apiPost } from '../lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { EmptyState, ErrorView, GlassCard, LoadingSkeleton, Modal, StatusIndicator } from '../components/ui';
@@ -26,7 +32,7 @@ interface ScopeCatalogItem {
   label: string;
   description: string;
   endpoint: string;
-  group?: 'public' | 'integration';
+  group?: 'public' | 'integration' | 'tenant';
 }
 
 interface ApiKeyItem {
@@ -81,6 +87,69 @@ interface OverviewResponse {
   scopesCatalog: ScopeCatalogItem[];
 }
 
+interface ApiTenantItem {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  organizationName: string;
+  allowedDomains: string;
+  status: string;
+  quotaDailyRequests: number;
+  quotaStorageMb: number;
+  integrationsCount: number;
+  recordsCount: number;
+  filesCount: number;
+  storageUsedBytes: number;
+  requestsToday: number;
+  webhooksCount: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface TenantRecordItem {
+  id: string;
+  collection: string;
+  externalRef: string | null;
+  title: string;
+  payload: unknown;
+  status: string;
+  updatedAt: string;
+}
+
+interface TenantFileItem {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksumSha256: string;
+  visibility: string;
+  createdAt: string;
+}
+
+interface TenantWebhookItem {
+  id: string;
+  tenantId: string;
+  name: string;
+  targetUrl: string;
+  events: string[];
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+interface TenantWebhookLogItem {
+  id: string;
+  webhookId: string;
+  eventName: string;
+  statusCode: number | null;
+  success: number;
+  latencyMs: number;
+  responseExcerpt: string;
+  createdAt: string;
+}
+
 const VALIDITY_OPTIONS = [
   { value: 30, label: '30 Hari' },
   { value: 90, label: '90 Hari (Direkomendasikan)' },
@@ -98,15 +167,75 @@ const CATEGORY_OPTIONS = [
   { value: 'lainnya', label: 'Lainnya' },
 ];
 
+const TENANT_SCOPES = [
+  'tenant:records:read',
+  'tenant:records:write',
+  'tenant:files:read',
+  'tenant:files:write',
+] as const;
+
+const WEBHOOK_EVENT_OPTIONS = [
+  { id: 'record.created', label: 'record.created' },
+  { id: 'record.updated', label: 'record.updated' },
+  { id: 'record.deleted', label: 'record.deleted' },
+  { id: 'file.uploaded', label: 'file.uploaded' },
+  { id: 'webhook.test', label: 'webhook.test' },
+] as const;
+
 export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: boolean }) {
   const { user, notify, navigate } = useAuth();
-  const [subTab, setSubTab] = useState<'ringkasan' | 'buat' | 'uji' | 'dokumentasi' | 'log'>('ringkasan');
+  const [subTab, setSubTab] = useState<'ringkasan' | 'tenants' | 'buat' | 'uji' | 'dokumentasi' | 'log'>('ringkasan');
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [integrations, setIntegrations] = useState<ApiIntegrationItem[]>([]);
   const [logKind, setLogKind] = useState<'usage' | 'audit'>('usage');
   const [logs, setLogs] = useState<Record<string, unknown>[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
+
+  // Multi-Tenant API Hub state
+  const [tenants, setTenants] = useState<ApiTenantItem[]>([]);
+  const [tenantsLoading, setTenantsLoading] = useState(false);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>('');
+  const [tenantRecords, setTenantRecords] = useState<TenantRecordItem[]>([]);
+  const [tenantFiles, setTenantFiles] = useState<TenantFileItem[]>([]);
+  const [tenantWebhooks, setTenantWebhooks] = useState<TenantWebhookItem[]>([]);
+  const [tenantWebhookLogs, setTenantWebhookLogs] = useState<TenantWebhookLogItem[]>([]);
+  const [tenantDetailLoading, setTenantDetailLoading] = useState(false);
+  const [tenantDetailTab, setTenantDetailTab] = useState<'records' | 'files' | 'webhooks' | 'logs'>('webhooks');
+  const [createTenantOpen, setCreateTenantOpen] = useState(false);
+  const [createTenantForm, setCreateTenantForm] = useState({
+    name: '',
+    slug: '',
+    organizationName: '',
+    description: '',
+    allowedDomains: '',
+    quotaDailyRequests: 5000,
+    quotaStorageMb: 100,
+    createDefaultKey: true,
+    environment: 'production' as 'production' | 'development',
+    validityDays: 90,
+    scopes: ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write'] as string[],
+  });
+  const [creatingTenant, setCreatingTenant] = useState(false);
+  const [issueTenantKeyTarget, setIssueTenantKeyTarget] = useState<ApiTenantItem | null>(null);
+  const [issueTenantKeyForm, setIssueTenantKeyForm] = useState({
+    name: '',
+    environment: 'production' as 'production' | 'development',
+    validityDays: 90,
+    rateLimitPerMin: 120,
+    scopes: ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write'] as string[],
+  });
+  const [webhookForm, setWebhookForm] = useState({
+    name: '',
+    targetUrl: '',
+    events: ['record.created', 'record.updated', 'file.uploaded', 'webhook.test'] as string[],
+  });
+  const [creatingWebhook, setCreatingWebhook] = useState(false);
+  const [testingWebhookId, setTestingWebhookId] = useState<string | null>(null);
+
+  // OpenAPI 3.1 live spec
+  const [openApiSpec, setOpenApiSpec] = useState<Record<string, unknown> | null>(null);
+  const [openApiLoading, setOpenApiLoading] = useState(false);
 
   // Live API Connection Tester state (Super Admin only, API key never persisted)
   const [testPreset, setTestPreset] = useState('public_org');
@@ -120,10 +249,11 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
     ok: boolean;
     status: number;
     latencyMs: number;
-    endpoint: string;
-    method: string;
-    headers?: Record<string, string>;
-    responseBody: unknown;
+    endpoint?: string;
+    method?: string;
+    headers?: Record<string, string | null>;
+    body?: unknown;
+    responseBody?: unknown;
   } | null>(null);
 
   // Create Integration + Initial Key state
@@ -202,15 +332,76 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
     }
   };
 
+  const loadTenants = async () => {
+    setTenantsLoading(true);
+    try {
+      const res = await apiGet<{ tenants: ApiTenantItem[] }>('/api/system/tenants');
+      const items = res.tenants || [];
+      setTenants(items);
+      if (items.length > 0 && (!selectedTenantId || !items.some((t) => t.id === selectedTenantId))) {
+        setSelectedTenantId(items[0].id);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat daftar tenant API.', 'error');
+    } finally {
+      setTenantsLoading(false);
+    }
+  };
+
+  const loadTenantDetail = async (tenantId: string) => {
+    if (!tenantId) return;
+    setTenantDetailLoading(true);
+    try {
+      const [recRes, fileRes, whRes, whLogRes] = await Promise.all([
+        apiGet<{ records: TenantRecordItem[] }>(`/api/system/tenants/${encodeURIComponent(tenantId)}/records`),
+        apiGet<{ files: TenantFileItem[] }>(`/api/system/tenants/${encodeURIComponent(tenantId)}/files`),
+        apiGet<{ webhooks: TenantWebhookItem[] }>(`/api/system/tenants/${encodeURIComponent(tenantId)}/webhooks`),
+        apiGet<{ logs: TenantWebhookLogItem[] }>(`/api/system/tenants/${encodeURIComponent(tenantId)}/webhook-logs`),
+      ]);
+      setTenantRecords(recRes.records || []);
+      setTenantFiles(fileRes.files || []);
+      setTenantWebhooks(whRes.webhooks || []);
+      setTenantWebhookLogs(whLogRes.logs || []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat ruang data tenant.', 'error');
+    } finally {
+      setTenantDetailLoading(false);
+    }
+  };
+
+  const loadOpenApiDocs = async () => {
+    if (openApiSpec) return;
+    setOpenApiLoading(true);
+    try {
+      const spec = await apiGet<Record<string, unknown>>('/api/v1/docs');
+      setOpenApiSpec(spec);
+    } catch {
+      // fallback safely to static catalog
+    } finally {
+      setOpenApiLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadAll();
+    void loadTenants();
   }, []);
 
   useEffect(() => {
     if (subTab === 'log') {
       void loadLogs(logKind);
+    } else if (subTab === 'tenants') {
+      void loadTenants();
+    } else if (subTab === 'dokumentasi') {
+      void loadOpenApiDocs();
     }
   }, [subTab, logKind]);
+
+  useEffect(() => {
+    if (subTab === 'tenants' && selectedTenantId) {
+      void loadTenantDetail(selectedTenantId);
+    }
+  }, [subTab, selectedTenantId]);
 
   const toggleCreateScope = (scope: string) => {
     setCreateForm((prev) => ({
@@ -379,6 +570,27 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
           2
         )
       );
+    } else if (presetKey === 'tenant_records_get') {
+      setTestMethod('GET');
+      setTestEndpoint('/api/v1/tenant/records?page=1&limit=20');
+    } else if (presetKey === 'tenant_records_post') {
+      setTestMethod('POST');
+      setTestEndpoint('/api/v1/tenant/records');
+      setTestBodyText(
+        JSON.stringify(
+          {
+            collection: 'kegiatan_mitra',
+            title: 'Sinkronisasi Data Wilayah Jawa Barat',
+            externalRef: `REF-${Date.now().toString().slice(-6)}`,
+            payload: { peserta: 48, catatan: 'Uji gateway multi-tenant v5.0.0' },
+          },
+          null,
+          2
+        )
+      );
+    } else if (presetKey === 'tenant_files_get') {
+      setTestMethod('GET');
+      setTestEndpoint('/api/v1/tenant/files');
     }
   };
 
@@ -403,7 +615,7 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
         endpoint: testEndpoint.trim(),
         method: testMethod,
         apiKey: testApiKey.trim(),
-        originHeader: testOrigin.trim() || undefined,
+        origin: testOrigin.trim() || undefined,
         body: parsedBody,
       });
       setTestResult(res);
@@ -416,10 +628,161 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
     }
   };
 
+  const handleCreateTenantSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createTenantForm.createDefaultKey && createTenantForm.scopes.length === 0) {
+      notify('Pilih minimal satu scope akses untuk key awal tenant.', 'error');
+      return;
+    }
+    setCreatingTenant(true);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        tenant: ApiTenantItem;
+        secretOnce: string | null;
+        initialKey?: { keyPrefix?: string } | null;
+      }>('/api/system/tenants', createTenantForm);
+      notify(`Tenant API "${res.tenant.name}" (${res.tenant.slug}) berhasil dibuat.`, 'success');
+      setCreateTenantOpen(false);
+      setCreateTenantForm({
+        name: '',
+        slug: '',
+        organizationName: '',
+        description: '',
+        allowedDomains: '',
+        quotaDailyRequests: 5000,
+        quotaStorageMb: 100,
+        createDefaultKey: true,
+        environment: 'production',
+        validityDays: 90,
+        scopes: ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write'],
+      });
+      if (res.secretOnce) {
+        setCopiedSecret(false);
+        setSecretModal({
+          title: `API Key Tenant Baru — ${res.tenant.name}`,
+          secretOnce: res.secretOnce,
+          keyPrefix: res.initialKey?.keyPrefix,
+          warning: 'Key ini terikat secara terisolasi ke ruang data & berkas tenant tersebut. Salin sekarang sebelum jendela ditutup.',
+        });
+      }
+      setSelectedTenantId(res.tenant.id);
+      await Promise.all([loadTenants(), loadAll()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat tenant API.', 'error');
+    } finally {
+      setCreatingTenant(false);
+    }
+  };
+
+  const handleToggleTenantStatus = async (t: ApiTenantItem) => {
+    const nextStatus = t.status === 'aktif' ? 'nonaktif' : 'aktif';
+    try {
+      await apiPatch(`/api/system/tenants/${encodeURIComponent(t.id)}`, { status: nextStatus });
+      notify(`Status tenant ${t.name} diubah ke ${nextStatus}.`, 'success');
+      await loadTenants();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui status tenant.', 'error');
+    }
+  };
+
+  const handleIssueTenantKeySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!issueTenantKeyTarget) return;
+    if (issueTenantKeyForm.scopes.length === 0) {
+      notify('Pilih minimal satu scope izin tenant.', 'error');
+      return;
+    }
+    try {
+      const res = await apiPost<{ key: { keyPrefix: string }; secretOnce: string }>(
+        `/api/system/tenants/${encodeURIComponent(issueTenantKeyTarget.id)}/integrations`,
+        issueTenantKeyForm
+      );
+      setCopiedSecret(false);
+      setSecretModal({
+        title: `API Key Tenant — ${issueTenantKeyTarget.name}`,
+        secretOnce: res.secretOnce,
+        keyPrefix: res.key.keyPrefix,
+        warning: 'Salin kunci terisolasi tenant ini sekarang. Plaintext hanya muncul satu kali.',
+      });
+      setIssueTenantKeyTarget(null);
+      await Promise.all([loadTenants(), loadAll()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menerbitkan API key tenant.', 'error');
+    }
+  };
+
+  const handleCreateWebhookSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenantId) return;
+    if (webhookForm.events.length === 0) {
+      notify('Pilih minimal satu event pemicu webhook.', 'error');
+      return;
+    }
+    setCreatingWebhook(true);
+    try {
+      const res = await apiPost<{ webhook: TenantWebhookItem; signingSecretOnce: string }>(
+        `/api/system/tenants/${encodeURIComponent(selectedTenantId)}/webhooks`,
+        webhookForm
+      );
+      setCopiedSecret(false);
+      setSecretModal({
+        title: `Signing Secret HMAC-SHA256 — ${res.webhook.name}`,
+        secretOnce: res.signingSecretOnce,
+        warning: 'Gunakan secret ini di server penerima untuk memverifikasi header X-DPBI-Signature-256 (t=...,v1=...).',
+      });
+      setWebhookForm({
+        name: '',
+        targetUrl: '',
+        events: ['record.created', 'record.updated', 'file.uploaded', 'webhook.test'],
+      });
+      await Promise.all([loadTenantDetail(selectedTenantId), loadTenants()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mendaftarkan webhook tenant.', 'error');
+    } finally {
+      setCreatingWebhook(false);
+    }
+  };
+
+  const handleTestWebhook = async (webhookId: string) => {
+    if (!selectedTenantId) return;
+    setTestingWebhookId(webhookId);
+    try {
+      const res = await apiPost<{ ok: boolean; statusCode: number | null; latencyMs: number; deliveryId: string; responseExcerpt: string }>(
+        `/api/system/tenants/${encodeURIComponent(selectedTenantId)}/webhooks/${encodeURIComponent(webhookId)}/test`,
+        {}
+      );
+      notify(
+        res.ok
+          ? `Webhook terkirim (HTTP ${res.statusCode}, ${res.latencyMs} ms).`
+          : `Pengiriman webhook gagal (${res.statusCode ? `HTTP ${res.statusCode}` : 'Network Error'}): ${res.responseExcerpt || 'Periksa endpoint penerima'}`,
+        res.ok ? 'success' : 'warning'
+      );
+      await loadTenantDetail(selectedTenantId);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menguji webhook.', 'error');
+    } finally {
+      setTestingWebhookId(null);
+    }
+  };
+
+  const handleDeleteWebhook = async (webhookId: string) => {
+    if (!selectedTenantId) return;
+    try {
+      await apiDelete(`/api/system/tenants/${encodeURIComponent(selectedTenantId)}/webhooks/${encodeURIComponent(webhookId)}`);
+      notify('Webhook berhasil dihapus.', 'success');
+      await Promise.all([loadTenantDetail(selectedTenantId), loadTenants()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus webhook.', 'error');
+    }
+  };
+
   const scopesCatalog = overview?.scopesCatalog || [];
-  const publicScopesCatalog = scopesCatalog.filter((s) => s.group !== 'integration' && !s.scope.startsWith('integrations:'));
+  const publicScopesCatalog = scopesCatalog.filter((s) => s.group !== 'integration' && s.group !== 'tenant' && !s.scope.startsWith('integrations:') && !s.scope.startsWith('tenant:'));
   const integrationScopesCatalog = scopesCatalog.filter((s) => s.group === 'integration' || s.scope.startsWith('integrations:'));
+  const tenantScopesCatalog = scopesCatalog.filter((s) => s.group === 'tenant' || s.scope.startsWith('tenant:'));
   const kpis = overview?.kpis;
+  const activeTenant = tenants.find((t) => t.id === selectedTenantId) || null;
 
   return (
     <div className="space-y-6">
@@ -427,19 +790,31 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <KeyRound className="w-6 h-6 text-[#0284C7]" /> API Integration Center (Khusus Super Admin)
+              <KeyRound className="w-6 h-6 text-[#0284C7]" /> API Integration Center &amp; Multi-Tenant Hub
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Pusat pengelolaan integrasi eksternal, pembuatan API key terenkripsi hash SHA-256, scope granular least-privilege, rate-limit, dan log gateway.
+              Pusat pengelolaan integrasi eksternal, API key terenkripsi hash SHA-256, ruang data &amp; berkas multi-tenant terisolasi, webhook HMAC-SHA256, dan log gateway.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setSubTab('buat')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
-          >
-            <Plus className="w-4 h-4" /> Buat Integrasi &amp; Key Baru
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('tenants');
+                setCreateTenantOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0284C7]/30 bg-sky-50/70 dark:bg-sky-950/30 text-[#0284C7] text-xs font-semibold"
+            >
+              <Building2 className="w-4 h-4" /> + Tenant Baru
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('buat')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" /> Buat Integrasi &amp; Key Baru
+            </button>
+          </div>
         </div>
       )}
 
@@ -447,9 +822,9 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
       <div className="rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-4 flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300">
         <ShieldCheck className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
         <div>
-          <p className="font-bold text-slate-900 dark:text-white">Keamanan Gateway &amp; Prinsip Least Privilege</p>
+          <p className="font-bold text-slate-900 dark:text-white">Keamanan Gateway, Isolasi Multi-Tenant &amp; Prinsip Least Privilege</p>
           <p className="mt-0.5 leading-relaxed">
-            Seluruh API key hanya ditampilkan <strong>satu kali saat pembuatan/rotasi</strong> dan disimpan di database sebagai hash kriptografi SHA-256. Endpoint publik <span className="font-mono">/api/v1/public/*</span> hanya mengekspos data resmi organisasi yang sudah disetujui dan tidak pernah mengekspos PII atau dokumen rahasia.
+            Seluruh API key hanya ditampilkan <strong>satu kali saat pembuatan/rotasi</strong> dan disimpan di database sebagai hash kriptografi SHA-256. Setiap tenant eksternal pada <span className="font-mono">/api/v1/tenant/*</span> terisolasi penuh pada tingkat query database, memiliki kuota permintaan harian dan penyimpanan privat mandiri, serta webhook bertanda tangan <span className="font-mono">X-DPBI-Signature-256</span>.
           </p>
         </div>
       </div>
@@ -458,9 +833,10 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
       <div className="flex items-center overflow-x-auto border-b border-slate-200 dark:border-slate-800 gap-6">
         {[
           { key: 'ringkasan' as const, label: 'Ringkasan & Key Aktif', icon: Activity },
+          { key: 'tenants' as const, label: `Multi-Tenant & Webhook (${tenants.length})`, icon: Building2 },
           { key: 'buat' as const, label: 'Buat Integrasi & Key Baru', icon: Plus },
           { key: 'uji' as const, label: 'Uji Koneksi API', icon: Play },
-          { key: 'dokumentasi' as const, label: 'Dokumentasi API v1 & Contoh Proxy', icon: BookOpen },
+          { key: 'dokumentasi' as const, label: 'OpenAPI 3.1 & Dokumentasi v1', icon: BookOpen },
           { key: 'log' as const, label: 'Log Penggunaan & Audit', icon: Terminal },
         ].map((t) => {
           const Icon = t.icon;
@@ -652,6 +1028,381 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                       </div>
                     </GlassCard>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB MULTI-TENANT & WEBHOOK HUB */}
+          {subTab === 'tenants' && (
+            <div className="space-y-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-[#0284C7]" /> Konsol Ruang Kerja Multi-Tenant &amp; Webhook HMAC
+                  </h2>
+                  <p className="text-slate-500 mt-0.5">
+                    Setiap tenant memiliki batas kuota permintaan harian, kuota penyimpanan berkas privat (MB), kredensial API terisolasi, dan langganan webhook bertanda tangan kriptografis.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadTenants()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Muat Ulang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreateTenantOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Tambah Tenant API
+                  </button>
+                </div>
+              </div>
+
+              {tenantsLoading ? (
+                <LoadingSkeleton rows={4} />
+              ) : tenants.length === 0 ? (
+                <EmptyState
+                  title="Belum ada tenant API eksternal"
+                  description="Buat ruang tenant terisolasi bagi aplikasi mitra/cabang untuk menyimpan rekaman JSON, berkas privat, serta menerima event webhook otomatis."
+                  actionLabel="+ Buat Tenant Pertama"
+                  onAction={() => setCreateTenantOpen(true)}
+                />
+              ) : (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                  {/* Tenant List */}
+                  <div className="xl:col-span-5 space-y-3">
+                    {tenants.map((t) => {
+                      const reqPct = Math.min(100, Math.round((t.requestsToday / Math.max(1, t.quotaDailyRequests)) * 100));
+                      const storageMb = t.storageUsedBytes / (1024 * 1024);
+                      const storPct = Math.min(100, Math.round((storageMb / Math.max(1, t.quotaStorageMb)) * 100));
+                      const isSelected = selectedTenantId === t.id;
+                      return (
+                        <GlassCard
+                          key={t.id}
+                          className={`p-4 space-y-3 transition-colors ${
+                            isSelected ? 'border-[#0284C7] ring-1 ring-[#0284C7]/30' : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedTenantId(t.id)}
+                                  className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#0284C7] text-left"
+                                >
+                                  {t.name}
+                                </button>
+                                <StatusIndicator
+                                  status={t.status === 'aktif' ? 'aktif' : 'nonaktif'}
+                                  customLabel={t.status}
+                                />
+                              </div>
+                              <p className="font-mono text-[11px] text-[#0284C7] mt-0.5">slug: {t.slug} · {t.organizationName}</p>
+                              {t.description && <p className="text-slate-500 mt-1 line-clamp-2">{t.description}</p>}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 pt-1">
+                            <div>
+                              <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300 tabular-nums mb-1">
+                                <span>Kuota Permintaan Harian</span>
+                                <span className="font-mono font-semibold">{t.requestsToday.toLocaleString('id-ID')} / {t.quotaDailyRequests.toLocaleString('id-ID')} ({reqPct}%)</span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div className={`h-full rounded-full ${reqPct >= 90 ? 'bg-rose-500' : 'bg-[#0284C7]'}`} style={{ width: `${reqPct}%` }} />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300 tabular-nums mb-1">
+                                <span>Penyimpanan Privat ({t.filesCount} berkas)</span>
+                                <span className="font-mono font-semibold">{storageMb.toFixed(2)} / {t.quotaStorageMb} MB ({storPct}%)</span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div className={`h-full rounded-full ${storPct >= 90 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${storPct}%` }} />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                            <span className="text-slate-500 tabular-nums">
+                              {t.recordsCount} rekaman · {t.webhooksCount} webhook · {t.integrationsCount} kunci
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTenantId(t.id)}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                              >
+                                Inspeksi Ruang
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIssueTenantKeyTarget(t);
+                                  setIssueTenantKeyForm({
+                                    name: `Key ${t.name}`,
+                                    environment: 'production',
+                                    validityDays: 90,
+                                    rateLimitPerMin: 120,
+                                    scopes: ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write'],
+                                  });
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                              >
+                                + Terbitkan Key
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleTenantStatus(t)}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+                              >
+                                {t.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
+                              </button>
+                            </div>
+                          </div>
+                        </GlassCard>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Tenant Inspector */}
+                  <div className="xl:col-span-7">
+                    {!activeTenant ? (
+                      <GlassCard className="p-6">
+                        <EmptyState title="Pilih tenant" description="Pilih salah satu tenant di sebelah kiri untuk mengelola webhook, rekaman JSON, dan berkas privat." />
+                      </GlassCard>
+                    ) : (
+                      <GlassCard className="p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">{activeTenant.name}</h3>
+                            <p className="text-[11px] font-mono text-slate-500">
+                              ID: {activeTenant.id} · Domain CORS: {activeTenant.allowedDomains || 'Semua server-side (tanpa Origin)'}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { id: 'webhooks' as const, label: `Webhook (${tenantWebhooks.length})`, icon: Webhook },
+                              { id: 'records' as const, label: `Rekaman (${tenantRecords.length})`, icon: Database },
+                              { id: 'files' as const, label: `Berkas (${tenantFiles.length})`, icon: FolderLock },
+                              { id: 'logs' as const, label: `Log Delivery (${tenantWebhookLogs.length})`, icon: Terminal },
+                            ].map((st) => {
+                              const StIcon = st.icon;
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => setTenantDetailTab(st.id)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold ${
+                                    tenantDetailTab === st.id
+                                      ? 'bg-[#0284C7] text-white'
+                                      : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <StIcon className="w-3 h-3" /> {st.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {tenantDetailLoading ? (
+                          <LoadingSkeleton rows={4} />
+                        ) : (
+                          <>
+                            {tenantDetailTab === 'webhooks' && (
+                              <div className="space-y-4">
+                                <form onSubmit={handleCreateWebhookSubmit} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-3">
+                                  <p className="font-bold text-slate-900 dark:text-white">Daftarkan Endpoint Webhook Baru</p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <input
+                                      required
+                                      value={webhookForm.name}
+                                      onChange={(e) => setWebhookForm((p) => ({ ...p, name: e.target.value }))}
+                                      placeholder="Nama webhook (mis. Sync Portal Mitra)"
+                                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                                    />
+                                    <input
+                                      required
+                                      type="url"
+                                      value={webhookForm.targetUrl}
+                                      onChange={(e) => setWebhookForm((p) => ({ ...p, targetUrl: e.target.value }))}
+                                      placeholder="https://mitra.example.id/webhooks/dpbi"
+                                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                                    />
+                                  </div>
+                                  <div className="flex flex-wrap gap-2">
+                                    {WEBHOOK_EVENT_OPTIONS.map((ev) => {
+                                      const checked = webhookForm.events.includes(ev.id);
+                                      return (
+                                        <label
+                                          key={ev.id}
+                                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer font-mono text-[11px] ${
+                                            checked ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]' : 'border-slate-200 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() =>
+                                              setWebhookForm((p) => ({
+                                                ...p,
+                                                events: p.events.includes(ev.id)
+                                                  ? p.events.filter((x) => x !== ev.id)
+                                                  : [...p.events, ev.id],
+                                              }))
+                                            }
+                                          />
+                                          {ev.label}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="flex justify-end">
+                                    <button
+                                      type="submit"
+                                      disabled={creatingWebhook}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0284C7] text-white font-semibold disabled:opacity-50"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" /> {creatingWebhook ? 'Menyimpan...' : 'Simpan Webhook & Hasilkan Secret'}
+                                    </button>
+                                  </div>
+                                </form>
+
+                                {tenantWebhooks.length === 0 ? (
+                                  <p className="text-slate-500 py-4 text-center">Belum ada webhook terdaftar pada tenant ini.</p>
+                                ) : (
+                                  <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+                                    {tenantWebhooks.map((wh) => (
+                                      <div key={wh.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0 space-y-1">
+                                          <div className="flex items-center gap-2">
+                                            <span className="font-bold text-slate-900 dark:text-white">{wh.name}</span>
+                                            <StatusIndicator status={wh.isActive ? 'aktif' : 'nonaktif'} />
+                                          </div>
+                                          <p className="font-mono text-[11px] text-[#0284C7] break-all">{wh.targetUrl}</p>
+                                          <div className="flex flex-wrap gap-1">
+                                            {wh.events.map((ev) => (
+                                              <span key={ev} className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">
+                                                {ev}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            disabled={testingWebhookId === wh.id}
+                                            onClick={() => void handleTestWebhook(wh.id)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-800 text-[#0284C7] font-semibold disabled:opacity-50"
+                                          >
+                                            <Send className="w-3 h-3" /> {testingWebhookId === wh.id ? 'Mengirim...' : 'Uji Webhook'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleDeleteWebhook(wh.id)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 font-semibold"
+                                          >
+                                            <Trash2 className="w-3 h-3" /> Hapus
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {tenantDetailTab === 'records' && (
+                              tenantRecords.length === 0 ? (
+                                <EmptyState title="Belum ada rekaman JSON" description="Gunakan POST /api/v1/tenant/records dengan scope tenant:records:write untuk menyimpan data ke ruang tenant ini." />
+                              ) : (
+                                <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                                  {tenantRecords.map((rec) => (
+                                    <div key={rec.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-[#0284C7] font-semibold">
+                                            {rec.collection}
+                                          </span>
+                                          <span className="font-bold text-slate-900 dark:text-white">{rec.title || rec.id}</span>
+                                        </div>
+                                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">{formatTanggalIndonesia(rec.updatedAt, true)}</span>
+                                      </div>
+                                      <pre className="rounded-lg bg-slate-950 text-emerald-300 p-2.5 font-mono text-[10px] overflow-x-auto">
+                                        {JSON.stringify(rec.payload, null, 2)}
+                                      </pre>
+                                    </div>
+                                  ))}
+                                </div>
+                              )
+                            )}
+
+                            {tenantDetailTab === 'files' && (
+                              tenantFiles.length === 0 ? (
+                                <EmptyState title="Belum ada berkas privat tenant" description="Unggah berkas melalui POST /api/v1/tenant/files dengan multipart field 'file' dan scope tenant:files:write." />
+                              ) : (
+                                <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                                  {tenantFiles.map((f) => (
+                                    <div key={f.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 dark:text-white truncate">{f.originalName}</p>
+                                        <p className="font-mono text-[10px] text-slate-500">
+                                          {f.mimeType} · {(f.sizeBytes / 1024).toFixed(1)} KB · SHA-256: {f.checksumSha256.slice(0, 16)}…
+                                        </p>
+                                      </div>
+                                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">{formatTanggalIndonesia(f.createdAt, true)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )
+                            )}
+
+                            {tenantDetailTab === 'logs' && (
+                              tenantWebhookLogs.length === 0 ? (
+                                <EmptyState title="Belum ada log pengiriman webhook" description="Klik 'Uji Webhook' atau picu perubahan rekaman/berkas pada tenant untuk melihat rekam pengiriman HMAC-SHA256." />
+                              ) : (
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left text-[11px]">
+                                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                                      <tr>
+                                        <th className="py-2 pr-3">Waktu</th>
+                                        <th className="py-2 pr-3">Event</th>
+                                        <th className="py-2 pr-3">Status</th>
+                                        <th className="py-2 pr-3">Latensi</th>
+                                        <th className="py-2">Respons</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                                      {tenantWebhookLogs.map((l) => (
+                                        <tr key={l.id}>
+                                          <td className="py-2 pr-3 font-mono tabular-nums text-slate-500">{formatTanggalIndonesia(l.createdAt, true)}</td>
+                                          <td className="py-2 pr-3 font-mono font-semibold text-[#0284C7]">{l.eventName}</td>
+                                          <td className="py-2 pr-3 font-mono font-bold">
+                                            <span className={l.success ? 'text-emerald-600' : 'text-rose-600'}>
+                                              {l.statusCode ?? 'ERR'}
+                                            </span>
+                                          </td>
+                                          <td className="py-2 pr-3 font-mono tabular-nums">{l.latencyMs} ms</td>
+                                          <td className="py-2 text-slate-500 max-w-xs truncate">{l.responseExcerpt || '—'}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )
+                            )}
+                          </>
+                        )}
+                      </GlassCard>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -884,6 +1635,9 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                         <option value="public_dir">GET /api/v1/public/directory</option>
                         <option value="integ_members_get">GET /api/v1/integrations/members</option>
                         <option value="integ_apps_post">POST /api/v1/integrations/applications</option>
+                        <option value="tenant_records_get">GET /api/v1/tenant/records</option>
+                        <option value="tenant_records_post">POST /api/v1/tenant/records</option>
+                        <option value="tenant_files_get">GET /api/v1/tenant/files</option>
                       </select>
                     </div>
                     <div>
@@ -995,7 +1749,7 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
                       </div>
                     )}
                     <pre className="rounded-xl bg-slate-950 text-emerald-300 p-4 font-mono text-[11px] overflow-x-auto max-h-[420px] overflow-y-auto">
-                      {JSON.stringify(testResult.responseBody, null, 2)}
+                      {JSON.stringify(testResult.body ?? testResult.responseBody, null, 2)}
                     </pre>
                   </div>
                 )}
@@ -1003,60 +1757,89 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
             </div>
           )}
 
-          {/* TAB 3: PUBLIC & BIDIRECTIONAL API V1 DOCS & SERVER-SIDE PROXY GUIDE */}
+          {/* TAB 3: OPENAPI 3.1 + PUBLIC & MULTI-TENANT API V1 DOCS */}
           {subTab === 'dokumentasi' && (
             <div className="space-y-5 text-xs">
               <GlassCard className="p-5 space-y-3">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">Otentikasi, CORS Domain &amp; Format Respons Gateway /api/v1/*</h2>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Kirim header <span className="font-mono font-semibold text-[#0284C7]">Authorization: Bearer dpbi_live_...</span> dari backend aplikasi konsumen Anda (server-side proxy / SSR / edge worker). Jika integrasi mendefinisikan <code className="font-mono">allowed_domains</code>, header <code className="font-mono">Origin</code> yang tidak cocok akan ditolak dengan <code className="font-mono text-rose-600">403 ORIGIN_NOT_ALLOWED</code>. Semua endpoint daftar mendukung paginasi <code className="font-mono">?page=1&amp;limit=20</code> dan menyertakan header <code className="font-mono">X-RateLimit-Limit</code> / <code className="font-mono">X-RateLimit-Remaining</code>.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <FileCode2 className="w-4 h-4 text-[#0284C7]" /> Spesifikasi OpenAPI 3.1 &amp; Keamanan Gateway /api/v1/*
+                    </h2>
+                    <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                      Kirim header <span className="font-mono font-semibold text-[#0284C7]">Authorization: Bearer dpbi_live_...</span> dari backend aplikasi konsumen Anda. Query parameter <code className="font-mono">?api_key=</code> ditolak dengan HTTP 401.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyToClipboard(`curl -H "Authorization: Bearer $SATU_DPBI_API_KEY" https://satu.dutapelajarberbudaya.web.id/api/v1/tenant/records`)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[#0284C7]" /> Salin Contoh cURL
+                  </button>
+                </div>
                 <div className="rounded-xl bg-slate-950 text-slate-100 p-4 font-mono text-[11px] overflow-x-auto space-y-1">
-                  <p className="text-sky-400">// Contoh Server-Side Fetch (Node / Next.js Route Handler)</p>
-                  <p>{`const res = await fetch('https://satu.dutapelajarberbudaya.web.id/api/v1/public/directory?page=1&limit=20', {`}</p>
+                  <p className="text-sky-400">// Contoh Server-Side Proxy &amp; Verifikasi Tanda Tangan Webhook HMAC-SHA256</p>
+                  <p>{`const res = await fetch('https://satu.dutapelajarberbudaya.web.id/api/v1/tenant/records', {`}</p>
                   <p>{`  headers: { Authorization: \`Bearer \${process.env.SATU_DPBI_API_KEY}\` }`}</p>
                   <p>{`});`}</p>
-                  <p>{`const payload = await res.json(); // { success: true, data: {...}, meta: { version: 'v1', request_id, generated_at } }`}</p>
+                  <p>{`// Header webhook: X-DPBI-Signature-256: t=1735344000,v1=<hmac_sha256_hex("\${t}.\${rawBody}")>`}</p>
                 </div>
               </GlassCard>
 
               <GlassCard className="p-5 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Katalog Endpoint Resmi Publik &amp; Integrasi Dua Arah v1</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                      <tr>
-                        <th className="py-2 pr-4">Endpoint</th>
-                        <th className="py-2 pr-4">Scope Diperlukan</th>
-                        <th className="py-2">Cakupan Data (Tanpa PII / Dokumen Rahasia)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                      {[
-                        { ep: 'GET /api/v1/public/organization, /structure, /leadership', sc: 'public:organization:read', desc: 'Profil organisasi, periode kepengurusan, unit kerja, struktur posisi, dan tokoh nasional publik.' },
-                        { ep: 'GET /api/v1/public/regions, /regions/:provinceCode', sc: 'public:regions:read', desc: 'Daftar 38 wilayah provinsi, status pembentukan chapter, serta ringkasan pengurus provinsi.' },
-                        { ep: 'GET /api/v1/public/regions/:provinceCode/coordinator', sc: 'public:coordinators:read', desc: 'Nama, jabatan, bidang, periode, dan foto resmi 3:4 Koordinator Wilayah aktif.' },
-                        { ep: 'GET /api/v1/public/directory, /directory/:slug, /regions/:code/board', sc: 'public:directory:read', desc: 'Direktori publik pemimpin nasional & seluruh pengurus wilayah yang telah disahkan.' },
-                        { ep: 'GET /api/v1/public/partners, /partners/:slug', sc: 'public:partners:read', desc: 'Mitra resmi & komunitas terverifikasi beserta kategori, deskripsi, dan tautan logo.' },
-                        { ep: 'GET /api/v1/public/communities', sc: 'public:communities:read', desc: 'Komunitas binaan pelajar dan jaringan daerah yang telah dipublikasikan.' },
-                        { ep: 'GET /api/v1/public/programs', sc: 'public:programs:read', desc: 'Program unggulan nasional publik DPBI.' },
-                        { ep: 'GET /api/v1/public/news', sc: 'public:news:read', desc: 'Berita, artikel, dan opini terbit.' },
-                        { ep: 'GET /api/v1/public/announcements', sc: 'public:announcements:read', desc: 'Pengumuman resmi publik DPBI.' },
-                        { ep: 'GET /api/v1/public/documents, /documents/:slug', sc: 'public:documents:read', desc: 'Hanya dokumen & SOP berstatus terbit + klasifikasi publik (is_public_portal=1).' },
-                        { ep: 'GET /api/v1/integrations/members', sc: 'integrations:members:read', desc: 'Daftar anggota/Duta & status angkatan non-PII (tanpa email/telepon/NIK/NISN).' },
-                        { ep: 'POST & PATCH /api/v1/integrations/members', sc: 'integrations:members:write', desc: 'Sinkronisasi data anggota eksternal ke tabel induk personalia dengan isolasi angkatan otomatis.' },
-                        { ep: 'GET /api/v1/integrations/applications', sc: 'integrations:applications:read', desc: 'Memantau antrean pengajuan akun calon Duta dari situs registrasi eksternal (non-PII).' },
-                        { ep: 'POST /api/v1/integrations/applications', sc: 'integrations:applications:write', desc: 'Menerima pengajuan calon anggota baru dari formulir resmi eksternal masuk ke antrean Persetujuan Akun.' },
-                      ].map((row) => (
-                        <tr key={row.ep}>
-                          <td className="py-2.5 pr-4 font-mono text-[11px] font-semibold text-slate-900 dark:text-white">{row.ep}</td>
-                          <td className="py-2.5 pr-4 font-mono text-[11px] text-[#0284C7]">{row.sc}</td>
-                          <td className="py-2.5 text-slate-600 dark:text-slate-300">{row.desc}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Katalog Endpoint Resmi Publik, Integrasi &amp; Multi-Tenant v1</h3>
+                  <span className="font-mono text-[11px] text-slate-500">Spesifikasi Live: GET /api/v1/docs</span>
                 </div>
+                {openApiLoading ? (
+                  <LoadingSkeleton rows={4} />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-4">Endpoint</th>
+                          <th className="py-2 pr-4">Scope Diperlukan</th>
+                          <th className="py-2">Cakupan Data (Tanpa PII / Terisolasi Tenant)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                        {[
+                          { ep: 'GET /api/v1/public/organization, /structure, /leadership', sc: 'public:organization:read', desc: 'Profil organisasi, periode kepengurusan, unit kerja, struktur posisi, dan tokoh nasional publik.' },
+                          { ep: 'GET /api/v1/public/regions, /regions/:provinceCode', sc: 'public:regions:read', desc: 'Daftar 38 wilayah provinsi, status pembentukan chapter, serta ringkasan pengurus provinsi.' },
+                          { ep: 'GET /api/v1/public/regions/:provinceCode/coordinator', sc: 'public:coordinators:read', desc: 'Nama, jabatan, bidang, periode, dan foto resmi 3:4 Koordinator Wilayah aktif.' },
+                          { ep: 'GET /api/v1/public/directory, /directory/:slug, /regions/:code/board', sc: 'public:directory:read', desc: 'Direktori publik pemimpin nasional & seluruh pengurus wilayah yang telah disahkan.' },
+                          { ep: 'GET /api/v1/public/partners, /partners/:slug', sc: 'public:partners:read', desc: 'Mitra resmi & komunitas terverifikasi beserta kategori, deskripsi, dan tautan logo.' },
+                          { ep: 'GET /api/v1/public/programs', sc: 'public:programs:read', desc: 'Program unggulan nasional publik DPBI (tidak termasuk program yang diarsipkan).' },
+                          { ep: 'GET /api/v1/public/news', sc: 'public:news:read', desc: 'Berita, artikel, dan opini terbit.' },
+                          { ep: 'GET /api/v1/public/announcements', sc: 'public:announcements:read', desc: 'Pengumuman resmi publik DPBI.' },
+                          { ep: 'GET /api/v1/public/documents, /documents/:slug', sc: 'public:documents:read', desc: 'Hanya dokumen & SOP berstatus terbit + klasifikasi publik (is_public_portal=1).' },
+                          { ep: 'GET & POST & PATCH /api/v1/integrations/members', sc: 'integrations:members:read / write', desc: 'Sinkronisasi anggota & status angkatan non-PII (isolasi angkatan Duta vs Non-Duta otomatis).' },
+                          { ep: 'GET & POST /api/v1/integrations/applications', sc: 'integrations:applications:read / write', desc: 'Antrean pengajuan calon Duta dari formulir eksternal menuju Persetujuan Akun.' },
+                          { ep: 'GET /api/v1/tenant/records, GET/PATCH/DELETE /:recordId', sc: 'tenant:records:read / write', desc: 'Operasi CRUD rekaman JSON terisolasi penuh milik tenant & memicu webhook event record.*.' },
+                          { ep: 'GET /api/v1/tenant/files, GET/DELETE /:fileId', sc: 'tenant:files:read / write', desc: 'Unggah (multipart field "file") & unduh berkas privat dengan penegakan kuota storage MB tenant.' },
+                        ].map((row) => (
+                          <tr key={row.ep}>
+                            <td className="py-2.5 pr-4 font-mono text-[11px] font-semibold text-slate-900 dark:text-white">{row.ep}</td>
+                            <td className="py-2.5 pr-4 font-mono text-[11px] text-[#0284C7]">{row.sc}</td>
+                            <td className="py-2.5 text-slate-600 dark:text-slate-300">{row.desc}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {openApiSpec && (
+                  <details className="pt-2">
+                    <summary className="cursor-pointer font-semibold text-[#0284C7]">
+                      Lihat Skema JSON OpenAPI 3.1 Live ({Object.keys((openApiSpec.paths as Record<string, unknown>) || {}).length} path groups)
+                    </summary>
+                    <pre className="mt-2 rounded-xl bg-slate-950 text-sky-300 p-4 font-mono text-[11px] overflow-x-auto max-h-80 overflow-y-auto">
+                      {JSON.stringify(openApiSpec, null, 2)}
+                    </pre>
+                  </details>
+                )}
               </GlassCard>
             </div>
           )}
@@ -1417,6 +2200,187 @@ export function ApiIntegrationCenterPage({ embedded = false }: { embedded?: bool
               </button>
               <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold">
                 Ya, Cabut API Key
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* CREATE MULTI-TENANT MODAL */}
+      <Modal
+        open={createTenantOpen}
+        onClose={() => setCreateTenantOpen(false)}
+        title="Buat Ruang Kerja Multi-Tenant API Baru"
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleCreateTenantSubmit} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Nama Tenant *</label>
+              <input
+                required
+                minLength={2}
+                value={createTenantForm.name}
+                onChange={(e) => setCreateTenantForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Contoh: Portal Provinsi Jabar"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Slug Unik (Opsional)</label>
+              <input
+                value={createTenantForm.slug}
+                onChange={(e) => setCreateTenantForm((p) => ({ ...p, slug: e.target.value }))}
+                placeholder="portal-jabar"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Instansi / Organisasi Tenant</label>
+            <input
+              value={createTenantForm.organizationName}
+              onChange={(e) => setCreateTenantForm((p) => ({ ...p, organizationName: e.target.value }))}
+              placeholder="DPBI Pengurus Wilayah Jawa Barat / Mitra Resmi"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Kuota Request / Hari</label>
+              <input
+                type="number"
+                min={10}
+                max={1000000}
+                value={createTenantForm.quotaDailyRequests}
+                onChange={(e) => setCreateTenantForm((p) => ({ ...p, quotaDailyRequests: Number(e.target.value) || 5000 }))}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Kuota Storage Privat (MB)</label>
+              <input
+                type="number"
+                min={1}
+                max={50000}
+                value={createTenantForm.quotaStorageMb}
+                onChange={(e) => setCreateTenantForm((p) => ({ ...p, quotaStorageMb: Number(e.target.value) || 100 }))}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Domain CORS Diizinkan (Opsional, pisahkan koma)</label>
+            <input
+              value={createTenantForm.allowedDomains}
+              onChange={(e) => setCreateTenantForm((p) => ({ ...p, allowedDomains: e.target.value }))}
+              placeholder="https://jabar.dutapelajarberbudaya.web.id"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+            />
+          </div>
+          <label className="flex items-center gap-2 font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={createTenantForm.createDefaultKey}
+              onChange={(e) => setCreateTenantForm((p) => ({ ...p, createDefaultKey: e.target.checked }))}
+            />
+            <span>Langsung terbitkan API Key awal untuk tenant ini</span>
+          </label>
+          {createTenantForm.createDefaultKey && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+              <p className="font-semibold">Scope API Key Awal Tenant:</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {(tenantScopesCatalog.length > 0 ? tenantScopesCatalog.map((s) => s.scope) : [...TENANT_SCOPES]).map((sc) => (
+                  <label key={sc} className="flex items-center gap-2 cursor-pointer font-mono text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={createTenantForm.scopes.includes(sc)}
+                      onChange={() =>
+                        setCreateTenantForm((p) => ({
+                          ...p,
+                          scopes: p.scopes.includes(sc) ? p.scopes.filter((x) => x !== sc) : [...p.scopes, sc],
+                        }))
+                      }
+                    />
+                    <span>{sc}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setCreateTenantOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={creatingTenant}
+              className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50"
+            >
+              {creatingTenant ? 'Menyimpan...' : 'Buat Tenant'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ISSUE TENANT API KEY MODAL */}
+      <Modal
+        open={Boolean(issueTenantKeyTarget)}
+        onClose={() => setIssueTenantKeyTarget(null)}
+        title={`Terbitkan API Key Tenant — ${issueTenantKeyTarget?.name || ''}`}
+        maxWidth="max-w-lg"
+      >
+        {issueTenantKeyTarget && (
+          <form onSubmit={handleIssueTenantKeySubmit} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Environment</label>
+                <select
+                  value={issueTenantKeyForm.environment}
+                  onChange={(e) => setIssueTenantKeyForm((p) => ({ ...p, environment: e.target.value as 'production' | 'development' }))}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  <option value="production">Production (dpbi_live_...)</option>
+                  <option value="development">Development (dpbi_dev_...)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Masa Berlaku</label>
+                <select
+                  value={issueTenantKeyForm.validityDays}
+                  onChange={(e) => setIssueTenantKeyForm((p) => ({ ...p, validityDays: Number(e.target.value) }))}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  {VALIDITY_OPTIONS.map((v) => (
+                    <option key={v.value} value={v.value}>{v.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <p className="font-bold">Scope Tenant:</p>
+              {(tenantScopesCatalog.length > 0 ? tenantScopesCatalog.map((s) => s.scope) : [...TENANT_SCOPES]).map((sc) => (
+                <label key={sc} className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2 cursor-pointer font-mono text-[11px]">
+                  <input
+                    type="checkbox"
+                    checked={issueTenantKeyForm.scopes.includes(sc)}
+                    onChange={() =>
+                      setIssueTenantKeyForm((p) => ({
+                        ...p,
+                        scopes: p.scopes.includes(sc) ? p.scopes.filter((x) => x !== sc) : [...p.scopes, sc],
+                      }))
+                    }
+                  />
+                  <span>{sc}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setIssueTenantKeyTarget(null)} className="px-4 py-2 rounded-xl border font-semibold">
+                Batal
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">
+                Terbitkan Kunci Terisolasi
               </button>
             </div>
           </form>

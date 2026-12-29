@@ -1082,14 +1082,14 @@ test('v4.13.0 Release Alignment: version 4.13.0 across overview/readiness/db & S
   const db = getDb();
   const sysOv = await requestApi('/api/system/overview', { cookie: adminCookie });
   assert.equal(sysOv.status, 200);
-  assert.equal(sysOv.json?.version, '4.13.0');
+  assert.equal(sysOv.json?.version, '5.0.0');
 
   const sysReady = await requestApi('/api/system/launch-readiness', { cookie: adminCookie });
   assert.equal(sysReady.status, 200);
-  assert.equal(sysReady.json?.version, '4.13.0');
+  assert.equal(sysReady.json?.version, '5.0.0');
 
   const appVerRow = db.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get() as { value?: string };
-  assert.equal(appVerRow?.value, '4.13.0');
+  assert.equal(appVerRow?.value, '5.0.0');
 
   const integ = db.prepare('PRAGMA integrity_check').get() as { integrity_check: string };
   const fk = db.prepare('PRAGMA foreign_key_check').all();

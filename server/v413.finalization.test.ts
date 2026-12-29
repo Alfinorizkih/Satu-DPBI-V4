@@ -20,6 +20,8 @@ const {
   getDb,
   resetDbConnection,
   rollbackMigration41,
+  rollbackMigration42,
+  rollbackMigration43,
   verifySqliteSnapshotIntegrity,
 } = await import('./db');
 const { ensureSeeded } = await import('./seed');
@@ -129,29 +131,29 @@ after(async () => {
   fs.rmSync(TEMP_DATA_ROOT, { recursive: true, force: true });
 });
 
-test('v4.13.0 T1: Consistent 4.13.0 versioning + Migration 41 schema + clean rollback & reapply', async () => {
-  assert.equal(readAppVersion(), '4.13.0');
+test('v4.13.0 T1: Consistent 5.0.0 versioning + Migration 41/42 schema + clean rollback & reapply', async () => {
+  assert.equal(readAppVersion(), '5.0.0');
   const health = await requestApi('/api/health');
   assert.equal(health.status, 200);
-  assert.equal(health.json?.version, '4.13.0');
+  assert.equal(health.json?.version, '5.0.0');
 
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
   const overview = await requestApi('/api/system/overview', { cookie: superCookie });
   assert.equal(overview.status, 200);
-  assert.equal(overview.json?.version, '4.13.0');
+  assert.equal(overview.json?.version, '5.0.0');
 
   const readiness = await requestApi('/api/system/launch-readiness', { cookie: superCookie });
   assert.equal(readiness.status, 200);
-  assert.equal(readiness.json?.version, '4.13.0');
+  assert.equal(readiness.json?.version, '5.0.0');
 
   const db = getDb();
   const appVer = db.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get() as { value: string };
-  assert.equal(appVer.value, '4.13.0');
+  assert.equal(appVer.value, '5.0.0');
 
   const provRooms = (db.prepare("SELECT COUNT(*) AS c FROM chat_rooms WHERE id LIKE 'room-prov-%'").get() as { c: number }).c;
   assert.equal(provRooms, 38, 'Migration 41 must ensure all 38 Indonesian province chat rooms exist');
 
-  // Verify rollbackMigration41 & re-application on isolated DB copy
+  // Verify rollbackMigration42 + rollbackMigration41 on isolated DB copy
   const copyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dpbi-m41-rb-'));
   try {
     const dstDbPath = path.join(copyRoot, 'copy.sqlite');
@@ -159,6 +161,8 @@ test('v4.13.0 T1: Consistent 4.13.0 versioning + Migration 41 schema + clean rol
 
     const { DatabaseSync } = await import('node:sqlite');
     const copyDb = new DatabaseSync(dstDbPath);
+    rollbackMigration43(copyDb);
+    rollbackMigration42(copyDb);
     rollbackMigration41(copyDb);
     const verAfterRb = copyDb.prepare("SELECT value FROM system_settings WHERE key = 'app_version'").get() as { value: string };
     const maxMigAfterRb = copyDb.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as { v: number };

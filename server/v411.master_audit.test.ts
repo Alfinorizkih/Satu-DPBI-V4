@@ -218,13 +218,20 @@ test('Master Audit 1: Multi-signer sequential TTE, number review/cancellation & 
   assert.equal(verifyPub.json?.signers?.length, 2);
   assert.ok(String(verifyPub.json?.psreDisclaimer || '').includes('bukan TTE tersertifikasi PSrE'));
 
-  // Published docs cannot be deleted (409)
-  const delPublished = await requestApi(`/api/doc-center/documents/${docId}`, {
+  // Non-super-admin cannot delete published doc (403), and active published doc cannot bypass Trash for permanent purge (409)
+  const delPublishedDenied = await requestApi(`/api/doc-center/documents/${docId}`, {
+    method: 'DELETE',
+    cookie: seknasCookie,
+    body: { reason: 'Coba hapus dokumen terbit tanpa peran super admin' },
+  });
+  assert.equal(delPublishedDenied.status, 403);
+
+  const permPublishedBlocked = await requestApi(`/api/doc-center/documents/${docId}/permanent`, {
     method: 'DELETE',
     cookie: superCookie,
-    body: { reason: 'Coba hapus dokumen terbit' },
+    body: { reason: 'Coba hapus permanen langsung tanpa Tempat Sampah', confirmPhrase: 'HAPUS PERMANEN' },
   });
-  assert.equal(delPublished.status, 409);
+  assert.equal(permPublishedBlocked.status, 409);
 
   // Separate draft CAN be number-cancelled and soft-deleted with reason
   const draft2 = await requestApi('/api/doc-center/documents', {

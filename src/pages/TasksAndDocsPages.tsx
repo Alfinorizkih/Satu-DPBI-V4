@@ -41,6 +41,7 @@ import {
   StatusIndicator,
 } from '../components/ui/Primitives';
 import { A4PrintModal, type PrintDocumentConfig } from '../components/print/A4PrintEngine';
+import { DocumentShareLinksModal } from '../components/DocumentShareLinksModal';
 import type { DocumentRecord, FlagshipProgramRecord, PersonnelRecord, TaskRecord, TaskStatus } from '../lib/types';
 import { formatTanggalIndonesia } from '../lib/rbac';
 import { AutosaveBadge, DraftRecoveryAndConflictBanner, useWorkDraft } from '../components/AutosaveStatus';
@@ -1399,6 +1400,7 @@ export function DocumentsPage({
   >([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [deleteConfirmDoc, setDeleteConfirmDoc] = useState<DocumentRecord | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   const openDocumentA4Print = (d: DocumentRecord) => {
     const template =
@@ -1998,6 +2000,13 @@ export function DocumentsPage({
               >
                 <Printer className="w-3.5 h-3.5 text-[#0284C7]" /> Cetak Ringkasan A4
               </button>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#0284C7]"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#0284C7]" /> Tautan Berbagi
+              </button>
               {previewDoc.fileId && (
                 <a
                   href={apiUrl(`/api/files/${previewDoc.fileId}?download=1`)}
@@ -2322,6 +2331,13 @@ export function DocumentsPage({
           open={Boolean(printConfig)}
           config={printConfig}
           onClose={() => setPrintConfig(null)}
+        />
+        <DocumentShareLinksModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          docSource="documents"
+          documentId={previewDoc.id}
+          documentTitle={previewDoc.title}
         />
       </div>
     );

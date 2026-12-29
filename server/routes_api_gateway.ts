@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { assignPersonnelMemberCode, getDb, nextReferenceNumber } from './db';
+import multer from 'multer';
+import { assignPersonnelMemberCode, getDb, nextReferenceNumber, PRIVATE_STORAGE_DIR } from './db';
 import {
   type AuthenticatedRequest,
   createNotificationIdempotent,
+  inspectFileMagicBytes,
   requireAuth,
+  sha256,
   writeAuditLog,
 } from './security';
 import {
@@ -22,6 +27,7 @@ import {
   normalizeAllowedScopes,
   sanitizePublicRecord,
   SlidingWindowKeyRateLimiter,
+  slugifyProvinceOrEntity,
   timingSafeHexEquals,
   validateCorsOriginForIntegration,
 } from './gatewaySecurity';
@@ -35,6 +41,51 @@ import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { ROLE_LABELS } from '../src/lib/rbac';
 import { isDutaCohortRole, resolveEffectiveBatchIdForRole } from './syncService';
 import type { RoleCode } from '../src/lib/types';
+import { signTenantWebhookPayload, validateWebhookTargetUrl } from './v500Helpers';
+
+const tenantFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+function resolveWebhookCipherKey(db: DatabaseSync): Buffer {
+  const rawEnv = (process.env.WEBHOOK_SECRET_KEY || process.env.SESSION_SECRET || process.env.OTP_COOKIE_SECRET || '').trim();
+  if (rawEnv) return crypto.createHash('sha256').update(rawEnv).digest();
+  try {
+    const row = db
+      .prepare("SELECT value FROM system_settings WHERE key = 'otp_cookie_secret' LIMIT 1")
+      .get() as { value?: string } | undefined;
+    if (row?.value) return crypto.createHash('sha256').update(row.value).digest();
+  } catch {
+    // ignore fallback
+  }
+  return crypto.createHash('sha256').update('satu-dpbi-webhook-secret-key').digest();
+}
+
+function encryptWebhookSecret(db: DatabaseSync, plaintext: string): string {
+  const key = resolveWebhookCipherKey(db);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${enc.toString('base64url')}`;
+}
+
+function decryptWebhookSecret(db: DatabaseSync, encrypted: string): string {
+  const parts = String(encrypted || '').split('.');
+  if (parts.length !== 3) return String(encrypted || '');
+  try {
+    const key = resolveWebhookCipherKey(db);
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const enc = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 const apiGatewayRateLimiter = new SlidingWindowKeyRateLimiter();
 
@@ -62,6 +113,7 @@ function recordApiGatewayUsage(
   db: DatabaseSync,
   params: {
     integrationId?: string | null;
+    tenantId?: string | null;
     keyId?: string | null;
     keyPrefix?: string | null;
     requestId: string;
@@ -77,11 +129,12 @@ function recordApiGatewayUsage(
 ): void {
   try {
     db.prepare(
-      `INSERT INTO api_usage_logs (id, integration_id, key_id, key_prefix, request_id, method, endpoint, status_code, scope_required, latency_ms, masked_ip, user_agent, error_code, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO api_usage_logs (id, integration_id, tenant_id, key_id, key_prefix, request_id, method, endpoint, status_code, scope_required, latency_ms, masked_ip, user_agent, error_code, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       crypto.randomUUID(),
       params.integrationId || null,
+      params.tenantId || null,
       params.keyId || null,
       params.keyPrefix || null,
       params.requestId,
@@ -391,12 +444,12 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
     const user = req.authUser!;
     const b = req.body ?? {};
     const method = String(b.method || 'GET').trim().toUpperCase();
-    const rawPath = String(b.path || '').trim();
+    const rawPath = String(b.path ?? b.endpoint ?? '').trim();
     const apiKey = b.apiKey !== undefined ? String(b.apiKey).trim() : '';
     const originHeader = b.origin !== undefined ? String(b.origin).trim() : '';
 
-    if (!['GET', 'POST', 'PATCH'].includes(method)) {
-      res.status(422).json({ error: 'Metode HTTP tidak didukung untuk uji koneksi (gunakan GET, POST, atau PATCH).' });
+    if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) {
+      res.status(422).json({ error: 'Metode HTTP tidak didukung untuk uji koneksi (gunakan GET, POST, PATCH, atau DELETE).' });
       return;
     }
     if (!rawPath.startsWith('/api/v1/') || rawPath.includes('..') || rawPath.includes('://') || !/^\/api\/v1\/[a-zA-Z0-9/_?&=%.+-]+$/.test(rawPath)) {
@@ -446,6 +499,7 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
 
       res.json({
         ok: upstream.ok,
+        status: upstream.status,
         statusCode: upstream.status,
         latencyMs,
         headers: {
@@ -462,6 +516,7 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
       writeAuditLog(db, user, 'TEST_API_GATEWAY_CONNECTION', 'api_gateway', rawPath.slice(0, 120), 'gagal', (err as Error).message.slice(0, 120));
       res.status(502).json({
         ok: false,
+        status: 502,
         statusCode: 502,
         latencyMs,
         error: 'Gagal menghubungi endpoint API Gateway lokal.',
@@ -1154,14 +1209,19 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
     const activeIntegs = db
       .prepare("SELECT allowed_domains FROM api_integrations WHERE status = 'aktif'")
       .all() as Array<{ allowed_domains: string | null }>;
-    const allowed = activeIntegs.some((row) => validateCorsOriginForIntegration(origin, row.allowed_domains).allowed);
+    const activeTenants = db
+      .prepare("SELECT allowed_domains FROM api_tenants WHERE status = 'aktif'")
+      .all() as Array<{ allowed_domains: string | null }>;
+    const allowed = [...activeIntegs, ...activeTenants].some((row) =>
+      validateCorsOriginForIntegration(origin, row.allowed_domains).allowed
+    );
     if (!allowed) {
       res.status(403).json({ success: false, error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Origin tidak diizinkan untuk preflight API Gateway.' } });
       return;
     }
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
     res.status(204).end();
   });
@@ -1530,5 +1590,1122 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
       undefined,
       201
     );
+  });
+
+  // ==================== MULTI-TENANT API MANAGEMENT & WEBHOOKS (SUPER ADMIN) ====================
+
+  async function deliverSingleWebhook(
+    db: DatabaseSync,
+    webhook: Record<string, unknown>,
+    eventName: string,
+    dataPayload: unknown
+  ): Promise<{ ok: boolean; statusCode: number | null; latencyMs: number; deliveryId: string; responseExcerpt: string }> {
+    const deliveryId = `whdel-${crypto.randomUUID().slice(0, 12)}`;
+    const timestampSec = Math.floor(Date.now() / 1000);
+    const bodyObj = {
+      event: eventName,
+      deliveryId,
+      tenantId: String(webhook.tenant_id),
+      timestamp: new Date(timestampSec * 1000).toISOString(),
+      data: dataPayload,
+    };
+    const bodyStr = JSON.stringify(bodyObj);
+    const secret = decryptWebhookSecret(db, String(webhook.signing_secret_enc || ''));
+    const sig = signTenantWebhookPayload(secret, timestampSec, bodyStr);
+    const targetUrl = String(webhook.target_url || '');
+    const t0 = performance.now();
+    let statusCode: number | null = null;
+    let success = 0;
+    let excerpt = '';
+    try {
+      const resp = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'SATU-DPBI-Webhook/5.0',
+          'X-DPBI-Event': eventName,
+          'X-DPBI-Delivery': deliveryId,
+          'X-DPBI-Timestamp': String(timestampSec),
+          'X-DPBI-Signature-256': `t=${timestampSec},v1=${sig}`,
+        },
+        body: bodyStr,
+        signal: AbortSignal.timeout(8000),
+      });
+      statusCode = resp.status;
+      success = resp.ok ? 1 : 0;
+      excerpt = (await resp.text()).slice(0, 280);
+    } catch (err) {
+      excerpt = (err instanceof Error ? err.message : 'Gagal terhubung ke endpoint webhook').slice(0, 280);
+    }
+    const latencyMs = Math.max(0, Math.round(performance.now() - t0));
+    try {
+      db.prepare(
+        `INSERT INTO api_tenant_webhook_logs (id, webhook_id, tenant_id, event_name, status_code, success, latency_ms, response_excerpt, attempt_count, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      ).run(
+        crypto.randomUUID(),
+        String(webhook.id),
+        String(webhook.tenant_id),
+        eventName,
+        statusCode,
+        success,
+        latencyMs,
+        excerpt,
+        new Date().toISOString()
+      );
+    } catch {
+      // ignore telemetry log write failure
+    }
+    return {
+      ok: success === 1,
+      statusCode,
+      latencyMs,
+      deliveryId,
+      responseExcerpt: excerpt,
+    };
+  }
+
+  async function dispatchTenantWebhooks(
+    db: DatabaseSync,
+    tenantId: string,
+    eventName: string,
+    dataPayload: unknown
+  ): Promise<void> {
+    const hooks = db
+      .prepare('SELECT * FROM api_tenant_webhooks WHERE tenant_id = ? AND is_active = 1')
+      .all(tenantId) as Record<string, unknown>[];
+    for (const h of hooks) {
+      let subscribed: string[] = [];
+      try {
+        subscribed = JSON.parse(String(h.events_json || '[]')) as string[];
+      } catch {
+        subscribed = [];
+      }
+      if (!subscribed.includes(eventName) && !subscribed.includes('*')) continue;
+      const urlCheck = validateWebhookTargetUrl(String(h.target_url || ''), false);
+      if (!urlCheck.valid) continue;
+      await deliverSingleWebhook(db, h, eventName, dataPayload);
+    }
+  }
+
+  app.get('/api/system/tenants', requireAuth, requireSuperAdminOnly, (_req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const dayPrefix = new Date().toISOString().slice(0, 10);
+    const rows = db.prepare('SELECT * FROM api_tenants ORDER BY created_at DESC').all() as Record<string, unknown>[];
+
+    const integCounts = db
+      .prepare('SELECT tenant_id, COUNT(*) AS c FROM api_integrations WHERE tenant_id IS NOT NULL GROUP BY tenant_id')
+      .all() as Array<{ tenant_id: string; c: number }>;
+    const recordCounts = db
+      .prepare("SELECT tenant_id, COUNT(*) AS c FROM api_tenant_records WHERE status != 'dihapus' GROUP BY tenant_id")
+      .all() as Array<{ tenant_id: string; c: number }>;
+    const fileStats = db
+      .prepare('SELECT tenant_id, COUNT(*) AS c, COALESCE(SUM(size_bytes), 0) AS total_bytes FROM api_tenant_files GROUP BY tenant_id')
+      .all() as Array<{ tenant_id: string; c: number; total_bytes: number }>;
+    const reqToday = db
+      .prepare('SELECT tenant_id, COUNT(*) AS c FROM api_usage_logs WHERE tenant_id IS NOT NULL AND substr(created_at, 1, 10) = ? GROUP BY tenant_id')
+      .all(dayPrefix) as Array<{ tenant_id: string; c: number }>;
+    const whCounts = db
+      .prepare('SELECT tenant_id, COUNT(*) AS c FROM api_tenant_webhooks GROUP BY tenant_id')
+      .all() as Array<{ tenant_id: string; c: number }>;
+
+    const iMap = new Map(integCounts.map((r) => [r.tenant_id, Number(r.c)]));
+    const rMap = new Map(recordCounts.map((r) => [r.tenant_id, Number(r.c)]));
+    const fMap = new Map(fileStats.map((r) => [r.tenant_id, r]));
+    const qMap = new Map(reqToday.map((r) => [r.tenant_id, Number(r.c)]));
+    const wMap = new Map(whCounts.map((r) => [r.tenant_id, Number(r.c)]));
+
+    const tenants = rows.map((t) => {
+      const id = String(t.id);
+      const fsStat = fMap.get(id);
+      return {
+        id,
+        slug: String(t.slug),
+        name: String(t.name),
+        description: String(t.description || ''),
+        organizationName: String(t.organization_name || ''),
+        allowedDomains: String(t.allowed_domains || ''),
+        status: String(t.status || 'aktif'),
+        quotaDailyRequests: Number(t.quota_daily_requests || 5000),
+        quotaStorageMb: Number(t.quota_storage_mb || 100),
+        integrationsCount: iMap.get(id) || 0,
+        recordsCount: rMap.get(id) || 0,
+        filesCount: Number(fsStat?.c || 0),
+        storageUsedBytes: Number(fsStat?.total_bytes || 0),
+        requestsToday: qMap.get(id) || 0,
+        webhooksCount: wMap.get(id) || 0,
+        createdBy: String(t.created_by || ''),
+        createdAt: String(t.created_at),
+        updatedAt: String(t.updated_at),
+      };
+    });
+
+    res.json({ tenants });
+  });
+
+  app.post('/api/system/tenants', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const b = req.body ?? {};
+    const name = String(b.name || '').trim();
+    if (name.length < 2) {
+      res.status(422).json({ error: 'Nama tenant wajib diisi minimal 2 karakter.' });
+      return;
+    }
+    const baseSlug = slugifyProvinceOrEntity(String(b.slug || name), 'tenant');
+    const existingSlug = db.prepare('SELECT id FROM api_tenants WHERE slug = ? LIMIT 1').get(baseSlug) as { id: string } | undefined;
+    if (existingSlug) {
+      res.status(409).json({ error: `Slug tenant '${baseSlug}' sudah digunakan.` });
+      return;
+    }
+
+    const tenantId = `tenant-${crypto.randomUUID().slice(0, 10)}`;
+    const quotaDailyRequests = Math.max(10, Math.min(1_000_000, Number(b.quotaDailyRequests || 5000) || 5000));
+    const quotaStorageMb = Math.max(1, Math.min(50_000, Number(b.quotaStorageMb || 100) || 100));
+    const allowedDomains = String(b.allowedDomains || '').trim();
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO api_tenants (id, slug, name, description, organization_name, allowed_domains, status, quota_daily_requests, quota_storage_mb, config_json, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'aktif', ?, ?, ?, ?, ?, ?)`
+    ).run(
+      tenantId,
+      baseSlug,
+      name,
+      String(b.description || '').trim(),
+      String(b.organizationName || name).trim(),
+      allowedDomains,
+      quotaDailyRequests,
+      quotaStorageMb,
+      JSON.stringify(b.config && typeof b.config === 'object' ? b.config : {}),
+      user.fullName,
+      now,
+      now
+    );
+
+    let initialKey: Record<string, unknown> | null = null;
+    let secretOnce: string | null = null;
+
+    if (b.createDefaultKey === true) {
+      const requestedScopes = normalizeAllowedScopes(
+        Array.isArray(b.scopes) && b.scopes.length > 0
+          ? b.scopes
+          : ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write']
+      );
+      const integId = `integ-${crypto.randomUUID().slice(0, 10)}`;
+      const keyId = `key-${crypto.randomUUID().slice(0, 10)}`;
+      const { plaintextKey, keyPrefix, keyHash } = generateHighEntropyApiKey(b.environment === 'development' ? 'development' : 'production');
+      const expiresAt = computeApiKeyExpiryIso(b.validityDays ?? 90);
+
+      db.prepare(
+        `INSERT INTO api_integrations (id, tenant_id, name, description, external_app_name, category, environment, allowed_domains, rate_limit_per_min, status, created_by_user_id, created_by_name, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'aplikasi_mitra', ?, ?, 120, 'aktif', ?, ?, ?, ?)`
+      ).run(
+        integId,
+        tenantId,
+        `Koneksi Tenant ${name}`,
+        `Integrasi terisolasi untuk tenant ${baseSlug}`,
+        String(b.organizationName || name).trim(),
+        b.environment === 'development' ? 'development' : 'production',
+        allowedDomains,
+        user.id,
+        user.fullName,
+        now,
+        now
+      );
+
+      db.prepare(
+        `INSERT INTO api_keys (id, integration_id, tenant_id, key_prefix, key_hash, scopes_json, status, expires_at, rate_limit_per_min, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'aktif', ?, 120, ?, ?)`
+      ).run(keyId, integId, tenantId, keyPrefix, keyHash, JSON.stringify(requestedScopes), expiresAt, user.fullName, now);
+
+      const insScope = db.prepare('INSERT INTO api_key_scopes (key_id, scope, granted_at) VALUES (?, ?, ?)');
+      for (const sc of requestedScopes) insScope.run(keyId, sc, now);
+
+      secretOnce = plaintextKey;
+      initialKey = { id: keyId, integrationId: integId, keyPrefix, scopes: requestedScopes, expiresAt };
+    }
+
+    writeAuditLog(db, user, 'CREATE_API_TENANT', 'api_tenant', tenantId, 'berhasil', `slug=${baseSlug}`);
+    res.status(201).json({
+      ok: true,
+      tenant: {
+        id: tenantId,
+        slug: baseSlug,
+        name,
+        description: String(b.description || '').trim(),
+        organizationName: String(b.organizationName || name).trim(),
+        allowedDomains,
+        status: 'aktif',
+        quotaDailyRequests,
+        quotaStorageMb,
+        createdAt: now,
+      },
+      initialKey,
+      secretOnce,
+    });
+  });
+
+  app.patch('/api/system/tenants/:id', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const existing = db.prepare('SELECT * FROM api_tenants WHERE id = ? LIMIT 1').get(tenantId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Tenant API tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const nextStatus = b.status && ['aktif', 'nonaktif', 'ditangguhkan'].includes(String(b.status)) ? String(b.status) : null;
+    const nextDaily = b.quotaDailyRequests !== undefined ? Math.max(10, Math.min(1_000_000, Number(b.quotaDailyRequests) || 5000)) : null;
+    const nextStorage = b.quotaStorageMb !== undefined ? Math.max(1, Math.min(50_000, Number(b.quotaStorageMb) || 100)) : null;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE api_tenants
+       SET name = COALESCE(?, name),
+           description = COALESCE(?, description),
+           organization_name = COALESCE(?, organization_name),
+           allowed_domains = COALESCE(?, allowed_domains),
+           status = COALESCE(?, status),
+           quota_daily_requests = COALESCE(?, quota_daily_requests),
+           quota_storage_mb = COALESCE(?, quota_storage_mb),
+           updated_at = ?
+       WHERE id = ?`
+    ).run(
+      b.name !== undefined ? String(b.name).trim() : null,
+      b.description !== undefined ? String(b.description).trim() : null,
+      b.organizationName !== undefined ? String(b.organizationName).trim() : null,
+      b.allowedDomains !== undefined ? String(b.allowedDomains).trim() : null,
+      nextStatus,
+      nextDaily,
+      nextStorage,
+      now,
+      tenantId
+    );
+    writeAuditLog(db, user, 'UPDATE_API_TENANT', 'api_tenant', tenantId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/system/tenants/:id/integrations', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const tenant = db.prepare('SELECT * FROM api_tenants WHERE id = ? LIMIT 1').get(tenantId) as Record<string, unknown> | undefined;
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant API tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const scopes = normalizeAllowedScopes(
+      Array.isArray(b.scopes) && b.scopes.length > 0
+        ? b.scopes
+        : ['tenant:records:read', 'tenant:records:write', 'tenant:files:read', 'tenant:files:write']
+    );
+    if (scopes.length === 0) {
+      res.status(422).json({ error: 'Pilih minimal satu scope akses untuk kunci tenant.' });
+      return;
+    }
+    let expiresAt: string | null = null;
+    try {
+      expiresAt = computeApiKeyExpiryIso(b.validityDays ?? 90);
+    } catch (err) {
+      res.status(422).json({ error: (err as Error).message });
+      return;
+    }
+    const env = b.environment === 'development' ? 'development' : 'production';
+    const rateLimit = Math.max(5, Math.min(2000, Number(b.rateLimitPerMin || 120) || 120));
+    const integId = `integ-${crypto.randomUUID().slice(0, 10)}`;
+    const keyId = `key-${crypto.randomUUID().slice(0, 10)}`;
+    const { plaintextKey, keyPrefix, keyHash } = generateHighEntropyApiKey(env);
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO api_integrations (id, tenant_id, name, description, external_app_name, category, environment, allowed_domains, rate_limit_per_min, status, created_by_user_id, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'aplikasi_mitra', ?, ?, ?, 'aktif', ?, ?, ?, ?)`
+    ).run(
+      integId,
+      tenantId,
+      String(b.name || `Integrasi ${String(tenant.name)}`).trim(),
+      String(b.description || `Koneksi API terisolasi untuk tenant ${String(tenant.slug)}`).trim(),
+      String(b.externalAppName || tenant.organization_name || tenant.name).trim(),
+      env,
+      String(b.allowedDomains ?? tenant.allowed_domains ?? '').trim(),
+      rateLimit,
+      user.id,
+      user.fullName,
+      now,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO api_keys (id, integration_id, tenant_id, key_prefix, key_hash, scopes_json, status, expires_at, rate_limit_per_min, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'aktif', ?, ?, ?, ?)`
+    ).run(keyId, integId, tenantId, keyPrefix, keyHash, JSON.stringify(scopes), expiresAt, rateLimit, user.fullName, now);
+
+    const insScope = db.prepare('INSERT INTO api_key_scopes (key_id, scope, granted_at) VALUES (?, ?, ?)');
+    for (const sc of scopes) insScope.run(keyId, sc, now);
+
+    writeAuditLog(db, user, 'CREATE_TENANT_API_KEY', 'api_tenant', tenantId, 'berhasil', `prefix=${keyPrefix}`);
+    res.status(201).json({
+      ok: true,
+      integrationId: integId,
+      key: { id: keyId, tenantId, keyPrefix, scopes, expiresAt, rateLimitPerMin: rateLimit, status: 'aktif' },
+      secretOnce: plaintextKey,
+    });
+  });
+
+  app.get('/api/system/tenants/:id/records', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const rows = db
+      .prepare("SELECT id, tenant_id AS tenantId, collection, external_ref AS externalRef, title, payload_json AS payloadJson, status, created_by_key_id AS createdByKeyId, created_at AS createdAt, updated_at AS updatedAt FROM api_tenant_records WHERE tenant_id = ? AND status != 'dihapus' ORDER BY updated_at DESC LIMIT 100")
+      .all(tenantId) as Record<string, unknown>[];
+    res.json({
+      records: rows.map((r) => ({
+        ...r,
+        payload: (() => {
+          try {
+            return JSON.parse(String(r.payloadJson || '{}'));
+          } catch {
+            return {};
+          }
+        })(),
+      })),
+    });
+  });
+
+  app.get('/api/system/tenants/:id/files', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const files = db
+      .prepare('SELECT id, tenant_id AS tenantId, original_name AS originalName, mime_type AS mimeType, size_bytes AS sizeBytes, checksum_sha256 AS checksumSha256, visibility, uploaded_by_key_id AS uploadedByKeyId, created_at AS createdAt FROM api_tenant_files WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100')
+      .all(tenantId);
+    res.json({ files });
+  });
+
+  app.get('/api/system/tenants/:id/webhooks', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const rows = db
+      .prepare('SELECT id, tenant_id AS tenantId, name, target_url AS targetUrl, events_json AS eventsJson, is_active AS isActive, created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt FROM api_tenant_webhooks WHERE tenant_id = ? ORDER BY created_at DESC')
+      .all(tenantId) as Record<string, unknown>[];
+    res.json({
+      webhooks: rows.map((r) => ({
+        id: String(r.id),
+        tenantId: String(r.tenantId),
+        name: String(r.name),
+        targetUrl: String(r.targetUrl),
+        events: (() => {
+          try {
+            return JSON.parse(String(r.eventsJson || '[]')) as string[];
+          } catch {
+            return [];
+          }
+        })(),
+        isActive: Number(r.isActive || 0) === 1,
+        createdBy: String(r.createdBy || ''),
+        createdAt: String(r.createdAt),
+        updatedAt: String(r.updatedAt),
+      })),
+    });
+  });
+
+  app.post('/api/system/tenants/:id/webhooks', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const tenant = db.prepare('SELECT id FROM api_tenants WHERE id = ? LIMIT 1').get(tenantId);
+    if (!tenant) {
+      res.status(404).json({ error: 'Tenant API tidak ditemukan.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const name = String(b.name || 'Webhook Tenant').trim();
+    const urlCheck = validateWebhookTargetUrl(String(b.targetUrl || ''), false);
+    if (!urlCheck.valid || !urlCheck.normalized) {
+      res.status(422).json({ error: urlCheck.reason || 'URL webhook tidak valid.' });
+      return;
+    }
+    const allowedEvents = new Set(['record.created', 'record.updated', 'record.deleted', 'file.uploaded', 'webhook.test', '*']);
+    const events = (Array.isArray(b.events) ? b.events : ['record.created', 'record.updated'])
+      .map((e: unknown) => String(e || '').trim())
+      .filter((e: string) => allowedEvents.has(e));
+    if (events.length === 0) {
+      res.status(422).json({ error: 'Pilih minimal satu event pemicu webhook yang valid.' });
+      return;
+    }
+
+    const rawSecret = b.signingSecret && String(b.signingSecret).trim().length >= 16
+      ? String(b.signingSecret).trim()
+      : `whsec_${crypto.randomBytes(24).toString('hex')}`;
+    const encryptedSecret = encryptWebhookSecret(db, rawSecret);
+    const id = `wh-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO api_tenant_webhooks (id, tenant_id, name, target_url, events_json, signing_secret_enc, is_active, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+    ).run(id, tenantId, name, urlCheck.normalized, JSON.stringify(events), encryptedSecret, user.fullName, now, now);
+
+    writeAuditLog(db, user, 'CREATE_TENANT_WEBHOOK', 'api_tenant_webhook', id, 'berhasil', `tenant=${tenantId}`);
+    res.status(201).json({
+      ok: true,
+      webhook: {
+        id,
+        tenantId,
+        name,
+        targetUrl: urlCheck.normalized,
+        events,
+        isActive: true,
+        createdAt: now,
+      },
+      signingSecretOnce: rawSecret,
+    });
+  });
+
+  app.delete('/api/system/tenants/:id/webhooks/:webhookId', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const webhookId = String(req.params.webhookId || '').trim();
+    const resDel = db.prepare('DELETE FROM api_tenant_webhooks WHERE id = ? AND tenant_id = ?').run(webhookId, tenantId);
+    if (resDel.changes === 0) {
+      res.status(404).json({ error: 'Webhook tidak ditemukan pada tenant ini.' });
+      return;
+    }
+    writeAuditLog(db, user, 'DELETE_TENANT_WEBHOOK', 'api_tenant_webhook', webhookId);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/system/tenants/:id/webhook-logs', requireAuth, requireSuperAdminOnly, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const logs = db
+      .prepare('SELECT id, webhook_id AS webhookId, tenant_id AS tenantId, event_name AS eventName, status_code AS statusCode, success, latency_ms AS latencyMs, response_excerpt AS responseExcerpt, attempt_count AS attemptCount, created_at AS createdAt FROM api_tenant_webhook_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 60')
+      .all(tenantId);
+    res.json({ logs });
+  });
+
+  app.post('/api/system/tenants/:id/webhooks/:webhookId/test', requireAuth, requireSuperAdminOnly, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const tenantId = String(req.params.id || '').trim();
+    const webhookId = String(req.params.webhookId || '').trim();
+    const wh = db
+      .prepare('SELECT * FROM api_tenant_webhooks WHERE id = ? AND tenant_id = ? LIMIT 1')
+      .get(webhookId, tenantId) as Record<string, unknown> | undefined;
+    if (!wh) {
+      res.status(404).json({ error: 'Webhook tenant tidak ditemukan.' });
+      return;
+    }
+    const urlCheck = validateWebhookTargetUrl(String(wh.target_url || ''), false);
+    if (!urlCheck.valid) {
+      res.status(422).json({ error: urlCheck.reason || 'URL tujuan webhook diblokir demi keamanan.' });
+      return;
+    }
+    const result = await deliverSingleWebhook(db, wh, 'webhook.test', {
+      message: 'Uji pengiriman webhook bertanda tangan HMAC-SHA256 dari SATU DPBI v5.0.0',
+      triggeredBy: user.fullName,
+    });
+    writeAuditLog(db, user, 'TEST_TENANT_WEBHOOK', 'api_tenant_webhook', webhookId, result.ok ? 'berhasil' : 'gagal', `status=${result.statusCode ?? 'err'}`);
+    res.json(result);
+  });
+
+  // ==================== TENANT-ISOLATED EXTERNAL API (/api/v1/tenant/*) ====================
+
+  type TenantGatewayReq = Request & {
+    tenantGatewayContext?: {
+      requestId: string;
+      integrationId: string;
+      keyId: string;
+      keyPrefix: string;
+      tenantId: string;
+      tenantSlug: string;
+      quotaDailyRequests: number;
+      quotaStorageMb: number;
+    };
+  };
+
+  function authenticateTenantGateway(requiredScope: ApiScope) {
+    return (req: Request, res: Response, next: NextFunction): void => {
+      const startMs = performance.now();
+      const requestId = `req-${crypto.randomUUID().slice(0, 12)}`;
+      const db = getDb();
+      const maskedIp = maskClientIp(req.ip || req.socket?.remoteAddress);
+      const userAgent = String(req.headers['user-agent'] || '');
+
+      res.setHeader('X-Request-Id', requestId);
+      res.setHeader('X-API-Version', 'v1');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      const fail = (status: number, errorCode: string, message: string, keyRow?: Record<string, unknown> | null) => {
+        recordApiGatewayUsage(db, {
+          integrationId: keyRow?.integration_id ? String(keyRow.integration_id) : null,
+          tenantId: keyRow?.resolved_tenant_id ? String(keyRow.resolved_tenant_id) : null,
+          keyId: keyRow?.id ? String(keyRow.id) : null,
+          keyPrefix: keyRow?.key_prefix ? String(keyRow.key_prefix) : null,
+          requestId,
+          method: req.method,
+          endpoint: req.path,
+          statusCode: status,
+          scopeRequired: requiredScope,
+          latencyMs: performance.now() - startMs,
+          maskedIp,
+          userAgent,
+          errorCode,
+        });
+        res.status(status).json({
+          success: false,
+          error: { code: errorCode, message },
+          meta: { version: 'v1', request_id: requestId, generated_at: new Date().toISOString() },
+        });
+      };
+
+      if (req.query.api_key || req.query.apiKey || req.query.key || req.query.token) {
+        fail(401, 'QUERY_KEY_FORBIDDEN', 'API key dilarang dikirim melalui URL query parameter.');
+        return;
+      }
+
+      const token = extractBearerToken(req.headers.authorization);
+      if (!token) {
+        fail(401, 'MISSING_OR_INVALID_AUTH', 'Header Authorization: Bearer <API_KEY> wajib disertakan.');
+        return;
+      }
+
+      const presentedHash = hashApiKey(token);
+      const keyRow = db
+        .prepare(
+          `SELECT k.*, COALESCE(k.tenant_id, i.tenant_id) AS resolved_tenant_id,
+                  i.status AS integration_status, i.rate_limit_per_min AS integ_rate_limit, i.allowed_domains AS integ_domains,
+                  t.slug AS tenant_slug, t.status AS tenant_status, t.allowed_domains AS tenant_domains,
+                  t.quota_daily_requests, t.quota_storage_mb
+           FROM api_keys k
+           JOIN api_integrations i ON i.id = k.integration_id
+           LEFT JOIN api_tenants t ON t.id = COALESCE(k.tenant_id, i.tenant_id)
+           WHERE k.key_hash = ?
+           LIMIT 1`
+        )
+        .get(presentedHash) as Record<string, unknown> | undefined;
+
+      if (!keyRow || !timingSafeHexEquals(presentedHash, String(keyRow.key_hash || ''))) {
+        fail(401, 'INVALID_API_KEY', 'API key tidak valid atau tidak terdaftar.');
+        return;
+      }
+      if (!keyRow.resolved_tenant_id || !keyRow.tenant_slug) {
+        fail(403, 'TENANT_SCOPE_REQUIRED', 'API key ini tidak terikat pada tenant terisolasi mana pun.', keyRow);
+        return;
+      }
+      if (String(keyRow.tenant_status) !== 'aktif') {
+        fail(403, 'TENANT_INACTIVE', 'Tenant API sedang nonaktif atau ditangguhkan.', keyRow);
+        return;
+      }
+      if (String(keyRow.integration_status) !== 'aktif') {
+        fail(401, 'INTEGRATION_DISABLED', 'Integrasi API dinonaktifkan.', keyRow);
+        return;
+      }
+      if (String(keyRow.status) === 'dicabut') {
+        fail(401, 'API_KEY_REVOKED', 'API key telah dicabut.', keyRow);
+        return;
+      }
+      if (String(keyRow.status) === 'kedaluwarsa' || isApiKeyExpired(keyRow.expires_at ? String(keyRow.expires_at) : null)) {
+        if (String(keyRow.status) !== 'kedaluwarsa') {
+          db.prepare("UPDATE api_keys SET status = 'kedaluwarsa' WHERE id = ?").run(String(keyRow.id));
+        }
+        fail(401, 'API_KEY_EXPIRED', 'API key telah kedaluwarsa.', keyRow);
+        return;
+      }
+      if (String(keyRow.status) !== 'aktif') {
+        fail(401, 'API_KEY_INACTIVE', 'API key tidak aktif.', keyRow);
+        return;
+      }
+
+      const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      const combinedDomains = [keyRow.tenant_domains, keyRow.integ_domains].filter(Boolean).join(',');
+      const corsCheck = validateCorsOriginForIntegration(originHeader, combinedDomains);
+      if (!corsCheck.allowed) {
+        fail(403, 'ORIGIN_NOT_ALLOWED', 'Origin permintaan tidak terdaftar di allowed_domains tenant.', keyRow);
+        return;
+      }
+      if (corsCheck.matchedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', corsCheck.matchedOrigin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Requested-With');
+      }
+
+      const normalizedScopes = db.prepare('SELECT scope FROM api_key_scopes WHERE key_id = ?').all(String(keyRow.id)) as Array<{ scope: string }>;
+      const keyScopes = new Set(normalizedScopes.map((s) => s.scope));
+      if (keyScopes.size === 0 && keyRow.scopes_json) {
+        try {
+          for (const s of JSON.parse(String(keyRow.scopes_json)) as string[]) keyScopes.add(String(s));
+        } catch {
+          // ignore
+        }
+      }
+      if (!keyScopes.has(requiredScope)) {
+        fail(403, 'INSUFFICIENT_SCOPE', `API key tidak memiliki izin scope '${requiredScope}'.`, keyRow);
+        return;
+      }
+
+      const limitPerMin = Number(keyRow.rate_limit_per_min || keyRow.integ_rate_limit || 120);
+      const rateCheck = apiGatewayRateLimiter.checkAndRecord(String(keyRow.id), limitPerMin, 60_000);
+      res.setHeader('X-RateLimit-Limit', String(rateCheck.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rateCheck.remaining));
+      res.setHeader('X-RateLimit-Reset', String(rateCheck.resetAtEpochSec));
+      if (!rateCheck.allowed) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+        fail(429, 'RATE_LIMIT_EXCEEDED', `Batas permintaan API (${rateCheck.limit}/menit) terlampaui.`, keyRow);
+        return;
+      }
+
+      const quotaDailyRequests = Number(keyRow.quota_daily_requests || 5000);
+      const dayPrefix = new Date().toISOString().slice(0, 10);
+      const todayCount = (
+        db
+          .prepare('SELECT COUNT(*) AS c FROM api_usage_logs WHERE tenant_id = ? AND substr(created_at, 1, 10) = ?')
+          .get(String(keyRow.resolved_tenant_id), dayPrefix) as { c: number }
+      ).c;
+      if (Number(todayCount || 0) >= quotaDailyRequests) {
+        fail(429, 'TENANT_DAILY_QUOTA_EXCEEDED', `Kuota permintaan harian tenant (${quotaDailyRequests}/hari) telah habis.`, keyRow);
+        return;
+      }
+
+      db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), String(keyRow.id));
+
+      (req as TenantGatewayReq).tenantGatewayContext = {
+        requestId,
+        integrationId: String(keyRow.integration_id),
+        keyId: String(keyRow.id),
+        keyPrefix: String(keyRow.key_prefix),
+        tenantId: String(keyRow.resolved_tenant_id),
+        tenantSlug: String(keyRow.tenant_slug),
+        quotaDailyRequests,
+        quotaStorageMb: Number(keyRow.quota_storage_mb || 100),
+      };
+      (req as Request & { apiGatewayContext?: { requestId: string } }).apiGatewayContext = { requestId };
+
+      res.on('finish', () => {
+        if (res.statusCode < 400 || res.statusCode === 404) {
+          recordApiGatewayUsage(db, {
+            integrationId: String(keyRow.integration_id),
+            tenantId: String(keyRow.resolved_tenant_id),
+            keyId: String(keyRow.id),
+            keyPrefix: String(keyRow.key_prefix),
+            requestId,
+            method: req.method,
+            endpoint: req.path,
+            statusCode: res.statusCode,
+            scopeRequired: requiredScope,
+            latencyMs: performance.now() - startMs,
+            maskedIp,
+            userAgent,
+            errorCode: res.statusCode >= 400 ? `HTTP_${res.statusCode}` : null,
+          });
+        }
+      });
+
+      next();
+    };
+  }
+
+  function mapTenantRecordRow(row: Record<string, unknown>) {
+    let payload: unknown = {};
+    try {
+      payload = JSON.parse(String(row.payload_json || '{}'));
+    } catch {
+      payload = {};
+    }
+    return {
+      id: String(row.id),
+      tenantId: String(row.tenant_id),
+      collection: String(row.collection),
+      externalRef: row.external_ref ? String(row.external_ref) : null,
+      title: String(row.title || ''),
+      payload,
+      status: String(row.status || 'aktif'),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  app.get('/api/v1/tenant/records', authenticateTenantGateway('tenant:records:read'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50) || 50));
+    const offset = (page - 1) * limit;
+    const conds = ['tenant_id = ?', "status != 'dihapus'"];
+    const params: (string | number)[] = [tctx.tenantId];
+
+    if (req.query.collection) {
+      conds.push('collection = ?');
+      params.push(String(req.query.collection).trim());
+    }
+    if (req.query.status) {
+      conds.push('status = ?');
+      params.push(String(req.query.status).trim());
+    }
+    if (req.query.q) {
+      conds.push('(title LIKE ? OR external_ref LIKE ?)');
+      const pat = `%${String(req.query.q).trim()}%`;
+      params.push(pat, pat);
+    }
+
+    const total = (db.prepare(`SELECT COUNT(*) AS c FROM api_tenant_records WHERE ${conds.join(' AND ')}`).get(...params) as { c: number }).c;
+    const rows = db
+      .prepare(`SELECT * FROM api_tenant_records WHERE ${conds.join(' AND ')} ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as Record<string, unknown>[];
+
+    sendV1NoStore(req, res, { records: rows.map(mapTenantRecordRow) }, { tenant: tctx.tenantSlug, page, limit, total });
+  });
+
+  app.post('/api/v1/tenant/records', authenticateTenantGateway('tenant:records:write'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const b = req.body ?? {};
+    const collection = String(b.collection || 'default').trim().slice(0, 64);
+    if (!collection || !/^[a-zA-Z0-9._-]+$/.test(collection)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_COLLECTION', message: 'Nama collection hanya boleh berisi alfanumerik, titik, garis bawah, atau tanda hubung.' } });
+      return;
+    }
+    const payloadObj = b.payload !== undefined ? b.payload : {};
+    const payloadJson = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj);
+    if (payloadJson.length > 200_000) {
+      res.status(413).json({ success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'Ukuran payload melebihi batas 200KB.' } });
+      return;
+    }
+
+    const id = `trec-${crypto.randomUUID().slice(0, 12)}`;
+    const now = new Date().toISOString();
+    const title = String(b.title || '').trim().slice(0, 180);
+    const externalRef = b.externalRef ? String(b.externalRef).trim().slice(0, 120) : null;
+    const status = b.status && ['aktif', 'arsip', 'draf'].includes(String(b.status)) ? String(b.status) : 'aktif';
+
+    db.prepare(
+      `INSERT INTO api_tenant_records (id, tenant_id, collection, external_ref, title, payload_json, status, created_by_key_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, tctx.tenantId, collection, externalRef, title, payloadJson, status, tctx.keyId, now, now);
+
+    const createdRow = db.prepare('SELECT * FROM api_tenant_records WHERE id = ? AND tenant_id = ?').get(id, tctx.tenantId) as Record<string, unknown>;
+    const mapped = mapTenantRecordRow(createdRow);
+    void dispatchTenantWebhooks(db, tctx.tenantId, 'record.created', mapped);
+    sendV1NoStore(req, res, { record: mapped }, { tenant: tctx.tenantSlug }, 201);
+  });
+
+  app.get('/api/v1/tenant/records/:recordId', authenticateTenantGateway('tenant:records:read'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const row = db
+      .prepare("SELECT * FROM api_tenant_records WHERE id = ? AND tenant_id = ? AND status != 'dihapus' LIMIT 1")
+      .get(String(req.params.recordId || ''), tctx.tenantId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Rekaman tenant tidak ditemukan.' } });
+      return;
+    }
+    sendV1NoStore(req, res, { record: mapTenantRecordRow(row) }, { tenant: tctx.tenantSlug });
+  });
+
+  app.patch('/api/v1/tenant/records/:recordId', authenticateTenantGateway('tenant:records:write'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const recordId = String(req.params.recordId || '').trim();
+    const existing = db
+      .prepare("SELECT * FROM api_tenant_records WHERE id = ? AND tenant_id = ? AND status != 'dihapus' LIMIT 1")
+      .get(recordId, tctx.tenantId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Rekaman tenant tidak ditemukan.' } });
+      return;
+    }
+    const b = req.body ?? {};
+    const nextPayload =
+      b.payload !== undefined ? (typeof b.payload === 'string' ? b.payload : JSON.stringify(b.payload)) : null;
+    if (nextPayload && nextPayload.length > 200_000) {
+      res.status(413).json({ success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'Ukuran payload melebihi 200KB.' } });
+      return;
+    }
+    const nextStatus = b.status && ['aktif', 'arsip', 'draf'].includes(String(b.status)) ? String(b.status) : null;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE api_tenant_records
+       SET title = COALESCE(?, title),
+           external_ref = COALESCE(?, external_ref),
+           payload_json = COALESCE(?, payload_json),
+           status = COALESCE(?, status),
+           updated_at = ?
+       WHERE id = ? AND tenant_id = ?`
+    ).run(
+      b.title !== undefined ? String(b.title).trim().slice(0, 180) : null,
+      b.externalRef !== undefined ? String(b.externalRef).trim().slice(0, 120) : null,
+      nextPayload,
+      nextStatus,
+      now,
+      recordId,
+      tctx.tenantId
+    );
+    const updated = db.prepare('SELECT * FROM api_tenant_records WHERE id = ? AND tenant_id = ?').get(recordId, tctx.tenantId) as Record<string, unknown>;
+    const mapped = mapTenantRecordRow(updated);
+    void dispatchTenantWebhooks(db, tctx.tenantId, 'record.updated', mapped);
+    sendV1NoStore(req, res, { record: mapped }, { tenant: tctx.tenantSlug });
+  });
+
+  app.delete('/api/v1/tenant/records/:recordId', authenticateTenantGateway('tenant:records:write'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const recordId = String(req.params.recordId || '').trim();
+    const now = new Date().toISOString();
+    const resDel = db
+      .prepare("UPDATE api_tenant_records SET status = 'dihapus', updated_at = ? WHERE id = ? AND tenant_id = ? AND status != 'dihapus'")
+      .run(now, recordId, tctx.tenantId);
+    if (resDel.changes === 0) {
+      res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Rekaman tenant tidak ditemukan.' } });
+      return;
+    }
+    void dispatchTenantWebhooks(db, tctx.tenantId, 'record.deleted', { id: recordId, tenantId: tctx.tenantId, deletedAt: now });
+    sendV1NoStore(req, res, { deleted: true, id: recordId }, { tenant: tctx.tenantSlug });
+  });
+
+  app.get('/api/v1/tenant/files', authenticateTenantGateway('tenant:files:read'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const files = db
+      .prepare(
+        `SELECT id, tenant_id AS tenantId, original_name AS originalName, mime_type AS mimeType, size_bytes AS sizeBytes, checksum_sha256 AS checksumSha256, visibility, created_at AS createdAt
+         FROM api_tenant_files
+         WHERE tenant_id = ?
+         ORDER BY created_at DESC LIMIT 100`
+      )
+      .all(tctx.tenantId);
+    const usedRow = db
+      .prepare('SELECT COALESCE(SUM(size_bytes), 0) AS totalBytes FROM api_tenant_files WHERE tenant_id = ?')
+      .get(tctx.tenantId) as { totalBytes: number };
+    sendV1NoStore(
+      req,
+      res,
+      {
+        files,
+        storageQuotaMb: tctx.quotaStorageMb,
+        storageUsedBytes: Number(usedRow?.totalBytes || 0),
+      },
+      { tenant: tctx.tenantSlug, total: files.length }
+    );
+  });
+
+  app.post('/api/v1/tenant/files', authenticateTenantGateway('tenant:files:write'), tenantFileUpload.single('file'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const file = req.file;
+    if (!file) {
+      res.status(422).json({ success: false, error: { code: 'MISSING_FILE', message: 'Berkas pada field multipart "file" wajib disertakan.' } });
+      return;
+    }
+    const magic = inspectFileMagicBytes(file.buffer, file.mimetype, file.originalname, {
+      allowRichDocumentMedia: true,
+      allowOfficeDocs: true,
+    });
+    if (!magic.valid) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_FILE_TYPE', message: magic.reason || 'Format atau magic bytes berkas tidak diizinkan.' } });
+      return;
+    }
+
+    const usedRow = db
+      .prepare('SELECT COALESCE(SUM(size_bytes), 0) AS totalBytes FROM api_tenant_files WHERE tenant_id = ?')
+      .get(tctx.tenantId) as { totalBytes: number };
+    const maxBytes = tctx.quotaStorageMb * 1024 * 1024;
+    if (Number(usedRow?.totalBytes || 0) + file.size > maxBytes) {
+      res.status(413).json({
+        success: false,
+        error: {
+          code: 'TENANT_STORAGE_QUOTA_EXCEEDED',
+          message: `Kuota penyimpanan tenant (${tctx.quotaStorageMb} MB) tidak mencukupi untuk berkas ini.`,
+        },
+      });
+      return;
+    }
+
+    const storedId = crypto.randomUUID();
+    const tenantFileId = `tfile-${crypto.randomUUID().slice(0, 12)}`;
+    const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const storedName = `tenant-${tctx.tenantSlug}-${Date.now()}-${storedId.slice(0, 8)}-${safeName}`;
+    fs.mkdirSync(PRIVATE_STORAGE_DIR, { recursive: true });
+    fs.writeFileSync(path.join(PRIVATE_STORAGE_DIR, storedName), file.buffer);
+    const checksum = sha256(file.buffer);
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO stored_files (id, original_name, stored_name, mime_type, size_bytes, checksum_sha256, module, uploaded_by, is_archived, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'api_tenant', ?, 0, ?)`
+    ).run(storedId, file.originalname, storedName, magic.detectedMime, file.size, checksum, `tenant:${tctx.tenantId}`, now);
+
+    db.prepare(
+      `INSERT INTO api_tenant_files (id, tenant_id, stored_file_id, original_name, mime_type, size_bytes, checksum_sha256, visibility, uploaded_by_key_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'private', ?, ?)`
+    ).run(tenantFileId, tctx.tenantId, storedId, file.originalname, magic.detectedMime, file.size, checksum, tctx.keyId, now);
+
+    const fileMeta = {
+      id: tenantFileId,
+      tenantId: tctx.tenantId,
+      originalName: file.originalname,
+      mimeType: magic.detectedMime,
+      sizeBytes: file.size,
+      checksumSha256: checksum,
+      visibility: 'private',
+      createdAt: now,
+    };
+    void dispatchTenantWebhooks(db, tctx.tenantId, 'file.uploaded', fileMeta);
+    sendV1NoStore(req, res, { file: fileMeta }, { tenant: tctx.tenantSlug }, 201);
+  });
+
+  app.get('/api/v1/tenant/files/:fileId', authenticateTenantGateway('tenant:files:read'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const fileId = String(req.params.fileId || '').trim();
+    const row = db
+      .prepare(
+        `SELECT tf.*, sf.stored_name
+         FROM api_tenant_files tf
+         JOIN stored_files sf ON sf.id = tf.stored_file_id
+         WHERE tf.id = ? AND tf.tenant_id = ? LIMIT 1`
+      )
+      .get(fileId, tctx.tenantId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ success: false, error: { code: 'FILE_NOT_FOUND', message: 'Berkas tenant tidak ditemukan.' } });
+      return;
+    }
+
+    if (req.query.raw === '1' || req.query.download === '1') {
+      const fullPath = path.resolve(PRIVATE_STORAGE_DIR, path.basename(String(row.stored_name || '')));
+      if (!fullPath.startsWith(path.resolve(PRIVATE_STORAGE_DIR) + path.sep) || !fs.existsSync(fullPath)) {
+        res.status(404).json({ success: false, error: { code: 'FILE_BINARY_MISSING', message: 'Berkas fisik tidak ditemukan di penyimpanan.' } });
+        return;
+      }
+      res.setHeader('Content-Type', String(row.mime_type || 'application/octet-stream'));
+      res.setHeader(
+        'Content-Disposition',
+        `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${path.basename(String(row.original_name || 'file')).replace(/"/g, '')}"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(fs.readFileSync(fullPath));
+      return;
+    }
+
+    sendV1NoStore(
+      req,
+      res,
+      {
+        file: {
+          id: String(row.id),
+          tenantId: String(row.tenant_id),
+          originalName: String(row.original_name),
+          mimeType: String(row.mime_type),
+          sizeBytes: Number(row.size_bytes),
+          checksumSha256: String(row.checksum_sha256),
+          visibility: String(row.visibility),
+          createdAt: String(row.created_at),
+          downloadUrl: `/api/v1/tenant/files/${encodeURIComponent(fileId)}?download=1`,
+        },
+      },
+      { tenant: tctx.tenantSlug }
+    );
+  });
+
+  app.delete('/api/v1/tenant/files/:fileId', authenticateTenantGateway('tenant:files:write'), (req, res) => {
+    const db = getDb();
+    const tctx = (req as TenantGatewayReq).tenantGatewayContext!;
+    const fileId = String(req.params.fileId || '').trim();
+    const row = db
+      .prepare(
+        `SELECT tf.id, tf.stored_file_id, sf.stored_name
+         FROM api_tenant_files tf
+         JOIN stored_files sf ON sf.id = tf.stored_file_id
+         WHERE tf.id = ? AND tf.tenant_id = ? LIMIT 1`
+      )
+      .get(fileId, tctx.tenantId) as { id: string; stored_file_id: string; stored_name: string } | undefined;
+    if (!row) {
+      res.status(404).json({ success: false, error: { code: 'FILE_NOT_FOUND', message: 'Berkas tenant tidak ditemukan.' } });
+      return;
+    }
+    db.prepare('DELETE FROM api_tenant_files WHERE id = ? AND tenant_id = ?').run(fileId, tctx.tenantId);
+    db.prepare('DELETE FROM stored_files WHERE id = ?').run(row.stored_file_id);
+    const diskPath = path.resolve(PRIVATE_STORAGE_DIR, path.basename(String(row.stored_name || '')));
+    if (diskPath.startsWith(path.resolve(PRIVATE_STORAGE_DIR) + path.sep) && fs.existsSync(diskPath)) {
+      try {
+        fs.unlinkSync(diskPath);
+      } catch {
+        // ignore best-effort file delete
+      }
+    }
+    sendV1NoStore(req, res, { deleted: true, id: fileId }, { tenant: tctx.tenantSlug });
+  });
+
+  // ==================== INTERACTIVE OPENAPI 3.1 SPECIFICATION (/api/v1/docs) ====================
+
+  app.get('/api/v1/docs', (req: Request, res: Response) => {
+    const baseUrl = resolveRequestBaseUrl(req);
+    const db = getDb();
+    const verRow = db.prepare("SELECT value FROM system_settings WHERE key = 'app_version' LIMIT 1").get() as { value?: string } | undefined;
+    const version = verRow?.value || '5.0.0';
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json({
+      openapi: '3.1.0',
+      info: {
+        title: 'SATU DPBI Multi-Tenant & Public API Gateway',
+        version,
+        description:
+          'Dokumentasi resmi API Gateway SATU DPBI v5.0.0 untuk akses data publik non-PII, integrasi aplikasi eksternal, dan ruang data/berkas multi-tenant terisolasi.',
+      },
+      servers: [{ url: `${baseUrl}/api/v1`, description: 'Gateway API v1 Aktif' }],
+      components: {
+        securitySchemes: {
+          BearerApiKey: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'dpbi_live_<prefix>.<secret>',
+            description: 'Gunakan API key pada header Authorization: Bearer <API_KEY>. Pengiriman key via URL query parameter ditolak (HTTP 401).',
+          },
+        },
+      },
+      security: [{ BearerApiKey: [] }],
+      paths: {
+        '/public/organization': { get: { summary: 'Profil organisasi & struktur DPBI', tags: ['Publik'] } },
+        '/public/directory': { get: { summary: 'Direktori pengurus terverifikasi (non-PII)', tags: ['Publik'] } },
+        '/public/regions': { get: { summary: 'Status pembentukan 38 provinsi Indonesia', tags: ['Publik'] } },
+        '/public/partners': { get: { summary: 'Direktori mitra & kolaborator resmi', tags: ['Publik'] } },
+        '/public/programs': { get: { summary: 'Program unggulan publik (non-arsip)', tags: ['Publik'] } },
+        '/public/news': { get: { summary: 'Berita, artikel, dan opini terbit', tags: ['Publik'] } },
+        '/public/documents': { get: { summary: 'Pustaka dokumen & SOP berkategori publik', tags: ['Publik'] } },
+        '/integrations/members': {
+          get: { summary: 'Daftar anggota tersinkronisasi (non-PII)', tags: ['Integrasi'] },
+          post: { summary: 'Sinkronisasi pendaftaran anggota baru', tags: ['Integrasi'] },
+        },
+        '/integrations/applications': {
+          get: { summary: 'Status antrean pengajuan kandidat', tags: ['Integrasi'] },
+          post: { summary: 'Kirim pengajuan kandidat baru ke antrean review', tags: ['Integrasi'] },
+        },
+        '/tenant/records': {
+          get: { summary: 'Daftar rekaman JSON terisolasi milik tenant', tags: ['Multi-Tenant'] },
+          post: { summary: 'Simpan rekaman baru milik tenant & picu webhook', tags: ['Multi-Tenant'] },
+        },
+        '/tenant/records/{recordId}': {
+          get: { summary: 'Detail rekaman tunggal milik tenant', tags: ['Multi-Tenant'] },
+          patch: { summary: 'Perbarui rekaman tenant', tags: ['Multi-Tenant'] },
+          delete: { summary: 'Hapus rekaman tenant', tags: ['Multi-Tenant'] },
+        },
+        '/tenant/files': {
+          get: { summary: 'Daftar berkas privat & pemakaian kuota tenant', tags: ['Multi-Tenant'] },
+          post: { summary: 'Unggah berkas privat tenant (multipart field "file")', tags: ['Multi-Tenant'] },
+        },
+        '/tenant/files/{fileId}': {
+          get: { summary: 'Metadata atau unduh berkas privat tenant (?download=1)', tags: ['Multi-Tenant'] },
+          delete: { summary: 'Hapus berkas privat tenant', tags: ['Multi-Tenant'] },
+        },
+      },
+      scopesCatalog: ALL_API_SCOPES.map((scope) => ({
+        scope,
+        ...ALL_API_SCOPE_META[scope],
+      })),
+    });
   });
 }

@@ -40,7 +40,7 @@ export type MatchedPrivateRoute =
   | { kind: 'editorial_calendar'; title: string }
   | { kind: 'media_library'; title: string }
   | { kind: 'content_analytics'; title: string }
-  | { kind: 'form_builder'; title: string; formId?: string }
+  | { kind: 'form_builder'; title: string; formId?: string; formMode?: 'list' | 'create' | 'edit' | 'responses' }
   | { kind: 'gallery_admin'; title: string }
   | { kind: 'partner_admin'; title: string };
 
@@ -76,7 +76,7 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p === '/berhenti-berlangganan' ||
     p === '/galeri' ||
     p === '/formulir' ||
-    p.startsWith('/formulir/') ||
+    (p.startsWith('/formulir/') && p !== '/formulir/buat') ||
     p === '/mitra' ||
     p.startsWith('/mitra/') ||
     p === '/bantuan' ||
@@ -106,7 +106,8 @@ export function isPublicWebsitePath(pathname: string): boolean {
     p === '/aktivasi' ||
     p === '/aktivasi-akun' ||
     p === '/aktivasi-undangan' ||
-    p === '/verifikasi-undangan'
+    p === '/verifikasi-undangan' ||
+    p.startsWith('/share/dokumen/')
   );
 }
 
@@ -224,10 +225,22 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/kalendar-editorial') return { kind: 'editorial_calendar', title: 'Kalender Editorial Berita & Artikel' };
   if (p === '/pustaka-media') return { kind: 'media_library', title: 'Pustaka Media & Aset Privat' };
   if (p === '/analitik-konten') return { kind: 'content_analytics', title: 'Analitik Konten, Formulir & Keterbacaan' };
-  if (p === '/formulir-builder') return { kind: 'form_builder', title: 'Form Builder Digital & Distribusi' };
+  if (p === '/formulir-builder') return { kind: 'form_builder', title: 'Form Builder Digital & Distribusi', formMode: 'list' };
+  if (p === '/formulir-builder/buat' || p === '/formulir/buat') {
+    return { kind: 'form_builder', title: 'Buat Formulir Digital Baru', formMode: 'create' };
+  }
   if (p.startsWith('/formulir-builder/')) {
-    const formId = safeSegment(p.slice('/formulir-builder/'.length));
-    return formId ? { kind: 'form_builder', title: 'Editor Formulir Digital', formId } : null;
+    const rest = p.slice('/formulir-builder/'.length);
+    if (rest.endsWith('/tanggapan')) {
+      const formId = safeSegment(rest.slice(0, -'/tanggapan'.length));
+      return formId ? { kind: 'form_builder', title: 'Tanggapan & Ekspor Formulir', formId, formMode: 'responses' } : null;
+    }
+    if (rest.endsWith('/edit')) {
+      const formId = safeSegment(rest.slice(0, -'/edit'.length));
+      return formId ? { kind: 'form_builder', title: 'Editor Formulir Digital', formId, formMode: 'edit' } : null;
+    }
+    const formId = safeSegment(rest);
+    return formId ? { kind: 'form_builder', title: 'Editor Formulir Digital', formId, formMode: 'edit' } : null;
   }
   if (p === '/galeri-admin') return { kind: 'gallery_admin', title: 'Pengelolaan Galeri Nusantara & Watermark' };
   if (p === '/mitra-kelola') return { kind: 'partner_admin', title: 'Tata Kelola Portal Kemitraan' };
@@ -344,7 +357,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/kalendar-editorial') return '/kalendar-editorial';
   if (p === '/pustaka-media') return '/pustaka-media';
   if (p === '/analitik-konten') return '/analitik-konten';
-  if (p === '/formulir-builder' || p.startsWith('/formulir-builder/')) return '/formulir-builder';
+  if (p === '/formulir-builder' || p.startsWith('/formulir-builder/') || p === '/formulir/buat') return '/formulir-builder';
   if (p === '/galeri-admin') return '/galeri-admin';
   if (p === '/mitra-kelola') return '/mitra-kelola';
   if (p.startsWith('/personalia')) return '/personalia';

@@ -169,7 +169,7 @@ export function buildPublicOrganizationSnapshot(db: DatabaseSync) {
 
     const posRows = db
       .prepare(
-        `SELECT id, title, bidang, level, parent_id, category, sort_order, is_vacant, holder_name, role_binding, unit_code, photo_file_id, province_code, is_public, bio_short, term_label, tier
+        `SELECT id, title, bidang, level, parent_id, category, sort_order, is_vacant, holder_name, role_binding, unit_code, photo_file_id, province_code, is_public, bio_short, term_label, tier, COALESCE(governance_layer, 'operasional') AS governance_layer
          FROM organization_positions
          WHERE status = 'aktif' AND COALESCE(is_public, 1) = 1 AND (province_code IS NULL OR province_code = '')
          ORDER BY sort_order ASC, level ASC, title ASC`
@@ -207,12 +207,19 @@ export function buildPublicOrganizationSnapshot(db: DatabaseSync) {
         const tier = normalizeTier(r);
         const isVacant = Boolean(r.is_vacant) || !r.holder_name;
         const photoFileId = r.photo_file_id ? String(r.photo_file_id) : null;
+        const governanceLayer =
+          String(r.governance_layer || 'operasional') === 'yayasan_pembina' ||
+          String(r.id) === 'pos-root-pembina' ||
+          String(r.level || '').toLowerCase().includes('pembina')
+            ? 'yayasan_pembina'
+            : 'operasional';
         return sanitizePublicRecord({
           id: String(r.id),
           title: String(r.title),
           bidang: String(r.bidang),
           level: String(r.level),
           tier,
+          governanceLayer,
           category: String(r.category || 'Bidang Nasional'),
           sortOrder: Number(r.sort_order || 10),
           isVacant,
@@ -236,6 +243,9 @@ export function buildPublicOrganizationSnapshot(db: DatabaseSync) {
         .get() as { c: number }
     ).c;
 
+    const naunganPositions = positions.filter((p) => p.governanceLayer === 'yayasan_pembina');
+    const operasionalPositions = positions.filter((p) => p.governanceLayer !== 'yayasan_pembina');
+
     return {
       organization: {
         name: 'Duta Pelajar Berbudaya Indonesia',
@@ -258,10 +268,20 @@ export function buildPublicOrganizationSnapshot(db: DatabaseSync) {
         sortOrder: Number(u.sort_order || 10),
       })),
       terms,
+      naungan: {
+        label: 'Naungan Yayasan & Dewan Pembina (Non-Operasional Harian)',
+        positions: naunganPositions,
+      },
+      operasional: {
+        founders: operasionalPositions.filter((p) => p.tier === 'founder' || p.tier === 'co_founder'),
+        executives: operasionalPositions.filter((p) => p.tier === 'pengurus_nasional' || p.tier === 'sekretariat_nasional'),
+        bidang: operasionalPositions.filter((p) => p.tier === 'bidang'),
+      },
       leadership: {
-        founders: positions.filter((p) => p.tier === 'founder' || p.tier === 'co_founder'),
-        executives: positions.filter((p) => p.tier === 'pengurus_nasional' || p.tier === 'sekretariat_nasional'),
-        bidang: positions.filter((p) => p.tier === 'bidang'),
+        naungan: naunganPositions,
+        founders: operasionalPositions.filter((p) => p.tier === 'founder' || p.tier === 'co_founder'),
+        executives: operasionalPositions.filter((p) => p.tier === 'pengurus_nasional' || p.tier === 'sekretariat_nasional'),
+        bidang: operasionalPositions.filter((p) => p.tier === 'bidang'),
       },
       positions,
       chaptersSummary: chapters.map((c) => sanitizePublicRecord({

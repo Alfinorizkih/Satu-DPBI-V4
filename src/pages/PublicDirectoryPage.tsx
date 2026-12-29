@@ -25,6 +25,7 @@ interface NationalPositionItem {
   bidang: string;
   level: string;
   tier: 'founder' | 'co_founder' | 'pengurus_nasional' | 'sekretariat_nasional' | 'bidang';
+  governanceLayer?: 'yayasan_pembina' | 'operasional';
   category: string;
   isVacant: boolean;
   holderName: string | null;
@@ -319,10 +320,13 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
         p.bidang.toLowerCase().includes(q)
       );
     });
+    const naungan = byQuery.filter((p) => p.governanceLayer === 'yayasan_pembina');
+    const operasional = byQuery.filter((p) => p.governanceLayer !== 'yayasan_pembina');
     return {
-      founders: byQuery.filter((p) => p.tier === 'founder' || p.tier === 'co_founder'),
-      executives: byQuery.filter((p) => p.tier === 'pengurus_nasional' || p.tier === 'sekretariat_nasional'),
-      bidang: byQuery.filter((p) => p.tier === 'bidang'),
+      naungan,
+      founders: operasional.filter((p) => p.tier === 'founder' || p.tier === 'co_founder'),
+      executives: operasional.filter((p) => p.tier === 'pengurus_nasional' || p.tier === 'sekretariat_nasional'),
+      bidang: operasional.filter((p) => p.tier === 'bidang'),
     };
   }, [directoryData?.nationalPositions, searchQuery]);
 
@@ -709,15 +713,41 @@ export function PublicDirectoryPage({ provinceSlug }: { provinceSlug?: string })
             </GlassCard>
 
             {/* National Leadership Tiers (Show ONLY on 'all' province & role filter or when matches exist) */}
-            {(filteredNational.founders.length > 0 || filteredNational.executives.length > 0 || filteredNational.bidang.length > 0) &&
+            {(filteredNational.naungan.length > 0 ||
+              filteredNational.founders.length > 0 ||
+              filteredNational.executives.length > 0 ||
+              filteredNational.bidang.length > 0) &&
               provinceFilter === 'all' &&
               roleFilter === 'all' && (
                 <section className="space-y-8">
+                  {filteredNational.naungan.length > 0 && (
+                    <GlassCard className="p-5 sm:p-6 border-slate-900/[0.12] dark:border-white/[0.12] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                            Naungan Organisasi (Non-Operasional Harian)
+                          </p>
+                          <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
+                            Naungan Yayasan &amp; Dewan Pembina
+                          </h2>
+                        </div>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          Terpisah dari rantai operasional harian DPBI
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {filteredNational.naungan.map((pos) => (
+                          <NationalLeadershipCard key={pos.id} item={pos} />
+                        ))}
+                      </div>
+                    </GlassCard>
+                  )}
+
                   {filteredNational.founders.length > 0 && (
                     <div className="space-y-4">
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wider text-[#0284C7]">
-                          Pendiri &amp; Dewan Pembina
+                          Pendiri &amp; Pelopor Gerakan
                         </p>
                         <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
                           Founder &amp; Co-Founder DPBI

@@ -398,6 +398,7 @@ export const SIGNATURE_TRUST_LABELS: Record<SignatureTrustLevel, { title: string
 export type PublicVerificationStatus =
   | 'valid'
   | 'tidak_ditemukan'
+  | 'dihapus'
   | 'belum_diterbitkan'
   | 'menunggu_persetujuan'
   | 'perlu_revisi'
@@ -827,6 +828,10 @@ export interface PublicVerificationView {
   hashMatchesUploadedFile: boolean | null;
   publicPdfAvailable: boolean;
   verificationUrl: string | null;
+  reissuedFromVerificationId?: string | null;
+  replacedByVerificationId?: string | null;
+  replacedByNumber?: string | null;
+  isDeletedTombstone?: boolean;
 }
 
 export function getAdministrativeCategoryLabel(kind: OfficialDocumentKind): string {
@@ -991,6 +996,111 @@ export function buildPublicVerificationResponse(
     hashMatchesUploadedFile,
     publicPdfAvailable: Boolean(record.publicPreviewAllowed && record.status === 'diterbitkan' && hashMatchesUploadedFile !== false),
     verificationUrl: buildVerificationUrl(record.verificationId),
+  };
+}
+
+export function buildDeletedVerificationResponse(opts?: {
+  verificationId?: string | null;
+  documentNumber?: string | null;
+  queriedInput?: string;
+  isPermanent?: boolean;
+  nowIso?: string;
+}): PublicVerificationView {
+  const checkedAt = opts?.nowIso || new Date().toISOString();
+  const slugSource =
+    opts?.documentNumber ||
+    opts?.verificationId ||
+    opts?.queriedInput ||
+    'dokumen-dihapus';
+  const canonicalSlug = toSafeDocumentSlug(slugSource);
+  return {
+    found: false,
+    verificationStatus: 'dihapus',
+    statusLabel: 'Dokumen Dihapus atau Tidak Tersedia',
+    statusDescription: opts?.isPermanent
+      ? 'Dokumen ini telah dihapus secara permanen dari arsip aktif oleh administrator berwenang dan tidak lagi tersedia untuk verifikasi maupun pratinjau publik.'
+      : 'Dokumen ini sedang berada di Tempat Sampah atau telah ditarik dari peredaran sehingga tidak tersedia untuk verifikasi publik.',
+    verificationId: opts?.verificationId || null,
+    documentNumber: null,
+    canonicalSlug,
+    suggestedRoute: `/verify/invalid/${encodeURIComponent(canonicalSlug)}`,
+    documentKindLabel: null,
+    administrativeCategory: null,
+    documentVersion: null,
+    title: null,
+    notesPublic: null,
+    issuedAt: null,
+    approvedAt: null,
+    signedAt: null,
+    revokedAt: null,
+    revocationReasonPublic: null,
+    expiresAt: null,
+    checkedAt,
+    signerName: null,
+    signerTitle: null,
+    signatureMethodLabel: null,
+    issuerOrganization: OFFICIAL_ORG_NAME,
+    unitOrRegion: null,
+    integrityHashSha256: null,
+    hashMatchesUploadedFile: null,
+    publicPdfAvailable: false,
+    verificationUrl: null,
+    isDeletedTombstone: true,
+  };
+}
+
+export interface StoredFileDeletionSafetyInput {
+  targetFileIds: string[];
+  activeReferencesByFileId: Record<string, number>;
+  storedNameByFileId: Record<string, string | null>;
+  remainingStoredNameCounts: Record<string, number>;
+}
+
+export interface StoredFileDeletionSafetyPlan {
+  deletableFileIds: string[];
+  keptSharedFileIds: string[];
+  unlinkableStoredNames: string[];
+}
+
+/**
+ * Pure reference-safety planner for deleting stored_files rows and physical blobs.
+ * A stored_files row is only eligible for deletion when zero active DB references remain
+ * across all tables, and a physical stored_name file on disk is only unlinked when no other
+ * stored_files row points to the same stored_name.
+ */
+export function evaluateStoredFileDeletionSafety(
+  input: StoredFileDeletionSafetyInput
+): StoredFileDeletionSafetyPlan {
+  const uniqueIds = Array.from(new Set(input.targetFileIds.filter((id) => Boolean(id && id.trim()))));
+  const deletableFileIds: string[] = [];
+  const keptSharedFileIds: string[] = [];
+  const projectedStoredNameCounts: Record<string, number> = { ...input.remainingStoredNameCounts };
+
+  for (const fileId of uniqueIds) {
+    const refCount = Number(input.activeReferencesByFileId[fileId] ?? 0);
+    if (refCount > 0) {
+      keptSharedFileIds.push(fileId);
+      continue;
+    }
+    deletableFileIds.push(fileId);
+    const storedName = input.storedNameByFileId[fileId];
+    if (storedName) {
+      projectedStoredNameCounts[storedName] = Math.max(0, Number(projectedStoredNameCounts[storedName] ?? 1) - 1);
+    }
+  }
+
+  const unlinkableStoredNamesSet = new Set<string>();
+  for (const fileId of deletableFileIds) {
+    const storedName = input.storedNameByFileId[fileId];
+    if (storedName && Number(projectedStoredNameCounts[storedName] ?? 0) === 0) {
+      unlinkableStoredNamesSet.add(storedName);
+    }
+  }
+
+  return {
+    deletableFileIds,
+    keptSharedFileIds,
+    unlinkableStoredNames: Array.from(unlinkableStoredNamesSet),
   };
 }
 

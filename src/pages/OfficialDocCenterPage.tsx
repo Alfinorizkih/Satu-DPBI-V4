@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Ban,
   CheckCircle2,
   Copy,
   Download,
@@ -8,13 +9,16 @@ import {
   FileBadge,
   FilePlus2,
   FileText,
+  GitBranch,
   GitCompare,
   Hash,
   History,
   Layers,
+  Link2,
   Pencil,
   Plus,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -50,7 +54,16 @@ import type {
 import { SuperAdminReviewTab } from '../components/doc-center/SuperAdminReviewTab';
 import { BulkCertificatesTab } from '../components/doc-center/BulkCertificatesTab';
 import { WatermarkStudioTab } from '../components/doc-center/WatermarkStudioTab';
+import { DocLifecycleHistoryTab } from '../components/doc-center/DocLifecycleHistoryTab';
+import {
+  DeleteDocumentModal,
+  type DocLifecycleModalTarget,
+  PermanentDeleteModal,
+  ReissueDocumentModal,
+  RevokeDocumentModal,
+} from '../components/doc-center/DocLifecycleModals';
 import { PdfExtractHelper } from '../components/PdfExtractHelper';
+import { DocumentShareLinksModal } from '../components/DocumentShareLinksModal';
 import {
   AutosaveBadge,
   DraftRecoveryAndConflictBanner,
@@ -122,6 +135,7 @@ function normalizeDocTab(tab?: string): string {
   if (tab === 'koreksi-massal') return 'koreksi_massal';
   if (tab === 'inventaris-sertifikat' || tab === 'inventaris') return 'inventaris_sertifikat';
   if (tab === 'watermark-pdf' || tab === 'studio-watermark') return 'watermark_pdf';
+  if (tab === 'riwayat-hapus' || tab === 'pencabutan-sampah' || tab === 'sampah') return 'riwayat_hapus';
   return tab;
 }
 
@@ -146,9 +160,11 @@ export function OfficialDocCenterPage({
     categories: NumberingSummaryCategory[];
   } | null>(null);
   const [docTypes, setDocTypes] = useState<OfficialDocumentTypeRecord[]>([]);
-  const [detailDeleteOpen, setDetailDeleteOpen] = useState(false);
-  const [detailDeleteReason, setDetailDeleteReason] = useState('');
-  const [deletingDetailDoc, setDeletingDetailDoc] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<DocLifecycleModalTarget | null>(null);
+  const [reissueTarget, setReissueTarget] = useState<DocLifecycleModalTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DocLifecycleModalTarget | null>(null);
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<DocLifecycleModalTarget | null>(null);
+  const [lifecycleRefreshKey, setLifecycleRefreshKey] = useState(0);
 
   // Create Doc state
   const [createForm, setCreateForm] = useState({
@@ -288,6 +304,7 @@ export function OfficialDocCenterPage({
   const [newVersionNote, setNewVersionNote] = useState('');
   const [uploadingVersion, setUploadingVersion] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   // Template preview / creation state
   const [previewTemplate, setPreviewTemplate] = useState<DocumentTemplateRecord | null>(null);
@@ -1419,11 +1436,77 @@ export function OfficialDocCenterPage({
     );
   }
 
+  const refreshLifecycleState = async (closeDetailIfDeletedId?: string) => {
+    setLifecycleRefreshKey((k) => k + 1);
+    await loadAll();
+    if (detailModalDocId) {
+      if (closeDetailIfDeletedId && closeDetailIfDeletedId === detailModalDocId) {
+        closeDocumentDetail();
+      } else {
+        await openDocumentDetail(detailModalDocId);
+      }
+    }
+  };
+
+  const lifecycleModals = (
+    <>
+      <RevokeDocumentModal
+        open={Boolean(revokeTarget)}
+        target={revokeTarget}
+        onClose={() => setRevokeTarget(null)}
+        onSuccess={() => refreshLifecycleState()}
+        notify={notify}
+      />
+      <ReissueDocumentModal
+        open={Boolean(reissueTarget)}
+        target={reissueTarget}
+        onClose={() => setReissueTarget(null)}
+        onReissued={async (newDoc) => {
+          setLifecycleRefreshKey((k) => k + 1);
+          await loadAll();
+          await openDocumentDetail(newDoc.id);
+        }}
+        notify={notify}
+      />
+      <DeleteDocumentModal
+        open={Boolean(deleteTarget)}
+        target={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onSuccess={() => refreshLifecycleState(deleteTarget?.id)}
+        notify={notify}
+      />
+      <PermanentDeleteModal
+        open={Boolean(permanentDeleteTarget)}
+        target={permanentDeleteTarget}
+        onClose={() => setPermanentDeleteTarget(null)}
+        onSuccess={() => refreshLifecycleState(permanentDeleteTarget?.id)}
+        notify={notify}
+      />
+    </>
+  );
+
   // Routed Full-Page Document Detail View (replaces heavy Modal)
   if (detailModalDocId && docDetail) {
     const canRestore =
       Boolean(overview.capabilities.canApproveDocs) &&
       ['ditolak', 'dicabut', 'kedaluwarsa'].includes(docDetail.document.status);
+    const canRevokeThis =
+      Boolean(overview.capabilities.canRevokeDocs) && docDetail.document.status === 'diterbitkan';
+    const canReissueThis =
+      (Boolean(overview.capabilities.canRevokeDocs) || docDetail.canEdit) &&
+      ['dicabut', 'kedaluwarsa'].includes(docDetail.document.status);
+    const canDeleteThis =
+      Boolean(overview.capabilities.canRevokeDocs) ||
+      (docDetail.canEdit &&
+        !['diterbitkan', 'dicabut'].includes(docDetail.document.status) &&
+        !docDetail.document.documentNumber);
+    const detailModalTarget: DocLifecycleModalTarget = {
+      id: docDetail.document.id,
+      verificationId: docDetail.document.verificationId,
+      documentNumber: docDetail.document.documentNumber,
+      title: docDetail.document.title,
+      status: docDetail.document.status,
+    };
 
     return (
       <PageContainer>
@@ -1530,6 +1613,13 @@ export function OfficialDocCenterPage({
                   >
                     <Copy className="w-3.5 h-3.5" /> Salin Link Verify
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShareModalOpen(true)}
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-[#0284C7]" /> Tautan Berbagi
+                  </Button>
                   {docDetail.canEdit &&
                     ['draft', 'perlu_perbaikan', 'siap_diajukan'].includes(docDetail.document.status) && (
                       <Button size="sm" onClick={() => handleSubmitDocFromArchive(docDetail.document.id)}>
@@ -1611,67 +1701,99 @@ export function OfficialDocCenterPage({
                   </div>
                 )}
 
-                {docDetail.canEdit &&
-                  !['diterbitkan', 'dicabut'].includes(docDetail.document.status) &&
-                  !docDetail.document.documentNumber && (
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                {docDetail.document.status === 'dicabut' && (
+                  <div
+                    data-testid="detail-revoked-banner"
+                    className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 p-3.5 space-y-1.5"
+                  >
+                    <p className="font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                      <Ban className="w-4 h-4 shrink-0" /> Dokumen Ini Telah Dicabut &amp; Tidak Berlaku
+                    </p>
+                    <p className="text-slate-700 dark:text-slate-200">
+                      Dicabut oleh: <strong>{docDetail.document.revokedByName || 'Super Admin'}</strong>
+                      {docDetail.document.revokedAt ? ` pada ${formatTanggalIndonesia(docDetail.document.revokedAt, true)}` : ''}
+                    </p>
+                    <p className="text-slate-700 dark:text-slate-200">
+                      Alasan Pencabutan: <strong>{docDetail.document.revocationReasonPublic || '-'}</strong>
+                    </p>
+                  </div>
+                )}
+
+                {(docDetail.document.reissuedFromId || docDetail.document.replacedById) && (
+                  <div className="rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/60 dark:bg-sky-950/25 p-3.5 space-y-2">
+                    <p className="font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                      <GitBranch className="w-4 h-4 text-[#0284C7]" /> Hubungan Riwayat Penerbitan Ulang
+                    </p>
+                    {docDetail.document.reissuedFromId && (
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          Penghapusan Terbatas Draf (Soft Delete)
+                        <span className="text-slate-700 dark:text-slate-200">
+                          Diterbitkan ulang dari: <strong>{docDetail.document.reissuedFromNumber || docDetail.document.reissuedFromId}</strong>
                         </span>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setDetailDeleteOpen((v) => !v)}
+                          onClick={() => openDocumentDetail(docDetail.document.reissuedFromId!)}
                         >
-                          <Trash2 className="w-3.5 h-3.5 text-rose-600" /> Hapus Draf
+                          Lihat Dokumen Sebelumnya
                         </Button>
                       </div>
-                      {detailDeleteOpen && (
-                        <div className="space-y-2 pt-1">
-                          <Input
-                            label="Alasan Penghapusan Draf *"
-                            value={detailDeleteReason}
-                            onChange={(e) => setDetailDeleteReason(e.target.value)}
-                            placeholder="Minimal 5 karakter..."
-                          />
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              loading={deletingDetailDoc}
-                              onClick={async () => {
-                                if (detailDeleteReason.trim().length < 5) {
-                                  notify('Alasan penghapusan minimal 5 karakter.', 'error');
-                                  return;
-                                }
-                                setDeletingDetailDoc(true);
-                                try {
-                                  await apiDelete(`/api/doc-center/documents/${docDetail.document.id}`, {
-                                    reason: detailDeleteReason.trim(),
-                                  });
-                                  notify('Draf dokumen berhasil dihapus secara terbatas (audit terjaga).', 'info');
-                                  setDetailDeleteOpen(false);
-                                  setDetailDeleteReason('');
-                                  closeDocumentDetail();
-                                  await loadAll();
-                                } catch (err) {
-                                  notify(err instanceof Error ? err.message : 'Gagal menghapus draf.', 'error');
-                                } finally {
-                                  setDeletingDetailDoc(false);
-                                }
-                              }}
-                            >
-                              Konfirmasi Hapus Draf
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => setDetailDeleteOpen(false)}>
-                              Batal
-                            </Button>
-                          </div>
-                        </div>
+                    )}
+                    {docDetail.document.replacedById && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-slate-700 dark:text-slate-200">
+                          Digantikan oleh: <strong>{docDetail.document.replacedByNumber || docDetail.document.replacedByVerificationId || docDetail.document.replacedById}</strong>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDocumentDetail(docDetail.document.replacedById!)}
+                        >
+                          Lihat Dokumen Pengganti
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(canRevokeThis || canReissueThis || canDeleteThis) && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      Pengelolaan Keabsahan &amp; Penghapusan Dokumen
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {canRevokeThis && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          data-testid="detail-revoke-btn"
+                          onClick={() => setRevokeTarget(detailModalTarget)}
+                        >
+                          <Ban className="w-3.5 h-3.5" /> Cabut Dokumen
+                        </Button>
+                      )}
+                      {canReissueThis && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-testid="detail-reissue-btn"
+                          onClick={() => setReissueTarget(detailModalTarget)}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" /> Terbitkan Ulang
+                        </Button>
+                      )}
+                      {canDeleteThis && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-testid="detail-delete-btn"
+                          onClick={() => setDeleteTarget(detailModalTarget)}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-600" /> Hapus Dokumen
+                        </Button>
                       )}
                     </div>
-                  )}
+                  </div>
+                )}
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col items-center gap-2 bg-slate-50 dark:bg-slate-900/50">
@@ -1702,6 +1824,14 @@ export function OfficialDocCenterPage({
               </div>
             </div>
           </Card>
+
+          <DocumentShareLinksModal
+            open={shareModalOpen}
+            onClose={() => setShareModalOpen(false)}
+            docSource="official_documents"
+            documentId={docDetail.document.id}
+            documentTitle={docDetail.document.title}
+          />
 
           <Card className="p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1839,6 +1969,7 @@ export function OfficialDocCenterPage({
             </div>
           </Card>
         </div>
+        {lifecycleModals}
       </PageContainer>
     );
   }
@@ -1874,6 +2005,7 @@ export function OfficialDocCenterPage({
           { id: 'inventaris_sertifikat', label: 'Inventaris Sertifikat' },
           { id: 'koreksi_massal', label: 'Koreksi Massal' },
           { id: 'arsip', label: `Arsip & Pencarian (${documents.length})` },
+          { id: 'riwayat_hapus', label: 'Pencabutan & Sampah' },
           { id: 'watermark_pdf', label: 'Studio Watermark PDF' },
           { id: 'template', label: `Templat & Kop (${templates.length})` },
           { id: 'penomoran', label: 'Penomoran & Collision' },
@@ -3071,6 +3203,61 @@ export function OfficialDocCenterPage({
                           <Button size="sm" variant="outline" onClick={() => openDocumentDetail(d.id)}>
                             <Eye className="w-3.5 h-3.5" /> Rincian
                           </Button>
+                          {overview.capabilities.canRevokeDocs && d.status === 'diterbitkan' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setRevokeTarget({
+                                  id: d.id,
+                                  verificationId: d.verificationId,
+                                  documentNumber: d.documentNumber,
+                                  title: d.title,
+                                  status: d.status,
+                                })
+                              }
+                            >
+                              <Ban className="w-3.5 h-3.5 text-rose-600" /> Cabut
+                            </Button>
+                          )}
+                          {(overview.capabilities.canRevokeDocs ||
+                            user?.role === 'sekretariat_nasional' ||
+                            d.issuerUserId === user?.id) &&
+                            ['dicabut', 'kedaluwarsa'].includes(d.status) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setReissueTarget({
+                                    id: d.id,
+                                    verificationId: d.verificationId,
+                                    documentNumber: d.documentNumber,
+                                    title: d.title,
+                                    status: d.status,
+                                  })
+                                }
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" /> Terbitkan Ulang
+                              </Button>
+                            )}
+                          {(overview.capabilities.canRevokeDocs ||
+                            (!d.documentNumber && !['diterbitkan', 'dicabut'].includes(d.status))) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  id: d.id,
+                                  verificationId: d.verificationId,
+                                  documentNumber: d.documentNumber,
+                                  title: d.title,
+                                  status: d.status,
+                                })
+                              }
+                            >
+                              <Trash2 className="w-3.5 h-3.5 text-rose-600" /> Hapus
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -3095,6 +3282,20 @@ export function OfficialDocCenterPage({
             )}
           </Card>
         </div>
+      )}
+
+      {/* TAB 5A2: PENCABUTAN, PENERBITAN ULANG & TEMPAT SAMPAH */}
+      {activeTab === 'riwayat_hapus' && (
+        <DocLifecycleHistoryTab
+          onOpenDetail={(docId) => openDocumentDetail(docId)}
+          onRequestRevoke={(t) => setRevokeTarget(t)}
+          onRequestReissue={(t) => setReissueTarget(t)}
+          onRequestDelete={(t) => setDeleteTarget(t)}
+          onRequestPermanentDelete={(t) => setPermanentDeleteTarget(t)}
+          onAfterMutation={loadAll}
+          notify={notify}
+          refreshTrigger={lifecycleRefreshKey}
+        />
       )}
 
       {/* TAB 5B: STUDIO WATERMARK PDF */}
@@ -4252,6 +4453,7 @@ export function OfficialDocCenterPage({
         </Card>
       )}
 
+      {lifecycleModals}
     </PageContainer>
   );
 }

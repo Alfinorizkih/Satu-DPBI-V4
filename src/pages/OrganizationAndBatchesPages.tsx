@@ -174,10 +174,24 @@ export function OrganizationPage() {
     : positions;
   const vacantCount = positions.filter((p) => Boolean(p.is_vacant) || !String(p.holder_name || '').trim()).length;
 
+  const isPembinaLayer = (p: Record<string, unknown>) =>
+    String(p.governance_layer || '').toLowerCase() === 'yayasan_pembina' ||
+    String(p.category || '').toLowerCase() === 'pembina' ||
+    String(p.id || '') === 'pos-root-pembina';
+
+  const naunganPositions = filteredPositions.filter(isPembinaLayer);
+  const operasionalPositions = filteredPositions.filter((p) => !isPembinaLayer(p));
+
   const groupedByLevel = [
-    { label: 'Dewan Pembina & Penanggung Jawab', items: filteredPositions.filter((p) => !p.parent_id || String(p.category) === 'Pembina' || String(p.category) === 'Pimpinan') },
-    { label: 'Sekretariat & Bidang Nasional', items: filteredPositions.filter((p) => p.parent_id && String(p.category) !== 'Pembina' && String(p.category) !== 'Pimpinan') },
-  ];
+    {
+      label: 'Pimpinan & Pengurus Inti Nasional',
+      items: operasionalPositions.filter((p) => !p.parent_id || String(p.category) === 'Pimpinan' || String(p.level) === 'Pimpinan'),
+    },
+    {
+      label: 'Sekretariat & Bidang Operasional Nasional',
+      items: operasionalPositions.filter((p) => p.parent_id && String(p.category) !== 'Pimpinan' && String(p.level) !== 'Pimpinan'),
+    },
+  ].filter((grp) => grp.items.length > 0);
 
   return (
     <div className="space-y-6">
@@ -452,6 +466,83 @@ export function OrganizationPage() {
 
         {viewMode === 'chart' ? (
           <div className="space-y-5">
+            {naunganPositions.length > 0 && (
+              <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/15 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                      Lapisan Naungan Yayasan &amp; Dewan Pembina
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Berperan sebagai badan pembina &amp; pengayom kelembagaan DPBI — tidak terlibat dalam rantai persetujuan operasional harian.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-md border border-amber-300 dark:border-amber-800 bg-white/80 dark:bg-zinc-900 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                    Non-Operasional Harian
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {naunganPositions.map((p) => {
+                    const vacant = Boolean(p.is_vacant) || !String(p.holder_name || '').trim();
+                    return (
+                      <div
+                        key={String(p.id)}
+                        className="p-4 rounded-xl border border-amber-200/90 dark:border-amber-800/70 bg-white/90 dark:bg-zinc-950/80 text-xs space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase">
+                              {String(p.category || 'Pembina')}
+                            </p>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">{String(p.title)}</h3>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${vacant ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'}`}>
+                            {vacant ? 'Lowong' : 'Terisi'}
+                          </span>
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-300">{String(p.bidang)}</p>
+                        <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">
+                              {vacant ? 'Belum ada pejabat' : String(p.holder_name)}
+                            </p>
+                            {Boolean(p.sk_number) && <p className="font-mono text-[10px] text-slate-400">SK: {String(p.sk_number)}</p>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 no-print">
+                            {canEditNationalProfiles && (
+                              <button
+                                type="button"
+                                onClick={() => openProfileModal(p)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 text-[#0284C7] hover:bg-sky-50 font-semibold"
+                              >
+                                <Eye className="w-3 h-3" /> Foto &amp; Direktori
+                              </button>
+                            )}
+                            {can('organisasi', 'assign') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssignTarget(p);
+                                  setAssignForm({
+                                    holderName: String(p.holder_name || ''),
+                                    skNumber: String(p.sk_number || ''),
+                                    isVacant: vacant,
+                                    changeReason: 'Penetapan / pembaruan Dewan Pembina',
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] font-semibold"
+                              >
+                                <UserCog className="w-3 h-3" /> Kelola
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {groupedByLevel.map((grp) => (
               <div key={grp.label} className="space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{grp.label}</p>
@@ -750,12 +841,21 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
   const [directCompleteTarget, setDirectCompleteTarget] = useState<BatchRecord | null>(null);
   const [directTransitionAlumni, setDirectTransitionAlumni] = useState(true);
   const [submittingDirectComplete, setSubmittingDirectComplete] = useState(false);
+  const computeCohortEndDate = (startDateStr: string, months: number): string => {
+    const m = Math.max(1, Math.min(24, Number(months) || 3));
+    const parsed = new Date(`${startDateStr}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return '2027-04-30';
+    const end = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + m, parsed.getUTCDate()));
+    end.setUTCDate(end.getUTCDate() - 1);
+    return end.toISOString().slice(0, 10);
+  };
+
   const [form, setForm] = useState({
     batchNumber: 4,
     name: 'Angkatan IV — Harmoni Nusantara',
     termStartsAt: '2027-02-01',
-    termEndsAt: '2027-06-01',
-    durationMonths: 4,
+    termEndsAt: computeCohortEndDate('2027-02-01', 3),
+    durationMonths: 3,
     status: 'perencanaan' as BatchStatus,
   });
 
@@ -897,8 +997,23 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
                 <input type="number" required value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Durasi Masa Tugas (Bulan)</label>
-                <input type="number" min={1} max={24} required value={form.durationMonths} onChange={(e) => setForm({ ...form, durationMonths: Number(e.target.value) })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+                <label className="block text-xs font-semibold mb-1">Durasi Masa Tugas (Bulan · Default 3)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  required
+                  value={form.durationMonths}
+                  onChange={(e) => {
+                    const nextMonths = Math.max(1, Math.min(24, Number(e.target.value) || 3));
+                    setForm({
+                      ...form,
+                      durationMonths: nextMonths,
+                      termEndsAt: computeCohortEndDate(form.termStartsAt, nextMonths),
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Nama Batch</label>
@@ -908,10 +1023,23 @@ export function BatchesPage({ initialId }: { initialId?: string }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Mulai Masa Tugas</label>
-                <input type="date" required value={form.termStartsAt} onChange={(e) => setForm({ ...form, termStartsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+                <input
+                  type="date"
+                  required
+                  value={form.termStartsAt}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setForm({
+                      ...form,
+                      termStartsAt: nextStart,
+                      termEndsAt: computeCohortEndDate(nextStart, form.durationMonths),
+                    });
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Akhir Masa Tugas</label>
+                <label className="block text-xs font-semibold mb-1">Akhir Masa Tugas (Otomatis {form.durationMonths} Bulan)</label>
                 <input type="date" required value={form.termEndsAt} onChange={(e) => setForm({ ...form, termEndsAt: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
               </div>
             </div>

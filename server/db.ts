@@ -4516,6 +4516,225 @@ function initSchema(db: DatabaseSync): void {
   ).run(migNow);
 
   migStmt.run(41, 'v413_full_integration_sync_rbac_drive_chat_backup', migNow);
+
+  // Migration 42: v5.0.0 Comprehensive Polish — 3-Month Cohorts, LKL 7-Day Obligations, Document Share Links, Program Logos, Pin Expiry, Yayasan Separation, & Multi-Tenant API Hub
+  addColumnIfMissing('flagship_programs', 'logo_file_id', 'TEXT');
+  addColumnIfMissing('flagship_programs', 'logo_url', 'TEXT');
+  addColumnIfMissing('flagship_programs', 'is_archived', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('flagship_programs', 'archived_at', 'TEXT');
+  addColumnIfMissing('flagship_programs', 'archived_by', 'TEXT');
+  addColumnIfMissing('announcements', 'pin_expires_at', 'TEXT');
+  addColumnIfMissing('organization_positions', 'governance_layer', "TEXT DEFAULT 'operasional'");
+  addColumnIfMissing('api_integrations', 'tenant_id', 'TEXT');
+  addColumnIfMissing('api_keys', 'tenant_id', 'TEXT');
+  addColumnIfMissing('api_usage_logs', 'tenant_id', 'TEXT');
+  addColumnIfMissing('curated_gallery', 'soft_deleted_at', 'TEXT');
+  addColumnIfMissing('curated_gallery', 'soft_deleted_by', 'TEXT');
+  addColumnIfMissing('curated_gallery', 'soft_deleted_reason', 'TEXT');
+  addColumnIfMissing('stored_files', 'soft_deleted_at', 'TEXT');
+  addColumnIfMissing('stored_files', 'soft_deleted_by', 'TEXT');
+  addColumnIfMissing('stored_files', 'soft_deleted_reason', 'TEXT');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS lkl_obligations (
+      id TEXT PRIMARY KEY,
+      proposal_id TEXT NOT NULL UNIQUE,
+      reference_number TEXT NOT NULL,
+      activity_title TEXT NOT NULL,
+      province_code TEXT,
+      organizer_user_id TEXT,
+      organizer_personnel_id TEXT,
+      activity_completed_at TEXT NOT NULL,
+      due_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'menunggu',
+      lkl_report_id TEXT,
+      fulfilled_at TEXT,
+      last_reminded_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lkl_obligations_status ON lkl_obligations(status, due_at);
+    CREATE INDEX IF NOT EXISTS idx_lkl_obligations_org ON lkl_obligations(organizer_user_id, province_code);
+
+    CREATE TABLE IF NOT EXISTS document_share_links (
+      id TEXT PRIMARY KEY,
+      doc_source TEXT NOT NULL DEFAULT 'documents',
+      document_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      token_prefix TEXT NOT NULL,
+      visibility_mode TEXT NOT NULL DEFAULT 'login',
+      allowed_roles_json TEXT DEFAULT '[]',
+      expires_at TEXT,
+      revoked_at TEXT,
+      revoked_by TEXT,
+      access_count INTEGER NOT NULL DEFAULT 0,
+      last_accessed_at TEXT,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_share_doc ON document_share_links(doc_source, document_id, revoked_at);
+
+    CREATE TABLE IF NOT EXISTS document_access_logs (
+      id TEXT PRIMARY KEY,
+      share_link_id TEXT,
+      doc_source TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      user_id TEXT,
+      user_name TEXT,
+      user_role TEXT,
+      action TEXT NOT NULL,
+      outcome TEXT NOT NULL,
+      ip_hash TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_doc_access_doc ON document_access_logs(document_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS api_tenants (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      organization_name TEXT DEFAULT '',
+      allowed_domains TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'aktif',
+      quota_daily_requests INTEGER NOT NULL DEFAULT 5000,
+      quota_storage_mb INTEGER NOT NULL DEFAULT 100,
+      config_json TEXT DEFAULT '{}',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS api_tenant_records (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      collection TEXT NOT NULL,
+      external_ref TEXT,
+      title TEXT DEFAULT '',
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_by_key_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_records_scope ON api_tenant_records(tenant_id, collection, status, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS api_tenant_files (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      stored_file_id TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      checksum_sha256 TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'private',
+      uploaded_by_key_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_files_scope ON api_tenant_files(tenant_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS api_tenant_webhooks (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      target_url TEXT NOT NULL,
+      events_json TEXT NOT NULL DEFAULT '["record.created"]',
+      signing_secret_enc TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_webhooks_scope ON api_tenant_webhooks(tenant_id, is_active);
+
+    CREATE TABLE IF NOT EXISTS api_tenant_webhook_logs (
+      id TEXT PRIMARY KEY,
+      webhook_id TEXT NOT NULL,
+      tenant_id TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      status_code INTEGER,
+      success INTEGER NOT NULL DEFAULT 0,
+      latency_ms INTEGER DEFAULT 0,
+      response_excerpt TEXT DEFAULT '',
+      attempt_count INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_webhook_logs_scope ON api_tenant_webhook_logs(tenant_id, webhook_id, created_at DESC);
+  `);
+
+  // Non-destructive updates for v5.0.0 standards
+  db.prepare(
+    `UPDATE organization_positions
+     SET governance_layer = 'yayasan_pembina'
+     WHERE id = 'pos-root-pembina' OR LOWER(title) LIKE '%yayasan%' OR LOWER(level) = 'pembina'`
+  ).run();
+
+  db.prepare(
+    `UPDATE flagship_programs
+     SET is_archived = 1, is_public = 0
+     WHERE LOWER(name) LIKE '%program pj%' OR LOWER(slug) = 'program-pj'`
+  ).run();
+
+  db.prepare(
+    `INSERT OR IGNORE INTO system_settings (key, value, updated_at)
+     VALUES ('map_category_colors', '{"aktif":"#0284C7","dalam_pembinaan":"#F59E0B","belum_terbentuk":"#CBD5E1"}', ?)`
+  ).run(migNow);
+
+  db.prepare(
+    `UPDATE system_settings SET value = '3', updated_at = ?
+     WHERE key = 'default_batch_duration_months' AND value = '4'`
+  ).run(migNow);
+
+  db.prepare(
+    `INSERT INTO system_settings (key, value, updated_at) VALUES ('app_version', '5.0.0', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(migNow);
+
+  migStmt.run(42, 'v500_glassmorphism_multitenant_lkl_docs_calendar', migNow);
+
+  // Migration 43: v5.0.1 Revoke, Reissue Lineage, Two-Stage Deletion Retention & Public Verification Tombstones
+  addColumnIfMissing('official_documents', 'reissued_from_id', 'TEXT');
+  addColumnIfMissing('official_documents', 'reissued_from_number', 'TEXT');
+  addColumnIfMissing('official_documents', 'replaced_by_id', 'TEXT');
+  addColumnIfMissing('official_documents', 'replaced_by_number', 'TEXT');
+  addColumnIfMissing('official_documents', 'replaced_by_verification_id', 'TEXT');
+  addColumnIfMissing('official_documents', 'deleted_retention_until', 'TEXT');
+  addColumnIfMissing('official_documents', 'deleted_by_name', 'TEXT');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS deleted_document_tombstones (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL UNIQUE,
+      verification_id TEXT NOT NULL,
+      document_number TEXT,
+      document_kind TEXT,
+      title TEXT,
+      file_sha256 TEXT,
+      delete_stage TEXT NOT NULL DEFAULT 'soft',
+      deleted_reason TEXT NOT NULL DEFAULT '',
+      deleted_by_id TEXT,
+      deleted_by_name TEXT,
+      deleted_at TEXT NOT NULL,
+      retention_until TEXT,
+      restored_at TEXT,
+      restored_by TEXT,
+      purged_at TEXT,
+      purged_by_id TEXT,
+      purged_by_name TEXT,
+      purged_reason TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_deleted_tomb_vid ON deleted_document_tombstones(verification_id);
+    CREATE INDEX IF NOT EXISTS idx_deleted_tomb_num ON deleted_document_tombstones(document_number);
+    CREATE INDEX IF NOT EXISTS idx_deleted_tomb_sha ON deleted_document_tombstones(file_sha256);
+    CREATE INDEX IF NOT EXISTS idx_deleted_tomb_stage ON deleted_document_tombstones(delete_stage, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_official_docs_reissued ON official_documents(reissued_from_id, replaced_by_id);
+  `);
+
+  migStmt.run(43, 'v501_doc_revoke_reissue_delete_tombstones', migNow);
 }
 
 export function rollbackMigration40(db: DatabaseSync): void {
@@ -4547,6 +4766,41 @@ export function rollbackMigration41(db: DatabaseSync): void {
   `);
   db.prepare("UPDATE system_settings SET value = '4.12.0' WHERE key = 'app_version'").run();
   db.prepare('DELETE FROM schema_migrations WHERE version = 41').run();
+}
+
+export function rollbackMigration42(db: DatabaseSync): void {
+  db.exec(`
+    DROP TABLE IF EXISTS api_tenant_webhook_logs;
+    DROP TABLE IF EXISTS api_tenant_webhooks;
+    DROP TABLE IF EXISTS api_tenant_files;
+    DROP TABLE IF EXISTS api_tenant_records;
+    DROP TABLE IF EXISTS api_tenants;
+    DROP TABLE IF EXISTS document_access_logs;
+    DROP TABLE IF EXISTS document_share_links;
+    DROP TABLE IF EXISTS lkl_obligations;
+    DROP INDEX IF EXISTS idx_lkl_obligations_status;
+    DROP INDEX IF EXISTS idx_lkl_obligations_org;
+    DROP INDEX IF EXISTS idx_doc_share_doc;
+    DROP INDEX IF EXISTS idx_doc_access_doc;
+    DROP INDEX IF EXISTS idx_tenant_records_scope;
+    DROP INDEX IF EXISTS idx_tenant_files_scope;
+    DROP INDEX IF EXISTS idx_tenant_webhooks_scope;
+    DROP INDEX IF EXISTS idx_tenant_webhook_logs_scope;
+  `);
+  db.prepare("UPDATE system_settings SET value = '4.13.0' WHERE key = 'app_version'").run();
+  db.prepare('DELETE FROM schema_migrations WHERE version = 42').run();
+}
+
+export function rollbackMigration43(db: DatabaseSync): void {
+  db.exec(`
+    DROP INDEX IF EXISTS idx_deleted_tomb_vid;
+    DROP INDEX IF EXISTS idx_deleted_tomb_num;
+    DROP INDEX IF EXISTS idx_deleted_tomb_sha;
+    DROP INDEX IF EXISTS idx_deleted_tomb_stage;
+    DROP INDEX IF EXISTS idx_official_docs_reissued;
+    DROP TABLE IF EXISTS deleted_document_tombstones;
+  `);
+  db.prepare('DELETE FROM schema_migrations WHERE version = 43').run();
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

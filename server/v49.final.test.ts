@@ -160,7 +160,7 @@ after(async () => {
 });
 
 test('v4.9.0 S1: Version 4.13.0, Portofolio Duta cleanly removed (404 & omitted from search)', async () => {
-  assert.equal(readAppVersion(), '4.13.0');
+  assert.equal(readAppVersion(), '5.0.0');
   const superCookie = await loginAs('superadmin@simulasi.dpbi.or.id');
 
   const pubPortfolios = await requestApi('/api/public/portfolios');

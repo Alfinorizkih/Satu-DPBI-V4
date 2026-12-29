@@ -79,28 +79,43 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
         )}
       </div>
     ) : (
-      <picture className="block w-full h-full">
-        {!useFallback && banner.mobileImageUrl && (
-          <source media="(max-width: 639px)" srcSet={banner.mobileImageUrl} />
+      <>
+        {!banner.mobileImageUrl && (
+          <div className="sm:hidden w-full h-full bg-gradient-to-br from-[#0284C7] to-[#0369A1] text-white p-4 flex flex-col justify-center gap-1.5">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-sky-100">
+              Informasi Nasional DPBI
+            </p>
+            <p className="font-display text-base font-bold leading-snug line-clamp-2">
+              {banner.internalTitle}
+            </p>
+            {banner.altText && (
+              <p className="text-xs text-sky-100/90 line-clamp-2 leading-relaxed">{banner.altText}</p>
+            )}
+          </div>
         )}
-        <img
-          src={useFallback && banner.fallbackUrl ? banner.fallbackUrl : banner.desktopImageUrl}
-          alt={banner.altText || banner.internalTitle}
-          width={1200}
-          height={300}
-          decoding="async"
-          fetchPriority={!isHidden ? 'high' : 'low'}
-          referrerPolicy="no-referrer"
-          onError={() => {
-            if (!useFallback && banner.fallbackUrl) {
-              setFallbackTriedIds((prev) => ({ ...prev, [banner.id]: true }));
-            } else {
-              setBrokenIds((prev) => ({ ...prev, [banner.id]: true }));
-            }
-          }}
-          className={`w-full h-full ${fitClass} ${posClass}`}
-        />
-      </picture>
+        <picture className={`${!banner.mobileImageUrl ? 'hidden sm:block' : 'block'} w-full h-full`}>
+          {!useFallback && banner.mobileImageUrl && (
+            <source media="(max-width: 639px)" srcSet={banner.mobileImageUrl} />
+          )}
+          <img
+            src={useFallback && banner.fallbackUrl ? banner.fallbackUrl : banner.desktopImageUrl}
+            alt={banner.altText || banner.internalTitle}
+            width={1200}
+            height={300}
+            decoding="async"
+            fetchPriority={!isHidden ? 'high' : 'low'}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (!useFallback && banner.fallbackUrl) {
+                setFallbackTriedIds((prev) => ({ ...prev, [banner.id]: true }));
+              } else {
+                setBrokenIds((prev) => ({ ...prev, [banner.id]: true }));
+              }
+            }}
+            className={`w-full h-full ${fitClass} ${posClass}`}
+          />
+        </picture>
+      </>
     );
 
     if (!resolvedLink) {
@@ -133,7 +148,7 @@ export function PublicPromoBanner({ banners, onNavigate }: PublicPromoBannerProp
     );
   };
 
-  const aspectClass = current.mobileImageUrl ? 'aspect-[16/6] sm:aspect-[4/1]' : 'aspect-[4/1]';
+  const aspectClass = 'min-h-[126px] sm:min-h-0 aspect-auto sm:aspect-[4/1]';
   const useFade = current.transitionStyle === 'fade';
 
   return (

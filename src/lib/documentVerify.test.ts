@@ -363,3 +363,63 @@ test('Shared yearly SERTIFIKAT & SURAT monotonic sequence keys reset cleanly by 
   assert.equal(rules.recipientName, 'required');
   assert.equal(rules.unitOrRegion, 'hidden');
 });
+
+import {
+  buildDeletedVerificationResponse,
+  evaluateStoredFileDeletionSafety,
+} from './documentVerify';
+
+test('buildDeletedVerificationResponse enforces dihapuskannya status, canonical invalid route, and zero PII', () => {
+  const softRes = buildDeletedVerificationResponse({
+    verificationId: 'dpbi-doc-abc123',
+    documentNumber: '005/DPBI/SK/XII/2026',
+    isPermanent: false,
+    nowIso: '2026-12-28T06:00:00.000Z',
+  });
+  assert.equal(softRes.found, false);
+  assert.equal(softRes.verificationStatus, 'dihapus');
+  assert.equal(softRes.publicPdfAvailable, false);
+  assert.equal(softRes.isDeletedTombstone, true);
+  assert.equal(softRes.documentNumber, null);
+  assert.equal(softRes.title, null);
+  assert.equal(softRes.signerName, null);
+  assert.equal(softRes.suggestedRoute, '/verify/invalid/005-DPBI-SK-XII-2026');
+  assert.match(softRes.statusDescription, /Tempat Sampah/);
+
+  const permRes = buildDeletedVerificationResponse({
+    verificationId: 'dpbi-doc-perm999',
+    documentNumber: '006/DPBI/UND/XII/2026',
+    isPermanent: true,
+    nowIso: '2026-12-28T06:00:00.000Z',
+  });
+  assert.equal(permRes.verificationStatus, 'dihapus');
+  assert.equal(permRes.publicPdfAvailable, false);
+  assert.equal(permRes.isDeletedTombstone, true);
+  assert.match(permRes.statusDescription, /permanen/);
+});
+
+test('evaluateStoredFileDeletionSafety preserves shared fileIds and shared physical storedName blobs', () => {
+  const plan = evaluateStoredFileDeletionSafety({
+    targetFileIds: ['file-orphan', 'file-shared-ref', 'file-dup-row-1'],
+    activeReferencesByFileId: {
+      'file-orphan': 0,
+      'file-shared-ref': 2,
+      'file-dup-row-1': 0,
+    },
+    storedNameByFileId: {
+      'file-orphan': 'orphan-blob.pdf',
+      'file-shared-ref': 'shared-ref.pdf',
+      'file-dup-row-1': 'dup-blob.pdf',
+    },
+    remainingStoredNameCounts: {
+      'orphan-blob.pdf': 1, // only file-orphan points to it
+      'shared-ref.pdf': 1,
+      'dup-blob.pdf': 2, // another stored_files row (file-dup-row-2) also points to dup-blob.pdf
+    },
+  });
+
+  assert.deepEqual(plan.deletableFileIds, ['file-orphan', 'file-dup-row-1']);
+  assert.deepEqual(plan.keptSharedFileIds, ['file-shared-ref']);
+  assert.deepEqual(plan.unlinkableStoredNames, ['orphan-blob.pdf']);
+});
+

@@ -6,6 +6,7 @@ import {
   FileSearch,
   FileWarning,
   ShieldAlert,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import type { PublicVerifyApiResponse } from '../../lib/types';
@@ -132,6 +133,16 @@ export const STATUS_PRESENTATION: Record<GranularStatusKey, StatusPresentation> 
     ],
     Icon: ShieldAlert,
   },
+  dihapus: {
+    tone: 'danger',
+    badgeLabel: 'STATUS: DIHAPUS ATAU TIDAK TERSEDIA',
+    headline: 'Dokumen Telah Dihapus atau Tidak Tersedia',
+    nextSteps: [
+      'Dokumen ini telah dipindahkan ke Tempat Sampah atau dihapus secara permanen dari arsip aktif oleh administrator berwenang.',
+      'Tautan dan QR Code dokumen yang telah dihapus tidak lagi valid untuk verifikasi publik maupun pratinjau berkas.',
+    ],
+    Icon: Trash2,
+  },
   tidak_ditemukan: {
     tone: 'neutral',
     badgeLabel: 'STATUS: TIDAK DITEMUKAN',
@@ -151,6 +162,7 @@ export function resolveGranularStatus(res: PublicVerifyApiResponse): GranularSta
   if (res.status === 'valid') return 'valid';
   if (res.status === 'dicabut') return 'dicabut';
   if (res.status === 'kedaluwarsa') return 'kedaluwarsa';
+  if (res.status === 'dihapus') return 'dihapus';
   if (res.status === 'hash_mismatch') return 'hash_tidak_cocok';
   if (res.status === 'belum_resmi') return 'menunggu_persetujuan';
   return 'tidak_ditemukan';

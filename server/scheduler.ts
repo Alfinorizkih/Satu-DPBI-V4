@@ -20,6 +20,7 @@ import {
 import { calculateAlumniWindow } from '../src/lib/rbac';
 import { processExpiredEphemeralMessages, publishDueScheduledChannelUpdates } from './routes_chat';
 import { dispatchAutomationEvent } from './automationEngine';
+import { computeLklDueAtIso } from './v500Helpers';
 
 const WIB_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jakarta',
@@ -216,7 +217,7 @@ function execScheduledAnnouncementsJob(db: DatabaseSync, nowMs: number): JobExec
   const res = db
     .prepare(
       `UPDATE announcements
-       SET status = 'diterbitkan',
+       SET status = 'terbit',
            published_at = COALESCE(published_at, scheduled_at, ?),
            updated_at = ?
        WHERE status = 'terjadwal'
@@ -225,6 +226,16 @@ function execScheduledAnnouncementsJob(db: DatabaseSync, nowMs: number): JobExec
          AND soft_deleted_at IS NULL`
     )
     .run(nowIso, nowIso, nowIso);
+
+  db.prepare(
+    `UPDATE announcements
+     SET is_pinned = 0, updated_at = ?
+     WHERE is_pinned = 1
+       AND pin_expires_at IS NOT NULL
+       AND pin_expires_at != ''
+       AND pin_expires_at <= ?
+       AND soft_deleted_at IS NULL`
+  ).run(nowIso, nowIso);
   for (const row of dueRows) {
     dispatchAutomationEvent(db, 'announcement.published', row.id, { title: row.title, scheduled: true }, `ann:${row.id}:${nowIso.slice(0, 13)}`);
     if (Number(row.is_public) === 1) {
@@ -416,8 +427,106 @@ function execTaskOverdueRemindersJob(db: DatabaseSync, nowMs: number): JobExecut
   };
 }
 
-// 8. H+1 to H+7 Approved Proposal -> LKL Reminder
+// 8. H+1 to H+7 Approved Proposal -> LKL Reminder & 7-Day Obligation Tracker Sync
+export function syncLklObligationsFromCompletedProposals(
+  db: DatabaseSync,
+  nowMs = Date.now()
+): { createdCount: number; fulfilledCount: number; overdueCount: number } {
+  const nowIso = new Date(nowMs).toISOString();
+  const wibToday = getWibClock(nowMs).dateWib;
+
+  // Idempotently ensure an obligation exists for approved proposals whose event date has passed
+  const completedProposals = db
+    .prepare(
+      `SELECT p.id, p.reference_number, p.title, p.province_code, p.applicant_personnel_id, p.event_date, u.id AS user_id
+       FROM proposals p
+       LEFT JOIN users u ON u.personnel_id = p.applicant_personnel_id
+       WHERE p.soft_deleted_at IS NULL
+         AND p.status = 'disetujui'
+         AND p.event_date IS NOT NULL
+         AND p.event_date < ?`
+    )
+    .all(wibToday) as Array<{
+    id: string;
+    reference_number: string;
+    title: string;
+    province_code: string | null;
+    applicant_personnel_id: string | null;
+    event_date: string;
+    user_id: string | null;
+  }>;
+
+  let createdCount = 0;
+  const insertStmt = db.prepare(
+    `INSERT OR IGNORE INTO lkl_obligations (
+       id, proposal_id, reference_number, activity_title, province_code, organizer_user_id, organizer_personnel_id,
+       activity_completed_at, due_at, status, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu', ?, ?)`
+  );
+  for (const p of completedProposals) {
+    const completedAt = `${p.event_date}T17:00:00+07:00`;
+    const parsedCompleted = Date.parse(completedAt);
+    const completedIso = Number.isFinite(parsedCompleted) ? new Date(parsedCompleted).toISOString() : nowIso;
+    const dueIso = computeLklDueAtIso(completedIso);
+    const info = insertStmt.run(
+      `obl-${p.id}`,
+      p.id,
+      p.reference_number,
+      p.title,
+      p.province_code || null,
+      p.user_id || null,
+      p.applicant_personnel_id || null,
+      completedIso,
+      dueIso,
+      nowIso,
+      nowIso
+    );
+    createdCount += Number(info.changes ?? 0);
+  }
+
+  // Mark obligations fulfilled if a non-draft, non-deleted LKL has been submitted for the proposal
+  const fulfilledRes = db
+    .prepare(
+      `UPDATE lkl_obligations
+       SET status = 'terpenuhi',
+           lkl_report_id = COALESCE(
+             lkl_report_id,
+             (SELECT l.id FROM lkl_reports l WHERE l.proposal_id = lkl_obligations.proposal_id AND l.soft_deleted_at IS NULL AND l.status != 'draft' ORDER BY l.created_at DESC LIMIT 1)
+           ),
+           fulfilled_at = COALESCE(
+             fulfilled_at,
+             (SELECT l.created_at FROM lkl_reports l WHERE l.proposal_id = lkl_obligations.proposal_id AND l.soft_deleted_at IS NULL AND l.status != 'draft' ORDER BY l.created_at DESC LIMIT 1),
+             ?
+           ),
+           updated_at = ?
+       WHERE status != 'terpenuhi'
+         AND EXISTS (
+           SELECT 1 FROM lkl_reports l
+           WHERE l.proposal_id = lkl_obligations.proposal_id
+             AND l.soft_deleted_at IS NULL
+             AND l.status != 'draft'
+         )`
+    )
+    .run(nowIso, nowIso);
+
+  // Mark past-due unfulfilled obligations as 'terlambat'
+  const overdueRes = db
+    .prepare(
+      `UPDATE lkl_obligations
+       SET status = 'terlambat', updated_at = ?
+       WHERE status = 'menunggu' AND due_at < ?`
+    )
+    .run(nowIso, nowIso);
+
+  return {
+    createdCount,
+    fulfilledCount: Number(fulfilledRes.changes ?? 0),
+    overdueCount: Number(overdueRes.changes ?? 0),
+  };
+}
+
 function execProposalLklH7RemindersJob(db: DatabaseSync, nowMs: number): JobExecutionResult {
+  syncLklObligationsFromCompletedProposals(db, nowMs);
   const wibToday = getWibClock(nowMs).dateWib;
   const minDate = new Date(nowMs - 14 * 86_400_000).toISOString().slice(0, 10);
   const props = db
@@ -425,7 +534,7 @@ function execProposalLklH7RemindersJob(db: DatabaseSync, nowMs: number): JobExec
       `SELECT p.id, p.reference_number, p.title, p.event_date, u.id AS user_id
        FROM proposals p
        JOIN users u ON u.personnel_id = p.applicant_personnel_id
-       LEFT JOIN lkl_reports l ON l.proposal_id = p.id AND l.soft_deleted_at IS NULL
+       LEFT JOIN lkl_reports l ON l.proposal_id = p.id AND l.soft_deleted_at IS NULL AND l.status != 'draft'
        WHERE p.soft_deleted_at IS NULL
          AND p.status = 'disetujui'
          AND p.event_date < ?
@@ -948,6 +1057,13 @@ export async function runCentralSchedulerTick(
       ).run(startedIso, staleCutoff);
     } catch {
       // ignore if test fixture
+    }
+
+    // Sync LKL obligations automatically on every scheduler pass (including startup-recovery)
+    try {
+      syncLklObligationsFromCompletedProposals(db, nowMs);
+    } catch {
+      // non-fatal
     }
 
     const enabledJobs = db

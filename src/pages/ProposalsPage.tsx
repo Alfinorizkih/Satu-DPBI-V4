@@ -118,6 +118,20 @@ export function ProposalsPage({
     realizationOutcomes: '',
   });
   const [savingExtra, setSavingExtra] = useState(false);
+  const [completingProposal, setCompletingProposal] = useState(false);
+  const [proposalObligations, setProposalObligations] = useState<
+    Record<
+      string,
+      {
+        id: string;
+        proposalId: string;
+        status: string;
+        dueAt: string;
+        remainingLabel: string;
+        activityCompletedAt: string;
+      }
+    >
+  >({});
 
   const [programs, setPrograms] = useState<FlagshipProgramRecord[]>([]);
   const [offlineDraftBanner, setOfflineDraftBanner] = useState<{ savedAt: string; data: typeof defaultForm } | null>(null);
@@ -153,10 +167,35 @@ export function ProposalsPage({
     },
   });
 
+  const loadObligations = async () => {
+    try {
+      const res = await apiGet<{
+        obligations: {
+          id: string;
+          proposalId: string;
+          status: string;
+          dueAt: string;
+          remainingLabel: string;
+          activityCompletedAt: string;
+        }[];
+      }>('/api/lkl/obligations');
+      const map: typeof proposalObligations = {};
+      for (const ob of res.obligations || []) {
+        map[ob.proposalId] = ob;
+      }
+      setProposalObligations(map);
+    } catch {
+      // Optional enrichment
+    }
+  };
+
   useEffect(() => {
     apiGet<{ programs: FlagshipProgramRecord[] }>('/api/programs')
       .then((res) => setPrograms(res.programs || []))
       .catch(() => setPrograms([]));
+    if (can('lkl', 'view')) {
+      void loadObligations();
+    }
   }, []);
 
   const load = (onlyMyBidang = bidangOnly, withTrash = includeTrash) => {
@@ -879,39 +918,82 @@ export function ProposalsPage({
               <p className="text-slate-700 dark:text-slate-200 leading-relaxed">{getNextActionSummary(selected)}</p>
             </div>
             {selected.status === 'disetujui' && (
-              <div className="flex flex-wrap gap-2 pl-6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(null);
-                    navigate('/kalender');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
-                >
-                  <Calendar className="w-3.5 h-3.5" /> Lihat Agenda di Kalender
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(null);
-                    navigate('/tugas');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
-                >
-                  <CheckSquare className="w-3.5 h-3.5" /> Buka 4 Checklist Tugas
-                </button>
-                {can('lkl', 'create') && (
+              <div className="space-y-2.5 pl-6">
+                {proposalObligations[selected.id] && (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                      proposalObligations[selected.id].status === 'terpenuhi'
+                        ? 'border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                        : proposalObligations[selected.id].status === 'terlambat'
+                        ? 'border-rose-300 bg-rose-50/80 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                        : 'border-amber-300 bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                    }`}
+                  >
+                    <span>
+                      <strong>Kewajiban LKL 7 Hari:</strong>{' '}
+                      {proposalObligations[selected.id].status === 'terpenuhi'
+                        ? 'Sudah Terpenuhi'
+                        : `Batas ${formatTanggalIndonesia(proposalObligations[selected.id].dueAt)} (${proposalObligations[selected.id].remainingLabel})`}
+                    </span>
+                    <span className="font-mono uppercase font-semibold">{proposalObligations[selected.id].status}</span>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {!proposalObligations[selected.id] && can('proposal', 'edit') && (
+                    <button
+                      type="button"
+                      disabled={completingProposal}
+                      onClick={async () => {
+                        setCompletingProposal(true);
+                        try {
+                          await apiPost(`/api/proposals/${encodeURIComponent(selected.id)}/complete`, {});
+                          notify('Kegiatan ditandai selesai. Batas pengumpulan LKL 7 hari telah dibuka.', 'success');
+                          await loadObligations();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Gagal menandai penyelesaian kegiatan.', 'error');
+                        } finally {
+                          setCompletingProposal(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60"
+                    >
+                      {completingProposal ? 'Memproses...' : 'Tandai Kegiatan Selesai'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setSelected(null);
-                      navigate('/laporan-kegiatan/baru');
+                      navigate('/kalender');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
                   >
-                    Buat LKL Terkait
+                    <Calendar className="w-3.5 h-3.5" /> Lihat Agenda di Kalender
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected(null);
+                      navigate('/tugas');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-[#0284C7] font-semibold"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" /> Buka 4 Checklist Tugas
+                  </button>
+                  {can('lkl', 'create') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetProposalId = selected.id;
+                        setSelected(null);
+                        navigate(`/laporan-kegiatan/baru?proposalId=${encodeURIComponent(targetProposalId)}`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0284C7] text-white font-semibold"
+                    >
+                      Buat LKL Terkait
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

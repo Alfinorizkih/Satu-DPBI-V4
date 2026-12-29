@@ -83,6 +83,13 @@ import {
   validateGoogleDriveDocUrl,
 } from './syncService';
 import type { RoleCode } from '../src/lib/types';
+import {
+  computeLklDueAtIso,
+  computeLklRemainingSummary,
+  computeThreeMonthCohortDates,
+  resolveMapCategoryColors,
+} from './v500Helpers';
+import { syncLklObligationsFromCompletedProposals } from './scheduler';
 
 function mapPublicBannerRow(r: Record<string, unknown>): PublicBannerRecord {
   const fit = r.object_fit === 'contain' ? 'contain' : 'cover';
@@ -292,11 +299,12 @@ export function registerCoreRoutes(app: Express): void {
     const nowIso = new Date().toISOString();
     const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c;
     const settingsRows = db
-      .prepare("SELECT key, value FROM system_settings WHERE key IN ('public_stats_approved', 'public_show_duta_count')")
+      .prepare("SELECT key, value FROM system_settings WHERE key IN ('public_stats_approved', 'public_show_duta_count', 'map_category_colors')")
       .all() as { key: string; value: string }[];
     const settingsMap = new Map(settingsRows.map((r) => [r.key, r.value]));
     const statsApproved = settingsMap.get('public_stats_approved') === 'true';
     const showDutaCount = settingsMap.get('public_show_duta_count') !== 'false';
+    const mapCategoryColors = resolveMapCategoryColors(settingsMap.get('map_category_colors'));
 
     const activeProvinces = (db.prepare("SELECT COUNT(*) AS c FROM provinces WHERE status = 'aktif'").get() as { c: number }).c;
     const developingProvinces = (db.prepare("SELECT COUNT(*) AS c FROM provinces WHERE status = 'dalam_pengembangan'").get() as { c: number }).c;
@@ -441,6 +449,7 @@ export function registerCoreRoutes(app: Express): void {
         updatedAt: a.updated_at || a.published_at,
       })),
       provinces: publicProvinces,
+      mapCategoryColors,
       demoAccounts,
     });
   });
@@ -732,10 +741,11 @@ export function registerCoreRoutes(app: Express): void {
 
     db.exec('BEGIN IMMEDIATE;');
     try {
+      const initDates = computeThreeMonthCohortDates(now.slice(0, 10), 3);
       db.prepare(
         `INSERT INTO batches (id, batch_number, name, opened_at, closed_at, briefing_at, term_starts_at, term_ends_at, duration_months, status, created_at)
-         VALUES ('batch-init', 1, 'Angkatan I — Periode Awal', ?, ?, ?, ?, ?, 4, 'aktif', ?)`
-      ).run(now.slice(0, 10), now.slice(0, 10), now.slice(0, 10), now.slice(0, 10), '2027-03-15', now);
+         VALUES ('batch-init', 1, 'Angkatan I — Periode Awal', ?, ?, ?, ?, ?, ?, 'aktif', ?)`
+      ).run(now.slice(0, 10), now.slice(0, 10), now.slice(0, 10), initDates.startDate, initDates.endDate, initDates.durationMonths, now);
 
       const staffCode = assignPersonnelMemberCode(db, 'super_admin', refNo);
       db.prepare(
@@ -6283,10 +6293,13 @@ export function registerCoreRoutes(app: Express): void {
 
   app.post('/api/batches', requireAuth, requirePermission('angkatan', 'create'), (req: AuthenticatedRequest, res: Response) => {
     const { batchNumber, name, openedAt, closedAt, briefingAt, termStartsAt, termEndsAt, durationMonths, status } = req.body ?? {};
-    if (!batchNumber || !name || !termStartsAt || !termEndsAt) {
-      res.status(422).json({ error: 'Nomor angkatan, nama batch, dan tanggal masa tugas wajib diisi.' });
+    if (!batchNumber || !name || !termStartsAt) {
+      res.status(422).json({ error: 'Nomor angkatan, nama batch, dan tanggal mulai masa tugas wajib diisi.' });
       return;
     }
+    const effectiveMonths = Number(durationMonths) > 0 ? Math.min(24, Math.max(1, Math.round(Number(durationMonths)))) : 3;
+    const calculated = computeThreeMonthCohortDates(String(termStartsAt), effectiveMonths);
+    const resolvedEnd = termEndsAt && String(termEndsAt).trim() ? String(termEndsAt).trim() : calculated.endDate;
     const db = getDb();
     const id = `batch-${batchNumber}-${Date.now()}`;
     db.prepare(
@@ -6294,11 +6307,11 @@ export function registerCoreRoutes(app: Express): void {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id, Number(batchNumber), String(name),
-      String(openedAt || termStartsAt), String(closedAt || termStartsAt), String(briefingAt || termStartsAt),
-      String(termStartsAt), String(termEndsAt), Number(durationMonths || 4), String(status || 'perencanaan'), new Date().toISOString()
+      String(openedAt || calculated.startDate), String(closedAt || calculated.startDate), String(briefingAt || calculated.startDate),
+      calculated.startDate, resolvedEnd, effectiveMonths, String(status || 'perencanaan'), new Date().toISOString()
     );
-    writeAuditLog(db, req.authUser!, 'CREATE_BATCH', 'batch', id);
-    res.status(201).json({ ok: true, id });
+    writeAuditLog(db, req.authUser!, 'CREATE_BATCH', 'batch', id, 'berhasil', `Durasi ${effectiveMonths} bulan (${calculated.startDate} s.d. ${resolvedEnd})`);
+    res.status(201).json({ ok: true, id, termStartsAt: calculated.startDate, termEndsAt: resolvedEnd, durationMonths: effectiveMonths });
   });
 
   app.patch('/api/batches/:id', requireAuth, requirePermission('angkatan', 'edit'), (req: AuthenticatedRequest, res: Response) => {
@@ -6997,6 +7010,101 @@ export function registerCoreRoutes(app: Express): void {
     res.json({ ok: true, version: nextVersion });
   });
 
+  app.post('/api/proposals/:id/complete', requireAuth, requirePermission('proposal', 'edit'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const id = String(req.params.id);
+    const prop = db.prepare('SELECT * FROM proposals WHERE id = ? AND soft_deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+    if (!prop) {
+      res.status(404).json({ error: 'Proposal tidak ditemukan.' });
+      return;
+    }
+    const user = req.authUser!;
+    const isOwner = prop.applicant_personnel_id === user.personnelId || prop.applicant_personnel_id === user.id;
+    const isElevated = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
+    const isKorwilScope = user.role === 'koordinator_wilayah' && user.provinceCode === prop.province_code;
+    if (!isOwner && !isElevated && !isKorwilScope) {
+      res.status(403).json({ error: 'Anda tidak berwenang menandai penyelesaian proposal ini.' });
+      return;
+    }
+    if (String(prop.status) !== 'disetujui') {
+      res.status(422).json({ error: 'Hanya proposal berstatus disetujui yang dapat ditandai selesai melaksanakan kegiatan.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const completedAt = req.body?.completedAt && Number.isFinite(Date.parse(String(req.body.completedAt)))
+      ? new Date(String(req.body.completedAt)).toISOString()
+      : nowIso;
+    const dueAt = computeLklDueAtIso(completedAt);
+    const organizerUser = db
+      .prepare('SELECT id FROM users WHERE personnel_id = ? LIMIT 1')
+      .get(String(prop.applicant_personnel_id || '')) as { id: string } | undefined;
+
+    const existingLkl = db
+      .prepare("SELECT id, created_at FROM lkl_reports WHERE proposal_id = ? AND soft_deleted_at IS NULL AND status != 'draft' ORDER BY created_at DESC LIMIT 1")
+      .get(id) as { id: string; created_at: string } | undefined;
+
+    const obId = `obl-${id}`;
+    const nextStatus = existingLkl ? 'terpenuhi' : (Date.parse(dueAt) < Date.now() ? 'terlambat' : 'menunggu');
+
+    db.prepare(
+      `INSERT INTO lkl_obligations (
+         id, proposal_id, reference_number, activity_title, province_code, organizer_user_id, organizer_personnel_id,
+         activity_completed_at, due_at, status, lkl_report_id, fulfilled_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(proposal_id) DO UPDATE SET
+         activity_completed_at = excluded.activity_completed_at,
+         due_at = excluded.due_at,
+         status = CASE WHEN lkl_obligations.status = 'terpenuhi' THEN 'terpenuhi' ELSE excluded.status END,
+         updated_at = excluded.updated_at`
+    ).run(
+      obId,
+      id,
+      String(prop.reference_number),
+      String(prop.title),
+      prop.province_code ? String(prop.province_code) : null,
+      organizerUser?.id || null,
+      prop.applicant_personnel_id ? String(prop.applicant_personnel_id) : null,
+      completedAt,
+      dueAt,
+      nextStatus,
+      existingLkl?.id || null,
+      existingLkl?.created_at || null,
+      nowIso,
+      nowIso
+    );
+
+    if (organizerUser && !existingLkl) {
+      createNotificationIdempotent(db, {
+        userId: organizerUser.id,
+        title: `Kewajiban LKL 7 Hari Dibuka: ${String(prop.reference_number)}`,
+        message: `Kegiatan "${String(prop.title)}" ditandai selesai. Unggah Laporan Kegiatan Lapangan (LKL) paling lambat ${dueAt.slice(0, 10)}.`,
+        category: 'lkl',
+        targetPath: '/laporan-kegiatan/baru',
+        eventKey: `lkl-obl-open:${id}`,
+      });
+    }
+
+    const remSummary = computeLklRemainingSummary(dueAt);
+    writeAuditLog(db, user, 'COMPLETE_PROPOSAL_ACTIVITY', 'proposal', String(prop.reference_number), 'berhasil', `Batas LKL: ${dueAt}`);
+    res.json({
+      ok: true,
+      obligation: {
+        id: obId,
+        proposalId: id,
+        referenceNumber: String(prop.reference_number),
+        activityCompletedAt: completedAt,
+        dueAt,
+        status: nextStatus,
+        effectiveStatus: nextStatus,
+        remainingHours: nextStatus === 'terpenuhi' ? 0 : Math.max(0, remSummary.hoursRemaining),
+        remainingDays: nextStatus === 'terpenuhi' ? 0 : Math.max(0, remSummary.daysRemaining),
+        overdueHours: nextStatus === 'terpenuhi' || !remSummary.isOverdue ? 0 : Math.abs(remSummary.hoursRemaining),
+        remainingLabel: remSummary.label,
+      },
+    });
+  });
+
   // ==================== LKL & COORDINATOR REPORTS ====================
   app.get('/api/lkl', requireAuth, requirePermission('lkl', 'view'), (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
@@ -7066,6 +7174,67 @@ export function registerCoreRoutes(app: Express): void {
         programId: r.program_id ? String(r.program_id) : null,
         createdAt: String(r.created_at),
       })),
+    });
+  });
+
+  app.get('/api/lkl/obligations', requireAuth, requirePermission('lkl', 'view'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    syncLklObligationsFromCompletedProposals(db);
+    const user = req.authUser!;
+    const conds: string[] = ['1=1'];
+    const params: string[] = [];
+    if (user.role === 'duta') {
+      conds.push('(organizer_personnel_id = ? OR organizer_user_id = ?)');
+      params.push(user.personnelId || '__none__', user.id);
+    } else if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      conds.push('province_code = ?');
+      params.push(user.provinceCode);
+    } else if (req.query.provinceCode) {
+      conds.push('province_code = ?');
+      params.push(String(req.query.provinceCode));
+    }
+    if (req.query.status) {
+      conds.push('status = ?');
+      params.push(String(req.query.status));
+    }
+    const rows = db
+      .prepare(`SELECT * FROM lkl_obligations WHERE ${conds.join(' AND ')} ORDER BY CASE WHEN status = 'terlambat' THEN 0 WHEN status = 'menunggu' THEN 1 ELSE 2 END, due_at ASC LIMIT 120`)
+      .all(...params) as Record<string, unknown>[];
+
+    const obligations = rows.map((o) => {
+      const storedStatus = String(o.status || 'menunggu');
+      const rem = computeLklRemainingSummary(String(o.due_at));
+      const effectiveStatus = storedStatus === 'terpenuhi' ? 'terpenuhi' : rem.isOverdue ? 'terlambat' : storedStatus;
+      const pCode = o.province_code ? String(o.province_code) : null;
+      return {
+        id: String(o.id),
+        proposalId: String(o.proposal_id),
+        referenceNumber: String(o.reference_number),
+        activityTitle: String(o.activity_title),
+        provinceCode: pCode,
+        provinceName: pCode ? PROVINCE_BY_CODE.get(pCode)?.name ?? pCode : 'Nasional',
+        organizerUserId: o.organizer_user_id ? String(o.organizer_user_id) : null,
+        organizerPersonnelId: o.organizer_personnel_id ? String(o.organizer_personnel_id) : null,
+        activityCompletedAt: String(o.activity_completed_at),
+        dueAt: String(o.due_at),
+        status: effectiveStatus,
+        lklReportId: o.lkl_report_id ? String(o.lkl_report_id) : null,
+        fulfilledAt: o.fulfilled_at ? String(o.fulfilled_at) : null,
+        remainingHours: effectiveStatus === 'terpenuhi' ? 0 : Math.max(0, rem.hoursRemaining),
+        remainingDays: effectiveStatus === 'terpenuhi' ? 0 : Math.max(0, rem.daysRemaining),
+        overdueHours: effectiveStatus === 'terpenuhi' || !rem.isOverdue ? 0 : Math.abs(rem.hoursRemaining),
+        remainingLabel: effectiveStatus === 'terpenuhi' ? 'Terpenuhi' : rem.label,
+      };
+    });
+
+    res.json({
+      obligations,
+      summary: {
+        total: obligations.length,
+        pending: obligations.filter((o) => o.status === 'menunggu').length,
+        overdue: obligations.filter((o) => o.status === 'terlambat').length,
+        fulfilled: obligations.filter((o) => o.status === 'terpenuhi').length,
+      },
     });
   });
 
@@ -7211,6 +7380,13 @@ export function registerCoreRoutes(app: Express): void {
         note: String(b.activityName),
       });
       writeActivityTimeline(db, 'LKL', `LKL ${refNo} Dikirim`, `${b.activityName} (${mode}) dikirim oleh ${user.fullName}.`, user.fullName, provCode, user.batchId, '/laporan-kegiatan');
+      if (b.proposalId) {
+        db.prepare(
+          `UPDATE lkl_obligations
+           SET status = 'terpenuhi', lkl_report_id = ?, fulfilled_at = ?, updated_at = ?
+           WHERE proposal_id = ?`
+        ).run(id, now, now, String(b.proposalId));
+      }
     }
 
     writeAuditLog(db, user, saveAsDraft ? 'SAVE_LKL_DRAFT' : 'SUBMIT_LKL', 'lkl', refNo);
@@ -7332,6 +7508,13 @@ export function registerCoreRoutes(app: Express): void {
       user.fullName,
       now
     );
+    if (lkl.proposal_id) {
+      db.prepare(
+        `UPDATE lkl_obligations
+         SET status = 'terpenuhi', lkl_report_id = ?, fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ?
+         WHERE proposal_id = ?`
+      ).run(String(lkl.id), now, now, String(lkl.proposal_id));
+    }
     writeAuditLog(db, user, 'REVISE_LKL', 'lkl', String(lkl.reference_number), 'berhasil', `Versi ${nextVersion}`);
     res.json({ ok: true, version: nextVersion, status: targetStatus });
   });

@@ -166,7 +166,8 @@ export function ensureSeeded(db: DatabaseSync): void {
   const defaultSettings: [string, string][] = [
     ['public_stats_approved', 'true'],
     ['public_show_duta_count', 'true'],
-    ['default_batch_duration_months', '4'],
+    ['default_batch_duration_months', '3'],
+    ['map_category_colors', '{"aktif":"#0284C7","dalam_pembinaan":"#F59E0B","belum_terbentuk":"#CBD5E1"}'],
     ['monthly_report_deadline_day', '5'],
     ['final_report_deadline_hours', '168'],
     ['alumni_access_window_days', '30'],
@@ -192,6 +193,8 @@ export function ensureSeeded(db: DatabaseSync): void {
     sStmt.run('session_ttl_hours', '24', now);
     sStmt.run('idle_timeout_minutes', '45', now);
     sStmt.run('otp_required', 'true', now);
+    sStmt.run('default_batch_duration_months', '3', now);
+    sStmt.run('map_category_colors', '{"aktif":"#0284C7","dalam_pembinaan":"#F59E0B","belum_terbentuk":"#CBD5E1"}', now);
   }
 
   // 2b. Always seed CMS Public Contents & Help Center Articles (INSERT OR IGNORE so upgrades pick up new keys)
@@ -352,7 +355,7 @@ export function ensureSeeded(db: DatabaseSync): void {
         'hlp-6', 'keamanan-data-perlindungan', 'Keamanan & Privasi', 'umum',
         'Kebijakan Privasi, Perlindungan Pelajar, dan Masa Akses Alumni 30 Hari',
         'Bagaimana SATU DPBI melindungi data pribadi siswa (NISN, alamat, kontak wali) serta masa transisi alumni.',
-        'Data pribadi seperti alamat lengkap, NISN, nomor telepon pribadi, dan kontak orang tua/wali dilindungi ketat dan tidak pernah ditampilkan di halaman publik maupun kepada pihak tanpa kewenangan. Setelah masa tugas 4 bulan berakhir, akun Alumni memperoleh jendela akses 30 hari untuk mengunduh sertifikat resmi dan arsip pribadinya.',
+        'Data pribadi seperti alamat lengkap, NISN, nomor telepon pribadi, dan kontak orang tua/wali dilindungi ketat dan tidak pernah ditampilkan di halaman publik maupun kepada pihak tanpa kewenangan. Setelah masa tugas 3 bulan berakhir, akun Alumni memperoleh jendela akses 30 hari untuk mengunduh sertifikat resmi dan arsip pribadinya.',
         6,
       ],
     ];
@@ -454,7 +457,7 @@ export function ensureSeeded(db: DatabaseSync): void {
   db.prepare(
     `INSERT INTO batches (id, batch_number, name, opened_at, closed_at, briefing_at, term_starts_at, term_ends_at, duration_months, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run('batch-3', 3, 'Angkatan III — Karya Pelajar Berbudaya', '2026-08-01', '2026-09-01', '2026-09-12', '2026-09-15', '2027-01-15', 4, 'aktif', now);
+  ).run('batch-3', 3, 'Angkatan III — Karya Pelajar Berbudaya', '2026-08-01', '2026-09-01', '2026-09-12', '2026-09-15', '2026-12-15', 3, 'aktif', now);
 
   // Sequences initialized
   const seqStmt = db.prepare('INSERT INTO reference_sequences (category, year, last_seq) VALUES (?, 2026, ?)');
@@ -1109,7 +1112,8 @@ function seedOrgHierarchyPositions(db: DatabaseSync, now: string) {
      (id, title, bidang, level, holder_personnel_id, holder_name, sk_number, term_starts_at, term_ends_at, status, parent_id, category, sort_order, is_vacant, role_binding, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, '2026-09-15', '2027-01-15', 'aktif', ?, ?, ?, ?, ?, ?)`
   );
-  ins.run('pos-root-pembina', 'Dewan Pembina Nasional DPBI', 'Tata Kelola & Pembinaan', 'Pembina', null, 'Dewan Pembina Organisasi', 'DPBI/DOC/2026/0000', null, 'Pembina', 1, 0, 'penanggung_jawab', now);
+  ins.run('pos-root-pembina', 'Dewan Pembina Nasional (Naungan Yayasan)', 'Tata Kelola & Pembinaan Yayasan', 'Pembina', null, 'Dewan Pembina Yayasan', 'DPBI/DOC/2026/0000', null, 'Pembina', 1, 0, 'penanggung_jawab', now);
+  db.prepare("UPDATE organization_positions SET governance_layer = 'yayasan_pembina' WHERE id = 'pos-root-pembina'").run();
   ins.run('pos-pimpinan-super', 'Pimpinan Sistem & Tata Kelola (Super Admin)', 'Tata Kelola Nasional', 'Pimpinan Nasional', 'pers-1', 'Raden Bagus Prasetyo (Simulasi)', 'DPBI/DOC/2026/0007', 'pos-root-pembina', 'Pimpinan Nasional', 2, 0, 'super_admin', now);
   ins.run('pos-pimpinan-wakil', 'Wakil Pimpinan Operasional (Wakil Super Admin)', 'Koordinasi Wilayah & Sistem', 'Pimpinan Nasional', 'pers-2', 'Ayu Lestari Kusuma (Simulasi)', 'DPBI/DOC/2026/0003', 'pos-pimpinan-super', 'Pimpinan Nasional', 4, 0, 'wakil_super_admin', now);
   ins.run('pos-pimpinan-sekretariat', 'Sekretariat Nasional DPBI', 'Bidang Administrasi & Organisasi', 'Sekretariat', 'pers-5', 'Fajar Ramadhan (Simulasi)', 'DPBI/DOC/2026/0002', 'pos-pimpinan-super', 'Sekretariat', 5, 0, 'sekretariat_nasional', now);

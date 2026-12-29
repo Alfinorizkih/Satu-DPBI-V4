@@ -20,7 +20,12 @@ interface HierarchyResponse {
     activeTerm?: { label: string } | null;
   };
   units?: Array<{ id: string; code: string; name: string; scopeLevel: string; tier: string; description: string }>;
+  naungan?: {
+    label: string;
+    positions: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
+  };
   leadership?: {
+    naungan?: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
     founders: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
     executives: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
     bidang: Array<{ id: string; title: string; holderName: string | null; bidang: string; photoUrl: string | null; termLabel: string }>;
@@ -31,6 +36,7 @@ interface HierarchyResponse {
     bidang: string;
     level: string;
     category: string;
+    governanceLayer?: 'yayasan_pembina' | 'operasional';
     isVacant: boolean;
     holderName: string | null;
     photoUrl?: string | null;
@@ -58,6 +64,9 @@ export function PublicAboutPage() {
   const vision = cms.vision_mission;
   const contact = cms.official_contact;
   const social = cms.social_links;
+  const naunganPositions = (hierarchy?.naungan?.positions || hierarchy?.leadership?.naungan || []).filter(
+    (p) => p.holderName
+  );
   const foundersAndExecs = [
     ...(hierarchy?.leadership?.founders || []),
     ...(hierarchy?.leadership?.executives || []),
@@ -187,14 +196,67 @@ export function PublicAboutPage() {
           </GlassCard>
         </section>
 
-        {/* National Leadership Highlights */}
+        {/* Naungan Yayasan & Dewan Pembina (Isolated Non-Operational Layer) */}
+        {naunganPositions.length > 0 && (
+          <section className="space-y-3">
+            <GlassCard className="p-5 sm:p-6 border-slate-900/[0.12] dark:border-white/[0.12] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    Lapisan Pembinaan &amp; Pelindung
+                  </p>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                    Naungan Yayasan &amp; Dewan Pembina (Non-Operasional Harian)
+                  </h2>
+                </div>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Terpisah dari komando operasional harian DPBI
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {naunganPositions.map((pos) => (
+                  <div
+                    key={pos.id}
+                    className="p-4 rounded-xl border border-slate-900/[0.08] dark:border-white/[0.10] bg-[#F8FAFC] dark:bg-white/[0.04] flex items-center gap-3.5"
+                  >
+                    <div className="w-12 h-16 rounded-xl overflow-hidden bg-[#0284C7]/10 dark:bg-sky-400/15 text-[#0284C7] dark:text-sky-300 flex items-center justify-center shrink-0 border border-slate-900/[0.08] dark:border-white/[0.10]">
+                      {pos.photoUrl ? (
+                        <img
+                          src={apiUrl(pos.photoUrl)}
+                          alt={pos.holderName || pos.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="font-display text-sm font-bold">
+                          {(pos.holderName || pos.title)
+                            .split(/\s+/)
+                            .slice(0, 2)
+                            .map((w) => w[0]?.toUpperCase() || '')
+                            .join('')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 truncate">{pos.title}</p>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{pos.holderName}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{pos.termLabel}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          </section>
+        )}
+
+        {/* Operational National Leadership Highlights */}
         {foundersAndExecs.length > 0 && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#0284C7]">
                   <Award className="w-4 h-4" />
-                  <span>Pimpinan &amp; Pengurus Inti</span>
+                  <span>Pimpinan &amp; Pengurus Operasional Inti</span>
                 </div>
                 <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1">
                   Founder &amp; Pengurus Nasional DPBI

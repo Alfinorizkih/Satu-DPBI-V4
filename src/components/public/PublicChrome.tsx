@@ -1,15 +1,46 @@
-import React, { useState } from 'react';
-import { ArrowRight, ChevronRight, Home, LogIn, Megaphone, Menu, Moon, ShieldCheck, Sun, Users, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Home,
+  LogIn,
+  Megaphone,
+  Menu,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-const PUBLIC_LINKS = [
+const PRIMARY_LINKS = [
   { label: 'Beranda', path: '/' },
+  { label: 'Tentang', path: '/tentang' },
   { label: 'Direktori', path: '/direktori' },
   { label: 'Program', path: '/program' },
-  { label: 'Berita', path: '/berita' },
+];
+
+const PUBLIKASI_SUBLINKS = [
+  { label: 'Berita Resmi', path: '/berita', desc: 'Warta kegiatan DPBI nasional dan daerah' },
+  { label: 'Artikel Budaya', path: '/artikel', desc: 'Esai, gagasan, dan kajian literasi budaya' },
+  { label: 'Opini Publik', path: '/opini', desc: 'Pandangan pelajar dan pembina daerah' },
+  { label: 'Pustaka Dokumen', path: '/pustaka-dokumen', desc: 'Arsip pedoman dan rilis dokumen resmi' },
+  { label: 'Pustaka SOP', path: '/pustaka-sop', desc: 'Standar operasional baku yang berlaku' },
+  { label: 'Galeri Nusantara', path: '/galeri', desc: 'Dokumentasi visual kegiatan terkurasi' },
+  { label: 'Formulir Publik', path: '/formulir', desc: 'Pendaftaran dan partisipasi kegiatan' },
+];
+
+const TRAILING_LINKS = [
   { label: 'Mitra', path: '/mitra' },
-  { label: 'Dokumen', path: '/pustaka-dokumen' },
   { label: 'Verifikasi', path: '/verify' },
+];
+
+const ALL_MOBILE_LINKS = [
+  ...PRIMARY_LINKS,
+  ...PUBLIKASI_SUBLINKS.map((p) => ({ label: p.label, path: p.path })),
+  ...TRAILING_LINKS,
 ];
 
 const MOBILE_TABS = [
@@ -108,17 +139,60 @@ export function AnnouncementBanner({
 }
 
 export function PublicNavbar() {
-  const { currentPath, navigate, theme, toggleTheme } = useAuth();
+  const { currentPath, navigate, theme, toggleTheme, appVersion } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pubDropdownOpen, setPubDropdownOpen] = useState(false);
+  const [scrolledPastHero, setScrolledPastHero] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const isLandingHome = currentPath === '/';
+
+  useEffect(() => {
+    const syncScroll = () => {
+      setScrolledPastHero(window.scrollY >= 48);
+    };
+    syncScroll();
+    window.addEventListener('scroll', syncScroll, { passive: true });
+    return () => window.removeEventListener('scroll', syncScroll);
+  }, [currentPath]);
+
+  useEffect(() => {
+    setPubDropdownOpen(false);
+    setMobileMenuOpen(false);
+  }, [currentPath]);
+
+  useEffect(() => {
+    if (!pubDropdownOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setPubDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPubDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [pubDropdownOpen]);
 
   const isActive = (path: string) => {
     if (path === '/') return currentPath === '/';
     return currentPath === path || currentPath.startsWith(`${path}/`);
   };
 
+  const isPublikasiActive = PUBLIKASI_SUBLINKS.some((sub) => isActive(sub.path));
+
   return (
     <>
-      <header className="sticky top-0 z-40 w-full glass-nav border-b text-[#0F172A] dark:text-[#F8FAFC] no-print">
+      <header
+        className="sticky top-0 z-40 w-full glass-nav border-b text-[#0F172A] dark:text-[#F8FAFC] transition-all duration-200 no-print"
+      >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Institutional Identity */}
           <button
@@ -142,17 +216,89 @@ export function PublicNavbar() {
                 SATU DPBI
               </span>
               <span className="hidden sm:inline text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
-                Portal Terpadu DPBI
+                Portal Terpadu v{appVersion || '5.0.0'}
               </span>
             </span>
           </button>
 
-          {/* Zone 2: Clean Institutional Underline Navigation (Desktop >= lg) */}
+          {/* Zone 2: Clean Institutional Underline Navigation + Publikasi Dropdown (Desktop >= lg) */}
           <nav
             aria-label="Navigasi Publik"
-            className="hidden lg:flex items-center h-full gap-1.5"
+            className="hidden lg:flex items-center h-full gap-1"
           >
-            {PUBLIC_LINKS.map((link) => {
+            {PRIMARY_LINKS.map((link) => {
+              const active = isActive(link.path);
+              return (
+                <button
+                  key={link.path}
+                  type="button"
+                  onClick={() => navigate(link.path)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`h-full px-3 inline-flex items-center border-b-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'border-[#0284C7] dark:border-sky-400 text-[#0284C7] dark:text-[#F8FAFC]'
+                      : 'border-transparent text-[#475569] dark:text-[#CBD5E1] hover:text-[#0F172A] dark:hover:text-white hover:border-slate-300 dark:hover:border-white/25'
+                  }`}
+                >
+                  {link.label}
+                </button>
+              );
+            })}
+
+            <div ref={dropdownRef} className="relative h-full flex items-center">
+              <button
+                type="button"
+                aria-expanded={pubDropdownOpen}
+                aria-haspopup="menu"
+                onClick={() => setPubDropdownOpen((v) => !v)}
+                className={`h-full px-3 inline-flex items-center gap-1 border-b-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isPublikasiActive || pubDropdownOpen
+                    ? 'border-[#0284C7] dark:border-sky-400 text-[#0284C7] dark:text-[#F8FAFC]'
+                    : 'border-transparent text-[#475569] dark:text-[#CBD5E1] hover:text-[#0F172A] dark:hover:text-white hover:border-slate-300 dark:hover:border-white/25'
+                }`}
+              >
+                <span>Publikasi</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${pubDropdownOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {pubDropdownOpen && (
+                <div
+                  role="menu"
+                  aria-label="Submenu Publikasi DPBI"
+                  className="motion-dropdown-enter absolute left-0 top-[calc(100%+6px)] w-72 rounded-2xl glass-overlay p-2 space-y-1 z-50"
+                >
+                  {PUBLIKASI_SUBLINKS.map((sub) => {
+                    const active = isActive(sub.path);
+                    return (
+                      <button
+                        key={sub.path}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPubDropdownOpen(false);
+                          navigate(sub.path);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                            : 'hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] text-[#0F172A] dark:text-[#F8FAFC]'
+                        }`}
+                      >
+                        <p className="text-xs font-bold leading-snug">{sub.label}</p>
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug mt-0.5">
+                          {sub.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {TRAILING_LINKS.map((link) => {
               const active = isActive(link.path);
               return (
                 <button
@@ -208,10 +354,10 @@ export function PublicNavbar() {
         {mobileMenuOpen && (
           <nav
             aria-label="Menu Navigasi Seluler dan Tablet"
-            className="lg:hidden border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl px-4 py-3"
+            className="lg:hidden border-t border-slate-900/[0.08] dark:border-white/[0.10] bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xl px-4 py-3 max-h-[75vh] overflow-y-auto"
           >
             <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {PUBLIC_LINKS.map((link) => {
+              {ALL_MOBILE_LINKS.map((link) => {
                 const active = isActive(link.path);
                 return (
                   <button
@@ -470,7 +616,7 @@ export function PublicFooter({
           <p>
             © {currentYear} Duta Pelajar Berbudaya Indonesia. Satu Sistem, Satu Data, Satu Koordinasi.
           </p>
-          <p className="font-mono">SATU DPBI v4.13.0</p>
+          <p className="font-mono">SATU DPBI v5.0.0</p>
         </div>
       </div>
     </footer>

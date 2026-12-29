@@ -92,6 +92,18 @@ export function LklPage({
   const [commentSectionKey, setCommentSectionKey] = useState('ringkasan');
   const [commentBody, setCommentBody] = useState('');
   const [savingComment, setSavingComment] = useState(false);
+  const [obligations, setObligations] = useState<
+    {
+      id: string;
+      proposalId: string;
+      referenceNumber: string;
+      activityTitle: string;
+      provinceName: string;
+      dueAt: string;
+      status: 'menunggu' | 'terlambat' | 'terpenuhi';
+      remainingLabel: string;
+    }[]
+  >([]);
 
   const defaultForm = {
     activityName: '',
@@ -135,7 +147,7 @@ export function LklPage({
   const load = async () => {
     setLoading(true);
     try {
-      const [lRes, pRes, progRes, recapRes] = await Promise.all([
+      const [lRes, pRes, progRes, recapRes, oblRes] = await Promise.all([
         apiGet<{ reports: LklRecord[] }>('/api/lkl'),
         can('proposal', 'view') ? apiGet<{ proposals: ProposalRecord[] }>('/api/proposals') : Promise.resolve({ proposals: [] }),
         apiGet<{ programs: FlagshipProgramRecord[] }>('/api/programs').catch(() => ({ programs: [] })),
@@ -143,11 +155,13 @@ export function LklPage({
           '/api/lkl/recap',
           true
         ).catch(() => null),
+        apiGet<{ obligations: typeof obligations }>('/api/lkl/obligations').catch(() => ({ obligations: [] })),
       ]);
       setReports(lRes.reports);
       setProposals(pRes.proposals);
       setPrograms(progRes.programs || []);
       if (recapRes?.national) setRecap(recapRes);
+      setObligations(oblRes.obligations || []);
     } finally {
       setLoading(false);
     }
@@ -204,20 +218,34 @@ export function LklPage({
     };
   }, [user?.id]);
 
-  const openCreateModal = (updateUrl = true) => {
-    setForm(defaultForm);
+  const openCreateModal = (updateUrl = true, prefillProposalId?: string) => {
+    const qs = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const qpProposalId = prefillProposalId || qs?.get('proposalId') || '';
+    const qpProgramId = qs?.get('programId') || '';
+    const matchedProp = qpProposalId ? proposals.find((p) => p.id === qpProposalId) : undefined;
+    setForm({
+      ...defaultForm,
+      proposalId: matchedProp?.id || qpProposalId,
+      programId: matchedProp?.programId || qpProgramId,
+      activityName: matchedProp?.title || '',
+      eventDate: matchedProp?.eventDate || defaultForm.eventDate,
+      regency: matchedProp?.location || '',
+      activityMode: matchedProp?.activityMode === 'daring' ? 'daring' : 'luring',
+    });
     setFormStep(0);
     setFormErrors([]);
     setSelected(null);
     const saved = loadOfflineDraft<typeof defaultForm>(user?.id, 'lkl_form');
-    if (saved && saved.data && (saved.data.activityName || saved.data.summary || saved.data.outcomes)) {
+    if (!qpProposalId && !qpProgramId && saved && saved.data && (saved.data.activityName || saved.data.summary || saved.data.outcomes)) {
       setOfflineDraftBanner(saved);
     } else {
       setOfflineDraftBanner(null);
     }
     setFormDirty(false);
     setCreateOpen(true);
-    if (updateUrl) navigate('/laporan-kegiatan/baru');
+    if (updateUrl) {
+      navigate(qpProposalId ? `/laporan-kegiatan/baru?proposalId=${encodeURIComponent(qpProposalId)}` : '/laporan-kegiatan/baru');
+    }
   };
 
   useEffect(() => {
@@ -227,7 +255,7 @@ export function LklPage({
       setCreateOpen(false);
       setSelected(null);
     }
-  }, [initialMode]);
+  }, [initialMode, proposals.length]);
 
   useEffect(() => {
     if (!createOpen || !formDirty) return;
@@ -1200,6 +1228,58 @@ export function LklPage({
           </GlassCard>
         </div>
       )}
+
+      {(() => {
+        const activeObs = obligations.filter((o) => o.status !== 'terpenuhi');
+        if (activeObs.length === 0) return null;
+        return (
+          <GlassCard className="p-4 sm:p-5 space-y-3 border-amber-300/80 dark:border-amber-800/80 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  Kewajiban LKL Pascakegiatan — Batas 7 Hari ({activeObs.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Kegiatan proposal yang telah selesai dilaksanakan wajib segera dilaporkan melalui LKL sebelum batas 7 hari berakhir.
+                </p>
+              </div>
+            </div>
+            <div className="divide-y divide-slate-200/70 dark:divide-zinc-800">
+              {activeObs.slice(0, 6).map((ob) => (
+                <div key={ob.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#0284C7]">{ob.referenceNumber}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                          ob.status === 'terlambat'
+                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
+                        }`}
+                      >
+                        {ob.status} · {ob.remainingLabel}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{ob.activityTitle}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {ob.provinceName} · Batas kumpul: {formatTanggalIndonesia(ob.dueAt, true)}
+                    </p>
+                  </div>
+                  {can('lkl', 'create') && (
+                    <button
+                      type="button"
+                      onClick={() => openCreateModal(true, ob.proposalId)}
+                      className="px-3 py-1.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold shrink-0"
+                    >
+                      Buat LKL
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        );
+      })()}
 
       {syncQueue.length > 0 && (
         <GlassCard className="p-4 sm:p-5 space-y-3 text-xs border-amber-200 dark:border-amber-800/80">

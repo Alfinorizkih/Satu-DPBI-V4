@@ -832,6 +832,9 @@ export interface FlagshipProgramRecord {
   targetParticipants: number;
   periodLabel: string;
   isPublic: boolean;
+  logoFileId?: string | null;
+  logoUrl?: string | null;
+  isArchived?: boolean;
   metrics?: {
     proposalsCount: number;
     approvedProposalsCount: number;
@@ -1418,7 +1421,14 @@ export interface OfficialDocumentRecord {
   numberReviewNote?: string | null;
   deletedAt?: string | null;
   deletedBy?: string | null;
+  deletedByName?: string | null;
   deletedReason?: string | null;
+  deletedRetentionUntil?: string | null;
+  reissuedFromId?: string | null;
+  reissuedFromNumber?: string | null;
+  replacedById?: string | null;
+  replacedByNumber?: string | null;
+  replacedByVerificationId?: string | null;
   slug?: string | null;
   sopVersion?: string | null;
   effectiveDate?: string | null;
@@ -1596,10 +1606,11 @@ export interface DocumentBatchItemRecord {
 }
 
 export interface PublicVerifyApiResponse {
-  status: 'valid' | 'dicabut' | 'kedaluwarsa' | 'belum_resmi' | 'tidak_ditemukan' | 'hash_mismatch';
+  status: 'valid' | 'dicabut' | 'kedaluwarsa' | 'belum_resmi' | 'tidak_ditemukan' | 'dihapus' | 'hash_mismatch';
   verificationStatus?:
     | 'valid'
     | 'tidak_ditemukan'
+    | 'dihapus'
     | 'belum_diterbitkan'
     | 'menunggu_persetujuan'
     | 'perlu_revisi'
@@ -1656,11 +1667,62 @@ export interface PublicVerifyApiResponse {
   qrSvgUrl?: string;
   qrPngUrl?: string;
   pdfPreviewUrl?: string | null;
+  reissuedFromVerificationId?: string | null;
+  replacedByVerificationId?: string | null;
+  replacedByNumber?: string | null;
+  isDeletedTombstone?: boolean;
   statusHistory?: {
     label: string;
     status: string | null;
     occurredAt: string;
   }[];
+}
+
+export interface DocumentDependencyItem {
+  module: string;
+  label: string;
+  severity: 'blocking' | 'warning';
+  count: number;
+  detail: string;
+}
+
+export interface DocumentDependencyCheckResult {
+  ok: boolean;
+  documentId: string;
+  canSoftDelete: boolean;
+  canPermanentDelete: boolean;
+  blockers: DocumentDependencyItem[];
+  warnings: DocumentDependencyItem[];
+  dependencies: DocumentDependencyItem[];
+  sharedFileCount: number;
+}
+
+export interface DocumentLifecycleHistoryItem {
+  id: string;
+  documentId: string;
+  verificationId: string;
+  documentNumber: string | null;
+  documentKind: string;
+  documentKindLabel: string;
+  title: string;
+  status: string;
+  lifecycleStage: 'aktif' | 'dicabut' | 'sampah' | 'dihapus_permanen';
+  issuerName: string;
+  unitOrRegion: string;
+  actorName: string | null;
+  eventAt: string;
+  reason: string | null;
+  retentionUntil: string | null;
+  reissuedFromId: string | null;
+  reissuedFromNumber: string | null;
+  replacedById: string | null;
+  replacedByNumber: string | null;
+  replacedByVerificationId: string | null;
+  canRevoke: boolean;
+  canReissue: boolean;
+  canSoftDelete: boolean;
+  canRestoreFromTrash: boolean;
+  canPermanentDelete: boolean;
 }
 
 export interface InactiveReminderOverview {

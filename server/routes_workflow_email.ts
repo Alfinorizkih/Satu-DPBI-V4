@@ -40,6 +40,7 @@ import { buildCsvErrorReport, parseEmailRecipientsCsv } from '../src/lib/csvPars
 import { MANDATORY_SECURITY_EMAIL_CODES } from '../src/lib/documentVerify';
 import { PROVINCE_BY_CODE } from '../src/lib/provinces';
 import { ROLE_LABELS, validateEmailTemplatePlaceholders } from '../src/lib/rbac';
+import { SUPPORTED_EMAIL_VARIABLES, validateEmailComposerDraft } from './v500Helpers';
 import type { ApprovalQueueItem, RoleCode } from '../src/lib/types';
 
 const BLOCKED_ATTACHMENT_EXTS = new Set([
@@ -1307,6 +1308,54 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
     });
   });
 
+  app.post('/api/email/validate', requireAuth, requirePermission('email', 'view'), (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const b = req.body ?? {};
+    const filter = (b.audienceFilter || {}) as Record<string, unknown>;
+    const preview = b.actionMode === 'test_self'
+      ? {
+          recipients: [
+            {
+              email: user.email,
+              fullName: user.fullName,
+              role: user.roleLabel,
+              provinceName: user.provinceName || 'Nasional',
+              batchName: 'Nasional',
+            },
+          ],
+          totalMatched: 1,
+        }
+      : resolveEmailAudience(db, {
+          mode: filter.mode === 'bulk' ? 'bulk' : 'single',
+          allActive: Boolean(filter.allActive),
+          roles: Array.isArray(filter.roles) ? filter.roles.map(String) : undefined,
+          bidang: filter.bidang ? String(filter.bidang) : undefined,
+          provinceCode: filter.provinceCode ? String(filter.provinceCode) : undefined,
+          batchId: filter.batchId ? String(filter.batchId) : undefined,
+          manualEmails: Array.isArray(filter.manualEmails) ? filter.manualEmails.map(String) : undefined,
+        });
+    const recipientsForValidation = preview.recipients.map((r) => ({
+      email: String(r.email || ''),
+      fullName: String(r.fullName || ''),
+      role: String(('jabatan' in r ? r.jabatan : 'role' in r ? r.role : '') || ''),
+      provinceName: String(('provinsi' in r ? r.provinsi : 'provinceName' in r ? r.provinceName : '') || ''),
+      memberNumber: String(('nomorAnggota' in r ? r.nomorAnggota : '') || ''),
+      batchName: String(('angkatan' in r ? r.angkatan : 'batchName' in r ? r.batchName : '') || ''),
+    }));
+    const validation = validateEmailComposerDraft({
+      subject: String(b.subject || ''),
+      body: String(b.bodyText || b.bodyHtml || ''),
+      recipients: recipientsForValidation,
+    });
+    res.json({
+      ...validation,
+      errors: validation.blockers,
+      recipientsCount: preview.recipients.length,
+      supportedVariables: SUPPORTED_EMAIL_VARIABLES,
+    });
+  });
+
   app.post(
     '/api/email/send',
     requireAuth,
@@ -1355,6 +1404,7 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
                   jabatan: user.roleLabel,
                   provinsi: user.provinceName || 'Nasional',
                   angkatan: 'Nasional',
+                  nomorAnggota: '',
                 },
               ],
               totalMatched: 1,
@@ -1374,6 +1424,30 @@ export function registerWorkflowAndEmailRoutes(app: Express): void {
       if (resolved.recipients.length === 0) {
         res.status(400).json({ error: 'Tidak ada alamat email penerima yang valid dari kriteria audiens tersebut.', code: 400 });
         return;
+      }
+
+      if (actionMode !== 'save_draft') {
+        const draftValidation = validateEmailComposerDraft({
+          subject,
+          body: bodyText,
+          recipients: resolved.recipients.map((r) => ({
+            email: String(r.email || ''),
+            fullName: String(r.fullName || ''),
+            role: String(r.jabatan || ''),
+            provinceName: String(r.provinsi || ''),
+            memberNumber: String(r.nomorAnggota || ''),
+            batchName: String(r.angkatan || ''),
+          })),
+        });
+        if (!draftValidation.valid) {
+          res.status(400).json({
+            error: draftValidation.blockers[0] || 'Konten atau variabel email tidak valid.',
+            errors: draftValidation.blockers,
+            unknownVariables: draftValidation.unknownVariables,
+            code: 400,
+          });
+          return;
+        }
       }
 
       if (actionMode === 'send_now' && resolved.recipients.length > 1 && !hasScopedUserPermission(user, 'email', 'publish')) {

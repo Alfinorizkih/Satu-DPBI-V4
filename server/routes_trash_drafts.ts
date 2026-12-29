@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Express, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import JSZip from 'jszip';
-import { BACKUP_STORAGE_DIR, createWalSafeSqliteSnapshot, getDb } from './db';
+import { BACKUP_STORAGE_DIR, createWalSafeSqliteSnapshot, getDb, PRIVATE_STORAGE_DIR } from './db';
 import {
   type AuthenticatedRequest,
   requireAuth,
@@ -128,6 +128,25 @@ const TRASH_ENTITY_MAP: Record<string, TrashEntityConfig> = {
     statusCol: 'message_type',
     provinceCol: null,
     relationWarning: 'Memulihkan pesan akan mengembalikannya ke utas obrolan terkait.',
+  },
+  galeri: {
+    table: 'curated_gallery',
+    label: 'Galeri Terkurasi',
+    titleCol: 'title',
+    refCol: 'photo_credit',
+    statusCol: 'moderation_status',
+    provinceCol: 'province_code',
+    relationWarning: 'Memulihkan item galeri akan mengembalikannya ke daftar moderasi galeri.',
+  },
+  media: {
+    table: 'stored_files',
+    label: 'Pustaka Media',
+    titleCol: 'original_name',
+    refCol: 'module',
+    statusCol: 'mime_type',
+    provinceCol: null,
+    extraWhere: "module IN ('editorial_media', 'curated_gallery', 'public_media', 'pengumuman', 'blog_media')",
+    relationWarning: 'Penghapusan permanen menghapus catatan media yang sudah dipindahkan ke sampah.',
   },
 };
 
@@ -400,6 +419,10 @@ export function registerTrashAndDraftRoutes(app: Express): void {
       const clearCols =
         entityType === 'pesan_obrolan'
           ? 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL, deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL'
+          : entityType === 'media'
+          ? 'is_archived = 0, soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL'
+          : entityType === 'galeri'
+          ? 'is_archived = 0, soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL'
           : 'soft_deleted_at = NULL, soft_deleted_by = NULL, soft_deleted_reason = NULL';
       const upd = db
         .prepare(
@@ -656,6 +679,88 @@ export function registerTrashAndDraftRoutes(app: Express): void {
       );
 
       res.json({ ok: true, mode, affectedTotal, perCategory, backupName });
+    }
+  );
+
+  // Orphan Storage Files Scanner & Safe Cleaner (Super Admin)
+  const scanOrphanStorageFiles = (db: DatabaseSync) => {
+    const knownStoredNames = new Set(
+      (db.prepare('SELECT stored_name FROM stored_files').all() as Array<{ stored_name: string }>).map((r) => path.basename(String(r.stored_name)))
+    );
+    const tenantStored = new Set(
+      (db.prepare('SELECT f.stored_file_id, sf.stored_name FROM api_tenant_files f JOIN stored_files sf ON sf.id = f.stored_file_id').all() as Array<{ stored_name: string }>).map((r) => path.basename(String(r.stored_name)))
+    );
+    const orphans: Array<{ fileName: string; sizeBytes: number; modifiedAt: string }> = [];
+    if (fs.existsSync(PRIVATE_STORAGE_DIR)) {
+      for (const entry of fs.readdirSync(PRIVATE_STORAGE_DIR)) {
+        if (entry.startsWith('.')) continue;
+        const full = path.join(PRIVATE_STORAGE_DIR, entry);
+        let st: fs.Stats;
+        try {
+          st = fs.statSync(full);
+        } catch {
+          continue;
+        }
+        if (!st.isFile()) continue;
+        if (!knownStoredNames.has(entry) && !tenantStored.has(entry)) {
+          orphans.push({
+            fileName: entry,
+            sizeBytes: st.size,
+            modifiedAt: st.mtime.toISOString(),
+          });
+        }
+      }
+    }
+    return orphans.sort((a, b) => b.sizeBytes - a.sizeBytes);
+  };
+
+  app.get(
+    '/api/system/storage/orphans',
+    requireAuth,
+    requirePermission('sistem', 'view'),
+    (_req: AuthenticatedRequest, res: Response) => {
+      const db = getDb();
+      const orphans = scanOrphanStorageFiles(db);
+      res.json({
+        orphans,
+        totalCount: orphans.length,
+        totalBytes: orphans.reduce((s, o) => s + o.sizeBytes, 0),
+      });
+    }
+  );
+
+  app.post(
+    '/api/system/storage/orphans/cleanup',
+    requireAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      if (req.authUser!.role !== 'super_admin') {
+        res.status(403).json({ error: 'Pembersihan berkas yatim hanya dapat dilakukan oleh Super Admin.' });
+        return;
+      }
+      if (req.body?.confirmed !== true) {
+        res.status(422).json({ error: 'Konfirmasi eksplisit wajib dicentang.' });
+        return;
+      }
+      const db = getDb();
+      const currentOrphans = new Set(scanOrphanStorageFiles(db).map((o) => o.fileName));
+      const requested: string[] = Array.isArray(req.body?.fileNames) && req.body.fileNames.length > 0
+        ? req.body.fileNames.map((n: unknown) => path.basename(String(n)))
+        : Array.from(currentOrphans);
+
+      let deletedCount = 0;
+      let freedBytes = 0;
+      const base = path.resolve(PRIVATE_STORAGE_DIR);
+      for (const name of requested) {
+        if (!currentOrphans.has(name)) continue;
+        const full = path.resolve(base, name);
+        if (!full.startsWith(base + path.sep) || !fs.existsSync(full)) continue;
+        const size = fs.statSync(full).size;
+        fs.unlinkSync(full);
+        deletedCount += 1;
+        freedBytes += size;
+      }
+      writeAuditLog(db, req.authUser!, 'CLEANUP_ORPHAN_STORAGE_FILES', 'storage', `count:${deletedCount}`, 'berhasil', `${freedBytes} byte dibebaskan`);
+      res.json({ ok: true, deletedCount, freedBytes });
     }
   );
 

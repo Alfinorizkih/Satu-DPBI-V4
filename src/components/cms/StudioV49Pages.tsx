@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertCircle,
+  ArrowLeft,
   BarChart3,
   BookOpen,
   Calendar as CalendarIcon,
@@ -44,7 +45,7 @@ import {
   Video,
   XCircle,
 } from 'lucide-react';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiPut, apiUrl } from '../../lib/api';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPostFormData, apiPut, apiUrl } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { INDONESIA_PROVINCES } from '../../lib/provinces';
 import { ROLE_LABELS, formatTanggalIndonesia } from '../../lib/rbac';
@@ -1736,6 +1737,9 @@ export function MediaLibraryPage() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [deleteRefs, setDeleteRefs] = useState<{ type: string; id: string; title: string }[] | null>(null);
+  const [deletingMedia, setDeletingMedia] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -1765,6 +1769,27 @@ export function MediaLibraryPage() {
       notify(err instanceof Error ? err.message : 'Gagal mengunggah berkas.', 'error');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleDeleteMedia = async (item: any, force = false) => {
+    setDeletingMedia(true);
+    try {
+      await apiDelete(`/api/v49/media-library/${encodeURIComponent(item.id)}${force ? '?force=1' : ''}`);
+      notify(`Media "${item.fileName}" dipindahkan ke Pusat Sampah secara aman.`, 'success');
+      setDeleteTarget(null);
+      setDeleteRefs(null);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const refs = Array.isArray(err.payload?.references) ? (err.payload.references as Array<{ type: string; id: string; title: string }>) : [];
+        setDeleteTarget(item);
+        setDeleteRefs(refs);
+        return;
+      }
+      notify(err instanceof Error ? err.message : 'Gagal menghapus media.', 'error');
+    } finally {
+      setDeletingMedia(false);
     }
   };
 
@@ -1817,25 +1842,86 @@ export function MediaLibraryPage() {
               <p className="text-[11px] text-slate-500">
                 {m.module} · {Math.round((m.sizeBytes || 0) / 1024)} KB · {m.uploaderName}
               </p>
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] text-slate-500">
                   Dipakai di {(m.usedInPosts?.length || 0) + (m.usedInGallery?.length || 0)} item
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(m.viewUrl);
-                    notify('URL aset disalin ke papan klip.', 'success');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
-                >
-                  <Copy className="w-3 h-3" /> Salin URL
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(m.viewUrl);
+                      notify('URL aset disalin ke papan klip.', 'success');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
+                  >
+                    <Copy className="w-3 h-3" /> Salin URL
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingMedia}
+                    onClick={() => {
+                      setDeleteRefs(null);
+                      void handleDeleteMedia(m, false);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold"
+                  >
+                    <Trash2 className="w-3 h-3" /> Hapus
+                  </button>
+                </div>
               </div>
             </GlassCard>
           ))}
         </div>
       )}
+
+      <Modal
+        open={Boolean(deleteTarget && deleteRefs)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteRefs(null);
+        }}
+        title="Media Masih Digunakan Konten Aktif"
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && deleteRefs && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-3 text-amber-900 dark:text-amber-200 space-y-1">
+              <p className="font-bold">Berkas "{deleteTarget.fileName}" masih direferensikan oleh {deleteRefs.length} item:</p>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                {deleteRefs.map((ref, i) => (
+                  <li key={`${ref.id}-${i}`}>
+                    [{ref.type}] {ref.title || ref.id}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Menghapus paksa akan memindahkan berkas ke Pusat Sampah sehingga tautan pada konten di atas tidak lagi menampilkan berkas ini sampai dipulihkan.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteRefs(null);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingMedia}
+                onClick={() => void handleDeleteMedia(deleteTarget, true)}
+                className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold disabled:opacity-50"
+              >
+                {deletingMedia ? 'Menghapus...' : 'Hapus Paksa ke Sampah'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -1915,14 +2001,23 @@ export function ContentAnalyticsPage() {
 }
 
 // ==================== 5. FORM BUILDER DIGITAL (/formulir-builder) ====================
-export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string }) {
-  const { user, notify } = useAuth();
+export function FormBuilderAdminPage({
+  initialFormId,
+  initialMode = 'list',
+}: {
+  initialFormId?: string;
+  initialMode?: 'list' | 'create' | 'edit' | 'responses';
+}) {
+  const { user, notify, navigate } = useAuth();
   const isNational = NATIONAL_EDIT_ROLES.includes(user?.role || '');
   const [forms, setForms] = useState<any[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialFormId || null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'desain' | 'visibilitas' | 'undangan' | 'tanggapan' | 'revisi' | 'analitik'>('desain');
+  const [tab, setTab] = useState<'desain' | 'visibilitas' | 'undangan' | 'tanggapan' | 'revisi' | 'analitik'>(
+    initialMode === 'responses' ? 'tanggapan' : 'desain'
+  );
   const [designSubMode, setDesignSubMode] = useState<'builder' | 'preview'>('builder');
+  const [formSearch, setFormSearch] = useState('');
 
   const [editState, setEditState] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1935,10 +2030,10 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const [formRevisions, setFormRevisions] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any | null>(null);
 
-  const [createOpen, setCreateOpen] = useState(false);
   const [newFormTitle, setNewFormTitle] = useState('');
   const [newFormCategory, setNewFormCategory] = useState('kegiatan');
   const [newFormVisibility, setNewFormVisibility] = useState<'publik' | 'privat_tautan' | 'privat_email' | 'terbatas'>('publik');
+  const [newFormDescription, setNewFormDescription] = useState('');
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, any>>({});
   const [previewSectionIdx, setPreviewSectionIdx] = useState(0);
   const [previewValidationErrors, setPreviewValidationErrors] = useState<Record<string, string>>({});
@@ -1953,13 +2048,23 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
   const [deleteReason, setDeleteReason] = useState('');
   const [deletingForm, setDeletingForm] = useState(false);
 
-  const loadForms = async () => {
+  useEffect(() => {
+    if (initialFormId) setSelectedId(initialFormId);
+    if (initialMode === 'responses') {
+      setTab((prev) => (prev === 'analitik' ? 'analitik' : 'tanggapan'));
+    } else if (initialMode === 'edit') {
+      setTab((prev) => (prev === 'tanggapan' || prev === 'analitik' ? 'desain' : prev));
+    }
+  }, [initialFormId, initialMode]);
+
+  const loadForms = async (overrideSelectedId?: string) => {
     setLoading(true);
     try {
       const res = await apiGet<{ forms: any[] }>('/api/v49/forms');
       const list = res.forms || [];
       setForms(list);
-      const targetId = selectedId && list.some((f) => f.id === selectedId) ? selectedId : list[0]?.id || null;
+      const preferredId = overrideSelectedId || initialFormId || selectedId;
+      const targetId = preferredId && list.some((f) => f.id === preferredId) ? preferredId : list[0]?.id || null;
       setSelectedId(targetId);
       if (targetId) {
         const picked = list.find((f) => f.id === targetId);
@@ -1979,7 +2084,7 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
 
   useEffect(() => {
     void loadForms();
-  }, []);
+  }, [initialFormId]);
 
   const loadFormExtras = async (formObj: any) => {
     if (!formObj) return;
@@ -2007,7 +2112,7 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
     }
   }, [editState?.id, editState?.slug, lastPrivateToken]);
 
-  const handleSelectForm = (f: any) => {
+  const handleSelectForm = (f: any, targetMode: 'edit' | 'responses' = 'edit') => {
     setSelectedId(f.id);
     setLastPrivateToken(null);
     setPreviewAnswers({});
@@ -2019,6 +2124,12 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
       ...f,
       notifyEmailsText: Array.isArray(f.notifyEmails) ? f.notifyEmails.join(', ') : '',
     });
+    setTab(targetMode === 'responses' ? 'tanggapan' : 'desain');
+    navigate(
+      targetMode === 'responses'
+        ? `/formulir-builder/${encodeURIComponent(f.id)}/tanggapan`
+        : `/formulir-builder/${encodeURIComponent(f.id)}/edit`
+    );
   };
 
   const handleCreateForm = async (e: React.FormEvent) => {
@@ -2026,6 +2137,7 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
     try {
       const res = await apiPost<{ id: string; privateAccessToken?: string }>('/api/v49/forms', {
         title: newFormTitle,
+        description: newFormDescription,
         category: newFormCategory,
         visibilityMode: newFormVisibility,
         fields: [
@@ -2033,11 +2145,13 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
         ],
       });
       if (res.privateAccessToken) setLastPrivateToken(res.privateAccessToken);
-      setCreateOpen(false);
       setNewFormTitle('');
+      setNewFormDescription('');
       setSelectedId(res.id);
       notify('Formulir digital baru berhasil dibuat.', 'success');
-      await loadForms();
+      await loadForms(res.id);
+      setTab('desain');
+      navigate(`/formulir-builder/${encodeURIComponent(res.id)}/edit`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal membuat formulir.', 'error');
     }
@@ -2146,120 +2260,310 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
     }
   };
 
+  const visibleForms = useMemo(() => {
+    const q = formSearch.trim().toLowerCase();
+    return q
+      ? forms.filter(
+          (f) =>
+            String(f.title || '').toLowerCase().includes(q) ||
+            String(f.slug || '').toLowerCase().includes(q) ||
+            String(f.category || '').toLowerCase().includes(q)
+        )
+      : forms;
+  }, [forms, formSearch]);
+
+  if (initialMode === 'create') {
+    return (
+      <div className="space-y-5 max-w-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <button
+              type="button"
+              onClick={() => navigate('/formulir-builder')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline mb-2"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Daftar Formulir
+            </button>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Buat Formulir Digital Baru</h1>
+            <p className="text-xs text-slate-500">Langkah awal: tentukan judul, kategori, deskripsi, dan mode akses sebelum menyusun 18 tipe komponen field.</p>
+          </div>
+        </div>
+
+        <GlassCard className="p-6">
+          <form onSubmit={handleCreateForm} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Judul Formulir *</label>
+              <input
+                required
+                minLength={3}
+                value={newFormTitle}
+                onChange={(e) => setNewFormTitle(e.target.value)}
+                placeholder="Mis. Formulir Pendaftaran Duta Pelajar Wilayah 2027"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Deskripsi Singkat (Opsional)</label>
+              <textarea
+                rows={3}
+                value={newFormDescription}
+                onChange={(e) => setNewFormDescription(e.target.value)}
+                placeholder="Tujuan pengumpulan data dan petunjuk pengisian responden..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-zinc-950 px-3 py-2"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Kategori</label>
+                <select
+                  value={newFormCategory}
+                  onChange={(e) => setNewFormCategory(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-zinc-950 px-3 py-2"
+                >
+                  <option value="kegiatan">Kegiatan</option>
+                  <option value="survei">Survei</option>
+                  <option value="pendaftaran">Pendaftaran</option>
+                  <option value="evaluasi">Evaluasi</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Mode Akses &amp; Visibilitas</label>
+                <select
+                  value={newFormVisibility}
+                  onChange={(e) => setNewFormVisibility(e.target.value as any)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-zinc-950 px-3 py-2"
+                >
+                  {Object.entries(FORM_VISIBILITY_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => navigate('/formulir-builder')}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+              >
+                Batal
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold">
+                Buat &amp; Lanjut ke Pembangun Field
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (initialMode === 'list') {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Form Builder Digital &amp; Distribusi</h1>
+            <p className="text-xs text-slate-500">Pembuat formulir, manajemen undangan, serta peninjauan tanggapan dalam halaman kerja terpisah.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/formulir-builder/buat')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold"
+          >
+            <Plus className="w-3.5 h-3.5" /> Buat Formulir Baru
+          </button>
+        </div>
+
+        <SearchBar value={formSearch} onChange={setFormSearch} placeholder="Cari judul, slug, atau kategori formulir..." />
+
+        {loading ? (
+          <LoadingSkeleton rows={5} />
+        ) : visibleForms.length === 0 ? (
+          <EmptyState
+            title="Belum ada formulir"
+            description="Buat formulir digital pertama untuk pendaftaran kegiatan, survei wilayah, atau evaluasi."
+            actionLabel="Buat Formulir Baru"
+            onAction={() => navigate('/formulir-builder/buat')}
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {visibleForms.map((f) => (
+              <GlassCard key={f.id} className="p-5 flex flex-col justify-between gap-4 text-xs">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={statusBadgeTone(f.status)}>{f.status}</Badge>
+                    <Badge tone="neutral">{FORM_VISIBILITY_LABELS[f.visibilityMode as keyof typeof FORM_VISIBILITY_LABELS] || f.visibilityMode}</Badge>
+                  </div>
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">{f.title}</h2>
+                  <p className="text-[11px] text-slate-500 line-clamp-2">{f.description || 'Tanpa deskripsi tambahan.'}</p>
+                  <p className="font-mono text-[11px] text-[#0284C7] tabular-nums">
+                    /{f.slug} · {f.submissionCount || 0} tanggapan · {(f.fields || []).length} field
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-200 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectForm(f, 'edit')}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Formulir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectForm(f, 'responses')}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold hover:border-[#0284C7]"
+                  >
+                    <Table className="w-3.5 h-3.5 text-[#0284C7]" /> Tanggapan ({f.submissionCount || 0})
+                  </button>
+                  <a
+                    href={`/formulir/${f.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </GlassCard>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const visibleTabItems =
+    initialMode === 'responses'
+      ? [
+          { id: 'tanggapan', label: `Tanggapan & Ekspor (${submissions.length})` },
+          { id: 'analitik', label: 'Analitik Formulir' },
+        ]
+      : [
+          { id: 'desain', label: `Desain 18 Field (${(editState?.fields || []).length})` },
+          { id: 'visibilitas', label: 'Visibilitas, Akses & Jadwal' },
+          { id: 'undangan', label: `Undangan Email (${invitations.length})` },
+          { id: 'revisi', label: `Riwayat Revisi (${formRevisions.length})` },
+        ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Form Builder Digital &amp; Distribusi</h1>
-          <p className="text-xs text-slate-500">18 tipe field profesional, logika percabangan bersyarat, 4 mode visibilitas, undangan email &amp; ekspor XLSX/ZIP.</p>
+          <button
+            type="button"
+            onClick={() => navigate('/formulir-builder')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] hover:underline mb-1"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Kembali ke Daftar Formulir
+          </button>
+          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+            {initialMode === 'responses' ? 'Tanggapan & Ekspor Formulir' : 'Editor Formulir Digital'}
+          </h1>
+          <p className="text-xs text-slate-500">
+            {initialMode === 'responses'
+              ? 'Kelola kiriman responden, pemutakhiran status tinjauan, statistik jawaban, serta ekspor XLSX/CSV/ZIP.'
+              : 'Susun 18 tipe komponen field, logika percabangan, visibilitas akses, undangan email, dan pratinjau responden.'}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
-        >
-          <Plus className="w-3.5 h-3.5" /> Buat Formulir Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {editState && initialMode === 'responses' && (
+            <button
+              type="button"
+              onClick={() => handleSelectForm(editState, 'edit')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-[#0284C7]" /> Buka Editor Field
+            </button>
+          )}
+          {editState && initialMode !== 'responses' && (
+            <button
+              type="button"
+              onClick={() => handleSelectForm(editState, 'responses')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+            >
+              <Table className="w-3.5 h-3.5 text-[#0284C7]" /> Lihat Tanggapan ({submissions.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/formulir-builder/buat')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] text-white text-xs font-semibold"
+          >
+            <Plus className="w-3.5 h-3.5" /> Buat Formulir Baru
+          </button>
+        </div>
       </div>
 
       {loading ? (
         <LoadingSkeleton rows={5} />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 items-start">
-          {/* Form List */}
-          <GlassCard className="p-3 space-y-2 lg:col-span-1">
-            <p className="text-xs font-bold px-2 pt-1 text-slate-900 dark:text-white">Daftar Formulir ({forms.length})</p>
-            <div className="space-y-1.5 max-h-[540px] overflow-y-auto">
-              {forms.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => handleSelectForm(f)}
-                  className={`w-full text-left p-2.5 rounded-xl border text-xs transition-colors ${
-                    selectedId === f.id
-                      ? 'border-[#0284C7] bg-sky-50/70 dark:bg-sky-950/30'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900'
-                  }`}
-                >
-                  <p className="font-bold text-slate-900 dark:text-white truncate">{f.title}</p>
-                  <div className="flex flex-wrap items-center gap-1 mt-1">
-                    <Badge tone={statusBadgeTone(f.status)}>{f.status}</Badge>
-                    <Badge tone="neutral">{FORM_VISIBILITY_LABELS[f.visibilityMode as keyof typeof FORM_VISIBILITY_LABELS] || f.visibilityMode}</Badge>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1">{f.submissionCount || 0} tanggapan · /{f.slug}</p>
-                </button>
-              ))}
-            </div>
-          </GlassCard>
-
-          {/* Form Editor Workspace */}
-          <div className="lg:col-span-3 space-y-4">
-            {!editState ? (
-              <EmptyState title="Pilih atau buat formulir" description="Pilih salah satu formulir di sisi kiri atau buat formulir baru." />
-            ) : (
-              <GlassCard className="p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">{editState.title}</h2>
-                    <p className="text-[11px] text-slate-500">
-                      Status persetujuan: <strong>{editState.approvalStatus}</strong> · Tautan: <code className="text-[#0284C7]">/formulir/{editState.slug}</code>
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {isNational && editState.approvalStatus === 'menunggu_nasional' && editState.createdById !== user?.id && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiPost(`/api/v49/forms/${encodeURIComponent(editState.id)}/approve`, { decision: 'disetujui' });
-                          notify('Formulir disetujui & diaktifkan.', 'success');
-                          await loadForms();
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
-                      >
-                        Setujui Formulir Nasional
-                      </button>
-                    )}
-                    <a
-                      href={`/formulir/${editState.slug}${lastPrivateToken ? `?token=${lastPrivateToken}` : ''}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan
-                    </a>
-                    {(isNational || editState.createdById === user?.id || (user?.role === 'koordinator_wilayah' && editState.provinceCode === user?.provinceCode)) && (
-                      <button
-                        type="button"
-                        onClick={handleOpenDeleteImpact}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Hapus (Sampah)
-                      </button>
-                    )}
-                  </div>
+        <div className="space-y-4">
+          {!editState ? (
+            <EmptyState
+              title="Formulir tidak ditemukan"
+              description="Kembali ke daftar formulir untuk memilih formulir atau membuat formulir baru."
+              actionLabel="Daftar Formulir"
+              onAction={() => navigate('/formulir-builder')}
+            />
+          ) : (
+            <GlassCard className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">{editState.title}</h2>
+                  <p className="text-[11px] text-slate-500">
+                    Status persetujuan: <strong>{editState.approvalStatus}</strong> · Tautan: <code className="text-[#0284C7]">/formulir/{editState.slug}</code>
+                  </p>
                 </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'desain', label: `Desain 18 Field (${(editState.fields || []).length})` },
-                    { id: 'visibilitas', label: 'Visibilitas, Akses & Jadwal' },
-                    { id: 'undangan', label: `Undangan Email (${invitations.length})` },
-                    { id: 'tanggapan', label: `Tanggapan & Ekspor (${submissions.length})` },
-                    { id: 'revisi', label: `Riwayat Revisi (${formRevisions.length})` },
-                    { id: 'analitik', label: 'Analitik Formulir' },
-                  ].map((t) => (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {isNational && editState.approvalStatus === 'menunggu_nasional' && editState.createdById !== user?.id && (
                     <button
-                      key={t.id}
                       type="button"
-                      onClick={() => setTab(t.id as any)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
-                        tab === t.id ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}
+                      onClick={async () => {
+                        await apiPost(`/api/v49/forms/${encodeURIComponent(editState.id)}/approve`, { decision: 'disetujui' });
+                        notify('Formulir disetujui & diaktifkan.', 'success');
+                        await loadForms();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
                     >
-                      {t.label}
+                      Setujui Formulir Nasional
                     </button>
-                  ))}
+                  )}
+                  <a
+                    href={`/formulir/${editState.slug}${lastPrivateToken ? `?token=${lastPrivateToken}` : ''}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Buka Tautan
+                  </a>
+                  {(isNational || editState.createdById === user?.id || (user?.role === 'koordinator_wilayah' && editState.provinceCode === user?.provinceCode)) && (
+                    <button
+                      type="button"
+                      onClick={handleOpenDeleteImpact}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus (Sampah)
+                    </button>
+                  )}
                 </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {visibleTabItems.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                      tab === t.id ? 'bg-[#0B1F3A] text-white dark:bg-[#0284C7]' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
 
                 {(tab === 'desain' || tab === 'visibilitas') && (
                   <form onSubmit={handleSaveForm} className="space-y-4 text-xs">
@@ -3075,44 +3379,9 @@ export function FormBuilderAdminPage({ initialFormId }: { initialFormId?: string
                   </div>
                 )}
               </GlassCard>
-            )}
-          </div>
+          )}
         </div>
       )}
-
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Buat Formulir Digital Baru" maxWidth="max-w-md">
-        <form onSubmit={handleCreateForm} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Judul Formulir *</label>
-            <input required minLength={3} value={newFormTitle} onChange={(e) => setNewFormTitle(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block font-semibold mb-1">Kategori</label>
-              <select value={newFormCategory} onChange={(e) => setNewFormCategory(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                <option value="kegiatan">Kegiatan</option>
-                <option value="survei">Survei</option>
-                <option value="pendaftaran">Pendaftaran</option>
-                <option value="evaluasi">Evaluasi</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Mode Akses</label>
-              <select value={newFormVisibility} onChange={(e) => setNewFormVisibility(e.target.value as any)} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2">
-                {Object.entries(FORM_VISIBILITY_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    {lbl}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-2 rounded-xl border border-slate-300 font-semibold">Batal</button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#0284C7] text-white font-semibold">Buat Formulir</button>
-          </div>
-        </form>
-      </Modal>
 
       <Modal
         open={Boolean(deleteImpact)}

@@ -27,6 +27,7 @@ import {
   type EditorialStatus,
 } from '../src/lib/editorial';
 import { dispatchAutomationEvent } from './automationEngine';
+import { buildUnifiedCalendarSnapshot } from './routes_modules';
 import type { RoleCode } from '../src/lib/types';
 
 const mediaUpload = multer({
@@ -1036,24 +1037,23 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     res.json({ ok: true, status: nextStatus });
   });
 
-  app.get('/api/v49/editorial/calendar', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/v49/editorial/calendar', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const posts = db
       .prepare(
         `SELECT id, slug, title, COALESCE(content_type, 'berita') AS content_type, status, category, author_name, province_code,
                 scheduled_publish_at, published_at, event_date, created_at
-         FROM blog_posts ORDER BY COALESCE(scheduled_publish_at, published_at, created_at) DESC LIMIT 200`
+         FROM blog_posts WHERE soft_deleted_at IS NULL ORDER BY COALESCE(scheduled_publish_at, published_at, created_at) DESC LIMIT 200`
       )
       .all() as Record<string, unknown>[];
     const announcements = db
       .prepare(
         `SELECT id, slug, title, status, priority, scheduled_at, published_at, expires_at
-         FROM announcements ORDER BY COALESCE(scheduled_at, published_at) DESC LIMIT 100`
+         FROM announcements WHERE soft_deleted_at IS NULL ORDER BY COALESCE(scheduled_at, published_at) DESC LIMIT 100`
       )
       .all() as Record<string, unknown>[];
-    const events = db
-      .prepare('SELECT id, title, category, start_at, end_at, province_code, location FROM calendar_events ORDER BY start_at DESC LIMIT 120')
-      .all() as Record<string, unknown>[];
+    const unified = buildUnifiedCalendarSnapshot(db, { user: req.authUser! });
+    const events = unified.items.filter((i) => i.source === 'calendar_events').map((i) => i.raw || i);
 
     res.json({
       editorialItems: posts.map((p) => ({
@@ -1071,6 +1071,8 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
       })),
       announcements,
       organizationEvents: events,
+      unifiedItems: unified.items,
+      countsBySource: unified.countsBySource,
     });
   });
 
@@ -1295,6 +1297,69 @@ export function registerAddendum2EditorialRoutes(app: Express): void {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     fs.createReadStream(fullPath).pipe(res);
+  });
+
+  app.delete('/api/v49/media-library/:fileId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const fileId = String(req.params.fileId || '').trim();
+    const sf = db
+      .prepare('SELECT id, original_name, uploaded_by, module, is_archived, soft_deleted_at FROM stored_files WHERE id = ? LIMIT 1')
+      .get(fileId) as { id: string; original_name: string; uploaded_by: string; module: string; is_archived: number; soft_deleted_at: string | null } | undefined;
+    if (!sf || sf.soft_deleted_at) {
+      res.status(404).json({ error: 'Berkas media tidak ditemukan.' });
+      return;
+    }
+    const isAdminOrEditorial = isNationalEditorialRole(user.role);
+    if (!isAdminOrEditorial && sf.uploaded_by !== user.id) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus berkas media milik pengguna lain.', code: 403 });
+      return;
+    }
+
+    const usedInPosts = db
+      .prepare(
+        `SELECT id, title FROM blog_posts
+         WHERE soft_deleted_at IS NULL
+           AND (COALESCE(thumbnail_url, '') LIKE ? OR COALESCE(og_image_url, '') LIKE ? OR COALESCE(supporting_gallery_json, '') LIKE ? OR COALESCE(body_markdown, '') LIKE ?)`
+      )
+      .all(`%${fileId}%`, `%${fileId}%`, `%${fileId}%`, `%${fileId}%`) as Array<{ id: string; title: string }>;
+    const usedInGallery = db
+      .prepare(
+        `SELECT id, title FROM curated_gallery
+         WHERE COALESCE(is_archived, 0) = 0 AND soft_deleted_at IS NULL
+           AND (private_file_id = ? OR file_id = ? OR COALESCE(image_url, '') LIKE ?)`
+      )
+      .all(fileId, fileId, `%${fileId}%`) as Array<{ id: string; title: string }>;
+    const usedInPrograms = db
+      .prepare('SELECT id, name AS title FROM flagship_programs WHERE soft_deleted_at IS NULL AND logo_file_id = ?')
+      .all(fileId) as Array<{ id: string; title: string }>;
+    const usedInAnnouncements = db
+      .prepare('SELECT id, title FROM announcements WHERE soft_deleted_at IS NULL AND (image_file_id = ? OR attachment_file_id = ?)')
+      .all(fileId, fileId) as Array<{ id: string; title: string }>;
+
+    const references = [
+      ...usedInPosts.map((r) => ({ type: 'editorial', ...r })),
+      ...usedInGallery.map((r) => ({ type: 'galeri', ...r })),
+      ...usedInPrograms.map((r) => ({ type: 'program', ...r })),
+      ...usedInAnnouncements.map((r) => ({ type: 'pengumuman', ...r })),
+    ];
+
+    if (references.length > 0 && req.query.force !== '1') {
+      res.status(409).json({
+        error: `Media ini masih digunakan pada ${references.length} entitas aktif. Lepaskan tautan atau gunakan penghapusan paksa jika yakin.`,
+        references,
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const reason = String((req.body ?? {}).reason || 'Dihapus melalui Pustaka Media ke Pusat Sampah').trim();
+    db.prepare(
+      'UPDATE stored_files SET is_archived = 1, soft_deleted_at = ?, soft_deleted_by = ?, soft_deleted_reason = ? WHERE id = ?'
+    ).run(now, user.fullName, reason.slice(0, 240), fileId);
+
+    writeAuditLog(db, user, 'DELETE_MEDIA_LIBRARY_FILE', 'stored_files', fileId, 'berhasil', sf.original_name);
+    res.json({ ok: true, id: fileId, softDeletedAt: now, references });
   });
 
   app.post('/api/v49/editorial', requireAuth, (req: AuthenticatedRequest, res: Response) => {

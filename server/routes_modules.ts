@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Express, Response } from 'express';
+import type { DatabaseSync } from 'node:sqlite';
 import multer from 'multer';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import { assignPersonnelMemberCode, BACKUP_STORAGE_DIR, cleanupSqliteSidecarFiles, createWalSafeSqliteSnapshot, DB_PATH, ensureUniqueAnnouncementSlug, getDb, IS_DEMO_MODE, nextReferenceNumber, PRIVATE_STORAGE_DIR, PUBLIC_BANNERS_DIR, resetDbConnection, UPLOADS_DIR, verifySqliteSnapshotIntegrity } from './db';
 import { getEmailSchedulerStatus, getLastSmtpVerificationSnapshot } from './email';
 import { resolveEffectiveBatchIdForRole, syncUserAndPersonnelOnRoleOrStatusChange, syncUserRegionalChatRooms } from './syncService';
+import { resolveMapCategoryColors } from './v500Helpers';
 import {
   type AuthenticatedRequest,
   createNotificationIdempotent,
@@ -1084,6 +1087,15 @@ export function registerModuleRoutes(app: Express): void {
 
   const promoteDueAnnouncements = async (db: ReturnType<typeof getDb>): Promise<void> => {
     const nowIso = new Date().toISOString();
+    db.prepare(
+      `UPDATE announcements
+       SET is_pinned = 0, updated_at = ?
+       WHERE is_pinned = 1
+         AND pin_expires_at IS NOT NULL
+         AND pin_expires_at != ''
+         AND pin_expires_at <= ?
+         AND soft_deleted_at IS NULL`
+    ).run(nowIso, nowIso);
     const due = db
       .prepare(
         `SELECT * FROM announcements
@@ -1193,7 +1205,8 @@ export function registerModuleRoutes(app: Express): void {
       .filter((row) => canUserSeeAnnouncement(row, req.authUser!))
       .map((row) => ({
         ...row,
-        is_pinned: Number(row.is_pinned || 0) === 1,
+        is_pinned: Number(row.is_pinned || 0) === 1 && !(row.pin_expires_at && String(row.pin_expires_at).trim() && String(row.pin_expires_at) <= nowIso),
+        pin_expires_at: row.pin_expires_at ? String(row.pin_expires_at) : null,
         is_expired: Boolean(row.expires_at && String(row.expires_at).trim() && String(row.expires_at) <= nowIso),
         image_url: row.image_file_id ? `/api/public/files/${String(row.image_file_id)}` : null,
         attachment_url: row.attachment_file_id ? `/api/files/${String(row.attachment_file_id)}/download` : null,
@@ -1253,6 +1266,7 @@ export function registerModuleRoutes(app: Express): void {
       priority,
       isPublic,
       isPinned,
+      pinExpiresAt,
       expiresAt,
       roleTargets,
       sendEmail,
@@ -1275,6 +1289,11 @@ export function registerModuleRoutes(app: Express): void {
     const cleanExpires = expiresAt ? String(expiresAt).trim() : null;
     if (cleanExpires && !Number.isFinite(Date.parse(cleanExpires))) {
       res.status(422).json({ error: 'Format tanggal kedaluwarsa pengumuman tidak valid.' });
+      return;
+    }
+    const cleanPinExpires = pinExpiresAt ? String(pinExpiresAt).trim() : null;
+    if (cleanPinExpires && !Number.isFinite(Date.parse(cleanPinExpires))) {
+      res.status(422).json({ error: 'Format batas waktu semat (pin_expires_at) tidak valid.' });
       return;
     }
     const desiredStatus = ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(reqStatus || ''))
@@ -1320,10 +1339,10 @@ export function registerModuleRoutes(app: Express): void {
 
     db.prepare(
       `INSERT INTO announcements (
-         id, slug, title, body, category, scope, province_code, batch_id, priority, is_pinned, expires_at,
+         id, slug, title, body, category, scope, province_code, batch_id, priority, is_pinned, pin_expires_at, expires_at,
          author_name, published_at, scheduled_at, status, is_public, role_targets_json,
          send_email, image_file_id, attachment_file_id, attachment_file_name, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       uniqueSlug,
@@ -1335,6 +1354,7 @@ export function registerModuleRoutes(app: Express): void {
       targetBatch,
       String(priority || 'normal'),
       pinFlag,
+      pinFlag && cleanPinExpires ? new Date(cleanPinExpires).toISOString() : null,
       cleanExpires ? new Date(cleanExpires).toISOString() : null,
       user.fullName,
       now,
@@ -1381,6 +1401,7 @@ export function registerModuleRoutes(app: Express): void {
     const {
       isPublic,
       isPinned,
+      pinExpiresAt,
       expiresAt,
       status,
       title,
@@ -1418,6 +1439,10 @@ export function registerModuleRoutes(app: Express): void {
       res.status(422).json({ error: 'Format tanggal kedaluwarsa pengumuman tidak valid.' });
       return;
     }
+    if (pinExpiresAt && !Number.isFinite(Date.parse(String(pinExpiresAt)))) {
+      res.status(422).json({ error: 'Format batas waktu semat (pinExpiresAt) tidak valid.' });
+      return;
+    }
     const validStatus = status && ['draft', 'terjadwal', 'terbit', 'arsip'].includes(String(status)) ? String(status) : null;
     const now = new Date().toISOString();
     let finalSlug = existing.slug ? String(existing.slug) : null;
@@ -1441,6 +1466,7 @@ export function registerModuleRoutes(app: Express): void {
       `UPDATE announcements SET
          is_public = COALESCE(?, is_public),
          is_pinned = COALESCE(?, is_pinned),
+         pin_expires_at = CASE WHEN ? IS NOT NULL THEN ? ELSE pin_expires_at END,
          expires_at = CASE WHEN ? IS NOT NULL THEN ? ELSE expires_at END,
          status = COALESCE(?, status),
          title = COALESCE(?, title),
@@ -1463,6 +1489,8 @@ export function registerModuleRoutes(app: Express): void {
     ).run(
       allowPublicEdit,
       isPinned !== undefined ? (isPinned ? 1 : 0) : null,
+      pinExpiresAt !== undefined ? '1' : null,
+      pinExpiresAt ? new Date(String(pinExpiresAt)).toISOString() : null,
       expiresAt !== undefined ? '1' : null,
       expiresAt ? new Date(String(expiresAt)).toISOString() : null,
       validStatus,
@@ -1622,41 +1650,37 @@ export function registerModuleRoutes(app: Express): void {
       params.push(toDate);
     }
 
-    const events = db
-      .prepare(`SELECT *, COALESCE(visibility, 'internal') AS visibility, COALESCE(status, 'terjadwal') AS status FROM calendar_events WHERE ${conds.join(' AND ')} ORDER BY start_at ASC`)
-      .all(...params) as Record<string, unknown>[];
+    const unified = buildUnifiedCalendarSnapshot(db, {
+      user: req.authUser!,
+      provinceCode: prov,
+      category,
+      visibility,
+      status: statusFilter,
+      pic: picFilter,
+      from: fromDate,
+      to: toDate,
+    });
+
+    const events = unified.items.filter((i) => i.source === 'calendar_events').map((i) => ({
+      ...(i.raw || {}),
+      id: i.id,
+      title: i.title,
+      category: i.category,
+      start_at: i.startAt,
+      end_at: i.endAt,
+      province_code: i.provinceCode,
+      location: i.location,
+      description: i.description,
+      visibility: i.visibility,
+      status: i.status,
+    }));
 
     let expiryItems: unknown[] = [];
     if (req.query.includeExpiries === '1') {
-      const pProps = db
-        .prepare("SELECT id, reference_code, org_name, title, valid_until FROM partner_proposals WHERE valid_until IS NOT NULL AND status IN ('aktif', 'disetujui') ORDER BY valid_until ASC LIMIT 12")
-        .all() as Record<string, unknown>[];
-      const pDocs = db
-        .prepare("SELECT pd.id, pd.title, pd.expires_at, pa.organization_name FROM partner_documents pd JOIN partner_accounts pa ON pa.id = pd.partner_account_id WHERE pd.expires_at IS NOT NULL ORDER BY pd.expires_at ASC LIMIT 12")
-        .all() as Record<string, unknown>[];
-      expiryItems = [
-        ...pProps.map((p) => ({
-          id: `exp-prop-${String(p.id)}`,
-          title: `Masa Berlaku MoU: ${String(p.org_name)} — ${String(p.title)}`,
-          category: 'Pengingat Masa Berlaku Kemitraan',
-          start_at: String(p.valid_until),
-          location: 'Portal Mitra SATU DPBI',
-          visibility: 'internal',
-          status: 'pengingat_kadaluwarsa',
-        })),
-        ...pDocs.map((d) => ({
-          id: `exp-doc-${String(d.id)}`,
-          title: `Kedaluwarsa Dokumen: ${String(d.organization_name)} — ${String(d.title)}`,
-          category: 'Pengingat Dokumen Mitra',
-          start_at: String(d.expires_at),
-          location: 'Portal Mitra SATU DPBI',
-          visibility: 'internal',
-          status: 'pengingat_kadaluwarsa',
-        })),
-      ];
+      expiryItems = unified.expiryItems;
     }
 
-    res.json({ events, expiryItems });
+    res.json({ events, expiryItems, unifiedItems: unified.items, countsBySource: unified.countsBySource });
   });
 
   app.post('/api/calendar', requireAuth, requirePermission('kalender', 'create'), (req: AuthenticatedRequest, res: Response) => {
@@ -2570,6 +2594,159 @@ export function registerModuleRoutes(app: Express): void {
     });
   });
 
+  app.get('/api/system/status/deep', requireAuth, requirePermission('sistem', 'view'), (_req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const files = db.prepare('SELECT size_bytes, module FROM stored_files WHERE soft_deleted_at IS NULL').all() as { size_bytes: number; module: string }[];
+    const totalStoredBytes = files.reduce((s, f) => s + Number(f.size_bytes || 0), 0);
+    const dirSize = (dirPath: string): { bytes: number; fileCount: number } => {
+      if (!fs.existsSync(dirPath)) return { bytes: 0, fileCount: 0 };
+      let bytes = 0;
+      let fileCount = 0;
+      try {
+        for (const entry of fs.readdirSync(dirPath)) {
+          const full = path.join(dirPath, entry);
+          const st = fs.statSync(full);
+          if (st.isFile()) {
+            bytes += st.size;
+            fileCount += 1;
+          }
+        }
+      } catch {
+        // ignore read error
+      }
+      return { bytes, fileCount };
+    };
+    const dbMainBytes = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
+    const dbWalBytes = fs.existsSync(`${DB_PATH}-wal`) ? fs.statSync(`${DB_PATH}-wal`).size : 0;
+    const dbShmBytes = fs.existsSync(`${DB_PATH}-shm`) ? fs.statSync(`${DB_PATH}-shm`).size : 0;
+    let integrityOk = false;
+    let fkViolations = 0;
+    let tableCount = 0;
+    let latestMigration: Record<string, unknown> | null = null;
+    try {
+      const qc = db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      integrityOk = String(qc?.quick_check || '').toLowerCase() === 'ok';
+      fkViolations = (db.prepare('PRAGMA foreign_key_check').all() as unknown[]).length;
+      tableCount = Number((db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table'").get() as { c: number })?.c || 0);
+      latestMigration = (db.prepare('SELECT version, name, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 1').get() as Record<string, unknown> | undefined) || null;
+    } catch {
+      // keep safe flags
+    }
+    const mem = process.memoryUsage();
+    const apiMetrics = getApiMetricsSnapshot();
+    const recentErrorsCount = Number((db.prepare('SELECT COUNT(*) AS c FROM system_errors').get() as { c: number })?.c || 0);
+
+    res.json({
+      checkedAt: new Date().toISOString(),
+      application: {
+        name: 'SATU DPBI',
+        version: readAppVersion(),
+        environment: process.env.NODE_ENV || 'development',
+        isDemoMode: IS_DEMO_MODE,
+        maintenanceMode: getMaintenanceSnapshot(db).maintenanceMode,
+        uptimeSeconds: Math.round(process.uptime()),
+      },
+      runtime: {
+        nodeVersion: process.version,
+        platform: process.platform,
+        arch: process.arch,
+        pid: process.pid,
+        cpuCount: os.cpus().length,
+        loadAvg1m: Math.round((os.loadavg()[0] || 0) * 100) / 100,
+        memoryRssBytes: mem.rss,
+        memoryHeapUsedBytes: mem.heapUsed,
+        memoryHeapTotalBytes: mem.heapTotal,
+      },
+      database: {
+        engine: 'SQLite (WAL)',
+        integrityOk,
+        fkViolations,
+        tableCount,
+        dbMainBytes,
+        dbWalBytes,
+        dbShmBytes,
+        latestMigration,
+      },
+      storage: {
+        trackedFilesCount: files.length,
+        trackedBytes: totalStoredBytes,
+        privateDir: dirSize(PRIVATE_STORAGE_DIR),
+        bannersDir: dirSize(PUBLIC_BANNERS_DIR),
+        backupsDir: dirSize(BACKUP_STORAGE_DIR),
+        uploadsDir: dirSize(UPLOADS_DIR),
+      },
+      performance: {
+        sampleCount: apiMetrics.sampleCount ?? 0,
+        avgLatencyMs: apiMetrics.avgLatencyMs ?? 0,
+        error5xxCount: apiMetrics.error5xxCount ?? 0,
+        recordedErrorsTotal: recentErrorsCount,
+      },
+    });
+  });
+
+  app.post('/api/system/status/network-probe', requireAuth, requirePermission('sistem', 'view'), async (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const tDb0 = performance.now();
+    let dbOk = false;
+    try {
+      db.prepare('SELECT 1 AS ok').get();
+      dbOk = true;
+    } catch {
+      dbOk = false;
+    }
+    const dbPingMs = Math.round((performance.now() - tDb0) * 100) / 100;
+
+    const localPort = req.socket?.localPort || Number(process.env.PORT || 3000) || 3000;
+    const tApi0 = performance.now();
+    let localApiOk = false;
+    let localApiStatus = 0;
+    try {
+      const resp = await fetch(`http://127.0.0.1:${localPort}/api/health`, { signal: AbortSignal.timeout(4000) });
+      localApiStatus = resp.status;
+      localApiOk = resp.ok;
+    } catch {
+      localApiOk = false;
+    }
+    const localApiLatencyMs = Math.round(performance.now() - tApi0);
+
+    const optionalHost = typeof req.body?.targetUrl === 'string' ? req.body.targetUrl.trim() : '';
+    let externalProbe: { ok: boolean; statusCode: number | null; latencyMs: number; url: string; note: string } | null = null;
+    if (optionalHost) {
+      try {
+        const u = new URL(optionalHost);
+        const hostLower = u.hostname.toLowerCase();
+        if (!['https:', 'http:'].includes(u.protocol) || ['localhost', '127.0.0.1', '::1', '169.254.169.254'].includes(hostLower)) {
+          externalProbe = { ok: false, statusCode: null, latencyMs: 0, url: optionalHost, note: 'Target lokal/internal diblokir demi keamanan SSRF.' };
+        } else {
+          const tExt0 = performance.now();
+          const r = await fetch(u.toString(), { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+          externalProbe = {
+            ok: r.ok,
+            statusCode: r.status,
+            latencyMs: Math.round(performance.now() - tExt0),
+            url: u.toString(),
+            note: r.ok ? 'Koneksi jaringan eksternal aktif' : `HTTP ${r.status}`,
+          };
+        }
+      } catch (err) {
+        externalProbe = {
+          ok: false,
+          statusCode: null,
+          latencyMs: 0,
+          url: optionalHost,
+          note: err instanceof Error ? err.message : 'Target tidak dapat dijangkau',
+        };
+      }
+    }
+
+    res.json({
+      probedAt: new Date().toISOString(),
+      dbPing: { ok: dbOk, latencyMs: dbPingMs },
+      localHealth: { ok: localApiOk, statusCode: localApiStatus, latencyMs: localApiLatencyMs },
+      externalProbe,
+    });
+  });
+
   app.get('/api/system/launch-readiness', requireAuth, requirePermission('sistem', 'view'), (_req: AuthenticatedRequest, res: Response) => {
     const db = getDb();
     const checkedAt = new Date().toISOString();
@@ -2978,7 +3155,7 @@ export function registerModuleRoutes(app: Express): void {
     });
   });
 
-  let activeBackupLock: { op: 'create' | 'restore' | 'delete'; targetId?: string; startedAt: string } | null = null;
+  let activeBackupLock: { op: 'create' | 'restore' | 'delete' | 'prune'; targetId?: string; startedAt: string } | null = null;
 
   const resolveSafeBackupPath = (rawFileName: string): string => {
     const cleanName = path.basename(String(rawFileName || '').trim());
@@ -3284,6 +3461,113 @@ export function registerModuleRoutes(app: Express): void {
       res.json({ ok: true, message: 'Pemulihan database berhasil dijalankan dan diverifikasi.' });
     } catch (err: any) {
       res.status(Number(err?.statusCode) || 500).json({ error: err instanceof Error ? err.message : 'Pemulihan gagal.' });
+    }
+  });
+
+  const computeBackupPrunePlan = (db: DatabaseSync, keepLatestCount: number, olderThanDays: number) => {
+    const allBackups = db.prepare('SELECT * FROM backups ORDER BY created_at DESC').all() as Record<string, unknown>[];
+    const cutoffMs = olderThanDays > 0 ? Date.now() - olderThanDays * 86_400_000 : Number.POSITIVE_INFINITY;
+    const candidates: Array<{ id: string; backupName: string; sizeBytes: number; createdAt: string; reason: string }> = [];
+    const protectedBackups: Array<{ id: string; backupName: string; reason: string }> = [];
+
+    allBackups.forEach((b, idx) => {
+      const id = String(b.id);
+      const backupName = String(b.backup_name || '');
+      const createdAt = String(b.created_at || '');
+      const sizeBytes = Number(b.size_bytes || 0);
+      const lowerName = backupName.toLowerCase();
+      const notesLower = String(b.notes || '').toLowerCase();
+      const isSafetyProtected =
+        idx < keepLatestCount ||
+        idx === 0 ||
+        lowerName.includes('rollback') ||
+        notesLower.includes('rollback') ||
+        notesLower.includes('baseline');
+      if (isSafetyProtected) {
+        protectedBackups.push({
+          id,
+          backupName,
+          reason: idx < Math.max(1, keepLatestCount) ? 'Snapshot terbaru yang dilindungi' : 'Cadangan rollback/baseline dilindungi',
+        });
+        return;
+      }
+      const createdMs = Date.parse(createdAt);
+      if (olderThanDays > 0 && Number.isFinite(createdMs) && createdMs > cutoffMs) {
+        protectedBackups.push({ id, backupName, reason: `Lebih baru dari ${olderThanDays} hari` });
+        return;
+      }
+      candidates.push({
+        id,
+        backupName,
+        sizeBytes,
+        createdAt,
+        reason: olderThanDays > 0 ? `Lebih lama dari ${olderThanDays} hari dan di luar ${keepLatestCount} backup terbaru` : `Di luar ${keepLatestCount} backup terbaru`,
+      });
+    });
+
+    return {
+      totalBackups: allBackups.length,
+      keepLatestCount,
+      olderThanDays,
+      candidates,
+      protectedBackups,
+      reclaimableBytes: candidates.reduce((s, c) => s + c.sizeBytes, 0),
+    };
+  };
+
+  app.post('/api/system/backup/prune-preview', requireAuth, requirePermission('sistem', 'manage'), (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const keepLatestCount = Math.max(1, Math.min(20, Number(req.body?.keepLatestCount ?? 3) || 3));
+    const olderThanDays = Math.max(0, Math.min(3650, Number(req.body?.olderThanDays ?? 0) || 0));
+    const plan = computeBackupPrunePlan(db, keepLatestCount, olderThanDays);
+    res.json({ ok: true, ...plan });
+  });
+
+  app.post('/api/system/backup/prune-execute', requireAuth, requirePermission('sistem', 'manage'), (req: AuthenticatedRequest, res: Response) => {
+    if (activeBackupLock) {
+      res.status(409).json({ error: `Tidak dapat memangkas backup saat operasi '${activeBackupLock.op}' berjalan.` });
+      return;
+    }
+    if (req.body?.confirmed !== true) {
+      res.status(422).json({ error: 'Konfirmasi eksplisit wajib dicentang sebelum menghapus backup lama.' });
+      return;
+    }
+    const db = getDb();
+    const keepLatestCount = Math.max(1, Math.min(20, Number(req.body?.keepLatestCount ?? 3) || 3));
+    const olderThanDays = Math.max(0, Math.min(3650, Number(req.body?.olderThanDays ?? 0) || 0));
+    activeBackupLock = { op: 'prune', startedAt: new Date().toISOString() };
+    try {
+      const plan = computeBackupPrunePlan(db, keepLatestCount, olderThanDays);
+      let deletedCount = 0;
+      let freedBytes = 0;
+      for (const c of plan.candidates) {
+        try {
+          const fp = resolveSafeBackupPath(c.backupName);
+          if (fp.endsWith('.sqlite') && (fp === DB_PATH || fp.startsWith(`${DB_PATH}-`))) {
+            continue;
+          }
+          if (fs.existsSync(fp)) {
+            fs.unlinkSync(fp);
+          }
+          db.prepare('DELETE FROM backups WHERE id = ?').run(c.id);
+          deletedCount += 1;
+          freedBytes += c.sizeBytes;
+        } catch {
+          // skip protected/unresolvable file
+        }
+      }
+      writeAuditLog(
+        db,
+        req.authUser!,
+        'PRUNE_BACKUPS',
+        'backup',
+        `deleted:${deletedCount}`,
+        'berhasil',
+        `Menghapus ${deletedCount} arsip backup lama (${freedBytes} byte). Backup terbaru & rollback tetap dipertahankan.`
+      );
+      res.json({ ok: true, deletedCount, freedBytes, remainingCount: plan.totalBackups - deletedCount });
+    } finally {
+      activeBackupLock = null;
     }
   });
 
@@ -3677,6 +3961,7 @@ export function registerModuleRoutes(app: Express): void {
     'invite_expiry_hours',
     'require_sekretariat_duta_review',
     'otp_required',
+    'map_category_colors',
   ]);
 
   app.patch('/api/system/settings', requireAuth, requirePermission('sistem', 'configure'), (req: AuthenticatedRequest, res: Response) => {
@@ -3697,7 +3982,11 @@ export function registerModuleRoutes(app: Express): void {
         return;
       }
       let cleanVal = String(rawVal).trim();
-      if (k === 'session_ttl_hours') {
+      if (k === 'map_category_colors') {
+        const parsed = typeof rawVal === 'string' ? rawVal : JSON.stringify(rawVal);
+        const resolvedColors = resolveMapCategoryColors(parsed);
+        cleanVal = JSON.stringify(resolvedColors);
+      } else if (k === 'session_ttl_hours') {
         const num = Number(cleanVal);
         if (!Number.isFinite(num) || num < 1 || num > 24) {
           res.status(422).json({ error: 'Masa berlaku sesi maksimal (session_ttl_hours) wajib berada di rentang 1 sampai 24 jam.' });
@@ -5086,5 +5375,244 @@ export function registerModuleRoutes(app: Express): void {
     res.json({ ok: true, revokedSessions: Number(killed.changes || 0) });
   });
 }
+
+export interface UnifiedCalendarItem {
+  id: string;
+  source: 'calendar_events' | 'editorial' | 'tasks' | 'proposals' | 'partner_expiry';
+  title: string;
+  category: string;
+  startAt: string;
+  endAt: string;
+  provinceCode: string | null;
+  provinceName: string;
+  location: string;
+  description: string;
+  visibility: 'publik' | 'internal';
+  status: string;
+  targetPath: string;
+  raw?: Record<string, unknown>;
+}
+
+export function buildUnifiedCalendarSnapshot(
+  db: DatabaseSync,
+  options: {
+    user: NonNullable<AuthenticatedRequest['authUser']> | null;
+    provinceCode?: string;
+    category?: string;
+    visibility?: string;
+    status?: string;
+    pic?: string;
+    from?: string;
+    to?: string;
+  }
+): {
+  items: UnifiedCalendarItem[];
+  expiryItems: Array<Record<string, unknown>>;
+  countsBySource: Record<string, number>;
+} {
+  const user = options.user;
+  const provFilter = String(options.provinceCode || '').trim();
+  const catFilter = String(options.category || '').trim();
+  const visFilter = String(options.visibility || '').trim();
+  const statusFilter = String(options.status || '').trim();
+  const picFilter = String(options.pic || '').trim().toLowerCase();
+  const fromDate = String(options.from || '').trim();
+  const toDate = String(options.to || '').trim();
+
+  const items: UnifiedCalendarItem[] = [];
+
+  // 1. Calendar Events
+  const evRows = db
+    .prepare("SELECT *, COALESCE(visibility, 'internal') AS visibility, COALESCE(status, 'terjadwal') AS status FROM calendar_events ORDER BY start_at ASC")
+    .all() as Record<string, unknown>[];
+  for (const r of evRows) {
+    const pCode = r.province_code ? String(r.province_code) : null;
+    if (!user && String(r.visibility) !== 'publik') continue;
+    if (user?.role === 'koordinator_wilayah' && user.provinceCode && pCode && pCode !== user.provinceCode) continue;
+    items.push({
+      id: String(r.id),
+      source: 'calendar_events',
+      title: String(r.title),
+      category: String(r.category || 'Agenda Organisasi'),
+      startAt: String(r.start_at),
+      endAt: String(r.end_at || r.start_at),
+      provinceCode: pCode,
+      provinceName: pCode ? PROVINCE_BY_CODE.get(pCode)?.name ?? pCode : 'Nasional',
+      location: String(r.location || 'SATU DPBI'),
+      description: String(r.description || ''),
+      visibility: String(r.visibility) === 'publik' ? 'publik' : 'internal',
+      status: String(r.status || 'terjadwal'),
+      targetPath: '/kalender',
+      raw: r,
+    });
+  }
+
+  // 2. Editorial schedule / news events
+  const blogRows = db
+    .prepare(
+      `SELECT id, slug, title, COALESCE(content_type, 'berita') AS content_type, status, category, author_name, province_code,
+              COALESCE(scheduled_publish_at, published_at, event_date, created_at) AS effective_date
+       FROM blog_posts
+       WHERE soft_deleted_at IS NULL
+       ORDER BY effective_date DESC LIMIT 120`
+    )
+    .all() as Record<string, unknown>[];
+  for (const b of blogRows) {
+    const isPub = ['diterbitkan', 'dikoreksi'].includes(String(b.status || ''));
+    if (!user && !isPub) continue;
+    const pCode = b.province_code ? String(b.province_code) : null;
+    const ct = String(b.content_type || 'berita');
+    items.push({
+      id: `ed-${String(b.id)}`,
+      source: 'editorial',
+      title: `[Editorial ${ct.toUpperCase()}] ${String(b.title)}`,
+      category: String(b.category || 'Editorial'),
+      startAt: String(b.effective_date),
+      endAt: String(b.effective_date),
+      provinceCode: pCode,
+      provinceName: pCode ? PROVINCE_BY_CODE.get(pCode)?.name ?? pCode : 'Nasional',
+      location: `Penulis: ${String(b.author_name || 'Redaksi DPBI')}`,
+      description: `Status publikasi: ${String(b.status)}`,
+      visibility: isPub ? 'publik' : 'internal',
+      status: String(b.status || 'draft'),
+      targetPath: isPub ? `/berita/${String(b.slug)}` : '/berita-redaksi',
+    });
+  }
+
+  const expiryItems: Array<Record<string, unknown>> = [];
+  if (user) {
+    // 3. Task deadlines (scoped)
+    const tConds = ['soft_deleted_at IS NULL', "deadline IS NOT NULL", "deadline != ''", "status NOT IN ('diarsipkan', 'dibatalkan')"];
+    const tParams: string[] = [];
+    if (user.role === 'duta') {
+      tConds.push('assignee_id = ?');
+      tParams.push(user.id);
+    } else if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      tConds.push('province_code = ?');
+      tParams.push(user.provinceCode);
+    }
+    const taskRows = db
+      .prepare(`SELECT id, reference_number, title, deadline, status, province_code, assignee_name FROM tasks WHERE ${tConds.join(' AND ')} ORDER BY deadline ASC LIMIT 80`)
+      .all(...tParams) as Record<string, unknown>[];
+    for (const t of taskRows) {
+      const pCode = t.province_code ? String(t.province_code) : null;
+      items.push({
+        id: `task-${String(t.id)}`,
+        source: 'tasks',
+        title: `[Tenggat Tugas] ${String(t.title)}`,
+        category: 'Tenggat Tugas',
+        startAt: String(t.deadline).includes('T') ? String(t.deadline) : `${String(t.deadline)}T17:00:00+07:00`,
+        endAt: String(t.deadline).includes('T') ? String(t.deadline) : `${String(t.deadline)}T17:00:00+07:00`,
+        provinceCode: pCode,
+        provinceName: pCode ? PROVINCE_BY_CODE.get(pCode)?.name ?? pCode : 'Nasional',
+        location: `Penanggung Jawab: ${String(t.assignee_name || '-')}`,
+        description: `Kode: ${String(t.reference_number)}`,
+        visibility: 'internal',
+        status: String(t.status || 'aktif'),
+        targetPath: `/tugas/${String(t.id)}`,
+      });
+    }
+
+    // 4. Proposal Event Dates (scoped)
+    const pConds = ['soft_deleted_at IS NULL', "status IN ('disetujui', 'diajukan', 'menunggu_persetujuan_nasional')"];
+    const pParams: string[] = [];
+    if (user.role === 'duta') {
+      pConds.push('applicant_personnel_id = ?');
+      pParams.push(user.personnelId || '__none__');
+    } else if (user.role === 'koordinator_wilayah' && user.provinceCode) {
+      pConds.push('province_code = ?');
+      pParams.push(user.provinceCode);
+    }
+    const propRows = db
+      .prepare(`SELECT id, reference_number, title, event_date, location, status, province_code, applicant_name FROM proposals WHERE ${pConds.join(' AND ')} ORDER BY event_date ASC LIMIT 80`)
+      .all(...pParams) as Record<string, unknown>[];
+    for (const p of propRows) {
+      const pCode = p.province_code ? String(p.province_code) : null;
+      items.push({
+        id: `prop-${String(p.id)}`,
+        source: 'proposals',
+        title: `[Kegiatan Proposal] ${String(p.title)}`,
+        category: 'Kegiatan Proposal',
+        startAt: `${String(p.event_date)}T09:00:00+07:00`,
+        endAt: `${String(p.event_date)}T17:00:00+07:00`,
+        provinceCode: pCode,
+        provinceName: pCode ? PROVINCE_BY_CODE.get(pCode)?.name ?? pCode : 'Nasional',
+        location: String(p.location || 'SATU DPBI'),
+        description: `${String(p.reference_number)} · Pengusul: ${String(p.applicant_name)}`,
+        visibility: 'internal',
+        status: String(p.status || 'disetujui'),
+        targetPath: `/proposal/${String(p.id)}`,
+      });
+    }
+
+    // 5. Partner Expiries
+    const pProps = db
+      .prepare("SELECT id, reference_code, org_name, title, valid_until FROM partner_proposals WHERE valid_until IS NOT NULL AND status IN ('aktif', 'disetujui') ORDER BY valid_until ASC LIMIT 12")
+      .all() as Record<string, unknown>[];
+    const pDocs = db
+      .prepare("SELECT pd.id, pd.title, pd.expires_at, pa.organization_name FROM partner_documents pd JOIN partner_accounts pa ON pa.id = pd.partner_account_id WHERE pd.expires_at IS NOT NULL ORDER BY pd.expires_at ASC LIMIT 12")
+      .all() as Record<string, unknown>[];
+    for (const p of pProps) {
+      expiryItems.push({
+        id: `exp-prop-${String(p.id)}`,
+        title: `Masa Berlaku MoU: ${String(p.org_name)} — ${String(p.title)}`,
+        category: 'Pengingat Masa Berlaku Kemitraan',
+        start_at: String(p.valid_until),
+        location: 'Portal Mitra SATU DPBI',
+        visibility: 'internal',
+        status: 'pengingat_kadaluwarsa',
+      });
+      items.push({
+        id: `exp-prop-${String(p.id)}`,
+        source: 'partner_expiry',
+        title: `Masa Berlaku MoU: ${String(p.org_name)} — ${String(p.title)}`,
+        category: 'Pengingat Masa Berlaku Kemitraan',
+        startAt: String(p.valid_until),
+        endAt: String(p.valid_until),
+        provinceCode: null,
+        provinceName: 'Nasional',
+        location: 'Portal Mitra SATU DPBI',
+        description: String(p.reference_code || ''),
+        visibility: 'internal',
+        status: 'pengingat_kadaluwarsa',
+        targetPath: '/mitra-portal',
+      });
+    }
+    for (const d of pDocs) {
+      expiryItems.push({
+        id: `exp-doc-${String(d.id)}`,
+        title: `Kedaluwarsa Dokumen: ${String(d.organization_name)} — ${String(d.title)}`,
+        category: 'Pengingat Dokumen Mitra',
+        start_at: String(d.expires_at),
+        location: 'Portal Mitra SATU DPBI',
+        visibility: 'internal',
+        status: 'pengingat_kadaluwarsa',
+      });
+    }
+  }
+
+  const filtered = items.filter((item) => {
+    if (provFilter && item.provinceCode !== provFilter) return false;
+    if (catFilter && item.category !== catFilter) return false;
+    if (visFilter && item.visibility !== visFilter) return false;
+    if (statusFilter && item.status !== statusFilter) return false;
+    if (picFilter) {
+      const picHaystack = `${item.location} ${item.description} ${String(item.raw?.pic_name || '')} ${String(item.raw?.organizer || '')} ${item.title}`.toLowerCase();
+      if (!picHaystack.includes(picFilter)) return false;
+    }
+    if (fromDate && item.startAt < fromDate) return false;
+    if (toDate && item.startAt > toDate) return false;
+    return true;
+  });
+
+  filtered.sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const countsBySource: Record<string, number> = {};
+  for (const it of filtered) {
+    countsBySource[it.source] = (countsBySource[it.source] || 0) + 1;
+  }
+
+  return { items: filtered, expiryItems, countsBySource };
+}
+
 
 

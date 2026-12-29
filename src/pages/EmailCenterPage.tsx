@@ -867,6 +867,46 @@ export function EmailCenterPage({
     }
   };
 
+  const [serverValidation, setServerValidation] = useState<{
+    valid: boolean;
+    blockers: string[];
+    errors: string[];
+    unknownVariables: string[];
+    recipientsCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!subject.trim() && !bodyText.trim()) {
+      setServerValidation(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiPost<{
+          valid: boolean;
+          blockers: string[];
+          errors: string[];
+          unknownVariables: string[];
+          recipientsCount: number;
+        }>('/api/email/validate', {
+          actionMode: scheduledAt ? 'schedule' : 'send_now',
+          audienceFilter: buildAudienceFilter(),
+          subject: subject.trim(),
+          bodyText: bodyText.trim(),
+          bodyHtml: bodyHtml.trim() || null,
+        });
+        if (!cancelled) setServerValidation(res);
+      } catch {
+        // Silent background check error; submit will still enforce server validation
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [subject, bodyText, bodyHtml, scheduledAt, buildAudienceFilter]);
+
   const submitCampaign = async (actionMode: 'send_now' | 'save_draft' | 'schedule' | 'test_self') => {
     if (!subject.trim() || !bodyText.trim()) {
       notify('Subjek dan isi email wajib diisi.', 'warning');
@@ -875,6 +915,30 @@ export function EmailCenterPage({
     if (!placeholderCheck.valid) {
       notify(`Terdapat variabel templat tidak valid: ${placeholderCheck.invalid.join(', ')}`, 'error');
       return;
+    }
+    if (actionMode === 'send_now' || actionMode === 'schedule') {
+      try {
+        const vRes = await apiPost<{
+          valid: boolean;
+          blockers: string[];
+          errors: string[];
+          unknownVariables: string[];
+          recipientsCount: number;
+        }>('/api/email/validate', {
+          actionMode,
+          audienceFilter: buildAudienceFilter(),
+          subject: subject.trim(),
+          bodyText: bodyText.trim(),
+          bodyHtml: bodyHtml.trim() || null,
+        });
+        setServerValidation(vRes);
+        if (!vRes.valid && vRes.blockers.length > 0) {
+          notify(vRes.blockers[0], 'error');
+          return;
+        }
+      } catch {
+        // Server /api/email/send also guards cleanly
+      }
     }
     if (actionMode === 'schedule' && !scheduledAt) {
       notify('Pilih tanggal dan jam penjadwalan terlebih dahulu.', 'warning');
@@ -2371,9 +2435,14 @@ export function EmailCenterPage({
               />
             </div>
 
-            {!placeholderCheck.valid && (
-              <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-700 dark:text-rose-300">
-                Variabel tidak dikenali atau tanda kurung belum tertutup: {placeholderCheck.invalid.join(', ')}
+            {(!placeholderCheck.valid || (serverValidation && serverValidation.blockers.length > 0)) && (
+              <div role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-700 dark:text-rose-300 space-y-1">
+                {!placeholderCheck.valid && (
+                  <p>Variabel tidak dikenali atau tanda kurung belum tertutup: {placeholderCheck.invalid.join(', ')}</p>
+                )}
+                {serverValidation?.blockers.map((blk, i) => (
+                  <p key={`blk-${i}`}>{blk}</p>
+                ))}
               </div>
             )}
 
@@ -2458,6 +2527,13 @@ export function EmailCenterPage({
                 <Button
                   variant="primary"
                   loading={sending}
+                  disabled={
+                    !subject.trim() ||
+                    !bodyText.trim() ||
+                    !placeholderCheck.valid ||
+                    (preview !== null && preview.selectedCount === 0) ||
+                    Boolean(serverValidation && (serverValidation.blockers.length > 0 || serverValidation.recipientsCount === 0))
+                  }
                   onClick={async () => {
                     await handlePreviewAudience();
                     setConfirmSendOpen(true);

@@ -458,6 +458,16 @@ export function previewNextOfficialNumber(
     }
 
     if (!collision) {
+      try {
+        collision = db
+          .prepare('SELECT 1 FROM deleted_document_tombstones WHERE UPPER(document_number) = UPPER(?) LIMIT 1')
+          .get(formatted);
+      } catch {
+        // table may not exist in older pre-migration unit fixture
+      }
+    }
+
+    if (!collision) {
       break;
     }
     candidateSeq += 1;

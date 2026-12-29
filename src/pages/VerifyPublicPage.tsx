@@ -177,6 +177,16 @@ const STATUS_PRESENTATION: Record<GranularStatusKey, StatusPresentation> = {
     ],
     Icon: ShieldAlert,
   },
+  dihapus: {
+    tone: 'neutral',
+    badgeLabel: 'STATUS: DIHAPUS / TIDAK TERSEDIA',
+    headline: 'Dokumen Dihapus atau Tidak Tersedia',
+    nextSteps: [
+      'Dokumen ini telah dipindahkan ke Tempat Sampah atau dihapus secara permanen oleh administrator berwenang dan tidak tersedia untuk verifikasi publik.',
+      'Hubungi unit penerbit atau Sekretariat Nasional DPBI apabila Anda memerlukan dokumen pengganti yang sah.',
+    ],
+    Icon: ShieldAlert,
+  },
 };
 
 const SAMPLE_LOOKUPS = [
@@ -193,6 +203,7 @@ function resolveGranularStatus(res: PublicVerifyApiResponse): GranularStatusKey 
   }
   if (res.status === 'valid') return 'valid';
   if (res.status === 'dicabut') return 'dicabut';
+  if (res.status === 'dihapus') return 'dihapus';
   if (res.status === 'kedaluwarsa') return 'kedaluwarsa';
   if (res.status === 'hash_mismatch') return 'hash_tidak_cocok';
   if (res.status === 'belum_resmi') return 'menunggu_persetujuan';

@@ -71,6 +71,7 @@ const PartnerAdminPage = lazy(() => import('./components/cms/StudioV49Pages').th
 const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
 const ChatInviteJoinPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatInviteJoinPage })));
 const PublicDocsPortalPage = lazy(() => import('./pages/PublicDocsAndSopPages').then((m) => ({ default: m.PublicDocsPortalPage })));
+const SharedDocumentViewerPage = lazy(() => import('./pages/SharedDocumentViewerPage').then((m) => ({ default: m.SharedDocumentViewerPage })));
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -135,7 +136,7 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'tasks':
       return <TasksPage scope={route.scope} mode={route.mode} id={route.id} />;
     case 'official_doc_center':
-      return <OfficialDocCenterPage initialTab={route.initialTab} />;
+      return <OfficialDocCenterPage initialTab={route.initialTab} initialDocId={route.docId} />;
     case 'documents':
       return <DocumentsPage mode={route.mode} id={route.id} />;
     case 'announcements':
@@ -187,7 +188,7 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
     case 'content_analytics':
       return <ContentAnalyticsPage />;
     case 'form_builder':
-      return <FormBuilderAdminPage initialFormId={route.formId} />;
+      return <FormBuilderAdminPage initialFormId={route.formId} initialMode={route.formMode} />;
     case 'gallery_admin':
       return <GalleryAdminPage />;
     case 'partner_admin':
@@ -242,7 +243,7 @@ function renderPublicCommunityRoute(normalizedPath: string): React.ReactNode | n
   if (normalizedPath === '/formulir') {
     return <PublicFormsPage />;
   }
-  if (normalizedPath.startsWith('/formulir/')) {
+  if (normalizedPath.startsWith('/formulir/') && normalizedPath !== '/formulir/buat') {
     const slug = decodeURIComponent(normalizedPath.slice('/formulir/'.length)).replace(/^\/+|\/+$/g, '');
     return <PublicFormsPage slug={slug || undefined} />;
   }
@@ -628,6 +629,10 @@ function AppRouter() {
     if (docsUnauthView) {
       return docsUnauthView;
     }
+    if (normalizedPath.startsWith('/share/dokumen/')) {
+      const shareToken = decodeURIComponent(normalizedPath.slice('/share/dokumen/'.length)).split('/')[0];
+      if (shareToken) return <SharedDocumentViewerPage token={shareToken} />;
+    }
     if (normalizedPath === '/login' || normalizedPath === '/masuk') {
       return <PublicPortalPage mode="auth" initialAuthTab="login" />;
     }
@@ -691,6 +696,10 @@ function AppRouter() {
   const docsAuthView = renderPublicDocsRoute(normalizedPath, false);
   if (docsAuthView) {
     return docsAuthView;
+  }
+  if (normalizedPath.startsWith('/share/dokumen/')) {
+    const shareToken = decodeURIComponent(normalizedPath.slice('/share/dokumen/'.length)).split('/')[0];
+    if (shareToken) return <SharedDocumentViewerPage token={shareToken} />;
   }
 
   if (isAdminAccessPath && user.role !== 'super_admin') {

@@ -67,7 +67,20 @@ export const BIDIRECTIONAL_INTEGRATION_SCOPES = [
 
 export type BidirectionalIntegrationScope = (typeof BIDIRECTIONAL_INTEGRATION_SCOPES)[number];
 
-export const ALL_API_SCOPES = [...PUBLIC_API_SCOPES, ...BIDIRECTIONAL_INTEGRATION_SCOPES] as const;
+export const TENANT_API_SCOPES = [
+  'tenant:records:read',
+  'tenant:records:write',
+  'tenant:files:read',
+  'tenant:files:write',
+] as const;
+
+export type TenantApiScope = (typeof TENANT_API_SCOPES)[number];
+
+export const ALL_API_SCOPES = [
+  ...PUBLIC_API_SCOPES,
+  ...BIDIRECTIONAL_INTEGRATION_SCOPES,
+  ...TENANT_API_SCOPES,
+] as const;
 
 export type ApiScope = (typeof ALL_API_SCOPES)[number];
 
@@ -93,14 +106,42 @@ export const BIDIRECTIONAL_SCOPE_META: Record<
   },
 };
 
-export const ALL_API_SCOPE_META: Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' }> = {
+export const TENANT_SCOPE_META: Record<
+  TenantApiScope,
+  { label: string; description: string }
+> = {
+  'tenant:records:read': {
+    label: 'Data Tenant Terisolasi (Baca)',
+    description: 'Membaca koleksi rekaman JSON yang terisolasi khusus untuk tenant pemilik API key.',
+  },
+  'tenant:records:write': {
+    label: 'Data Tenant Terisolasi (Tulis)',
+    description: 'Membuat, memperbarui, atau menghapus rekaman JSON milik tenant dan memicu webhook.',
+  },
+  'tenant:files:read': {
+    label: 'Berkas Tenant Terisolasi (Baca)',
+    description: 'Melihat daftar dan mengunduh berkas privat yang dimiliki oleh tenant terkait.',
+  },
+  'tenant:files:write': {
+    label: 'Berkas Tenant Terisolasi (Tulis)',
+    description: 'Mengunggah atau menghapus berkas privat tenant dalam batas kuota penyimpanan tenant.',
+  },
+};
+
+export const ALL_API_SCOPE_META: Record<
+  ApiScope,
+  { label: string; description: string; group: 'public' | 'integration' | 'tenant' }
+> = {
   ...Object.fromEntries(
     Object.entries(PUBLIC_API_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'public' as const }])
   ),
   ...Object.fromEntries(
     Object.entries(BIDIRECTIONAL_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'integration' as const }])
   ),
-} as Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' }>;
+  ...Object.fromEntries(
+    Object.entries(TENANT_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'tenant' as const }])
+  ),
+} as Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' | 'tenant' }>;
 
 export function validateCorsOriginForIntegration(
   originHeader: string | undefined,

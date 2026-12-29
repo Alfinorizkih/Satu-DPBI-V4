@@ -104,6 +104,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
     scheduledAtLocal: '',
     expiresAtLocal: '',
     isPinned: false,
+    pinExpiresAtLocal: '',
     isPublic: false,
     roleTargets: [] as RoleCode[],
     sendEmail: false,
@@ -163,6 +164,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
             scheduledAtLocal: toDatetimeLocalValue(a.scheduled_at ? String(a.scheduled_at) : null),
             expiresAtLocal: toDatetimeLocalValue(a.expires_at ? String(a.expires_at) : null),
             isPinned: Boolean(a.is_pinned),
+            pinExpiresAtLocal: toDatetimeLocalValue(a.pin_expires_at ? String(a.pin_expires_at) : null),
             isPublic: Boolean(a.is_public),
             roleTargets: Array.isArray(parsedRoles) ? parsedRoles : [],
             sendEmail: Boolean(a.send_email),
@@ -243,6 +245,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
         scheduledAt: form.status === 'terjadwal' ? scheduledIso : null,
         expiresAt: expiresIso,
         isPinned: form.isPinned,
+        pinExpiresAt: form.isPinned && form.pinExpiresAtLocal ? new Date(form.pinExpiresAtLocal).toISOString() : null,
         isPublic: form.isPublic,
         roleTargets: form.roleTargets,
         sendEmail: form.sendEmail,
@@ -827,16 +830,29 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={form.isPinned}
-                onChange={(e) => updateAnnForm({ isPinned: e.target.checked })}
-              />
-              <span className="inline-flex items-center gap-1 font-medium">
-                <Pin className="w-3.5 h-3.5 text-[#0284C7]" /> Sematkan di Urutan Teratas (Pin Pengumuman)
-              </span>
-            </label>
+            <div className="space-y-2.5 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={form.isPinned}
+                  onChange={(e) => updateAnnForm({ isPinned: e.target.checked })}
+                />
+                <span className="inline-flex items-center gap-1 font-medium">
+                  <Pin className="w-3.5 h-3.5 text-[#0284C7]" /> Sematkan di Urutan Teratas (Pin Pengumuman)
+                </span>
+              </label>
+              {form.isPinned && (
+                <div className="max-w-xs pl-6">
+                  <label className="block font-semibold mb-1 text-[11px]">Batas Waktu Sematan (Opsional — lepas otomatis saat berakhir)</label>
+                  <input
+                    type="datetime-local"
+                    value={form.pinExpiresAtLocal}
+                    onChange={(e) => updateAnnForm({ pinExpiresAtLocal: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+              )}
+            </div>
             <FormActionFooter
               hasUnsavedChanges={dirty}
               loading={saving}
@@ -1035,6 +1051,7 @@ export function AnnouncementsPage({ mode = 'list', id }: { mode?: 'list' | 'crea
                     {isPinned && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/60 text-[#0284C7]">
                         <Pin className="w-3 h-3" /> Disematkan
+                        {Boolean(a.pin_expires_at) && ` (s.d. ${formatTanggalIndonesia(String(a.pin_expires_at), true)})`}
                       </span>
                     )}
                     {isExpired && (
@@ -1292,6 +1309,7 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [picFilter, setPicFilter] = useState('');
   const [includeExpiries, setIncludeExpiries] = useState(true);
+  const [sourceFilter, setSourceFilter] = useState<'semua' | 'calendar_events' | 'editorial' | 'proposals' | 'tasks' | 'expiries'>('semua');
   const [cursorDate, setCursorDate] = useState(() => new Date());
   const [selectedEvent, setSelectedEvent] = useState<UnifiedEvent | null>(null);
   const [editingEvent, setEditingEvent] = useState(false);
@@ -1350,44 +1368,76 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
       if (includeExpiries) qs.set('includeExpiries', '1');
       const queryStr = qs.toString() ? `?${qs.toString()}` : '';
       const [evRes, taskRes] = await Promise.all([
-        apiGet<{ events: Record<string, unknown>[]; expiryItems?: Record<string, unknown>[] }>(`/api/calendar${queryStr}`),
+        apiGet<{
+          events: Record<string, unknown>[];
+          expiryItems?: Record<string, unknown>[];
+          unifiedItems?: (UnifiedEvent & { source?: string })[];
+        }>(`/api/calendar${queryStr}`),
         can('tugas', 'view') ? apiGet<{ tasks: TaskRecord[] }>('/api/tasks').catch(() => ({ tasks: [] })) : Promise.resolve({ tasks: [] }),
       ]);
-      const orgEvents: UnifiedEvent[] = evRes.events.map((ev) => ({
-        id: String(ev.id),
-        title: String(ev.title),
-        category: String(ev.category),
-        startAt: String(ev.start_at),
-        endAt: ev.end_at ? String(ev.end_at) : undefined,
-        location: String(ev.location || 'Daring / Nasional'),
-        description: String(ev.description || ''),
-        visibility: ev.visibility === 'publik' ? 'publik' : 'internal',
-        status: String(ev.status || 'terjadwal'),
-        provinceCode: ev.province_code ? String(ev.province_code) : null,
-        picName: ev.pic_name ? String(ev.pic_name) : null,
-        organizer: ev.organizer ? String(ev.organizer) : null,
-        targetParticipants: ev.target_participants ? String(ev.target_participants) : null,
-        reminderMinutes: typeof ev.reminder_minutes === 'number' ? ev.reminder_minutes : 60,
-        sourceType: ev.source_type ? String(ev.source_type) : null,
-        sourceId: ev.source_id ? String(ev.source_id) : null,
-        cancelledReason: ev.cancelled_reason ? String(ev.cancelled_reason) : null,
-      }));
-      const expiryEvents: UnifiedEvent[] = (evRes.expiryItems || []).map((ex) => ({
-        id: String(ex.id),
-        title: String(ex.title),
-        category: String(ex.category || 'Pengingat Masa Berlaku'),
-        startAt: String(ex.start_at),
-        location: String(ex.location || 'Portal Mitra SATU DPBI'),
-        description: String(ex.status || 'pengingat_kadaluwarsa').replace(/_/g, ' '),
-        visibility: 'internal',
-        status: String(ex.status || 'pengingat_kadaluwarsa'),
-        isExpiry: true,
-      }));
+      const orgEvents: UnifiedEvent[] = (
+        evRes.unifiedItems && evRes.unifiedItems.length > 0
+          ? evRes.unifiedItems.map((u) => ({
+              id: String(u.id),
+              title: String(u.title),
+              category: String(u.category || 'Agenda Organisasi'),
+              startAt: String(u.startAt),
+              endAt: u.endAt ? String(u.endAt) : undefined,
+              location: String(u.location || 'Daring / Nasional'),
+              description: String(u.description || ''),
+              visibility: u.visibility === 'publik' ? 'publik' : 'internal',
+              status: String(u.status || 'terjadwal'),
+              provinceCode: u.provinceCode ? String(u.provinceCode) : null,
+              picName: u.picName ? String(u.picName) : null,
+              organizer: u.organizer ? String(u.organizer) : null,
+              targetParticipants: u.targetParticipants ? String(u.targetParticipants) : null,
+              reminderMinutes: typeof u.reminderMinutes === 'number' ? u.reminderMinutes : 60,
+              sourceType: u.source || u.sourceType || 'calendar_events',
+              sourceId: u.sourceId ? String(u.sourceId) : null,
+              cancelledReason: u.cancelledReason ? String(u.cancelledReason) : null,
+              isDeadline: u.source === 'tasks',
+              isExpiry: u.source === 'expiries',
+            }))
+          : evRes.events.map((ev) => ({
+              id: String(ev.id),
+              title: String(ev.title),
+              category: String(ev.category),
+              startAt: String(ev.start_at),
+              endAt: ev.end_at ? String(ev.end_at) : undefined,
+              location: String(ev.location || 'Daring / Nasional'),
+              description: String(ev.description || ''),
+              visibility: ev.visibility === 'publik' ? 'publik' : 'internal',
+              status: String(ev.status || 'terjadwal'),
+              provinceCode: ev.province_code ? String(ev.province_code) : null,
+              picName: ev.pic_name ? String(ev.pic_name) : null,
+              organizer: ev.organizer ? String(ev.organizer) : null,
+              targetParticipants: ev.target_participants ? String(ev.target_participants) : null,
+              reminderMinutes: typeof ev.reminder_minutes === 'number' ? ev.reminder_minutes : 60,
+              sourceType: ev.source_type ? String(ev.source_type) : 'calendar_events',
+              sourceId: ev.source_id ? String(ev.source_id) : null,
+              cancelledReason: ev.cancelled_reason ? String(ev.cancelled_reason) : null,
+            }))
+      );
+      const existingIds = new Set(orgEvents.map((e) => e.id));
+      const expiryEvents: UnifiedEvent[] = (evRes.expiryItems || [])
+        .filter((ex) => !existingIds.has(String(ex.id)))
+        .map((ex) => ({
+          id: String(ex.id),
+          title: String(ex.title),
+          category: String(ex.category || 'Pengingat Masa Berlaku'),
+          startAt: String(ex.start_at),
+          location: String(ex.location || 'Portal Mitra SATU DPBI'),
+          description: String(ex.status || 'pengingat_kadaluwarsa').replace(/_/g, ' '),
+          visibility: 'internal',
+          status: String(ex.status || 'pengingat_kadaluwarsa'),
+          sourceType: 'expiries',
+          isExpiry: true,
+        }));
       const taskDeadlines: UnifiedEvent[] =
         statusFilter && statusFilter !== 'terjadwal'
           ? []
           : taskRes.tasks
-              .filter((t) => t.status !== 'selesai' && t.status !== 'diarsipkan' && t.status !== 'dibatalkan')
+              .filter((t) => t.status !== 'selesai' && t.status !== 'diarsipkan' && t.status !== 'dibatalkan' && !existingIds.has(`task-${t.id}`))
               .map((t) => ({
                 id: `task-${t.id}`,
                 title: `Tenggat: ${t.title}`,
@@ -1397,9 +1447,12 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
                 description: `${t.referenceNumber} · Penanggung jawab: ${t.assigneeName}`,
                 picName: t.assigneeName,
                 visibility: 'internal',
+                sourceType: 'tasks',
                 isDeadline: true,
               }));
-      const combined = [...orgEvents, ...expiryEvents, ...taskDeadlines].sort((a, b) => a.startAt.localeCompare(b.startAt));
+      const combined = [...orgEvents, ...expiryEvents, ...taskDeadlines]
+        .filter((item) => sourceFilter === 'semua' || (item.sourceType || 'calendar_events') === sourceFilter)
+        .sort((a, b) => a.startAt.localeCompare(b.startAt));
       setEvents(combined);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat kalender.', 'error');
@@ -1410,7 +1463,7 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
 
   useEffect(() => {
     void load();
-  }, [visibilityFilter, categoryFilter, provinceFilter, statusFilter, picFilter, includeExpiries]);
+  }, [visibilityFilter, categoryFilter, provinceFilter, statusFilter, picFilter, includeExpiries, sourceFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1793,6 +1846,31 @@ export function CalendarPage({ mode = 'list' }: { mode?: 'list' | 'create' }) {
             placeholder="Cari PIC / Penanggung jawab..."
             className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5"
           />
+        </div>
+
+        {/* Source Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {[
+            ['semua', 'Semua Sumber'],
+            ['calendar_events', 'Agenda Organisasi'],
+            ['editorial', 'Jadwal Editorial'],
+            ['proposals', 'Kegiatan Proposal'],
+            ['tasks', 'Tenggat Tugas'],
+            ['expiries', 'Masa Berlaku Mitra'],
+          ].map(([srcKey, srcLabel]) => (
+            <button
+              key={srcKey}
+              type="button"
+              onClick={() => setSourceFilter(srcKey as typeof sourceFilter)}
+              className={`px-3 py-1 rounded-lg border font-semibold transition-colors ${
+                sourceFilter === srcKey
+                  ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/50 text-[#0284C7]'
+                  : 'border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-slate-300 hover:border-[#0284C7]'
+              }`}
+            >
+              {srcLabel}
+            </button>
+          ))}
         </div>
       </div>
 

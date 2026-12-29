@@ -1334,9 +1334,9 @@ export function readAppVersion(): string {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const raw = fs.readFileSync(pkgPath, 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '4.13.0';
+    cachedAppVersion = parsed.version && parsed.version.trim() ? parsed.version.trim() : '5.0.0';
   } catch {
-    cachedAppVersion = '4.13.0';
+    cachedAppVersion = '5.0.0';
   }
   return cachedAppVersion;
 }

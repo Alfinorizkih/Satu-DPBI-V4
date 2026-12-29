@@ -7,6 +7,14 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import multer from 'multer';
 import { getDb, PRIVATE_STORAGE_DIR } from './db';
+import {
+  checkOfficialDocumentDependencies,
+  collectCandidateFileIdsForOfficialDoc,
+  findDeletedTombstoneByPublicInput,
+  findDeletedTombstoneBySha256,
+  purgeUnusedStoredFilesInsideTx,
+  unlinkStoredNamesSafelyAfterCommit,
+} from './docLifecycleService';
 import { dispatchAutomationEvent } from './automationEngine';
 import { sendTransactionalEmail } from './email';
 import {
@@ -42,6 +50,7 @@ import {
   idempotencyGuard,
   inspectFileMagicBytes,
   requireAuth,
+  resolveOptionalAuth,
   sha256,
   verifyPassword,
   writeAuditLog,
@@ -581,7 +590,14 @@ function mapOfficialDocRow(
     numberReviewNote: row.number_review_note ? String(row.number_review_note) : null,
     deletedAt: row.deleted_at ? String(row.deleted_at) : null,
     deletedBy: row.deleted_by ? String(row.deleted_by) : null,
+    deletedByName: row.deleted_by_name ? String(row.deleted_by_name) : null,
     deletedReason: row.deleted_reason ? String(row.deleted_reason) : null,
+    deletedRetentionUntil: row.deleted_retention_until ? String(row.deleted_retention_until) : null,
+    reissuedFromId: row.reissued_from_id ? String(row.reissued_from_id) : null,
+    reissuedFromNumber: row.reissued_from_number ? String(row.reissued_from_number) : null,
+    replacedById: row.replaced_by_id ? String(row.replaced_by_id) : null,
+    replacedByNumber: row.replaced_by_number ? String(row.replaced_by_number) : null,
+    replacedByVerificationId: row.replaced_by_verification_id ? String(row.replaced_by_verification_id) : null,
     slug: row.slug ? String(row.slug) : null,
     sopVersion: row.sop_version ? String(row.sop_version) : null,
     effectiveDate: row.effective_date ? String(row.effective_date) : null,
@@ -1305,12 +1321,16 @@ function formatPublicVerifyApiPayload(
       signedAt: string | null;
       trustLevel: string;
     }[];
+    reissuedFromVerificationId?: string | null;
+    replacedByVerificationId?: string | null;
+    replacedByNumber?: string | null;
   }
 ) {
-  let mappedStatus: 'valid' | 'dicabut' | 'kedaluwarsa' | 'belum_resmi' | 'tidak_ditemukan' | 'hash_mismatch';
+  let mappedStatus: 'valid' | 'dicabut' | 'kedaluwarsa' | 'belum_resmi' | 'tidak_ditemukan' | 'dihapus' | 'hash_mismatch';
   if (payload.verificationStatus === 'valid') mappedStatus = 'valid';
   else if (payload.verificationStatus === 'dicabut') mappedStatus = 'dicabut';
   else if (payload.verificationStatus === 'kedaluwarsa') mappedStatus = 'kedaluwarsa';
+  else if (payload.verificationStatus === 'dihapus') mappedStatus = 'dihapus';
   else if (payload.verificationStatus === 'hash_tidak_cocok') mappedStatus = 'hash_mismatch';
   else if (
     payload.verificationStatus === 'tidak_ditemukan' ||
@@ -1343,8 +1363,8 @@ function formatPublicVerifyApiPayload(
         : null,
     psreDisclaimer:
       'Verifikasi SATU DPBI memeriksa keabsahan catatan dokumen digital & QR internal organisasi (bukan TTE tersertifikasi PSrE eksternal).',
-    qrSvgUrl: verId ? `/api/public/verify/${encodeURIComponent(verId)}/qr.svg` : undefined,
-    qrPngUrl: verId ? `/api/public/verify/${encodeURIComponent(verId)}/qr.png` : undefined,
+    qrSvgUrl: verId && !payload.isDeletedTombstone ? `/api/public/verify/${encodeURIComponent(verId)}/qr.svg` : undefined,
+    qrPngUrl: verId && !payload.isDeletedTombstone ? `/api/public/verify/${encodeURIComponent(verId)}/qr.png` : undefined,
     pdfPreviewUrl:
       verId && payload.publicPdfAvailable && payload.hashMatchesUploadedFile !== false
         ? `/api/public/verify/${encodeURIComponent(verId)}/preview-pdf`
@@ -1402,6 +1422,15 @@ export function registerDocVerifyRoutes(app: Express): void {
     const row = findOfficialDocByPublicInput(db, rawInput);
 
     if (!row) {
+      const deletedHit = findDeletedTombstoneByPublicInput(db, rawInput);
+      if (deletedHit) {
+        res.json(
+          formatPublicVerifyApiPayload(deletedHit.payload, null, {
+            checkedInput: rawInput,
+          })
+        );
+        return;
+      }
       res.json(
         formatPublicVerifyApiPayload(
           buildPublicVerificationResponse(null, { queriedInput: rawInput }),
@@ -1418,6 +1447,17 @@ export function registerDocVerifyRoutes(app: Express): void {
     ).run(nowIso, nowIso, String(row.id));
 
     const payload = buildPublicVerificationResponse(toPublicVerifyInput(row), { nowIso, queriedInput: rawInput });
+    let replacedByVerificationId: string | null = null;
+    let replacedByNumber: string | null = null;
+    if (row.replaced_by_id) {
+      const repRow = db
+        .prepare("SELECT verification_id, document_number, status, deleted_at FROM official_documents WHERE id = ? AND deleted_at IS NULL LIMIT 1")
+        .get(String(row.replaced_by_id)) as { verification_id?: string; document_number?: string; status?: string } | undefined;
+      if (repRow && repRow.status === 'diterbitkan') {
+        replacedByVerificationId = repRow.verification_id ? String(repRow.verification_id) : null;
+        replacedByNumber = repRow.document_number ? String(repRow.document_number) : null;
+      }
+    }
     const statusHistory = getPublicStatusHistory(db, row);
     const signers = getSanitizedPublicSigners(db, String(row.id));
     res.json(
@@ -1425,6 +1465,8 @@ export function registerDocVerifyRoutes(app: Express): void {
         checkedInput: rawInput,
         statusHistory,
         signers,
+        replacedByVerificationId,
+        replacedByNumber,
       })
     );
   };
@@ -1491,7 +1533,7 @@ export function registerDocVerifyRoutes(app: Express): void {
             `SELECT d.* FROM official_documents d
              INNER JOIN document_attachments a ON a.document_id = d.id
              INNER JOIN stored_files sf ON sf.id = a.file_id
-             WHERE sf.checksum_sha256 = ? LIMIT 1`
+             WHERE sf.checksum_sha256 = ? AND d.deleted_at IS NULL LIMIT 1`
           )
           .get(uploadedSha256) as Record<string, unknown> | undefined;
         if (attMatch) {
@@ -1521,6 +1563,22 @@ export function registerDocVerifyRoutes(app: Express): void {
       }
 
       if (!row) {
+        const deletedDocxHit =
+          (rawQuery ? findDeletedTombstoneByPublicInput(db, rawQuery) : null) ||
+          findDeletedTombstoneBySha256(db, uploadedSha256) ||
+          docxInsp.detectedVerificationIds.map((vid) => findDeletedTombstoneByPublicInput(db, vid)).find(Boolean) ||
+          docxInsp.detectedNumbers.map((num) => findDeletedTombstoneByPublicInput(db, num)).find(Boolean) ||
+          null;
+        if (deletedDocxHit) {
+          res.json(
+            formatPublicVerifyApiPayload(deletedDocxHit.payload, null, {
+              checkedInput: checkedLabel,
+              computedSha256: uploadedSha256,
+              matchedArtifactType: null,
+            })
+          );
+          return;
+        }
         res.json(
           formatPublicVerifyApiPayload(
             buildPublicVerificationResponse(null, { queriedInput: checkedLabel }),
@@ -1577,7 +1635,7 @@ export function registerDocVerifyRoutes(app: Express): void {
       row = findOfficialDocByPublicInput(db, rawQuery);
     } else {
       row = db
-        .prepare('SELECT * FROM official_documents WHERE final_pdf_sha256 = ? LIMIT 1')
+        .prepare('SELECT * FROM official_documents WHERE final_pdf_sha256 = ? AND deleted_at IS NULL LIMIT 1')
         .get(uploadedSha256) as Record<string, unknown> | undefined;
     }
 
@@ -1620,6 +1678,21 @@ export function registerDocVerifyRoutes(app: Express): void {
     }
 
     if (!row) {
+      const deletedPdfHit =
+        (rawQuery ? findDeletedTombstoneByPublicInput(db, rawQuery) : null) ||
+        findDeletedTombstoneBySha256(db, uploadedSha256) ||
+        pdfExtractInfo?.detectedVerificationIds.map((vid) => findDeletedTombstoneByPublicInput(db, vid)).find(Boolean) ||
+        pdfExtractInfo?.detectedNumbers.map((num) => findDeletedTombstoneByPublicInput(db, num)).find(Boolean) ||
+        null;
+      if (deletedPdfHit) {
+        res.json(
+          formatPublicVerifyApiPayload(deletedPdfHit.payload, null, {
+            checkedInput: checkedLabel,
+            computedSha256: uploadedSha256,
+          })
+        );
+        return;
+      }
       const notFoundPayload = buildPublicVerificationResponse(null, { queriedInput: checkedLabel });
       if (pdfExtractInfo?.isScanned) {
         notFoundPayload.verificationStatus = 'perlu_pemeriksaan_manual';
@@ -4428,6 +4501,23 @@ export function registerDocVerifyRoutes(app: Express): void {
 
             db.prepare("UPDATE document_submissions SET status = 'disetujui' WHERE document_id = ? AND status = 'menunggu'").run(docId);
 
+            if (row.reissued_from_id) {
+              db.prepare(
+                `UPDATE official_documents
+                 SET replaced_by_id = ?, replaced_by_number = ?, replaced_by_verification_id = ?, updated_at = ?
+                 WHERE id = ?`
+              ).run(docId, allocatedNumber, verificationId, nowIso, String(row.reissued_from_id));
+              writeDocumentAudit(db, {
+                documentId: String(row.reissued_from_id),
+                action: 'REISSUE_SUPERSEDED_PUBLISHED',
+                actorId: user.id,
+                actorName: user.fullName,
+                actorRole: user.role,
+                note: `Digantikan oleh dokumen terbit baru ${allocatedNumber} (${verificationId})`,
+                metadata: { replacementDocumentId: docId, replacementNumber: allocatedNumber },
+              });
+            }
+
             writeDocumentAudit(db, {
               documentId: docId,
               action: 'APPROVE_SIGN_AND_ISSUE_DOCUMENT',
@@ -4745,14 +4835,16 @@ export function registerDocVerifyRoutes(app: Express): void {
     }
     const db = getDb();
     const docId = String(req.params.id);
-    const publicReason = String(req.body?.publicReason || '').trim();
+    const publicReason = String(req.body?.publicReason || req.body?.reason || '').trim();
     const internalReason = String(req.body?.internalReason || publicReason).trim();
     if (publicReason.length < 5) {
-      res.status(422).json({ error: 'Alasan pencabutan untuk publik wajib diisi minimal 5 karakter.', code: 422 });
+      res.status(422).json({ error: 'Alasan pencabutan wajib diisi minimal 5 karakter.', code: 422 });
       return;
     }
 
-    const row = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown> | undefined;
+    const row = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? AND deleted_at IS NULL')
+      .get(docId) as Record<string, unknown> | undefined;
     if (!row) {
       res.status(404).json({ error: 'Dokumen tidak ditemukan.', code: 404 });
       return;
@@ -4763,37 +4855,63 @@ export function registerDocVerifyRoutes(app: Express): void {
     }
 
     const now = new Date().toISOString();
-    db.prepare(
-      `UPDATE official_documents
-       SET status = 'dicabut', public_preview_allowed = 0,
-           revoked_by_id = ?, revoked_by_name = ?, revoked_at = ?,
-           revocation_reason_public = ?, revocation_reason_internal = ?, updated_at = ?
-       WHERE id = ?`
-    ).run(user.id, user.fullName, now, publicReason, internalReason, now, docId);
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare(
+        `UPDATE official_documents
+         SET status = 'dicabut', public_preview_allowed = 0,
+             revoked_by_id = ?, revoked_by_name = ?, revoked_at = ?,
+             revocation_reason_public = ?, revocation_reason_internal = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(user.id, user.fullName, now, publicReason, internalReason, now, docId);
 
-    db.prepare('UPDATE document_verifications SET updated_at = ? WHERE document_id = ?').run(now, docId);
+      db.prepare('UPDATE document_verifications SET updated_at = ? WHERE document_id = ?').run(now, docId);
 
-    writeDocumentAudit(db, {
-      documentId: docId,
-      action: 'REVOKE_OFFICIAL_DOCUMENT',
-      fromStatus: 'diterbitkan',
-      toStatus: 'dicabut',
-      versionNumber: Number(row.current_version || 1),
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: user.role,
-      note: internalReason,
-      metadata: { publicReason, documentNumberPreserved: row.document_number },
-    });
-    writeAuditLog(
-      db,
-      user,
-      'REVOKE_OFFICIAL_DOCUMENT',
-      'official_document',
-      String(row.verification_id),
-      'berhasil',
-      `${String(row.document_number || '')}: ${internalReason}`
-    );
+      // Revoke all active sharing links for this revoked document
+      try {
+        db.prepare(
+          `UPDATE document_share_links
+           SET revoked_at = COALESCE(revoked_at, ?), revoked_by = COALESCE(revoked_by, ?)
+           WHERE doc_source = 'official_documents' AND document_id = ? AND revoked_at IS NULL`
+        ).run(now, `${user.fullName} (Pencabutan Dokumen)`, docId);
+      } catch {
+        // ignore if table absent
+      }
+
+      try {
+        db.prepare(
+          `UPDATE documents SET status = 'dicabut', verification_status = 'dicabut' WHERE id = ?`
+        ).run(`leg-${docId}`);
+      } catch {
+        // ignore if table/col absent
+      }
+
+      writeDocumentAudit(db, {
+        documentId: docId,
+        action: 'REVOKE_OFFICIAL_DOCUMENT',
+        fromStatus: 'diterbitkan',
+        toStatus: 'dicabut',
+        versionNumber: Number(row.current_version || 1),
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: internalReason,
+        metadata: { publicReason, documentNumberPreserved: row.document_number },
+      });
+      writeAuditLog(
+        db,
+        user,
+        'REVOKE_OFFICIAL_DOCUMENT',
+        'official_document',
+        String(row.verification_id),
+        'berhasil',
+        `${String(row.document_number || '')}: ${internalReason}`
+      );
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
 
     createNotificationIdempotent(db, {
       userId: String(row.issuer_user_id),
@@ -4825,11 +4943,260 @@ export function registerDocVerifyRoutes(app: Express): void {
       });
     }
 
+    const updatedDoc = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown>;
     res.json({
       ok: true,
       status: 'dicabut',
       documentNumber: row.document_number,
       revokedAt: now,
+      document: mapOfficialDocRow(updatedDoc, user, db),
+    });
+  });
+
+  // Penerbitan Ulang (Reissue) dari Dokumen Dicabut atau Kedaluwarsa dengan ID & Nomor Baru
+  app.post('/api/doc-center/documents/:id/reissue', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const oldDocId = String(req.params.id);
+    const oldRow = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? AND deleted_at IS NULL LIMIT 1')
+      .get(oldDocId) as Record<string, unknown> | undefined;
+
+    if (!oldRow) {
+      res.status(404).json({ error: 'Dokumen sumber tidak ditemukan.', code: 404 });
+      return;
+    }
+    if (user.role !== 'super_admin' && !canUserEditOfficialDoc(user, oldRow)) {
+      res.status(403).json({ error: 'Anda tidak berwenang menerbitkan ulang dokumen ini.', code: 403 });
+      return;
+    }
+    const oldStatus = String(oldRow.status || '');
+    if (!['dicabut', 'kedaluwarsa'].includes(oldStatus)) {
+      res.status(409).json({
+        error: 'Penerbitan ulang hanya diizinkan untuk dokumen berstatus Dicabut atau Kedaluwarsa.',
+        code: 409,
+      });
+      return;
+    }
+
+    const note = String(req.body?.note || '').trim().slice(0, 400);
+    const submitImmediately = req.body?.submitImmediately !== false;
+    const customTitle = String(req.body?.title || '').trim();
+    const nextTitle = customTitle.length >= 3 ? customTitle : String(oldRow.title || 'Dokumen Pengganti');
+    const kind = String(oldRow.document_kind) as OfficialDocumentKind;
+    const def = findOfficialDocumentType(db, kind);
+    const newDocId = crypto.randomUUID();
+    const newVerificationId = generateVerificationId(kind);
+    const now = new Date().toISOString();
+    const todayDate = getJakartaDateParts(now);
+    const issuedDate = `${todayDate.year}-${String(todayDate.month).padStart(2, '0')}-${String(todayDate.day).padStart(2, '0')}`;
+    const targetStatus: OfficialDocumentLifecycleStatus = submitImmediately ? 'menunggu_persetujuan_super_admin' : 'draft';
+
+    // Clone clean draft PDF or regenerate template PDF WITHOUT carrying over the revoked number or final signature
+    let draftBuffer: Buffer | null = null;
+    let draftOrigName = `reissue-${newVerificationId}.pdf`;
+    if (oldRow.active_file_id) {
+      const loadedActive = loadStoredFileBuffer(db, String(oldRow.active_file_id));
+      if (loadedActive && !oldRow.final_file_id) {
+        draftBuffer = loadedActive.buffer;
+        draftOrigName = `reissue-${path.basename(String(oldRow.active_file_name || draftOrigName))}`;
+      }
+    }
+    if (!draftBuffer) {
+      const lh = oldRow.letterhead_id ? loadLetterheadConfigById(db, String(oldRow.letterhead_id)) : loadDefaultLetterheadConfig(db);
+      const bodyText =
+        String(oldRow.description || '').trim() ||
+        `${nextTitle}\n\nPenerbitan ulang resmi atas dokumen sebelumnya (${String(oldRow.document_number || oldRow.verification_id)})${note ? `.\nCatatan penerbitan ulang: ${note}` : '.'}`;
+      draftBuffer = await generateOfficialTemplatePdf({
+        documentKind: kind,
+        title: nextTitle,
+        documentNumber: null,
+        verificationId: newVerificationId,
+        subject: String(oldRow.subject || ''),
+        recipientName: String(oldRow.recipient_name || ''),
+        unitOrRegion: String(oldRow.unit_or_region || 'Nasional'),
+        batchCode: String(oldRow.batch_code || ''),
+        issuedDate,
+        expiresAt: null,
+        signerName: String(oldRow.signer_name || ''),
+        signerTitle: String(oldRow.signer_title || ''),
+        bodyText,
+        footerText: getOfficialDocFooterText(db),
+        orientation: def?.defaultOrientation || 'portrait',
+        db,
+        letterhead: lh,
+        watermarkEnabled: Number(oldRow.watermark_enabled ?? 1) === 1,
+      });
+    }
+
+    const savedPdf = savePrivatePdfBuffer(db, {
+      buffer: draftBuffer,
+      originalName: draftOrigName,
+      mimeType: 'application/pdf',
+      moduleName: 'dokumen_resmi',
+      uploadedBy: user.id,
+      prefix: 'reissue',
+    });
+
+    const insp = await inspectUploadedPdf(draftBuffer, {
+      documentKind: kind,
+      expectedNumber: null,
+      expectedOrientation: def?.defaultOrientation,
+      hasCollision: false,
+    });
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare(
+        `INSERT INTO official_documents (
+          id, verification_id, document_number, legacy_document_id, document_kind, type_code, activity_code,
+          title, subject, description, issued_date, expires_at, issuer_user_id, issuer_name,
+          signer_user_id, signer_name, signer_title, unit_or_region, province_code, recipient_name, recipient_personnel_id,
+          batch_code, template_id, template_version, status, current_version,
+          active_file_id, active_file_name, active_file_sha256,
+          signature_trust_level, stamp_mode, signature_placement_json,
+          inspection_status, inspection_report_json, public_preview_allowed, private_scope,
+          classification, document_origin, file_kind, watermark_enabled, letterhead_id, extra_payload_json,
+          owner_user_id, submitted_at, reissued_from_id, reissued_from_number, created_at, updated_at
+        ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'pdf', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        newDocId,
+        newVerificationId,
+        oldRow.legacy_document_id ? String(oldRow.legacy_document_id) : null,
+        kind,
+        String(oldRow.type_code || def?.defaultLetterCode || 'INT'),
+        oldRow.activity_code ? String(oldRow.activity_code) : null,
+        nextTitle,
+        String(oldRow.subject || ''),
+        String(oldRow.description || ''),
+        issuedDate,
+        user.id,
+        user.fullName,
+        oldRow.signer_user_id ? String(oldRow.signer_user_id) : null,
+        String(oldRow.signer_name || ''),
+        String(oldRow.signer_title || ''),
+        String(oldRow.unit_or_region || 'Nasional'),
+        oldRow.province_code ? String(oldRow.province_code) : null,
+        String(oldRow.recipient_name || ''),
+        oldRow.recipient_personnel_id ? String(oldRow.recipient_personnel_id) : null,
+        String(oldRow.batch_code || ''),
+        oldRow.template_id ? String(oldRow.template_id) : null,
+        oldRow.template_version ? Number(oldRow.template_version) : null,
+        targetStatus,
+        savedPdf.fileId,
+        draftOrigName,
+        savedPdf.fileSha256,
+        String(oldRow.signature_trust_level || 'satu_dpbi_internal_tte'),
+        String(oldRow.stamp_mode || 'qr_and_tte'),
+        String(oldRow.signature_placement_json || JSON.stringify(DEFAULT_SIGNATURE_PLACEMENT_PORTRAIT)),
+        insp.status,
+        JSON.stringify(insp),
+        String(oldRow.private_scope || 'organisasi'),
+        String(oldRow.classification || 'internal'),
+        String(oldRow.document_origin || 'internal'),
+        Number(oldRow.watermark_enabled ?? 1),
+        oldRow.letterhead_id ? String(oldRow.letterhead_id) : null,
+        String(oldRow.extra_payload_json || '{}'),
+        oldRow.owner_user_id ? String(oldRow.owner_user_id) : null,
+        submitImmediately ? now : null,
+        oldDocId,
+        oldRow.document_number ? String(oldRow.document_number) : String(oldRow.verification_id),
+        now,
+        now
+      );
+
+      db.prepare(
+        `INSERT INTO document_versions (
+          id, document_id, version_number, file_id, file_name, file_sha256, is_signed_final,
+          inspection_status, inspection_report_json, change_note, uploaded_by_id, uploaded_by_name, created_at
+        ) VALUES (?, ?, 1, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        newDocId,
+        savedPdf.fileId,
+        draftOrigName,
+        savedPdf.fileSha256,
+        insp.status,
+        JSON.stringify(insp),
+        `Penerbitan ulang dari ${String(oldRow.document_number || oldRow.verification_id)}${note ? `: ${note}` : ''}`,
+        user.id,
+        user.fullName,
+        now
+      );
+
+      db.prepare(
+        `INSERT INTO document_verifications (
+          id, document_id, verification_id, document_number, verify_url, final_pdf_sha256, is_public_active, check_count, created_at, updated_at
+        ) VALUES (?, ?, ?, NULL, ?, NULL, 0, 0, ?, ?)`
+      ).run(crypto.randomUUID(), newDocId, newVerificationId, buildVerificationUrl(newVerificationId), now, now);
+
+      if (submitImmediately) {
+        db.prepare(
+          `INSERT INTO document_submissions (id, document_id, version_number, submitted_by_id, submitted_by_name, submitted_by_role, submission_note, status, created_at)
+           VALUES (?, ?, 1, ?, ?, ?, ?, 'menunggu', ?)`
+        ).run(
+          crypto.randomUUID(),
+          newDocId,
+          user.id,
+          user.fullName,
+          user.role,
+          note || `Penerbitan ulang dari ${String(oldRow.document_number || oldRow.verification_id)}`,
+          now
+        );
+      }
+
+      db.prepare(
+        `UPDATE official_documents
+         SET replaced_by_id = ?, replaced_by_verification_id = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(newDocId, newVerificationId, now, oldDocId);
+
+      writeDocumentAudit(db, {
+        documentId: newDocId,
+        action: submitImmediately ? 'SUBMIT_FOR_SUPER_ADMIN_APPROVAL' : 'CREATE_DOCUMENT_DRAFT',
+        fromStatus: null,
+        toStatus: targetStatus,
+        versionNumber: 1,
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: `Penerbitan ulang dari ${String(oldRow.document_number || oldRow.verification_id)}${note ? ` · ${note}` : ''}`,
+        metadata: { reissuedFromId: oldDocId, reissuedFromNumber: oldRow.document_number },
+      });
+
+      writeDocumentAudit(db, {
+        documentId: oldDocId,
+        action: 'REISSUE_DOCUMENT_CREATED',
+        fromStatus: oldStatus,
+        toStatus: oldStatus,
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: `Draf penerbitan ulang dibuat (${newVerificationId})${note ? ` · ${note}` : ''}`,
+        metadata: { replacementDocumentId: newDocId, replacementVerificationId: newVerificationId },
+      });
+
+      writeAuditLog(
+        db,
+        user,
+        'REISSUE_OFFICIAL_DOCUMENT',
+        'official_document',
+        String(oldRow.verification_id),
+        'berhasil',
+        `New=${newVerificationId}`
+      );
+
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat dokumen penerbitan ulang.', code: 500 });
+      return;
+    }
+
+    const createdDoc = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(newDocId) as Record<string, unknown>;
+    res.status(201).json({
+      ok: true,
+      document: mapOfficialDocRow(createdDoc, user, db),
     });
   });
 
@@ -6360,6 +6727,23 @@ export function registerDocVerifyRoutes(app: Express): void {
              WHERE document_id = ?`
           ).run(allocatedNumber, stamped.sha256Hex, nowIso, docId);
           db.prepare("UPDATE document_submissions SET status = 'disetujui' WHERE document_id = ? AND status = 'menunggu'").run(docId);
+
+          if (row.reissued_from_id) {
+            db.prepare(
+              `UPDATE official_documents
+               SET replaced_by_id = ?, replaced_by_number = ?, replaced_by_verification_id = ?, updated_at = ?
+               WHERE id = ?`
+            ).run(docId, allocatedNumber, verificationId, nowIso, String(row.reissued_from_id));
+            writeDocumentAudit(db, {
+              documentId: String(row.reissued_from_id),
+              action: 'REISSUE_SUPERSEDED_PUBLISHED',
+              actorId: user.id,
+              actorName: user.fullName,
+              actorRole: user.role,
+              note: `Digantikan oleh dokumen terbit baru ${allocatedNumber} (${verificationId})`,
+              metadata: { replacementDocumentId: docId, replacementNumber: allocatedNumber },
+            });
+          }
         } else {
           db.prepare(
             `UPDATE official_documents
@@ -6469,7 +6853,27 @@ export function registerDocVerifyRoutes(app: Express): void {
     });
   });
 
-  // Soft-Delete Terkontrol (DRAF / REVISI / DITOLAK saja; DOKUMEN TERBIT / DICABUT DITOLAK 409)
+  // Dependency Check before Soft Delete or Permanent Delete
+  app.get('/api/doc-center/documents/:id/dependencies', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const docId = String(req.params.id);
+    const row = db
+      .prepare('SELECT * FROM official_documents WHERE id = ? OR verification_id = ? LIMIT 1')
+      .get(docId, docId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.', code: 404 });
+      return;
+    }
+    if (!canUserAccessOfficialDoc(user, row, db)) {
+      res.status(403).json({ error: 'Anda tidak berwenang memeriksa dependensi dokumen ini.', code: 403 });
+      return;
+    }
+    const check = checkOfficialDocumentDependencies(db, row);
+    res.json(check);
+  });
+
+  // Tahap 1 Penghapusan: Pindahkan ke Tempat Sampah (Soft Delete + Retensi 30 Hari + Tombstone Publik)
   app.delete('/api/doc-center/documents/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const user = req.authUser!;
     const db = getDb();
@@ -6479,52 +6883,581 @@ export function registerDocVerifyRoutes(app: Express): void {
       | Record<string, unknown>
       | undefined;
     if (!row) {
-      res.status(404).json({ error: 'Dokumen tidak ditemukan.', code: 404 });
+      res.status(404).json({ error: 'Dokumen tidak ditemukan atau sudah berada di Tempat Sampah.', code: 404 });
       return;
     }
     if (!canUserEditOfficialDoc(user, row) && user.role !== 'super_admin') {
-      res.status(403).json({ error: 'Anda tidak berwenang menghapus draf dokumen ini.', code: 403 });
+      res.status(403).json({ error: 'Anda tidak berwenang menghapus dokumen ini.', code: 403 });
       return;
     }
     const st = String(row.status);
-    if (['diterbitkan', 'dicabut'].includes(st) || row.document_number) {
-      res.status(409).json({
+    const hasOfficialNumberOrPublished = ['diterbitkan', 'dicabut'].includes(st) || Boolean(row.document_number);
+    if (hasOfficialNumberOrPublished && user.role !== 'super_admin') {
+      res.status(403).json({
         error:
-          'Dokumen yang telah diterbitkan atau memiliki nomor resmi tidak boleh dihapus permanen demi menjaga keabsahan audit. Gunakan fitur Cabut Dokumen (Revoke) atau Arsip.',
-        code: 409,
+          'Dokumen bernomor resmi atau berstatus terbit/dicabut hanya dapat dipindahkan ke Tempat Sampah oleh Super Admin.',
+        code: 403,
       });
       return;
     }
     if (reason.length < 5) {
-      res.status(422).json({ error: 'Alasan penghapusan terbatas wajib diisi minimal 5 karakter.', code: 422 });
+      res.status(422).json({ error: 'Alasan penghapusan wajib diisi minimal 5 karakter.', code: 422 });
+      return;
+    }
+
+    const depCheck = checkOfficialDocumentDependencies(db, row);
+    if (depCheck.blockers.length > 0) {
+      res.status(409).json({
+        error: depCheck.blockers.map((b) => b.detail).join(' '),
+        blockers: depCheck.blockers,
+        code: 409,
+      });
       return;
     }
 
     const now = new Date().toISOString();
-    db.prepare('UPDATE official_documents SET deleted_at = ?, deleted_by = ?, deleted_reason = ?, updated_at = ? WHERE id = ?').run(
-      now,
-      user.id,
-      reason,
-      now,
-      docId
-    );
-    writeDocumentAudit(db, {
-      documentId: docId,
-      action: 'SOFT_DELETE_OFFICIAL_DOCUMENT',
-      fromStatus: st,
-      toStatus: 'deleted_soft',
-      actorId: user.id,
-      actorName: user.fullName,
-      actorRole: user.role,
-      note: reason,
-    });
-    writeAuditLog(db, user, 'SOFT_DELETE_OFFICIAL_DOCUMENT', 'official_documents', String(row.verification_id), 'berhasil', reason, {
-      before: { status: st, title: row.title },
-      reason,
-      riskLevel: 'medium',
-    });
+    const retentionUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const tombSha = row.final_pdf_sha256
+      ? String(row.final_pdf_sha256)
+      : row.active_file_sha256
+      ? String(row.active_file_sha256)
+      : null;
 
-    res.json({ ok: true, softDeleted: true, deletedAt: now });
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare(
+        `UPDATE official_documents
+         SET deleted_at = ?, deleted_by = ?, deleted_by_name = ?, deleted_reason = ?,
+             deleted_retention_until = ?, public_preview_allowed = 0, updated_at = ?
+         WHERE id = ?`
+      ).run(now, user.id, user.fullName, reason, retentionUntil, now, docId);
+
+      db.prepare('UPDATE document_verifications SET is_public_active = 0, updated_at = ? WHERE document_id = ?').run(
+        now,
+        docId
+      );
+
+      try {
+        db.prepare(
+          `UPDATE document_share_links
+           SET revoked_at = COALESCE(revoked_at, ?), revoked_by = COALESCE(revoked_by, ?)
+           WHERE doc_source = 'official_documents' AND document_id = ? AND revoked_at IS NULL`
+        ).run(now, `${user.fullName} (Dipindahkan ke Tempat Sampah)`, docId);
+      } catch {
+        // ignore
+      }
+
+      db.prepare(
+        `INSERT INTO deleted_document_tombstones (
+          id, document_id, verification_id, document_number, document_kind, title, file_sha256,
+          delete_stage, deleted_reason, deleted_by_id, deleted_by_name, deleted_at, retention_until,
+          restored_at, restored_by, metadata_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'soft', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+        ON CONFLICT(document_id) DO UPDATE SET
+          verification_id = excluded.verification_id,
+          document_number = excluded.document_number,
+          document_kind = excluded.document_kind,
+          title = excluded.title,
+          file_sha256 = excluded.file_sha256,
+          delete_stage = 'soft',
+          deleted_reason = excluded.deleted_reason,
+          deleted_by_id = excluded.deleted_by_id,
+          deleted_by_name = excluded.deleted_by_name,
+          deleted_at = excluded.deleted_at,
+          retention_until = excluded.retention_until,
+          restored_at = NULL,
+          restored_by = NULL,
+          updated_at = excluded.updated_at`
+      ).run(
+        crypto.randomUUID(),
+        docId,
+        String(row.verification_id),
+        row.document_number ? String(row.document_number) : null,
+        row.document_kind ? String(row.document_kind) : null,
+        String(row.title || ''),
+        tombSha,
+        reason,
+        user.id,
+        user.fullName,
+        now,
+        retentionUntil,
+        JSON.stringify({ prevStatus: st, issuerName: row.issuer_name, unitOrRegion: row.unit_or_region }),
+        now,
+        now
+      );
+
+      try {
+        db.prepare(
+          `UPDATE documents SET soft_deleted_at = ?, deleted_at = ?, status = 'dihapus' WHERE id = ?`
+        ).run(now, now, `leg-${docId}`);
+      } catch {
+        // ignore
+      }
+
+      writeDocumentAudit(db, {
+        documentId: docId,
+        action: 'SOFT_DELETE_OFFICIAL_DOCUMENT',
+        fromStatus: st,
+        toStatus: 'deleted_soft',
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: `${reason} (Retensi s.d. ${retentionUntil.slice(0, 10)})`,
+      });
+      writeAuditLog(
+        db,
+        user,
+        'SOFT_DELETE_OFFICIAL_DOCUMENT',
+        'official_documents',
+        String(row.verification_id),
+        'berhasil',
+        reason,
+        {
+          before: { status: st, title: row.title, documentNumber: row.document_number },
+          reason,
+          riskLevel: hasOfficialNumberOrPublished ? 'high' : 'medium',
+        }
+      );
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    res.json({ ok: true, softDeleted: true, deletedAt: now, retentionUntil });
+  });
+
+  // Pulihkan dari Tempat Sampah (Restore Soft-Deleted Document)
+  app.post('/api/doc-center/documents/:id/trash-restore', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const docId = String(req.params.id);
+    const reason = String(req.body?.reason || 'Dipulihkan dari Tempat Sampah oleh pengelola').trim();
+    const row = db.prepare('SELECT * FROM official_documents WHERE id = ? AND deleted_at IS NOT NULL').get(docId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Dokumen di Tempat Sampah tidak ditemukan.', code: 404 });
+      return;
+    }
+    const st = String(row.status);
+    const hasOfficialNumberOrPublished = ['diterbitkan', 'dicabut'].includes(st) || Boolean(row.document_number);
+    if (hasOfficialNumberOrPublished && user.role !== 'super_admin') {
+      res.status(403).json({
+        error: 'Hanya Super Admin yang berwenang memulihkan dokumen resmi dari Tempat Sampah.',
+        code: 403,
+      });
+      return;
+    }
+    if (!canUserEditOfficialDoc(user, row) && user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Anda tidak berwenang memulihkan dokumen ini.', code: 403 });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const shouldBePublicActive = st === 'diterbitkan' ? 1 : 0;
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare(
+        `UPDATE official_documents
+         SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = NULL, deleted_reason = NULL,
+             deleted_retention_until = NULL, public_preview_allowed = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(shouldBePublicActive, now, docId);
+
+      db.prepare('UPDATE document_verifications SET is_public_active = ?, updated_at = ? WHERE document_id = ?').run(
+        shouldBePublicActive,
+        now,
+        docId
+      );
+
+      db.prepare(
+        `UPDATE deleted_document_tombstones
+         SET restored_at = ?, restored_by = ?, updated_at = ?
+         WHERE document_id = ? AND delete_stage = 'soft'`
+      ).run(now, user.fullName, now, docId);
+
+      try {
+        db.prepare(
+          `UPDATE documents SET soft_deleted_at = NULL, deleted_at = NULL, status = ? WHERE id = ?`
+        ).run(st === 'dicabut' ? 'dicabut' : 'berlaku', `leg-${docId}`);
+      } catch {
+        // ignore
+      }
+
+      writeDocumentAudit(db, {
+        documentId: docId,
+        action: 'TRASH_RESTORE_OFFICIAL_DOCUMENT',
+        fromStatus: 'deleted_soft',
+        toStatus: st,
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: reason,
+      });
+      writeAuditLog(db, user, 'TRASH_RESTORE_OFFICIAL_DOCUMENT', 'official_documents', String(row.verification_id), 'berhasil', reason);
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    const restoredRow = db.prepare('SELECT * FROM official_documents WHERE id = ?').get(docId) as Record<string, unknown>;
+    res.json({ ok: true, restored: true, document: mapOfficialDocRow(restoredRow, user, db) });
+  });
+
+  // Tahap 2 Penghapusan: Hapus Permanen (Super Admin Only, Tombstone + Audit Preserved, Shared-File Safe)
+  app.delete('/api/doc-center/documents/:id/permanent', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Hanya Super Admin yang berwenang melakukan penghapusan permanen dokumen.', code: 403 });
+      return;
+    }
+    const db = getDb();
+    const docId = String(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    const confirmPhrase = String(req.body?.confirmPhrase || '').trim();
+
+    if (confirmPhrase !== 'HAPUS PERMANEN') {
+      res.status(422).json({
+        error: 'Ketik frasa konfirmasi "HAPUS PERMANEN" secara tepat untuk melanjutkan penghapusan permanen.',
+        code: 422,
+      });
+      return;
+    }
+    if (reason.length < 5) {
+      res.status(422).json({ error: 'Alasan penghapusan permanen wajib diisi minimal 5 karakter.', code: 422 });
+      return;
+    }
+
+    const row = db.prepare('SELECT * FROM official_documents WHERE id = ? LIMIT 1').get(docId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan atau telah dihapus permanen.', code: 404 });
+      return;
+    }
+    if (!row.deleted_at) {
+      res.status(409).json({
+        error: 'Dokumen harus dipindahkan ke Tempat Sampah terlebih dahulu sebelum dapat dihapus permanen.',
+        code: 409,
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    let fileCleanupSummary: { deletedFileIds: string[]; keptSharedFileIds: string[]; unlinkableStoredNames: string[] } = {
+      deletedFileIds: [],
+      keptSharedFileIds: [],
+      unlinkableStoredNames: [],
+    };
+
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      const freshRow = db.prepare('SELECT * FROM official_documents WHERE id = ? LIMIT 1').get(docId) as
+        | Record<string, unknown>
+        | undefined;
+      if (!freshRow || !freshRow.deleted_at) {
+        db.exec('ROLLBACK;');
+        res.status(409).json({ error: 'Status dokumen berubah dan tidak berada di Tempat Sampah.', code: 409 });
+        return;
+      }
+
+      const depCheck = checkOfficialDocumentDependencies(db, freshRow);
+      if (depCheck.blockers.length > 0) {
+        db.exec('ROLLBACK;');
+        res.status(409).json({
+          error: depCheck.blockers.map((b) => b.detail).join(' '),
+          blockers: depCheck.blockers,
+          code: 409,
+        });
+        return;
+      }
+
+      const candidateFileIds = collectCandidateFileIdsForOfficialDoc(db, docId, freshRow);
+      const tombSha = freshRow.final_pdf_sha256
+        ? String(freshRow.final_pdf_sha256)
+        : freshRow.active_file_sha256
+        ? String(freshRow.active_file_sha256)
+        : null;
+
+      // Preserve permanent verification tombstone so QR/URL/hash checks remain "dihapus" & number is never reused
+      db.prepare(
+        `INSERT INTO deleted_document_tombstones (
+          id, document_id, verification_id, document_number, document_kind, title, file_sha256,
+          delete_stage, deleted_reason, deleted_by_id, deleted_by_name, deleted_at, retention_until,
+          restored_at, restored_by, purged_at, purged_by_id, purged_by_name, purged_reason, metadata_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'permanent', ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(document_id) DO UPDATE SET
+          verification_id = excluded.verification_id,
+          document_number = excluded.document_number,
+          document_kind = excluded.document_kind,
+          title = excluded.title,
+          file_sha256 = excluded.file_sha256,
+          delete_stage = 'permanent',
+          restored_at = NULL,
+          restored_by = NULL,
+          purged_at = excluded.purged_at,
+          purged_by_id = excluded.purged_by_id,
+          purged_by_name = excluded.purged_by_name,
+          purged_reason = excluded.purged_reason,
+          updated_at = excluded.updated_at`
+      ).run(
+        crypto.randomUUID(),
+        docId,
+        String(freshRow.verification_id),
+        freshRow.document_number ? String(freshRow.document_number) : null,
+        freshRow.document_kind ? String(freshRow.document_kind) : null,
+        String(freshRow.title || ''),
+        tombSha,
+        String(freshRow.deleted_reason || reason),
+        freshRow.deleted_by ? String(freshRow.deleted_by) : user.id,
+        freshRow.deleted_by_name ? String(freshRow.deleted_by_name) : user.fullName,
+        String(freshRow.deleted_at || now),
+        freshRow.deleted_retention_until ? String(freshRow.deleted_retention_until) : null,
+        now,
+        user.id,
+        user.fullName,
+        reason,
+        JSON.stringify({
+          issuerName: freshRow.issuer_name,
+          unitOrRegion: freshRow.unit_or_region,
+          reissuedFromId: freshRow.reissued_from_id || null,
+          replacedById: freshRow.replaced_by_id || null,
+        }),
+        now,
+        now
+      );
+
+      // Remove child document records (while KEEPING document_audit_logs, audit_logs, document_access_logs & tombstones intact)
+      db.prepare('DELETE FROM document_versions WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM document_attachments WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM document_submissions WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM document_approvals WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM document_signatures WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM document_verifications WHERE document_id = ?').run(docId);
+      db.prepare('DELETE FROM official_document_signers WHERE document_id = ?').run(docId);
+      db.prepare("DELETE FROM document_share_links WHERE doc_source = 'official_documents' AND document_id = ?").run(docId);
+      try {
+        db.prepare('DELETE FROM documents WHERE id = ?').run(`leg-${docId}`);
+      } catch {
+        // ignore
+      }
+
+      // Clear any soft replacement backlinks if another doc referenced this row only as replaced_by_id
+      db.prepare('UPDATE official_documents SET replaced_by_id = NULL WHERE replaced_by_id = ?').run(docId);
+
+      // Delete primary document record
+      db.prepare('DELETE FROM official_documents WHERE id = ?').run(docId);
+
+      // Clean ONLY truly unreferenced stored_files inside the same transaction
+      fileCleanupSummary = purgeUnusedStoredFilesInsideTx(db, candidateFileIds);
+
+      writeDocumentAudit(db, {
+        documentId: docId,
+        action: 'PERMANENT_DELETE_OFFICIAL_DOCUMENT',
+        fromStatus: 'deleted_soft',
+        toStatus: 'deleted_permanent',
+        actorId: user.id,
+        actorName: user.fullName,
+        actorRole: user.role,
+        note: reason,
+        metadata: {
+          verificationId: freshRow.verification_id,
+          documentNumber: freshRow.document_number,
+          deletedFileIds: fileCleanupSummary.deletedFileIds,
+          keptSharedFileIds: fileCleanupSummary.keptSharedFileIds,
+        },
+      });
+      writeAuditLog(
+        db,
+        user,
+        'PERMANENT_DELETE_OFFICIAL_DOCUMENT',
+        'official_documents',
+        String(freshRow.verification_id),
+        'berhasil',
+        reason,
+        {
+          before: {
+            title: freshRow.title,
+            documentNumber: freshRow.document_number,
+            status: freshRow.status,
+          },
+          reason,
+          riskLevel: 'high',
+        }
+      );
+
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    // Safely unlink orphaned physical files ONLY after DB commit succeeded
+    const unlinkedFiles = unlinkStoredNamesSafelyAfterCommit(fileCleanupSummary.unlinkableStoredNames);
+
+    res.json({
+      ok: true,
+      permanentlyDeleted: true,
+      documentId: docId,
+      verificationId: String(row.verification_id),
+      deletedFileCount: unlinkedFiles.length,
+      keptSharedFileCount: fileCleanupSummary.keptSharedFileIds.length,
+    });
+  });
+
+  // Daftar Gabungan Riwayat Hidup Dokumen: Aktif, Dicabut, Tempat Sampah & Dihapus Permanen (Filter Pencarian, Status, Tanggal, Penerbit)
+  app.get('/api/doc-center/lifecycle-history', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = getDb();
+    const user = req.authUser!;
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const stageFilter = String(req.query.lifecycleStage || '').trim();
+    const dateFrom = String(req.query.dateFrom || '').trim();
+    const dateTo = String(req.query.dateTo || '').trim();
+    const issuerFilter = String(req.query.issuer || '').trim().toLowerCase();
+
+    const activeAndTrashRows = db
+      .prepare('SELECT * FROM official_documents ORDER BY updated_at DESC LIMIT 600')
+      .all() as Record<string, unknown>[];
+
+    const tombstones = db
+      .prepare("SELECT * FROM deleted_document_tombstones WHERE delete_stage = 'permanent' ORDER BY purged_at DESC LIMIT 300")
+      .all() as Record<string, unknown>[];
+
+    const isSuperAdmin = user.role === 'super_admin';
+    const isAdminOrStaff = ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
+
+    const items: Record<string, unknown>[] = [];
+
+    for (const r of activeAndTrashRows) {
+      if (!canUserAccessOfficialDoc(user, r, db) && !isAdminOrStaff) continue;
+      const isDeleted = Boolean(r.deleted_at);
+      const st = String(r.status || 'draft');
+      const lifecycleStage: 'aktif' | 'dicabut' | 'sampah' = isDeleted
+        ? 'sampah'
+        : st === 'dicabut'
+        ? 'dicabut'
+        : 'aktif';
+
+      const kind = String(r.document_kind) as OfficialDocumentKind;
+      const def = DOC_TYPE_MAP.get(kind);
+      const actorName = isDeleted
+        ? String(r.deleted_by_name || r.deleted_by || 'Administrator')
+        : st === 'dicabut'
+        ? String(r.revoked_by_name || r.approved_by_name || r.issuer_name || '')
+        : String(r.approved_by_name || r.issuer_name || '');
+      const eventAt = isDeleted
+        ? String(r.deleted_at || r.updated_at)
+        : st === 'dicabut'
+        ? String(r.revoked_at || r.updated_at)
+        : String(r.issued_at || r.updated_at || r.created_at);
+      const reason = isDeleted
+        ? r.deleted_reason
+          ? String(r.deleted_reason)
+          : null
+        : st === 'dicabut'
+        ? r.revocation_reason_public
+          ? String(r.revocation_reason_public)
+          : null
+        : null;
+
+      const hasNumberOrPublished = ['diterbitkan', 'dicabut'].includes(st) || Boolean(r.document_number);
+      const canEditThis = canUserEditOfficialDoc(user, r);
+
+      items.push({
+        id: String(r.id),
+        documentId: String(r.id),
+        verificationId: String(r.verification_id),
+        documentNumber: r.document_number ? String(r.document_number) : null,
+        documentKind: kind,
+        documentKindLabel: def?.label ?? kind,
+        title: String(r.title || ''),
+        status: st,
+        lifecycleStage,
+        issuerName: String(r.issuer_name || ''),
+        unitOrRegion: String(r.unit_or_region || 'Nasional'),
+        actorName: actorName || null,
+        eventAt,
+        reason,
+        retentionUntil: r.deleted_retention_until ? String(r.deleted_retention_until) : null,
+        reissuedFromId: r.reissued_from_id ? String(r.reissued_from_id) : null,
+        reissuedFromNumber: r.reissued_from_number ? String(r.reissued_from_number) : null,
+        replacedById: r.replaced_by_id ? String(r.replaced_by_id) : null,
+        replacedByNumber: r.replaced_by_number ? String(r.replaced_by_number) : null,
+        replacedByVerificationId: r.replaced_by_verification_id ? String(r.replaced_by_verification_id) : null,
+        canRevoke: !isDeleted && isSuperAdmin && st === 'diterbitkan',
+        canReissue: !isDeleted && (isSuperAdmin || canEditThis) && ['dicabut', 'kedaluwarsa'].includes(st),
+        canSoftDelete: !isDeleted && (hasNumberOrPublished ? isSuperAdmin : isSuperAdmin || canEditThis),
+        canRestoreFromTrash: isDeleted && (hasNumberOrPublished ? isSuperAdmin : isSuperAdmin || canEditThis),
+        canPermanentDelete: isDeleted && isSuperAdmin,
+      });
+    }
+
+    if (isAdminOrStaff) {
+      for (const t of tombstones) {
+        const meta = parseJsonSafe<{ issuerName?: string; unitOrRegion?: string }>(t.metadata_json, {});
+        const kind = String(t.document_kind || 'surat_resmi') as OfficialDocumentKind;
+        const def = DOC_TYPE_MAP.get(kind);
+        items.push({
+          id: String(t.id),
+          documentId: String(t.document_id),
+          verificationId: String(t.verification_id),
+          documentNumber: t.document_number ? String(t.document_number) : null,
+          documentKind: kind,
+          documentKindLabel: def?.label ?? kind,
+          title: String(t.title || 'Dokumen Dihapus Permanen'),
+          status: 'dihapus_permanen',
+          lifecycleStage: 'dihapus_permanen',
+          issuerName: meta.issuerName || String(t.deleted_by_name || 'Administrator'),
+          unitOrRegion: meta.unitOrRegion || 'Nasional',
+          actorName: t.purged_by_name ? String(t.purged_by_name) : String(t.deleted_by_name || ''),
+          eventAt: String(t.purged_at || t.updated_at || t.deleted_at),
+          reason: t.purged_reason ? String(t.purged_reason) : t.deleted_reason ? String(t.deleted_reason) : null,
+          retentionUntil: null,
+          reissuedFromId: null,
+          reissuedFromNumber: null,
+          replacedById: null,
+          replacedByNumber: null,
+          replacedByVerificationId: null,
+          canRevoke: false,
+          canReissue: false,
+          canSoftDelete: false,
+          canRestoreFromTrash: false,
+          canPermanentDelete: false,
+        });
+      }
+    }
+
+    const filtered = items
+      .filter((item) => {
+        if (stageFilter && String(item.lifecycleStage) !== stageFilter) return false;
+        if (issuerFilter) {
+          const iss = `${String(item.issuerName || '')} ${String(item.actorName || '')}`.toLowerCase();
+          if (!iss.includes(issuerFilter)) return false;
+        }
+        const evDate = String(item.eventAt || '').slice(0, 10);
+        if (dateFrom && evDate < dateFrom) return false;
+        if (dateTo && evDate > dateTo) return false;
+        if (!q) return true;
+        return (
+          String(item.title || '').toLowerCase().includes(q) ||
+          String(item.documentNumber || '').toLowerCase().includes(q) ||
+          String(item.verificationId || '').toLowerCase().includes(q) ||
+          String(item.reason || '').toLowerCase().includes(q) ||
+          String(item.issuerName || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => String(b.eventAt || '').localeCompare(String(a.eventAt || '')));
+
+    const counts = {
+      aktif: items.filter((i) => i.lifecycleStage === 'aktif').length,
+      dicabut: items.filter((i) => i.lifecycleStage === 'dicabut').length,
+      sampah: items.filter((i) => i.lifecycleStage === 'sampah').length,
+      dihapus_permanen: items.filter((i) => i.lifecycleStage === 'dihapus_permanen').length,
+    };
+
+    res.json({ items: filtered, counts });
   });
 
   // Bulk Sertifikat dari File PDF Jadi (Upload ZIP atau Multi-PDF)
@@ -7193,5 +8126,496 @@ export function registerDocVerifyRoutes(app: Express): void {
     }
 
     res.status(404).json({ error: 'Dokumen publik tidak ditemukan.', code: 404 });
+  });
+
+  // =========================================================================
+  // F. TAUTAN BERBAGI DOKUMEN TERKENDALI (SCOPED SHARE LINKS & AUDIT AKSES)
+  // =========================================================================
+  const VALID_SHARE_ROLES = new Set([
+    'super_admin',
+    'wakil_super_admin',
+    'penanggung_jawab',
+    'sekretariat_nasional',
+    'pengurus_nasional',
+    'koordinator_wilayah',
+    'duta',
+    'alumni',
+  ]);
+
+  function loadShareTargetDocument(
+    db: DatabaseSync,
+    docSource: 'documents' | 'official_documents',
+    documentId: string
+  ): Record<string, unknown> | undefined {
+    if (docSource === 'official_documents') {
+      return db
+        .prepare('SELECT * FROM official_documents WHERE id = ? AND deleted_at IS NULL LIMIT 1')
+        .get(documentId) as Record<string, unknown> | undefined;
+    }
+    return db
+      .prepare('SELECT * FROM documents WHERE id = ? AND deleted_at IS NULL AND soft_deleted_at IS NULL LIMIT 1')
+      .get(documentId) as Record<string, unknown> | undefined;
+  }
+
+  function canUserManageShareLink(
+    user: NonNullable<AuthenticatedRequest['authUser']>,
+    docSource: 'documents' | 'official_documents',
+    row: Record<string, unknown>,
+    db: DatabaseSync
+  ): boolean {
+    if (['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role)) {
+      return true;
+    }
+    if (docSource === 'official_documents') {
+      if (String(row.issuer_user_id || '') === user.id || String(row.owner_user_id || '') === user.id) {
+        return true;
+      }
+      if (user.role === 'koordinator_wilayah' && user.provinceCode && String(row.province_code || '') === user.provinceCode) {
+        return String(row.classification || 'internal') !== 'rahasia';
+      }
+      return canUserEditOfficialDoc(user, row);
+    }
+    if (String(row.created_by || '') === user.id) return true;
+    if (user.role === 'koordinator_wilayah' && user.provinceCode && String(row.province_code || '') === user.provinceCode) {
+      return String(row.access_level || 'internal_semua') !== 'rahasia';
+    }
+    const permDok = user.permissions?.dokumen || [];
+    if (permDok.includes('publish') || permDok.includes('edit')) {
+      return String(row.access_level || '') !== 'rahasia';
+    }
+    void db;
+    return false;
+  }
+
+  function logShareDocumentAccess(
+    db: DatabaseSync,
+    params: {
+      shareLinkId?: string | null;
+      docSource: string;
+      documentId: string;
+      user?: NonNullable<AuthenticatedRequest['authUser']> | null;
+      action: string;
+      outcome: string;
+      ip?: string;
+    }
+  ): void {
+    try {
+      db.prepare(
+        `INSERT INTO document_access_logs
+         (id, share_link_id, doc_source, document_id, user_id, user_name, user_role, action, outcome, ip_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        crypto.randomUUID(),
+        params.shareLinkId || null,
+        params.docSource,
+        params.documentId,
+        params.user?.id || null,
+        params.user?.fullName || null,
+        params.user?.role || null,
+        params.action,
+        params.outcome,
+        params.ip ? sha256(params.ip).slice(0, 24) : null,
+        new Date().toISOString()
+      );
+    } catch {
+      // ignore non-critical audit failure
+    }
+  }
+
+  function mapShareLinkRow(row: Record<string, unknown>) {
+    const nowMs = Date.now();
+    const revokedAt = row.revoked_at ? String(row.revoked_at) : null;
+    const expiresAt = row.expires_at ? String(row.expires_at) : null;
+    const isExpired = Boolean(expiresAt && Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt) <= nowMs);
+    return {
+      id: String(row.id),
+      docSource: String(row.doc_source) as 'documents' | 'official_documents',
+      documentId: String(row.document_id),
+      tokenPrefix: String(row.token_prefix),
+      visibilityMode: String(row.visibility_mode || 'login') as 'public' | 'login' | 'role',
+      allowedRoles: parseJsonSafe<string[]>(row.allowed_roles_json, []),
+      expiresAt,
+      revokedAt,
+      revokedBy: row.revoked_by ? String(row.revoked_by) : null,
+      isActive: !revokedAt && !isExpired,
+      isExpired,
+      accessCount: Number(row.access_count || 0),
+      lastAccessedAt: row.last_accessed_at ? String(row.last_accessed_at) : null,
+      createdById: String(row.created_by_id),
+      createdByName: String(row.created_by_name),
+      createdAt: String(row.created_at),
+    };
+  }
+
+  const handleCreateShareLink = (docSource: 'documents' | 'official_documents') => (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const documentId = String(req.params.id || '').trim();
+    const targetDoc = loadShareTargetDocument(db, docSource, documentId);
+    if (!targetDoc) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    if (!canUserManageShareLink(user, docSource, targetDoc, db)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin membuat tautan berbagi untuk dokumen ini.' });
+      return;
+    }
+
+    const b = req.body ?? {};
+    const visibilityMode = ['public', 'login', 'role'].includes(String(b.visibilityMode || 'login'))
+      ? (String(b.visibilityMode || 'login') as 'public' | 'login' | 'role')
+      : 'login';
+
+    const docClass = docSource === 'official_documents' ? String(targetDoc.classification || 'internal') : String(targetDoc.access_level || 'internal_semua');
+    if (visibilityMode === 'public' && docClass === 'rahasia' && user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Dokumen berklasifikasi rahasia tidak dapat dibagikan sebagai tautan publik terbuka.' });
+      return;
+    }
+
+    let allowedRoles: string[] = [];
+    if (visibilityMode === 'role') {
+      const rawRoles = Array.isArray(b.allowedRoles) ? b.allowedRoles : [];
+      allowedRoles = rawRoles
+        .map((r: unknown) => String(r || '').trim())
+        .filter((r: string) => VALID_SHARE_ROLES.has(r));
+      if (allowedRoles.length === 0) {
+        res.status(422).json({ error: 'Pilih minimal satu peran DPBI yang diizinkan membuka tautan khusus peran.' });
+        return;
+      }
+    }
+
+    let expiresAt: string | null = null;
+    if (b.expiresAt) {
+      const parsed = Date.parse(String(b.expiresAt));
+      if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+        res.status(422).json({ error: 'Tanggal kedaluwarsa tautan harus lebih besar dari waktu sekarang.' });
+        return;
+      }
+      expiresAt = new Date(parsed).toISOString();
+    } else if (b.expiresInDays !== undefined && b.expiresInDays !== null && b.expiresInDays !== '') {
+      const days = Number(b.expiresInDays);
+      if (!Number.isFinite(days) || days <= 0 || days > 365) {
+        res.status(422).json({ error: 'Masa berlaku tautan harus antara 1 hingga 365 hari.' });
+        return;
+      }
+      expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    }
+
+    const rawToken = crypto.randomBytes(24).toString('base64url');
+    const tokenHash = sha256(rawToken);
+    const tokenPrefix = rawToken.slice(0, 10);
+    const linkId = `dshare-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO document_share_links
+       (id, doc_source, document_id, token_hash, token_prefix, visibility_mode, allowed_roles_json, expires_at, created_by_id, created_by_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      linkId,
+      docSource,
+      documentId,
+      tokenHash,
+      tokenPrefix,
+      visibilityMode,
+      JSON.stringify(allowedRoles),
+      expiresAt,
+      user.id,
+      user.fullName,
+      now
+    );
+
+    logShareDocumentAccess(db, {
+      shareLinkId: linkId,
+      docSource,
+      documentId,
+      user,
+      action: 'create_share_link',
+      outcome: 'created',
+      ip: req.ip,
+    });
+
+    writeAuditLog(db, user, 'CREATE_DOCUMENT_SHARE_LINK', docSource, documentId, 'berhasil', `mode=${visibilityMode} prefix=${tokenPrefix}`);
+    const origin = `${String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim()}://${String(req.headers['x-forwarded-host'] || req.get('host') || 'satu.dutapelajarberbudaya.web.id').split(',')[0].trim()}`;
+    const sharePath = `/share/dokumen/${rawToken}`;
+
+    res.status(201).json({
+      ok: true,
+      link: {
+        id: linkId,
+        docSource,
+        documentId,
+        tokenPrefix,
+        visibilityMode,
+        allowedRoles,
+        expiresAt,
+        isActive: true,
+        isExpired: false,
+        accessCount: 0,
+        createdById: user.id,
+        createdByName: user.fullName,
+        createdAt: now,
+      },
+      sharePath,
+      shareUrl: `${origin.replace(/\/$/, '')}${sharePath}`,
+    });
+  };
+
+  const handleListShareLinks = (docSource: 'documents' | 'official_documents') => (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const documentId = String(req.params.id || '').trim();
+    const targetDoc = loadShareTargetDocument(db, docSource, documentId);
+    if (!targetDoc) {
+      res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+      return;
+    }
+    if (!canUserManageShareLink(user, docSource, targetDoc, db)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengelola tautan berbagi dokumen ini.' });
+      return;
+    }
+    const links = (
+      db
+        .prepare('SELECT * FROM document_share_links WHERE doc_source = ? AND document_id = ? ORDER BY created_at DESC')
+        .all(docSource, documentId) as Record<string, unknown>[]
+    ).map(mapShareLinkRow);
+
+    const accessLogs = db
+      .prepare('SELECT id, share_link_id, user_id, user_name, user_role, action, outcome, created_at FROM document_access_logs WHERE doc_source = ? AND document_id = ? ORDER BY created_at DESC LIMIT 30')
+      .all(docSource, documentId);
+
+    res.json({ links, accessLogs });
+  };
+
+  app.post('/api/documents/:id/share-links', requireAuth, handleCreateShareLink('documents'));
+  app.get('/api/documents/:id/share-links', requireAuth, handleListShareLinks('documents'));
+  app.post('/api/official-documents/:id/share-links', requireAuth, handleCreateShareLink('official_documents'));
+  app.get('/api/official-documents/:id/share-links', requireAuth, handleListShareLinks('official_documents'));
+
+  app.delete('/api/documents/share-links/:linkId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const db = getDb();
+    const linkId = String(req.params.linkId || '').trim();
+    const row = db.prepare('SELECT * FROM document_share_links WHERE id = ? LIMIT 1').get(linkId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Tautan berbagi tidak ditemukan.' });
+      return;
+    }
+    const isAdminOrCreator =
+      String(row.created_by_id) === user.id ||
+      ['super_admin', 'wakil_super_admin', 'sekretariat_nasional', 'pengurus_nasional'].includes(user.role);
+    if (!isAdminOrCreator) {
+      res.status(403).json({ error: 'Anda tidak berwenang mencabut tautan berbagi ini.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    db.prepare('UPDATE document_share_links SET revoked_at = ?, revoked_by = ? WHERE id = ?').run(now, user.fullName, linkId);
+    logShareDocumentAccess(db, {
+      shareLinkId: linkId,
+      docSource: String(row.doc_source),
+      documentId: String(row.document_id),
+      user,
+      action: 'revoke_share_link',
+      outcome: 'revoked',
+      ip: req.ip,
+    });
+    writeAuditLog(db, user, 'REVOKE_DOCUMENT_SHARE_LINK', String(row.doc_source), String(row.document_id), 'berhasil', `link=${linkId}`);
+    res.json({ ok: true, revokedAt: now });
+  });
+
+  function resolveShareTokenAccess(
+    req: Request,
+    res: Response,
+    token: string,
+    action: 'view_share_metadata' | 'stream_share_pdf'
+  ):
+    | {
+        ok: true;
+        db: DatabaseSync;
+        link: Record<string, unknown>;
+        docSource: 'documents' | 'official_documents';
+        docRow: Record<string, unknown>;
+        authUser: NonNullable<AuthenticatedRequest['authUser']> | null;
+      }
+    | { ok: false } {
+    const db = getDb();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    const cleanToken = String(token || '').trim();
+    if (!cleanToken || cleanToken.length < 16) {
+      res.status(404).json({ error: 'Tautan berbagi dokumen tidak valid.', code: 404 });
+      return { ok: false };
+    }
+
+    const link = db
+      .prepare('SELECT * FROM document_share_links WHERE token_hash = ? LIMIT 1')
+      .get(sha256(cleanToken)) as Record<string, unknown> | undefined;
+    if (!link) {
+      res.status(404).json({ error: 'Tautan berbagi dokumen tidak ditemukan atau sudah dihapus.', code: 404 });
+      return { ok: false };
+    }
+
+    const docSource = String(link.doc_source) === 'official_documents' ? 'official_documents' : 'documents';
+    const documentId = String(link.document_id);
+    const linkId = String(link.id);
+    const optionalSession = resolveOptionalAuth(req as AuthenticatedRequest, res);
+    const authUser = optionalSession && 'user' in optionalSession ? optionalSession.user : null;
+
+    if (link.revoked_at) {
+      logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: authUser, action, outcome: 'denied_revoked', ip: req.ip });
+      res.status(410).json({ error: 'Tautan berbagi dokumen ini telah dicabut oleh pengelola.', code: 410 });
+      return { ok: false };
+    }
+
+    if (link.expires_at && Number.isFinite(Date.parse(String(link.expires_at))) && Date.parse(String(link.expires_at)) <= Date.now()) {
+      logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: authUser, action, outcome: 'denied_expired', ip: req.ip });
+      res.status(410).json({ error: 'Masa berlaku tautan berbagi dokumen ini telah berakhir.', code: 410 });
+      return { ok: false };
+    }
+
+    const visibilityMode = String(link.visibility_mode || 'login');
+    const allowedRoles = parseJsonSafe<string[]>(link.allowed_roles_json, []);
+
+    if (visibilityMode === 'login' && !authUser) {
+      logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: null, action, outcome: 'denied_unauthenticated', ip: req.ip });
+      res.status(401).json({
+        error: 'Dokumen ini memerlukan akun SATU DPBI yang masuk untuk dilihat.',
+        code: 401,
+        requiresAuth: true,
+        visibilityMode,
+      });
+      return { ok: false };
+    }
+
+    if (visibilityMode === 'role') {
+      if (!authUser) {
+        logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: null, action, outcome: 'denied_unauthenticated', ip: req.ip });
+        res.status(401).json({
+          error: 'Masuk terlebih dahulu untuk memverifikasi peran akses dokumen ini.',
+          code: 401,
+          requiresAuth: true,
+          visibilityMode,
+        });
+        return { ok: false };
+      }
+      if (authUser.role !== 'super_admin' && !allowedRoles.includes(authUser.role)) {
+        logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: authUser, action, outcome: 'denied_forbidden_role', ip: req.ip });
+        res.status(403).json({
+          error: 'Peran akun Anda tidak memiliki izin membuka dokumen yang dibagikan melalui tautan ini.',
+          code: 403,
+          visibilityMode,
+          requiredRoles: allowedRoles,
+        });
+        return { ok: false };
+      }
+    }
+
+    const docRow = loadShareTargetDocument(db, docSource, documentId);
+    if (!docRow) {
+      logShareDocumentAccess(db, { shareLinkId: linkId, docSource, documentId, user: authUser, action, outcome: 'denied_missing_doc', ip: req.ip });
+      res.status(404).json({ error: 'Dokumen terkait tidak lagi tersedia.', code: 404 });
+      return { ok: false };
+    }
+
+    return { ok: true, db, link, docSource, docRow, authUser };
+  }
+
+  app.get('/api/public/share/:token', (req: Request, res: Response) => {
+    const token = String(req.params.token || '').trim();
+    const resolved = resolveShareTokenAccess(req, res, token, 'view_share_metadata');
+    if (!resolved.ok) return;
+
+    const { db, link, docSource, docRow, authUser } = resolved;
+    const now = new Date().toISOString();
+    db.prepare('UPDATE document_share_links SET access_count = access_count + 1, last_accessed_at = ? WHERE id = ?').run(now, String(link.id));
+    logShareDocumentAccess(db, {
+      shareLinkId: String(link.id),
+      docSource,
+      documentId: String(docRow.id),
+      user: authUser,
+      action: 'view_share_metadata',
+      outcome: 'allowed',
+      ip: req.ip,
+    });
+
+    const isOfficial = docSource === 'official_documents';
+    const isRevokedDoc = isOfficial && String(docRow.status || '') === 'dicabut';
+    const fileId = isOfficial ? String(docRow.final_file_id || docRow.active_file_id || '') : String(docRow.file_id || '');
+    const fileAvailable = Boolean(!isRevokedDoc && fileId && loadStoredFileBuffer(db, fileId));
+
+    res.json({
+      ok: true,
+      share: {
+        id: String(link.id),
+        visibilityMode: String(link.visibility_mode),
+        allowedRoles: parseJsonSafe<string[]>(link.allowed_roles_json, []),
+        expiresAt: link.expires_at ? String(link.expires_at) : null,
+        accessCount: Number(link.access_count || 0) + 1,
+        sharedByName: String(link.created_by_name),
+      },
+      document: {
+        id: String(docRow.id),
+        docSource,
+        title: String(docRow.title || ''),
+        documentNumber: isOfficial
+          ? docRow.document_number
+            ? String(docRow.document_number)
+            : null
+          : docRow.reference_number
+          ? String(docRow.reference_number)
+          : null,
+        verificationId: isOfficial && docRow.verification_id ? String(docRow.verification_id) : null,
+        category: isOfficial ? String(docRow.public_category || docRow.document_kind || 'Dokumen Resmi') : String(docRow.category || 'Dokumen'),
+        unitOrRegion: isOfficial ? String(docRow.unit_or_region || 'Nasional') : String(docRow.unit_bidang || 'Sekretariat Nasional'),
+        issuedDate: isOfficial ? String(docRow.issued_date || '') : String(docRow.created_at || '').slice(0, 10),
+        signerName: isOfficial ? String(docRow.signer_name || '') : '',
+        summary: isOfficial ? String(docRow.subject || docRow.description || '') : String(docRow.summary || ''),
+        status: String(docRow.status || 'berlaku'),
+        isRevoked: isRevokedDoc,
+        fileAvailable,
+        pdfUrl: fileAvailable ? `/api/public/share/${encodeURIComponent(token)}/pdf` : null,
+      },
+    });
+  });
+
+  app.get('/api/public/share/:token/pdf', (req: Request, res: Response) => {
+    const token = String(req.params.token || '').trim();
+    const resolved = resolveShareTokenAccess(req, res, token, 'stream_share_pdf');
+    if (!resolved.ok) return;
+
+    const { db, link, docSource, docRow, authUser } = resolved;
+    const isOfficial = docSource === 'official_documents';
+    if (isOfficial && String(docRow.status || '') === 'dicabut') {
+      res.status(410).json({ error: 'Dokumen telah dicabut resmi sehingga berkas PDF tidak dapat diunduh.', code: 410 });
+      return;
+    }
+
+    const fileId = isOfficial ? String(docRow.final_file_id || docRow.active_file_id || '') : String(docRow.file_id || '');
+    const loaded = fileId ? loadStoredFileBuffer(db, fileId) : null;
+    if (!loaded) {
+      res.status(404).json({ error: 'Berkas PDF untuk dokumen ini belum tersedia.', code: 404 });
+      return;
+    }
+
+    logShareDocumentAccess(db, {
+      shareLinkId: String(link.id),
+      docSource,
+      documentId: String(docRow.id),
+      user: authUser,
+      action: req.query.download === '1' ? 'download_share_pdf' : 'view_share_pdf',
+      outcome: 'allowed',
+      ip: req.ip,
+    });
+
+    const dl = req.query.download === '1';
+    const rawFileName = isOfficial
+      ? String(docRow.final_file_name || docRow.active_file_name || `${docRow.id}.pdf`)
+      : String(docRow.file_name || `${docRow.id}.pdf`);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${dl ? 'attachment' : 'inline'}; filename="${path.basename(rawFileName).replace(/"/g, '')}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(loaded.buffer);
   });
 }

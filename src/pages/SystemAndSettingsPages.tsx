@@ -292,6 +292,42 @@ export function SystemAdminPage({
   } | null>(null);
   const [runningTick, setRunningTick] = useState(false);
   const [severityFilter, setSeverityFilter] = useState<'semua' | 'tinggi' | 'sedang' | 'rendah'>('semua');
+
+  // Deep Status & Network Probe (v5.0.0)
+  const [deepStatus, setDeepStatus] = useState<any>(null);
+  const [deepStatusLoading, setDeepStatusLoading] = useState(false);
+  const [probingNetwork, setProbingNetwork] = useState(false);
+  const [probeTargetUrl, setProbeTargetUrl] = useState('');
+  const [networkProbeResult, setNetworkProbeResult] = useState<{
+    probedAt: string;
+    dbPing: { ok: boolean; latencyMs: number };
+    localHealth: { ok: boolean; statusCode: number; latencyMs: number };
+    externalProbe: { ok: boolean; statusCode: number | null; latencyMs: number; url: string; note: string } | null;
+  } | null>(null);
+
+  // Dry-Run Backup Pruning Wizard (v5.0.0)
+  const [pruneKeepLatest, setPruneKeepLatest] = useState(3);
+  const [pruneOlderThanDays, setPruneOlderThanDays] = useState(0);
+  const [prunePlan, setPrunePlan] = useState<{
+    totalBackups: number;
+    keepLatestCount: number;
+    olderThanDays: number;
+    candidates: Array<{ id: string; backupName: string; sizeBytes: number; createdAt: string; reason: string }>;
+    protectedBackups: Array<{ id: string; backupName: string }>;
+    reclaimableBytes: number;
+  } | null>(null);
+  const [pruneConfirmed, setPruneConfirmed] = useState(false);
+  const [pruneBusy, setPruneBusy] = useState(false);
+
+  // Storage Orphans Scanner & Safe Cleaner (v5.0.0)
+  const [orphansData, setOrphansData] = useState<{
+    orphans: Array<{ fileName: string; sizeBytes: number; modifiedAt: string }>;
+    totalCount: number;
+    totalBytes: number;
+  } | null>(null);
+  const [orphansLoading, setOrphansLoading] = useState(false);
+  const [orphansConfirm, setOrphansConfirm] = useState(false);
+  const [orphansBusy, setOrphansBusy] = useState(false);
   const [maintTitleDraft, setMaintTitleDraft] = useState('Portal Sedang Dalam Pemeliharaan Terjadwal');
   const [maintMsgDraft, setMaintMsgDraft] = useState('');
   const [maintDescriptionDraft, setMaintDescriptionDraft] = useState('');
@@ -406,6 +442,31 @@ export function SystemAdminPage({
     }
   };
 
+  const loadDeepStatus = async () => {
+    setDeepStatusLoading(true);
+    try {
+      const res = await apiGet<any>('/api/system/status/deep');
+      setDeepStatus(res);
+    } catch {
+      // ignore if restricted
+    } finally {
+      setDeepStatusLoading(false);
+    }
+  };
+
+  const loadStorageOrphans = async () => {
+    setOrphansLoading(true);
+    try {
+      const res = await apiGet<NonNullable<typeof orphansData>>('/api/system/storage/orphans');
+      setOrphansData(res);
+      setOrphansConfirm(false);
+    } catch {
+      // ignore
+    } finally {
+      setOrphansLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (tab === 'audit') {
       loadAuditLogs();
@@ -413,6 +474,9 @@ export function SystemAdminPage({
       loadAutomationOverview();
     } else if (tab === 'sampah') {
       loadTrashData();
+      void loadStorageOrphans();
+    } else if (tab === 'kesehatan') {
+      void loadDeepStatus();
     }
   }, [tab]);
 
@@ -687,6 +751,89 @@ export function SystemAdminPage({
     }
   };
 
+  const handleRunNetworkProbe = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setProbingNetwork(true);
+    try {
+      const res = await apiPost<NonNullable<typeof networkProbeResult>>('/api/system/status/network-probe', {
+        targetUrl: probeTargetUrl.trim() || undefined,
+      });
+      setNetworkProbeResult(res);
+      notify(
+        `Uji konektivitas selesai: SQLite ${res.dbPing.latencyMs} ms · API Lokal ${res.localHealth.latencyMs} ms`,
+        res.dbPing.ok && res.localHealth.ok ? 'success' : 'warning'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menjalankan uji konektivitas jaringan.', 'error');
+    } finally {
+      setProbingNetwork(false);
+    }
+  };
+
+  const handlePreviewPruneBackups = async () => {
+    setPruneBusy(true);
+    try {
+      const res = await apiPost<NonNullable<typeof prunePlan> & { ok: boolean }>('/api/system/backup/prune-preview', {
+        keepLatestCount: pruneKeepLatest,
+        olderThanDays: pruneOlderThanDays,
+      });
+      setPrunePlan(res);
+      setPruneConfirmed(false);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memindai kandidat pemangkasan backup.', 'error');
+    } finally {
+      setPruneBusy(false);
+    }
+  };
+
+  const handleExecutePruneBackups = async () => {
+    if (!pruneConfirmed) {
+      notify('Centang konfirmasi terlebih dahulu sebelum menghapus arsip backup lama.', 'error');
+      return;
+    }
+    setPruneBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; deletedCount: number; freedBytes: number }>('/api/system/backup/prune-execute', {
+        keepLatestCount: pruneKeepLatest,
+        olderThanDays: pruneOlderThanDays,
+        confirmed: true,
+      });
+      notify(
+        `Pemangkasan selesai: ${res.deletedCount} arsip backup lama dihapus (${(res.freedBytes / 1024).toFixed(1)} KB dibebaskan).`,
+        'success'
+      );
+      setPrunePlan(null);
+      setPruneConfirmed(false);
+      load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengeksekusi pemangkasan backup.', 'error');
+    } finally {
+      setPruneBusy(false);
+    }
+  };
+
+  const handleCleanupStorageOrphans = async () => {
+    if (!orphansConfirm) {
+      notify('Centang konfirmasi eksplisit sebelum membersihkan berkas yatim.', 'error');
+      return;
+    }
+    setOrphansBusy(true);
+    try {
+      const res = await apiPost<{ ok: boolean; deletedCount: number; freedBytes: number }>('/api/system/storage/orphans/cleanup', {
+        confirmed: true,
+      });
+      notify(
+        `Pembersihan selesai: ${res.deletedCount} berkas yatim dihapus (${(res.freedBytes / 1024).toFixed(1)} KB dibebaskan).`,
+        'success'
+      );
+      await loadStorageOrphans();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membersihkan berkas yatim.', 'error');
+    } finally {
+      setOrphansBusy(false);
+    }
+  };
+
   const handleRunCentralTick = async () => {
     setAutomationBusy(true);
     try {
@@ -904,7 +1051,7 @@ export function SystemAdminPage({
               Pusat Kendali Sistem, Storage &amp; Audit
             </h1>
             <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 font-mono text-xs font-semibold text-[#0284C7]">
-              v{data.version || '4.13.0'}
+              v{data.version || '5.0.0'}
             </span>
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -1242,6 +1389,104 @@ export function SystemAdminPage({
               )}
             </div>
           </GlassCard>
+
+          {can('sistem', 'manage') && (
+            <GlassCard className="p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-[#0284C7]" /> Pemangkasan Backup Terkontrol (Dry-Run Wizard)
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Pindai dan hapus hanya arsip backup lama secara terukur sambil tetap melindungi snapshot terbaru dan arsip pra-migrasi/rollback.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={pruneBusy}
+                  onClick={() => void handlePreviewPruneBackups()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0284C7] text-[#0284C7] font-semibold hover:bg-sky-50 dark:hover:bg-sky-950/40 disabled:opacity-50"
+                >
+                  <Eye className="w-3.5 h-3.5" /> {pruneBusy ? 'Memindai...' : 'Pratinjau Pemangkasan'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Pertahankan N Backup Terbaru (Minimal 1)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={pruneKeepLatest}
+                    onChange={(e) => {
+                      setPruneKeepLatest(Math.max(1, Math.min(20, Number(e.target.value) || 3)));
+                      setPrunePlan(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Hanya Hapus Backup Lebih Tua Dari (Hari · 0 = semua luar N terbaru)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={3650}
+                    value={pruneOlderThanDays}
+                    onChange={(e) => {
+                      setPruneOlderThanDays(Math.max(0, Math.min(3650, Number(e.target.value) || 0)));
+                      setPrunePlan(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {prunePlan && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-amber-900 dark:text-amber-200 tabular-nums">
+                      Hasil Dry-Run: {prunePlan.protectedBackups.length} arsip dilindungi · {prunePlan.candidates.length} kandidat dihapus ({(prunePlan.reclaimableBytes / 1024).toFixed(1)} KB dapat dibebaskan)
+                    </p>
+                  </div>
+                  {prunePlan.candidates.length === 0 ? (
+                    <p className="text-slate-600 dark:text-slate-300">Tidak ada arsip backup lama yang memenuhi kriteria pemangkasan saat ini.</p>
+                  ) : (
+                    <>
+                      <div className="max-h-40 overflow-y-auto divide-y divide-amber-200/70 dark:divide-amber-900/60 rounded-lg bg-white/80 dark:bg-slate-900/70 px-3">
+                        {prunePlan.candidates.map((c) => (
+                          <div key={c.id} className="py-2 flex items-center justify-between gap-2 text-[11px]">
+                            <div className="min-w-0">
+                              <p className="font-mono font-semibold truncate">{c.backupName}</p>
+                              <p className="text-slate-500">{c.reason}</p>
+                            </div>
+                            <span className="font-mono tabular-nums shrink-0">{(c.sizeBytes / 1024).toFixed(1)} KB</span>
+                          </div>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-2 font-semibold text-amber-950 dark:text-amber-100 cursor-pointer">
+                        <input type="checkbox" checked={pruneConfirmed} onChange={(e) => setPruneConfirmed(e.target.checked)} />
+                        <span>Saya telah meninjau daftar di atas dan menyetujui penghapusan {prunePlan.candidates.length} arsip backup lama.</span>
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setPrunePlan(null)} className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold">
+                          Tutup
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pruneBusy || !pruneConfirmed}
+                          onClick={() => void handleExecutePruneBackups()}
+                          className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                        >
+                          {pruneBusy ? 'Memangkas...' : 'Eksekusi Pemangkasan Backup'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </GlassCard>
+          )}
         </div>
       )}
 
@@ -1356,7 +1601,7 @@ export function SystemAdminPage({
 
             <GlassCard className="p-5 space-y-1.5">
               <CheckCircle2 className="w-5 h-5 text-[#0284C7]" />
-              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '4.12.0'})</p>
+              <p className="font-bold text-sm mt-1">Layanan API &amp; Sesi Aktif (v{data.version || '5.0.0'})</p>
               <p className="font-mono text-lg font-bold tabular-nums">
                 {data.health.activeSessionsCount ?? 0} Sesi Aktif · {data.health.uptimeSeconds} dtk
               </p>
@@ -1446,6 +1691,113 @@ export function SystemAdminPage({
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed [overflow-wrap:anywhere]">{comp.detail}</p>
                   </div>
                 ))}
+              </div>
+            )}
+          </GlassCard>
+
+          {/* Deep Diagnostics & Manual Network Probe (v5.0.0) */}
+          <GlassCard className="p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#0284C7]" /> Diagnostik Sistem Mendalam &amp; Uji Konektivitas Nyata
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  Pembacaan metrik runtime server nyata (memori Node.js, ukuran file SQLite WAL/SHM, direktori penyimpanan) serta uji ping &amp; latensi jaringan manual.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadDeepStatus()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${deepStatusLoading ? 'animate-spin' : ''}`} /> Segarkan Diagnostik
+              </button>
+            </div>
+
+            {deepStatus && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white">Runtime Node.js</p>
+                  <p className="font-mono text-[11px] text-[#0284C7]">{deepStatus.runtime?.nodeVersion} · {deepStatus.runtime?.platform}/{deepStatus.runtime?.arch}</p>
+                  <p className="text-slate-500 tabular-nums">
+                    RSS: {((deepStatus.runtime?.memoryRssBytes || 0) / (1024 * 1024)).toFixed(1)} MB · Heap: {((deepStatus.runtime?.memoryHeapUsedBytes || 0) / (1024 * 1024)).toFixed(1)} MB
+                  </p>
+                  <p className="text-slate-500 tabular-nums">CPU Cores: {deepStatus.runtime?.cpuCount} · Load 1m: {deepStatus.runtime?.loadAvg1m}</p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white">SQLite WAL &amp; Integritas</p>
+                  <p className="font-mono text-[11px] text-emerald-600">
+                    integrity: {deepStatus.database?.integrityOk ? 'ok' : 'periksa'} · FK pelanggaran: {deepStatus.database?.fkViolations ?? 0}
+                  </p>
+                  <p className="text-slate-500 font-mono text-[11px] tabular-nums">
+                    DB: {((deepStatus.database?.dbMainBytes || 0) / (1024 * 1024)).toFixed(2)} MB · WAL: {((deepStatus.database?.dbWalBytes || 0) / 1024).toFixed(1)} KB · Tabel: {deepStatus.database?.tableCount}
+                  </p>
+                  {deepStatus.database?.latestMigration && (
+                    <p className="text-[11px] text-slate-400">
+                      Migrasi terakhir: #{deepStatus.database.latestMigration.version} ({deepStatus.database.latestMigration.name})
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white">Rincian Direktori Berkas</p>
+                  <p className="text-slate-500 tabular-nums">
+                    Private: {deepStatus.storage?.privateDir?.fileCount ?? 0} file ({((deepStatus.storage?.privateDir?.bytes || 0) / (1024 * 1024)).toFixed(2)} MB)
+                  </p>
+                  <p className="text-slate-500 tabular-nums">
+                    Backup: {deepStatus.storage?.backupsDir?.fileCount ?? 0} file ({((deepStatus.storage?.backupsDir?.bytes || 0) / (1024 * 1024)).toFixed(2)} MB)
+                  </p>
+                  <p className="text-slate-500 tabular-nums">
+                    Uploads &amp; Banners: {(deepStatus.storage?.uploadsDir?.fileCount ?? 0) + (deepStatus.storage?.bannersDir?.fileCount ?? 0)} file
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleRunNetworkProbe} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1">
+                <label className="block font-semibold mb-1">Target Probe Eksternal Opsional (HTTPS Publik, Anti-SSRF Aktif)</label>
+                <input
+                  value={probeTargetUrl}
+                  onChange={(e) => setProbeTargetUrl(e.target.value)}
+                  placeholder="Kosongkan untuk uji DB + /api/health, atau isi mis. https://satu.dutapelajarberbudaya.web.id"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={probingNetwork}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-semibold disabled:opacity-50 shrink-0"
+              >
+                <Play className="w-3.5 h-3.5" /> {probingNetwork ? 'Menguji Koneksi...' : 'Uji Konektivitas Jaringan'}
+              </button>
+            </form>
+
+            {networkProbeResult && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/20 p-3">
+                  <p className="font-bold">Ping SQLite Database</p>
+                  <p className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                    {networkProbeResult.dbPing.ok ? 'OK' : 'GAGAL'} · {networkProbeResult.dbPing.latencyMs} ms
+                  </p>
+                </div>
+                <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/60 dark:bg-sky-950/20 p-3">
+                  <p className="font-bold">Probe API /api/health</p>
+                  <p className="font-mono text-sm font-bold text-[#0284C7] tabular-nums mt-0.5">
+                    HTTP {networkProbeResult.localHealth.statusCode} · {networkProbeResult.localHealth.latencyMs} ms
+                  </p>
+                </div>
+                {networkProbeResult.externalProbe && (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                    <p className="font-bold">Probe Eksternal</p>
+                    <p className="font-mono text-xs font-bold mt-0.5 tabular-nums">
+                      {networkProbeResult.externalProbe.ok ? `HTTP ${networkProbeResult.externalProbe.statusCode}` : 'Gagal'} · {networkProbeResult.externalProbe.latencyMs} ms
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">{networkProbeResult.externalProbe.note}</p>
+                  </div>
+                )}
               </div>
             )}
           </GlassCard>
@@ -2417,6 +2769,33 @@ export function SystemAdminPage({
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: '', label: 'Semua Kategori' },
+                  { key: 'galeri', label: 'Galeri Terkurasi' },
+                  { key: 'media', label: 'Pustaka Media' },
+                  { key: 'berita', label: 'Berita & Artikel' },
+                  { key: 'pengumuman', label: 'Pengumuman' },
+                  { key: 'dokumen', label: 'Dokumen & SK' },
+                ].map((chip) => (
+                  <button
+                    key={chip.key || 'all'}
+                    type="button"
+                    onClick={() => {
+                      setTrashCategoryFilter(chip.key);
+                      void loadTrashData({ entityType: chip.key });
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                      trashCategoryFilter === chip.key
+                        ? 'border-[#0284C7] bg-sky-50 dark:bg-sky-950/40 text-[#0284C7]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
               {trashLoading ? (
                 <LoadingSkeleton rows={4} />
               ) : filteredTrash.length === 0 ? (
@@ -2775,6 +3154,69 @@ export function SystemAdminPage({
                 </form>
               )}
             </Modal>
+
+            {/* Storage Orphan Scanner & Safe Cleaner (v5.0.0) */}
+            <GlassCard className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <HardDrive className="w-4 h-4 text-[#0284C7]" /> Pemindai Berkas Yatim (Storage Orphans)
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Mendeteksi berkas fisik di direktori penyimpanan privat yang tidak lagi tercatat pada basis data aktif maupun lampiran multi-tenant.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadStorageOrphans()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${orphansLoading ? 'animate-spin' : ''}`} /> Pindai Ulang
+                </button>
+              </div>
+
+              {orphansLoading ? (
+                <LoadingSkeleton rows={3} />
+              ) : !orphansData || orphansData.totalCount === 0 ? (
+                <p className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                  Penyimpanan bersih: tidak ada berkas yatim ditemukan di direktori privat.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-amber-900 dark:text-amber-200">
+                    <span className="font-bold tabular-nums">
+                      Ditemukan {orphansData.totalCount} berkas yatim ({(orphansData.totalBytes / 1024).toFixed(1)} KB)
+                    </span>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 px-3">
+                    {orphansData.orphans.map((o) => (
+                      <div key={o.fileName} className="py-2 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono truncate">{o.fileName}</span>
+                        <span className="font-mono text-slate-500 tabular-nums shrink-0">{(o.sizeBytes / 1024).toFixed(1)} KB</span>
+                      </div>
+                    ))}
+                  </div>
+                  {user?.role === 'super_admin' && (
+                    <div className="space-y-2.5 pt-1">
+                      <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                        <input type="checkbox" checked={orphansConfirm} onChange={(e) => setOrphansConfirm(e.target.checked)} />
+                        <span>Saya mengonfirmasi penghapusan permanen {orphansData.totalCount} berkas yatim ini.</span>
+                      </label>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={orphansBusy || !orphansConfirm}
+                          onClick={() => void handleCleanupStorageOrphans()}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> {orphansBusy ? 'Membersihkan...' : 'Bersihkan Berkas Yatim'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </GlassCard>
           </div>
         );
       })()}
@@ -3572,12 +4014,15 @@ export function SettingsPage({
           require_sekretariat_duta_review:
             config.settings.require_sekretariat_duta_review === 'false' ? 'false' : 'true',
           public_stats_approved: config.settings.public_stats_approved || 'true',
+          ...(config.settings.map_category_colors !== undefined
+            ? { map_category_colors: config.settings.map_category_colors }
+            : {}),
           ...(config.settings.public_show_duta_count !== undefined
             ? { public_show_duta_count: config.settings.public_show_duta_count }
             : {}),
         },
       });
-      notify('Konfigurasi organisasi, onboarding, dan kebijakan sesi disimpan.', 'success');
+      notify('Konfigurasi organisasi, warna peta wilayah, onboarding, dan kebijakan sesi disimpan.', 'success');
       load();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi.', 'error');
@@ -5500,6 +5945,72 @@ export function SettingsPage({
                   <span>Wajibkan verifikasi OTP Email 2-Langkah setiap pengguna masuk ke portal</span>
                 </label>
               </div>
+              {(() => {
+                const defaultMapColors = { aktif: '#0284C7', dalam_pembinaan: '#F59E0B', belum_terbentuk: '#CBD5E1' };
+                let parsedMapColors = defaultMapColors;
+                try {
+                  if (config.settings.map_category_colors) {
+                    const obj = JSON.parse(config.settings.map_category_colors);
+                    parsedMapColors = {
+                      aktif: /^#[0-9A-Fa-f]{6}$/.test(String(obj?.aktif || '')) ? obj.aktif : defaultMapColors.aktif,
+                      dalam_pembinaan: /^#[0-9A-Fa-f]{6}$/.test(String(obj?.dalam_pembinaan || '')) ? obj.dalam_pembinaan : defaultMapColors.dalam_pembinaan,
+                      belum_terbentuk: /^#[0-9A-Fa-f]{6}$/.test(String(obj?.belum_terbentuk || '')) ? obj.belum_terbentuk : defaultMapColors.belum_terbentuk,
+                    };
+                  }
+                } catch {
+                  parsedMapColors = defaultMapColors;
+                }
+                const setColor = (key: keyof typeof defaultMapColors, hex: string) => {
+                  const next = { ...parsedMapColors, [key]: hex };
+                  setConfig({
+                    ...config,
+                    settings: { ...config.settings, map_category_colors: JSON.stringify(next) },
+                  });
+                };
+                return (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <p className="font-bold text-slate-900 dark:text-white">Warna Kategori Peta Provinsi (Portal Publik)</p>
+                      {can('sistem', 'configure') && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfig({
+                              ...config,
+                              settings: { ...config.settings, map_category_colors: JSON.stringify(defaultMapColors) },
+                            })
+                          }
+                          className="text-[11px] text-[#0284C7] font-semibold hover:underline"
+                        >
+                          Reset Default
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {[
+                        { key: 'aktif' as const, label: 'Chapter Aktif' },
+                        { key: 'dalam_pembinaan' as const, label: 'Dalam Pembinaan' },
+                        { key: 'belum_terbentuk' as const, label: 'Belum Terbentuk' },
+                      ].map((item) => (
+                        <div key={item.key} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex items-center gap-2.5">
+                          <input
+                            type="color"
+                            aria-label={`Warna ${item.label}`}
+                            disabled={!can('sistem', 'configure')}
+                            value={parsedMapColors[item.key]}
+                            onChange={(e) => setColor(item.key, e.target.value)}
+                            className="w-8 h-8 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 dark:text-slate-200">{item.label}</p>
+                            <p className="font-mono text-[10px] text-slate-500 uppercase">{parsedMapColors[item.key]}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
               {can('sistem', 'configure') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                   <button

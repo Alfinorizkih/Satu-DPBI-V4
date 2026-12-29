@@ -23,9 +23,11 @@ import {
   Mail,
   MapPin,
   Megaphone,
+  Moon,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import { ApiError, apiDelete, apiGet, apiPost, apiUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -75,6 +77,11 @@ interface PublicOverviewPayload {
   }[];
   provinces?: (ProvinceRecord & { approvedLklCount?: number })[];
   publicBanners?: PublicBannerRecord[];
+  mapCategoryColors?: {
+    aktif?: string;
+    dalam_pembinaan?: string;
+    belum_terbentuk?: string;
+  };
   demoAccounts: {
     id: string;
     email: string;
@@ -161,6 +168,8 @@ export function PublicPortalPage({
     pendingRedirectPath,
     setPendingRedirectPath,
     preferences,
+    theme,
+    toggleTheme,
   } = useAuth();
   const shouldReduceMotion = useReducedMotion();
 
@@ -1113,6 +1122,7 @@ export function PublicPortalPage({
                   drillProvinceCode={drillCode}
                   onChangeDrillProvince={setDrillCode}
                   regencies={drillRegencies}
+                  categoryColors={overview?.mapCategoryColors}
                 />
               </GlassCard>
 
@@ -1187,11 +1197,11 @@ export function PublicPortalPage({
                     {accessGuideBody}
                   </p>
                   <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold">
-                    <button type="button" onClick={() => navigate('/login')} className="text-[#0284C7] hover:underline">
-                      Masuk Portal
-                    </button>
-                    <button type="button" onClick={() => navigate('/aktivasi-undangan')} className="text-slate-700 dark:text-slate-200 hover:text-[#0284C7]">
+                    <button type="button" onClick={() => navigate('/aktivasi-undangan')} className="text-[#0284C7] hover:underline cursor-pointer">
                       Aktivasi Undangan
+                    </button>
+                    <button type="button" onClick={() => navigate('/bantuan')} className="text-slate-700 dark:text-slate-200 hover:text-[#0284C7] cursor-pointer">
+                      Pusat Bantuan
                     </button>
                   </div>
                 </GlassCard>
@@ -1215,12 +1225,22 @@ export function PublicPortalPage({
                 <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
                   {publicPrograms.map((prog) => (
                     <div key={prog.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#0284C7]">{prog.bidang}</p>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{prog.name}</h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
-                          {prog.tagline}
-                        </p>
+                      <div className="flex items-start gap-3 min-w-0">
+                        {prog.logoUrl && (
+                          <img
+                            src={apiUrl(prog.logoUrl)}
+                            alt={`Logo ${prog.name}`}
+                            loading="lazy"
+                            className="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white p-1 object-contain shrink-0 mt-0.5"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#0284C7]">{prog.bidang}</p>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{prog.name}</h3>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
+                            {prog.tagline}
+                          </p>
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1979,6 +1999,13 @@ export function PublicPortalPage({
                             >
                               Masuk Mitra Resmi
                             </button>
+                          </div>
+                        )}
+                        {pendingRedirectPath && !isAdminAccess && (
+                          <div className="rounded-xl bg-sky-50/90 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+                            {pendingRedirectPath.startsWith('/share/dokumen/')
+                              ? 'Masuk terlebih dahulu untuk membuka dokumen berbagi terverifikasi.'
+                              : 'Masuk terlebih dahulu untuk melanjutkan ke halaman yang Anda tuju.'}
                           </div>
                         )}
                         <div className="space-y-1">

@@ -144,7 +144,7 @@ after(async () => {
 test('v4.12.0 M1: Migration 40/41 schema, 38 seeded chapters, partner categories, and health version 4.13.0', async () => {
   const healthRes = await requestApi('/api/health');
   assert.equal(healthRes.status, 200);
-  assert.equal(healthRes.json?.version, '4.13.0');
+  assert.equal(healthRes.json?.version, '5.0.0');
 
   const db = getDb();
   const chaptersCount = (db.prepare('SELECT COUNT(*) AS c FROM regional_chapters').get() as { c: number }).c;
