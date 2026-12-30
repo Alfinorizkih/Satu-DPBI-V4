@@ -244,6 +244,12 @@ const NAV_GROUPS: NavGroup[] = [
           (u?.role === 'pengurus_nasional' && (u.bidang || '').toLowerCase().includes('media')),
       },
       {
+        label: 'Pusat Infrastruktur API',
+        path: '/admin/api',
+        icon: ServerCog,
+        canShow: (u) => u?.role === 'super_admin',
+      },
+      {
         label: 'API Integration Center',
         path: '/pengaturan/integrasi',
         icon: KeyRound,

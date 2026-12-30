@@ -62,6 +62,7 @@ import {
   ReissueDocumentModal,
   RevokeDocumentModal,
 } from '../components/doc-center/DocLifecycleModals';
+import { EditPublishedDocModal } from '../components/doc-center/EditPublishedDocModal';
 import { PdfExtractHelper } from '../components/PdfExtractHelper';
 import { DocumentShareLinksModal } from '../components/DocumentShareLinksModal';
 import {
@@ -164,6 +165,7 @@ export function OfficialDocCenterPage({
   const [reissueTarget, setReissueTarget] = useState<DocLifecycleModalTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DocLifecycleModalTarget | null>(null);
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<DocLifecycleModalTarget | null>(null);
+  const [editPublishedTarget, setEditPublishedTarget] = useState<OfficialDocumentRecord | null>(null);
   const [lifecycleRefreshKey, setLifecycleRefreshKey] = useState(0);
 
   // Create Doc state
@@ -1482,6 +1484,14 @@ export function OfficialDocCenterPage({
         onSuccess={() => refreshLifecycleState(permanentDeleteTarget?.id)}
         notify={notify}
       />
+      <EditPublishedDocModal
+        open={Boolean(editPublishedTarget)}
+        document={editPublishedTarget}
+        letterheads={letterheads}
+        onClose={() => setEditPublishedTarget(null)}
+        onSuccess={() => refreshLifecycleState()}
+        notify={notify}
+      />
     </>
   );
 
@@ -1761,6 +1771,16 @@ export function OfficialDocCenterPage({
                       Pengelolaan Keabsahan &amp; Penghapusan Dokumen
                     </p>
                     <div className="flex flex-wrap gap-2">
+                      {user?.role === 'super_admin' && docDetail.document.status === 'diterbitkan' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-testid="detail-edit-published-btn"
+                          onClick={() => setEditPublishedTarget(docDetail.document)}
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#0284C7]" /> Ubah Dokumen
+                        </Button>
+                      )}
                       {canRevokeThis && (
                         <Button
                           size="sm"
@@ -3203,6 +3223,15 @@ export function OfficialDocCenterPage({
                           <Button size="sm" variant="outline" onClick={() => openDocumentDetail(d.id)}>
                             <Eye className="w-3.5 h-3.5" /> Rincian
                           </Button>
+                          {user?.role === 'super_admin' && d.status === 'diterbitkan' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setEditPublishedTarget(d)}
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-[#0284C7]" /> Ubah
+                            </Button>
+                          )}
                           {overview.capabilities.canRevokeDocs && d.status === 'diterbitkan' && (
                             <Button
                               size="sm"

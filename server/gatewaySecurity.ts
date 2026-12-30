@@ -76,10 +76,49 @@ export const TENANT_API_SCOPES = [
 
 export type TenantApiScope = (typeof TENANT_API_SCOPES)[number];
 
+export const PLATFORM_API_SCOPES = [
+  'database:read',
+  'database:write',
+  'database:schema',
+  'database:import',
+  'database:export',
+  'storage:read',
+  'storage:write',
+  'storage:signed_url',
+  'email:send',
+  'email:read',
+  'webhook:read',
+  'webhook:manage',
+  'members:read',
+  'members:write',
+  'applications:read',
+  'applications:write',
+  'import:write',
+  'export:read',
+  'backup:read',
+  'backup:trigger',
+  'selection:read',
+  'selection:write',
+  'satu:organization:read',
+  'satu:personnel:read',
+  'satu:personnel:write',
+  'satu:announcements:read',
+  'satu:announcements:write',
+  'satu:documents:read',
+  'satu:calendar:read',
+  'satu:approvals:read',
+  'satu:correspondence:read',
+  'satu:activities:read',
+  'satu:audit:read',
+] as const;
+
+export type PlatformApiScope = (typeof PLATFORM_API_SCOPES)[number];
+
 export const ALL_API_SCOPES = [
   ...PUBLIC_API_SCOPES,
   ...BIDIRECTIONAL_INTEGRATION_SCOPES,
   ...TENANT_API_SCOPES,
+  ...PLATFORM_API_SCOPES,
 ] as const;
 
 export type ApiScope = (typeof ALL_API_SCOPES)[number];
@@ -128,9 +167,48 @@ export const TENANT_SCOPE_META: Record<
   },
 };
 
+export const PLATFORM_SCOPE_META: Record<
+  PlatformApiScope,
+  { label: string; description: string }
+> = {
+  'database:read': { label: 'DBaaS Baca Tabel', description: 'Membaca, memfilter, dan mengurutkan baris pada logical database space aplikasi.' },
+  'database:write': { label: 'DBaaS Tulis & Transaksi', description: 'Menambah, memperbarui, menghapus, dan menjalankan batch transaksi pada tabel aplikasi.' },
+  'database:schema': { label: 'DBaaS Kelola Skema', description: 'Melihat dan mengelola struktur kolom, relasi, dan indeks tabel milik aplikasi.' },
+  'database:import': { label: 'DBaaS Impor Terstruktur', description: 'Mengimpor CSV/XLSX/JSON ke tabel milik aplikasi melalui staging & dry-run.' },
+  'database:export': { label: 'DBaaS Ekspor Terstruktur', description: 'Menjalankan ekspor CSV/XLSX/JSON terotorisasi dari tabel aplikasi.' },
+  'storage:read': { label: 'Storage Baca & Daftar', description: 'Mendaftar bucket/folder, pratinjau metadata, dan membaca berkas dalam namespace aplikasi.' },
+  'storage:write': { label: 'Storage Unggah & Kelola', description: 'Mengunggah, mengganti versi, memindah, dan menghapus berkas dalam batas kuota aplikasi.' },
+  'storage:signed_url': { label: 'Storage Signed URL', description: 'Menerbitkan tautan unduhan bertanda tangan HMAC dengan kedaluwarsa untuk berkas privat.' },
+  'email:send': { label: 'Email Transaksional & Massal', description: 'Mengirim email tunggal/massal via queue pusat dengan template & suppression check.' },
+  'email:read': { label: 'Email Log & Template', description: 'Membaca riwayat pengiriman, status antrean email, dan daftar template aplikasi.' },
+  'webhook:read': { label: 'Webhook Log & Konfigurasi', description: 'Melihat endpoint webhook, langganan event, dan log pengiriman.' },
+  'webhook:manage': { label: 'Webhook Kelola & Replay', description: 'Mendaftarkan endpoint, merotasi secret, dan mengulang event gagal.' },
+  'members:read': { label: 'Data Anggota Terverifikasi (Baca)', description: 'Membaca data direktori Duta/personel terizin non-PII.' },
+  'members:write': { label: 'Data Anggota (Ajukan Sinkron)', description: 'Mengirim data kandidat/anggota untuk ditinjau alur sinkronisasi.' },
+  'applications:read': { label: 'Aplikasi Registry (Baca)', description: 'Membaca profil & status operasional aplikasi sendiri.' },
+  'applications:write': { label: 'Aplikasi Registry (Ubah Konfigurasi)', description: 'Memperbarui metadata non-kritis aplikasi sendiri.' },
+  'import:write': { label: 'Central Import Engine', description: 'Mengunggah staging, memvalidasi, dan menjalankan dry-run/commit impor.' },
+  'export:read': { label: 'Central Export Engine', description: 'Membuat dan mengunduh berkas ekspor sesuai hak akses.' },
+  'backup:read': { label: 'Status Backup Pusat (Baca)', description: 'Membaca metadata status & integritas cadangan sistem.' },
+  'backup:trigger': { label: 'Pemicu Backup Terotorisasi', description: 'Memicu snapshot cadangan terverifikasi (khusus server secret berizin).' },
+  'selection:read': { label: 'Seleksi Jadwal & Hasil (Baca)', description: 'Membaca periode jadwal seleksi WIB, pengumuman, dan rekap hasil aplikasi.' },
+  'selection:write': { label: 'Seleksi Kirim Tahap & Nilai', description: 'Mengirim peserta dan nilai seleksi Administrasi/CBT/Video ke staging pusat.' },
+  'satu:organization:read': { label: 'SATU DPBI Organisasi, Wilayah & Angkatan', description: 'Akses tervalidasi ke modul organisasi, 38 provinsi, angkatan, dan alumni non-PII.' },
+  'satu:personnel:read': { label: 'SATU DPBI Personalia (Baca Terbatas)', description: 'Membaca ringkasan personel DPBI terotorisasi tanpa kebocoran NIK/dokumen privat.' },
+  'satu:personnel:write': { label: 'SATU DPBI Personalia (Staging)', description: 'Mengirim usulan pembaruan/registrasi personel ke antrean persetujuan pusat.' },
+  'satu:announcements:read': { label: 'SATU DPBI Pengumuman (Baca)', description: 'Membaca daftar pengumuman aktif organisasi & seleksi.' },
+  'satu:announcements:write': { label: 'SATU DPBI Pengumuman (Draft/Terbit)', description: 'Mengirim draf atau pengumuman tervalidasi ke modul Pengumuman.' },
+  'satu:documents:read': { label: 'SATU DPBI Dokumen & Verifikasi', description: 'Membaca metadata dokumen publik & status verifikasi resmi.' },
+  'satu:calendar:read': { label: 'SATU DPBI Kalender Agenda', description: 'Membaca jadwal kegiatan organisasi resmi (Asia/Jakarta).' },
+  'satu:approvals:read': { label: 'SATU DPBI Antrean Persetujuan', description: 'Memantau status persetujuan pengajuan lintas modul.' },
+  'satu:correspondence:read': { label: 'SATU DPBI Persuratan (Ringkasan)', description: 'Membaca metadata persuratan yang diizinkan untuk aplikasi.' },
+  'satu:activities:read': { label: 'SATU DPBI Aktivitas & LKL', description: 'Membaca ringkasan program/aktivitas organisasi non-sensitif.' },
+  'satu:audit:read': { label: 'SATU DPBI Audit API Aplikasi', description: 'Membaca jejak audit akses API milik aplikasi terkait.' },
+};
+
 export const ALL_API_SCOPE_META: Record<
   ApiScope,
-  { label: string; description: string; group: 'public' | 'integration' | 'tenant' }
+  { label: string; description: string; group: 'public' | 'integration' | 'tenant' | 'platform' }
 > = {
   ...Object.fromEntries(
     Object.entries(PUBLIC_API_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'public' as const }])
@@ -141,7 +219,120 @@ export const ALL_API_SCOPE_META: Record<
   ...Object.fromEntries(
     Object.entries(TENANT_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'tenant' as const }])
   ),
-} as Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' | 'tenant' }>;
+  ...Object.fromEntries(
+    Object.entries(PLATFORM_SCOPE_META).map(([k, v]) => [k, { ...v, group: 'platform' as const }])
+  ),
+} as Record<ApiScope, { label: string; description: string; group: 'public' | 'integration' | 'tenant' | 'platform' }>;
+
+export type ApiKeyType = 'server_secret' | 'public_client' | 'webhook_secret';
+export type ApplicationApprovalStatus =
+  | 'draft'
+  | 'menunggu_persetujuan'
+  | 'disetujui'
+  | 'aktif'
+  | 'ditangguhkan'
+  | 'dinonaktifkan'
+  | 'diarsipkan';
+
+export function isTenantApprovedForProduction(
+  approvalStatus: string | null | undefined,
+  operationalStatus: string | null | undefined
+): boolean {
+  const appStat = String(approvalStatus || 'aktif').toLowerCase();
+  const opStat = String(operationalStatus || 'aktif').toLowerCase();
+  return (appStat === 'disetujui' || appStat === 'aktif') && opStat === 'aktif';
+}
+
+export function evaluateKeyTypeConstraint(
+  keyType: string | null | undefined,
+  requiredScope: string,
+  method: string
+): { allowed: boolean; code?: string; reason?: string } {
+  const kt = String(keyType || 'server_secret');
+  if (kt === 'webhook_secret') {
+    return {
+      allowed: false,
+      code: 'WEBHOOK_SECRET_NOT_BEARER',
+      reason: 'Webhook signing secret tidak dapat digunakan sebagai Bearer API Key.',
+    };
+  }
+  if (kt === 'public_client') {
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const isReadOnlyPublicOrSelection =
+      upperMethod === 'GET' &&
+      (requiredScope.startsWith('public:') ||
+        requiredScope === 'selection:read' ||
+        requiredScope === 'storage:read' ||
+        requiredScope === 'satu:organization:read' ||
+        requiredScope === 'satu:announcements:read' ||
+        requiredScope === 'satu:calendar:read' ||
+        requiredScope === 'satu:documents:read');
+    if (!isReadOnlyPublicOrSelection) {
+      return {
+        allowed: false,
+        code: 'PUBLIC_KEY_PRIVILEGED_DENIED',
+        reason: `Public client key hanya diizinkan untuk pembacaan publik/nontransaksional, bukan '${requiredScope}' (${upperMethod}). Gunakan Server Secret Key.`,
+      };
+    }
+  }
+  return { allowed: true };
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const clean = ip.replace(/^::ffff:/, '').trim();
+  const parts = clean.split('.');
+  if (parts.length !== 4) return null;
+  let out = 0;
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return null;
+    const n = Number(p);
+    if (n < 0 || n > 255) return null;
+    out = (out << 8) + n;
+  }
+  return out >>> 0;
+}
+
+export function isIpAllowedByAllowlist(
+  rawIp: string | undefined,
+  allowlistJson: string | null | undefined
+): boolean {
+  let entries: string[] = [];
+  try {
+    const parsed = JSON.parse(String(allowlistJson || '[]'));
+    if (Array.isArray(parsed)) {
+      entries = parsed.map((e) => String(e || '').trim()).filter(Boolean);
+    }
+  } catch {
+    entries = String(allowlistJson || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (entries.length === 0) return true;
+  if (entries.includes('*')) return true;
+
+  const clientIp = String(rawIp || '').trim().replace(/^::ffff:/, '');
+  if (!clientIp) return false;
+
+  const clientV4 = ipv4ToInt(clientIp);
+  for (const rule of entries) {
+    if (rule === clientIp || rule.replace(/^::ffff:/, '') === clientIp) {
+      return true;
+    }
+    if (rule.includes('/') && clientV4 !== null) {
+      const [baseStr, prefixStr] = rule.split('/');
+      const baseInt = ipv4ToInt(baseStr);
+      const prefix = Number(prefixStr);
+      if (baseInt !== null && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+        const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+        if ((clientV4 & mask) === (baseInt & mask)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 export function validateCorsOriginForIntegration(
   originHeader: string | undefined,

@@ -42,7 +42,33 @@ export type MatchedPrivateRoute =
   | { kind: 'content_analytics'; title: string }
   | { kind: 'form_builder'; title: string; formId?: string; formMode?: 'list' | 'create' | 'edit' | 'responses' }
   | { kind: 'gallery_admin'; title: string }
-  | { kind: 'partner_admin'; title: string };
+  | { kind: 'partner_admin'; title: string }
+  | {
+      kind: 'admin_api';
+      title: string;
+      section:
+        | 'overview'
+        | 'applications'
+        | 'application_detail'
+        | 'keys'
+        | 'scopes'
+        | 'database'
+        | 'database_app'
+        | 'storage'
+        | 'storage_app'
+        | 'email'
+        | 'import'
+        | 'export'
+        | 'webhooks'
+        | 'queues'
+        | 'selection_sync'
+        | 'monitoring'
+        | 'backups'
+        | 'incidents'
+        | 'audit'
+        | 'documentation';
+      appId?: string;
+    };
 
 export const VALID_ERROR_CODES: HttpErrorCode[] = [400, 401, 403, 404, 410, 419, 422, 429, 500, 502, 503];
 
@@ -221,6 +247,35 @@ export function matchPrivateRoute(pathname: string): MatchedPrivateRoute | null 
   if (p === '/pengaturan/hak-akses') return { kind: 'settings', module: 'pengaturan', title: 'Hak Akses & Peran (RBAC)', initialTab: 'hak_akses' };
   if (p === '/pengaturan/cms' || p === '/cms') return { kind: 'settings', module: 'pengaturan', title: 'CMS Portal Publik & Bantuan', initialTab: 'cms' };
   if (p === '/pengaturan/integrasi') return { kind: 'api_integrations', title: 'API Integration Center (Khusus Super Admin)' };
+  if (p === '/admin/api') return { kind: 'admin_api', section: 'overview', title: 'Pusat Infrastruktur API & Platform' };
+  if (p === '/admin/api/applications') return { kind: 'admin_api', section: 'applications', title: 'Aplikasi Terdaftar & Lifecycle' };
+  if (p.startsWith('/admin/api/applications/')) {
+    const appId = safeSegment(p.slice('/admin/api/applications/'.length));
+    return appId ? { kind: 'admin_api', section: 'application_detail', appId, title: 'Detail Aplikasi Terdaftar' } : null;
+  }
+  if (p === '/admin/api/keys') return { kind: 'admin_api', section: 'keys', title: 'API Key & Token Management' };
+  if (p === '/admin/api/scopes') return { kind: 'admin_api', section: 'scopes', title: 'Matriks Scope & Izin API' };
+  if (p === '/admin/api/database') return { kind: 'admin_api', section: 'database', title: 'DBaaS Terisolasi' };
+  if (p.startsWith('/admin/api/database/')) {
+    const appId = safeSegment(p.slice('/admin/api/database/'.length));
+    return appId ? { kind: 'admin_api', section: 'database_app', appId, title: 'Workspace DBaaS Aplikasi' } : null;
+  }
+  if (p === '/admin/api/storage') return { kind: 'admin_api', section: 'storage', title: 'Object Storage Terisolasi' };
+  if (p.startsWith('/admin/api/storage/')) {
+    const appId = safeSegment(p.slice('/admin/api/storage/'.length));
+    return appId ? { kind: 'admin_api', section: 'storage_app', appId, title: 'Workspace Storage Aplikasi' } : null;
+  }
+  if (p === '/admin/api/email') return { kind: 'admin_api', section: 'email', title: 'Layanan Email Terpusat' };
+  if (p === '/admin/api/import') return { kind: 'admin_api', section: 'import', title: 'Import Engine Terpusat' };
+  if (p === '/admin/api/export') return { kind: 'admin_api', section: 'export', title: 'Export Engine Terpusat' };
+  if (p === '/admin/api/webhooks') return { kind: 'admin_api', section: 'webhooks', title: 'Webhooks 2-Arah' };
+  if (p === '/admin/api/queues') return { kind: 'admin_api', section: 'queues', title: 'Antrean Latar Belakang' };
+  if (p === '/admin/api/selection-sync') return { kind: 'admin_api', section: 'selection_sync', title: 'Seleksi & Sinkronisasi Personalia' };
+  if (p === '/admin/api/monitoring') return { kind: 'admin_api', section: 'monitoring', title: 'Monitoring Infrastruktur Server' };
+  if (p === '/admin/api/backups') return { kind: 'admin_api', section: 'backups', title: 'Backup & Restore Terverifikasi' };
+  if (p === '/admin/api/incidents') return { kind: 'admin_api', section: 'incidents', title: 'Insiden & Alert Metrik' };
+  if (p === '/admin/api/audit') return { kind: 'admin_api', section: 'audit', title: 'Audit & Log API Gateway' };
+  if (p === '/admin/api/documentation') return { kind: 'admin_api', section: 'documentation', title: 'OpenAPI 3.1 & Konsol Penguji' };
   if (p === '/studio-konten') return { kind: 'content_studio', title: 'Studio Konten & Publikasi' };
   if (p === '/kalendar-editorial') return { kind: 'editorial_calendar', title: 'Kalender Editorial Berita & Artikel' };
   if (p === '/pustaka-media') return { kind: 'media_library', title: 'Pustaka Media & Aset Privat' };
@@ -352,6 +407,7 @@ export function resolveBaseNavPath(pathname: string): string {
   if (p === '/pengaturan/hak-akses') return '/pengaturan/hak-akses';
   if (p === '/pengaturan/cms' || p === '/cms') return '/pengaturan/cms';
   if (p === '/pengaturan/integrasi') return '/pengaturan/integrasi';
+  if (p === '/admin/api' || p.startsWith('/admin/api/')) return '/admin/api';
   if (p === '/pengurus-wilayah') return '/pengurus-wilayah';
   if (p === '/studio-konten') return '/studio-konten';
   if (p === '/kalendar-editorial') return '/kalendar-editorial';

@@ -2651,10 +2651,10 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
     res.json({
       openapi: '3.1.0',
       info: {
-        title: 'SATU DPBI Multi-Tenant & Public API Gateway',
+        title: 'SATU DPBI — DPBI Central Digital Infrastructure & Multi-App API Gateway',
         version,
         description:
-          'Dokumentasi resmi API Gateway SATU DPBI v5.0.0 untuk akses data publik non-PII, integrasi aplikasi eksternal, dan ruang data/berkas multi-tenant terisolasi.',
+          'Spesifikasi resmi OpenAPI 3.1 untuk SATU DPBI Central Platform: DBaaS terisolasi per aplikasi, Storage & Signed URLs, Email Service, Import/Export Engine, Two-Way Webhooks, Integrasi Tervalidasi SATU DPBI, Portal Seleksi 3-Tahap, dan Public Status API.',
       },
       servers: [{ url: `${baseUrl}/api/v1`, description: 'Gateway API v1 Aktif' }],
       components: {
@@ -2663,7 +2663,7 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
             type: 'http',
             scheme: 'bearer',
             bearerFormat: 'dpbi_live_<prefix>.<secret>',
-            description: 'Gunakan API key pada header Authorization: Bearer <API_KEY>. Pengiriman key via URL query parameter ditolak (HTTP 401).',
+            description: 'Gunakan API key pada header Authorization: Bearer <API_KEY>. Pengiriman key via URL query parameter ditolak (HTTP 401). Webhook secret tidak boleh dipakai sebagai Bearer key.',
           },
         },
       },
@@ -2676,6 +2676,7 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
         '/public/programs': { get: { summary: 'Program unggulan publik (non-arsip)', tags: ['Publik'] } },
         '/public/news': { get: { summary: 'Berita, artikel, dan opini terbit', tags: ['Publik'] } },
         '/public/documents': { get: { summary: 'Pustaka dokumen & SOP berkategori publik', tags: ['Publik'] } },
+        '/public/selection-status': { get: { summary: 'Status publik periode & jadwal seleksi nasional (Asia/Jakarta)', tags: ['Publik', 'Seleksi'] } },
         '/integrations/members': {
           get: { summary: 'Daftar anggota tersinkronisasi (non-PII)', tags: ['Integrasi'] },
           post: { summary: 'Sinkronisasi pendaftaran anggota baru', tags: ['Integrasi'] },
@@ -2701,6 +2702,68 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
           get: { summary: 'Metadata atau unduh berkas privat tenant (?download=1)', tags: ['Multi-Tenant'] },
           delete: { summary: 'Hapus berkas privat tenant', tags: ['Multi-Tenant'] },
         },
+        '/platform/app/me': { get: { summary: 'Self-inspect profil aplikasi, environment, kuota, dan scopes aktif', tags: ['Platform Inti'] } },
+        '/platform/database/schema': {
+          get: { summary: 'Daftar tabel DBaaS terisolasi dalam logical space aplikasi', tags: ['DBaaS'] },
+          post: { summary: 'Buat tabel DBaaS baru dengan definisi kolom & indeks', tags: ['DBaaS'] },
+        },
+        '/platform/data/{resource}': {
+          get: { summary: 'Query baris DBaaS terisolasi aplikasi (filter, sort, pagination)', tags: ['DBaaS'] },
+          post: { summary: 'Tambah baris baru ke tabel DBaaS aplikasi', tags: ['DBaaS'] },
+        },
+        '/platform/data/{resource}/{rowId}': {
+          get: { summary: 'Ambil satu baris DBaaS berdasarkan ID', tags: ['DBaaS'] },
+          patch: { summary: 'Perbarui baris DBaaS aplikasi', tags: ['DBaaS'] },
+          delete: { summary: 'Hapus baris DBaaS aplikasi (soft/hard)', tags: ['DBaaS'] },
+        },
+        '/platform/data/batch': {
+          post: { summary: 'Eksekusi batch transaksi atomik (rollback penuh jika satu operasi gagal)', tags: ['DBaaS'] },
+        },
+        '/platform/storage/buckets': {
+          get: { summary: 'Daftar bucket penyimpanan terisolasi milik aplikasi', tags: ['Storage'] },
+          post: { summary: 'Buat bucket private/public milik aplikasi', tags: ['Storage'] },
+        },
+        '/platform/storage/objects': {
+          get: { summary: 'Daftar objek berkas milik aplikasi beserta versi & status referensi', tags: ['Storage'] },
+          post: { summary: 'Unggah objek berkas (multipart field "file") ke bucket aplikasi', tags: ['Storage'] },
+        },
+        '/platform/storage/objects/{objectId}/signed-url': {
+          post: { summary: 'Terbitkan HMAC signed URL sementara (TTL + maxUses)', tags: ['Storage'] },
+        },
+        '/platform/storage/signed/{token}': {
+          get: { summary: 'Unduh berkas privat menggunakan signed URL valid', tags: ['Storage'] },
+        },
+        '/platform/storage/objects/{objectId}': {
+          delete: { summary: 'Hapus objek storage (diblokir HTTP 409 jika masih direferensikan)', tags: ['Storage'] },
+        },
+        '/platform/email/send': { post: { summary: 'Antrekan pengiriman email transaksional terpusat + cek suppression & variabel', tags: ['Layanan Email'] } },
+        '/platform/email/bulk': { post: { summary: 'Antrekan email massal bertahap (chunked queue)', tags: ['Layanan Email'] } },
+        '/platform/email/logs': { get: { summary: 'Riwayat status pengiriman email aplikasi', tags: ['Layanan Email'] } },
+        '/platform/import/stage': { post: { summary: 'Tahap 1 Impor (CSV/XLSX/JSON/ZIP; menolak PDF tabular)', tags: ['Impor & Ekspor'] } },
+        '/platform/import/{jobId}/dry-run': { post: { summary: 'Validasi & deteksi duplikat sebelum commit', tags: ['Impor & Ekspor'] } },
+        '/platform/import/{jobId}/commit': { post: { summary: 'Commit impor ke tabel DBaaS/staging aplikasi', tags: ['Impor & Ekspor'] } },
+        '/platform/import/{jobId}/rollback': { post: { summary: 'Batalkan baris yang dibuat oleh job impor', tags: ['Impor & Ekspor'] } },
+        '/platform/export': { post: { summary: 'Buat berkas ekspor CSV/XLSX/JSON/PDF/ZIP dengan tautan ber-token sementara', tags: ['Impor & Ekspor'] } },
+        '/platform/webhooks/events': { get: { summary: 'Daftar log pengiriman webhook & inbound event aplikasi', tags: ['Webhooks'] } },
+        '/platform/webhooks/inbound/{tenantSlug}': { post: { summary: 'Penerima webhook dua arah dengan verifikasi HMAC SHA-256 + timestamp + idempotency', tags: ['Webhooks'] } },
+        '/platform/satu/personalia': { get: { summary: 'Baca personel aktif terotorisasi (non-PII)', tags: ['Integrasi SATU DPBI'] }, post: { summary: 'Ajukan calon personel ke antrean persetujuan', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/pengguna': { get: { summary: 'Daftar ringkasan akun pengguna aktif', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/angkatan': { get: { summary: 'Daftar angkatan resmi DPBI', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/alumni': { get: { summary: 'Direktori alumni DPBI', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/wilayah': { get: { summary: 'Status 38 wilayah provinsi DPBI', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/persetujuan': { get: { summary: 'Status antrean persetujuan lintas modul', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/pengumuman': { get: { summary: 'Daftar pengumuman terbit/terjadwal', tags: ['Integrasi SATU DPBI'] }, post: { summary: 'Kirim draf/terbit pengumuman dari aplikasi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/persuratan': { get: { summary: 'Ringkasan persuratan resmi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/dokumen': { get: { summary: 'Daftar dokumen resmi diterbitkan beserta kode verifikasi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/kalender': { get: { summary: 'Agenda kalender kegiatan organisasi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/aktivitas': { get: { summary: 'Program & aktivitas organisasi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/satu/audit-log': { get: { summary: 'Log jejak audit akses API milik aplikasi', tags: ['Integrasi SATU DPBI'] } },
+        '/platform/selection/batches': { get: { summary: 'Daftar periode & jadwal seleksi 3 tahap', tags: ['Seleksi'] } },
+        '/platform/selection/participants': { get: { summary: 'Daftar peserta seleksi', tags: ['Seleksi'] }, post: { summary: 'Kirim/sinkronkan peserta seleksi ke staging pusat', tags: ['Seleksi'] } },
+        '/platform/selection/stages/{stageKey}/results': { post: { summary: 'Kirim nilai tahap administrasi / cbt / video_profil + hitung peringkat', tags: ['Seleksi'] } },
+        '/platform/selection/announcements': { get: { summary: 'Pengumuman seleksi terbit', tags: ['Seleksi'] }, post: { summary: 'Terbitkan pengumuman seleksi', tags: ['Seleksi'] } },
+        '/platform/backups/status': { get: { summary: 'Status cadangan sistem terverifikasi', tags: ['Reliabilitas'] } },
+        '/platform/backups/trigger': { post: { summary: 'Picu snapshot WAL-safe terverifikasi (Server Key)', tags: ['Reliabilitas'] } },
       },
       scopesCatalog: ALL_API_SCOPES.map((scope) => ({
         scope,

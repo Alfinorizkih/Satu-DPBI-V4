@@ -21,6 +21,7 @@ import { calculateAlumniWindow } from '../src/lib/rbac';
 import { processExpiredEphemeralMessages, publishDueScheduledChannelUpdates } from './routes_chat';
 import { dispatchAutomationEvent } from './automationEngine';
 import { computeLklDueAtIso } from './v500Helpers';
+import { processDuePlatformJobs } from './routes_platform_services';
 
 const WIB_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Jakarta',
@@ -994,6 +995,17 @@ export async function runSingleAutomationJob(
         };
         break;
       }
+      case 'platform_jobs_queue': {
+        const q = await processDuePlatformJobs(db, nowMs, 30);
+        res = {
+          jobKey,
+          ok: q.deadLettered === 0,
+          affectedCount: q.completed,
+          message: `Antrean platform: ${q.checked} diperiksa, ${q.completed} selesai, ${q.retried} jadwalkan ulang, ${q.deadLettered} dead-letter.`,
+          details: q,
+        };
+        break;
+      }
       default:
         res = {
           jobKey,
@@ -1100,6 +1112,24 @@ export async function runCentralSchedulerTick(
       affectedCount: inactiveRes.sentCount,
       message: `Pengingat login tidak aktif: ${inactiveRes.sentCount} dikirim.`,
     });
+
+    try {
+      const qRes = await processDuePlatformJobs(db, nowMs, 30);
+      results.push({
+        jobKey: 'platform_jobs_queue',
+        ok: qRes.deadLettered === 0,
+        affectedCount: qRes.completed,
+        message: `Antrean platform: ${qRes.checked} diperiksa, ${qRes.completed} selesai, ${qRes.retried} retry, ${qRes.deadLettered} DLQ.`,
+        details: qRes,
+      });
+    } catch (qErr) {
+      results.push({
+        jobKey: 'platform_jobs_queue',
+        ok: false,
+        affectedCount: 0,
+        message: qErr instanceof Error ? qErr.message : 'Gagal memproses antrean platform_jobs.',
+      });
+    }
 
     const finishedIso = new Date().toISOString();
     const executedCount = results.filter((r) => r.ok).length;

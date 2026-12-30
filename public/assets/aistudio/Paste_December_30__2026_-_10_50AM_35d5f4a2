@@ -1,0 +1,1977 @@
+# MASTER PROMPT PENGEMBANGAN API GATEWAY & CENTRAL PLATFORM SATU DPBI
+## Menuju DPBI Central Digital Infrastructure — Penyempurnaan v5.0.0
+
+### 1. PERAN DAN TANGGUNG JAWAB
+
+Bertindak sebagai tim pengembang senior yang terdiri dari:
+
+- Principal Software Architect.
+- Backend Engineer.
+- API Platform Engineer.
+- Database Engineer.
+- Cloud Infrastructure Engineer.
+- DevOps dan Site Reliability Engineer.
+- Application Security Engineer.
+- Storage Engineer.
+- Email Infrastructure Engineer.
+- Data Integration Engineer.
+- UI/UX Designer.
+- QA dan Automation Engineer.
+
+Tugas utama adalah melakukan audit, merancang, menyempurnakan, mengembangkan, dan menguji fitur API SATU DPBI agar berkembang menjadi **Central Digital Infrastructure milik DPBI**, dengan konsep layanan yang mendekati kemampuan Supabase.
+
+Pekerjaan ini berfokus pada sistem pusat dan menu API SATU DPBI, bukan membangun website pendaftaran atau CBT sebagai aplikasi utama.
+
+Website pendaftaran, CBT, website komunitas, dan aplikasi eksternal merupakan konsumen layanan API.
+
+### 2. IDENTITAS DAN PRINSIP DASAR
+
+Nama sistem: SATU DPBI.
+
+Kepanjangan: Sistem Administrasi Terpadu Duta Pelajar Berbudaya Indonesia.
+
+Versi awal: v5.0.0.
+
+Target: penyempurnaan infrastruktur API dan layanan pusat.
+
+Pemilik dan pengelola infrastruktur: DPBI.
+
+Prinsip:
+
+1. Infrastruktur dikelola khusus di bawah naungan DPBI.
+2. Bukan layanan hosting publik yang dibuka bebas untuk siapa pun.
+3. Setiap aplikasi yang terhubung harus mendapatkan persetujuan.
+4. Setiap aplikasi memiliki identitas, API Key, izin, konfigurasi, dan batas penggunaan sendiri.
+5. Data setiap aplikasi harus terisolasi.
+6. Data hanya dapat dibagikan apabila diberikan izin.
+7. Website eksternal tetap memiliki identitas, domain, frontend, dan dashboard sendiri.
+8. Infrastruktur backend dapat menggunakan layanan pusat SATU DPBI.
+9. Semua tindakan harus benar-benar berfungsi.
+10. Jangan membuat fitur palsu, simulasi, atau sekadar tampilan.
+
+**Klarifikasi penting:** jangan merombak seluruh SATU DPBI. Pertahankan modul yang telah berjalan, lakukan audit terlebih dahulu, kemudian sempurnakan fitur API, infrastruktur, integrasi, dan modul terkait.
+
+---
+
+# BAGIAN I — KONSEP CENTRAL PLATFORM
+
+### 3. MODEL INFRASTRUKTUR
+
+Bangun sistem dengan konsep:
+
+**One Central Infrastructure, Multiple Independent Applications.**
+
+SATU DPBI menjadi pusat pengelolaan layanan backend.
+
+Contoh aplikasi yang dapat terhubung:
+
+- Portal Pendaftaran DPBI.
+- Website CBT DPBI.
+- Website komunitas daerah.
+- Website program organisasi.
+- Website publikasi.
+- Website mitra yang mendapat persetujuan.
+- Aplikasi internal organisasi.
+- Aplikasi lain yang secara resmi disetujui DPBI.
+
+Setiap aplikasi tetap dapat memiliki:
+
+- Domain sendiri.
+- Frontend sendiri.
+- Dashboard sendiri.
+- Desain sendiri.
+- Alur bisnis sendiri.
+- Pengguna sendiri.
+- Role dan permission sendiri.
+- Database logical space sendiri.
+- File storage sendiri.
+- API Key sendiri.
+- Konfigurasi sendiri.
+
+Namun, layanan backend tertentu menggunakan infrastruktur pusat SATU DPBI.
+
+### 4. DUA MODEL PENGGUNAAN INFRASTRUKTUR
+
+Dukung dua pola integrasi.
+
+**MODEL A — External Application, Central Backend**
+
+Aplikasi tetap di-host di tempat lain, tetapi menggunakan SATU DPBI untuk:
+
+- Database.
+- File storage.
+- Autentikasi.
+- Email.
+- API.
+- Webhook.
+- Backup.
+- Sinkronisasi.
+- Ekspor dan impor.
+
+**MODEL B — Central Application Hosting**
+
+Aplikasi yang disetujui dapat dijalankan di infrastruktur hosting pusat apabila kapasitas, teknologi, keamanan, dan kebijakan hosting memungkinkan.
+
+Sediakan pengelolaan:
+
+- Registrasi aplikasi.
+- Domain dan subdomain.
+- Konfigurasi deployment.
+- Environment.
+- Resource allocation.
+- Storage allocation.
+- Log aplikasi.
+- Health check.
+- Versi aplikasi.
+- Pengelolaan deployment.
+- Rollback.
+
+Jangan mengklaim Model B sudah tersedia hanya karena Model A berhasil.
+
+Jika hosting aplikasi belum dapat dijalankan secara aman pada infrastruktur saat ini, siapkan arsitektur dan tandai sebagai tahap pengembangan lanjutan.
+
+Jangan mengizinkan aplikasi eksternal menjalankan perintah shell bebas, mengakses direktori aplikasi lain, atau mengubah file sistem pusat.
+
+---
+
+# BAGIAN II — AUDIT SEBELUM PENGEMBANGAN
+
+### 5. AUDIT REPOSITORY DAN API EXISTING
+
+Sebelum mengubah kode, audit keseluruhan repository SATU DPBI.
+
+Periksa:
+
+- Struktur backend.
+- API Gateway.
+- Seluruh route.
+- Middleware.
+- Authentication.
+- Authorization.
+- API Key.
+- Scope.
+- Database.
+- Schema.
+- Migration.
+- Storage.
+- File handling.
+- Email service.
+- Webhook.
+- Queue.
+- Scheduler.
+- Audit log.
+- Backup.
+- Restore.
+- Monitoring.
+- Rate limiting.
+- Integrasi yang sudah tersedia.
+- Dokumentasi OpenAPI.
+- Pengujian.
+- Konfigurasi deployment.
+- Kapasitas hosting.
+
+Buat tabel inventaris:
+
+| Fitur | Kondisi | Kekurangan | Rekomendasi |
+|---|---|---|---|
+| API Gateway | Audit | ... | ... |
+| Database API | Audit | ... | ... |
+| Storage API | Audit | ... | ... |
+| Email API | Audit | ... | ... |
+| Import/Export | Audit | ... | ... |
+| Webhook | Audit | ... | ... |
+| Tenant Isolation | Audit | ... | ... |
+| Monitoring | Audit | ... | ... |
+
+Kelompokkan hasil:
+
+- Sudah berfungsi.
+- Berfungsi sebagian.
+- Belum tersedia.
+- Bermasalah.
+- Berisiko.
+- Memerlukan migrasi.
+
+Jangan membuat ulang fitur yang sudah berfungsi dengan baik.
+
+Jangan menghapus modul existing tanpa analisis dependensi.
+
+---
+
+# BAGIAN III — API MANAGEMENT
+
+### 6. DASHBOARD API UTAMA
+
+Sempurnakan halaman API agar menjadi pusat pengelolaan seluruh aplikasi yang terhubung.
+
+Buat ringkasan:
+
+- Total aplikasi.
+- Aplikasi aktif.
+- Aplikasi nonaktif.
+- Aplikasi menunggu persetujuan.
+- API Key aktif.
+- Request hari ini.
+- Request berhasil.
+- Request gagal.
+- Error rate.
+- Rata-rata latency.
+- Storage terpakai.
+- Database terpakai.
+- Email terkirim.
+- Webhook berhasil.
+- Queue tertunda.
+- Status backup.
+- Status layanan.
+
+Sediakan filter waktu dan aplikasi.
+
+Semua angka harus berasal dari data aktual.
+
+Jangan menggunakan angka dummy.
+
+### 7. APPLICATION REGISTRY
+
+Buat fitur registrasi aplikasi.
+
+Setiap aplikasi yang terhubung wajib mempunyai profil sendiri.
+
+Informasi:
+
+- Nama aplikasi.
+- Slug.
+- Deskripsi.
+- Pemilik atau pengelola.
+- Unit organisasi.
+- Domain utama.
+- Domain tambahan.
+- URL frontend.
+- Callback URL.
+- Logo.
+- Kategori aplikasi.
+- Status persetujuan.
+- Status operasional.
+- Tanggal dibuat.
+- Terakhir aktif.
+- Versi integrasi.
+- Environment production atau development.
+
+Status:
+
+- Draft.
+- Menunggu persetujuan.
+- Disetujui.
+- Aktif.
+- Ditangguhkan.
+- Dinonaktifkan.
+- Diarsipkan.
+
+Aplikasi tidak boleh mendapatkan akses produksi sebelum disetujui oleh pihak yang berwenang.
+
+Buat halaman detail aplikasi tersendiri.
+
+URL contoh:
+
+`/admin/api/applications`
+
+`/admin/api/applications/:id`
+
+`/admin/api/applications/:id/settings`
+
+`/admin/api/applications/:id/keys`
+
+`/admin/api/applications/:id/usage`
+
+`/admin/api/applications/:id/logs`
+
+`/admin/api/applications/:id/storage`
+
+### 8. API KEY MANAGEMENT
+
+Buat sistem API Key lengkap.
+
+Fitur:
+
+- Generate API Key.
+- Revoke.
+- Rotate.
+- Expiration.
+- Scope.
+- Environment.
+- IP allowlist jika diperlukan.
+- Domain/origin policy untuk browser-facing use.
+- Usage monitoring.
+- Last used.
+- Key description.
+- Key owner.
+- Riwayat pembuatan.
+- Riwayat pencabutan.
+
+API Key harus:
+
+- Dibuat dengan sumber randomness yang aman.
+- Disimpan dalam bentuk hash apabila memungkinkan.
+- Hanya ditampilkan penuh satu kali saat dibuat.
+- Tidak disimpan dalam log.
+- Tidak dikirim melalui URL.
+- Dapat dicabut secara langsung.
+- Dapat diganti tanpa membocorkan key lama.
+
+Pisahkan:
+
+- Secret server-side.
+- Public client key jika memang dibutuhkan.
+- Webhook signing secret.
+
+Jangan pernah menganggap public key setara dengan secret key.
+
+Jangan menggunakan API Key master untuk semua aplikasi.
+
+Setiap aplikasi harus mempunyai kredensial sendiri.
+
+### 9. PERMISSION DAN SCOPE
+
+Sediakan pengaturan izin yang granular.
+
+Contoh kelompok scope:
+
+**Database**
+- database:read
+- database:insert
+- database:update
+- database:delete
+- database:schema:read
+- database:export
+- database:import
+
+**Storage**
+- storage:read
+- storage:upload
+- storage:update
+- storage:delete
+- storage:download
+- storage:list
+- storage:share
+
+**Email**
+- email:send
+- email:template:read
+- email:template:use
+- email:logs:read
+
+**Webhook**
+- webhook:read
+- webhook:create
+- webhook:update
+- webhook:delete
+
+**Members**
+- members:read
+- members:sync
+
+**Applications**
+- applications:read
+- applications:update
+
+**Backup**
+- backup:create
+- backup:read
+- backup:restore
+
+**Import Export**
+- import:create
+- export:create
+- export:read
+
+Scope di atas merupakan rancangan kebutuhan, bukan klaim endpoint sudah tersedia. Implementasikan sesuai arsitektur dan kebijakan keamanan.
+
+Tambahkan permission tingkat data, tabel, bucket, folder, dan record apabila diperlukan.
+
+Jangan mengandalkan scope umum untuk memberikan akses ke semua data.
+
+---
+
+# BAGIAN IV — DATABASE AS A SERVICE
+
+### 10. DATABASE MANAGEMENT
+
+Bangun layanan database terpusat.
+
+Setiap aplikasi memiliki logical database space tersendiri.
+
+Sediakan:
+
+- Pembuatan database space.
+- Pengelolaan tabel.
+- Schema.
+- Kolom.
+- Tipe data.
+- Index.
+- Foreign key.
+- Constraint.
+- Relasi.
+- Pagination.
+- Filtering.
+- Sorting.
+- Search.
+- Transaction.
+- Batch operation.
+- Query monitoring.
+- Migration.
+- Backup.
+- Restore.
+- Export.
+- Import.
+
+Setiap aplikasi hanya dapat mengakses data miliknya sendiri.
+
+### 11. DATA ISOLATION
+
+Gunakan pendekatan tenant isolation yang benar-benar aman.
+
+Pertimbangkan:
+
+- Tenant ID.
+- Application ID.
+- Database schema terpisah apabila sesuai.
+- Row-level access policy.
+- Database constraints.
+- Authorization pada setiap request.
+- Query scoping.
+- Storage namespace.
+
+Jangan hanya mengandalkan frontend untuk memisahkan data.
+
+Setiap query harus melewati pemeriksaan identitas aplikasi dan izin.
+
+Aplikasi A tidak boleh membaca, mengubah, atau menghapus data Aplikasi B.
+
+Aplikasi eksternal tidak boleh dapat membaca database internal SATU DPBI hanya karena memiliki API Key.
+
+### 12. DATA API
+
+Sediakan endpoint data yang terstruktur.
+
+Contoh pola:
+
+`GET /api/v1/platform/data/:resource`
+
+`POST /api/v1/platform/data/:resource`
+
+`PATCH /api/v1/platform/data/:resource/:id`
+
+`DELETE /api/v1/platform/data/:resource/:id`
+
+Pola tersebut hanya contoh desain. Sesuaikan dengan standar route yang telah digunakan.
+
+Wajib tersedia:
+
+- Validasi schema.
+- Field allowlist.
+- Pagination.
+- Query limit.
+- Filter yang diizinkan.
+- Sort yang diizinkan.
+- Request size limit.
+- Response size limit.
+- Transaction.
+- Audit log.
+- Tenant enforcement.
+- Error handling.
+
+Jangan menyediakan SQL mentah bebas untuk API Key aplikasi eksternal.
+
+Jika fitur query lanjutan disediakan, gunakan query builder atau DSL terbatas dengan validasi ketat.
+
+### 13. INTEGRASI KE DATA INTERNAL SATU DPBI
+
+Ini bagian yang sangat penting.
+
+Website eksternal yang diizinkan harus dapat berinteraksi dengan modul pusat sesuai izin.
+
+Contoh:
+
+- Mengirim hasil seleksi.
+- Mengirim data calon anggota.
+- Mengimpor pengumuman.
+- Menyinkronkan peserta yang diterima.
+- Mengirim data kegiatan.
+- Mengirim data laporan.
+- Mengirim data organisasi.
+- Mengambil daftar wilayah.
+- Mengambil data angkatan.
+- Menyimpan file pendukung.
+
+Buat integrasi resmi dengan modul:
+
+- Personalia.
+- Pengguna.
+- Angkatan.
+- Alumni.
+- Wilayah.
+- Persetujuan.
+- Pengumuman.
+- Persuratan.
+- Dokumen.
+- Pusat email.
+- Kalender.
+- Aktivitas.
+- Audit log.
+
+Jangan memberikan akses langsung ke tabel internal.
+
+Gunakan integration service yang memvalidasi:
+
+1. Aplikasi pemanggil.
+2. API Key.
+3. Scope.
+4. Jenis data.
+5. Mapping.
+6. Validasi.
+7. Persetujuan.
+8. Duplicate detection.
+9. Transaction.
+10. Audit.
+
+---
+
+# BAGIAN V — STORAGE AS A SERVICE
+
+### 14. CENTRAL FILE STORAGE
+
+Bangun layanan penyimpanan file pusat DPBI.
+
+Penyimpanan hanya digunakan oleh aplikasi yang disetujui dan berada di bawah tata kelola DPBI.
+
+Jangan membuka storage sebagai layanan penyimpanan publik tanpa kendali.
+
+Setiap aplikasi memiliki namespace sendiri.
+
+Contoh:
+
+`/storage/{application_id}/{bucket}/{folder}/{filename}`
+
+Struktur tersebut adalah konsep logical namespace, bukan berarti semua file harus berada pada direktori yang dapat diakses langsung.
+
+Fitur:
+
+- Create bucket.
+- Delete bucket.
+- Rename bucket.
+- Folder management.
+- Upload.
+- Download.
+- Replace.
+- Rename.
+- Move.
+- Copy.
+- Delete.
+- Restore.
+- List.
+- Search.
+- File preview.
+- Metadata.
+- MIME detection.
+- Checksum.
+- Versioning.
+- Access control.
+- Signed URL.
+- Expiring URL.
+- File sharing.
+- Usage monitoring.
+
+### 15. PUBLIC DAN PRIVATE STORAGE
+
+Bedakan:
+
+**Private Storage**
+- Tidak dapat diakses langsung.
+- Wajib melalui autentikasi atau signed URL.
+- Memiliki masa berlaku akses.
+- Tidak dapat diakses aplikasi lain tanpa izin.
+
+**Public Storage**
+- Hanya untuk file yang memang disetujui untuk dipublikasikan.
+- Memiliki URL yang dapat dibagikan.
+- Dapat digunakan untuk gambar, logo, banner, dan aset publik.
+
+Sediakan kebijakan per bucket.
+
+Jangan menjadikan semua file public secara default.
+
+### 16. FILE URL
+
+Setiap file harus memiliki identitas dan URL yang konsisten.
+
+Sediakan:
+
+- File ID.
+- Storage key.
+- Public URL jika diizinkan.
+- Signed URL jika private.
+- Content type.
+- File size.
+- Checksum.
+- Uploaded by.
+- Created at.
+- Last modified.
+- Application owner.
+
+Untuk file publik, URL dapat memiliki akhiran sesuai tipe file seperti:
+
+`.png`, `.jpg`, `.jpeg`, `.webp`, `.pdf`, dan lainnya.
+
+Gunakan route penyajian file yang aman dan konsisten.
+
+Jangan mengandalkan nama file sebagai satu-satunya identitas.
+
+### 17. STORAGE QUOTA DAN CLEANUP
+
+Setiap aplikasi mempunyai kuota:
+
+- Total storage.
+- Jumlah file.
+- Ukuran maksimal file.
+- Batas upload harian.
+- Batas bandwidth jika tersedia.
+- Batas request.
+- Kebijakan retensi.
+
+Tampilkan:
+
+- Storage terpakai.
+- Storage tersedia.
+- Pertumbuhan penyimpanan.
+- File terbesar.
+- File tidak digunakan.
+- File duplikat.
+- File gagal.
+- File yatim.
+- Sampah.
+- Retensi.
+
+Jangan menghapus file hanya berdasarkan dugaan tidak digunakan.
+
+Lakukan pemeriksaan referensi terlebih dahulu.
+
+Hapus file permanen hanya setelah kebijakan retensi, dependensi, dan izin terpenuhi.
+
+### 18. PENYIMPANAN TERPISAH DARI APLIKASI
+
+Rancang storage abstraction agar backend tidak tergantung pada satu direktori lokal.
+
+Pertimbangkan object storage yang mendukung S3-compatible API apabila tersedia dan layak.
+
+Jangan menganggap object storage otomatis tersedia pada hosting sekarang.
+
+Sediakan adapter untuk:
+
+- Local storage.
+- Object storage.
+- Future storage provider.
+
+Seluruh file harus tetap berada di bawah kendali DPBI.
+
+---
+
+# BAGIAN VI — EMAIL AS A SERVICE
+
+### 19. CENTRAL EMAIL SERVICE
+
+Bangun fitur pengiriman email melalui API.
+
+Setiap aplikasi yang disetujui dapat mengirim email menggunakan layanan pusat DPBI sesuai izin dan batas penggunaan.
+
+Contoh kebutuhan:
+
+- Verifikasi akun.
+- Reset password.
+- Konfirmasi pendaftaran.
+- Pemberitahuan perubahan status.
+- Pengumuman.
+- Pengiriman dokumen.
+- Notifikasi kegiatan.
+- Informasi seleksi.
+- Email operasional.
+
+### 20. EMAIL API
+
+Rancang endpoint:
+
+`POST /api/v1/platform/email/send`
+
+`POST /api/v1/platform/email/bulk`
+
+`GET /api/v1/platform/email/logs`
+
+`GET /api/v1/platform/email/templates`
+
+Endpoint tersebut merupakan target rancangan dan harus disesuaikan dengan implementasi aktual.
+
+Fitur:
+
+- Single email.
+- Bulk email.
+- Template.
+- Variable substitution.
+- HTML body.
+- Plain text.
+- Attachment.
+- Sender identity.
+- Reply-to.
+- Scheduling.
+- Queue.
+- Retry.
+- Delivery tracking apabila provider mendukung.
+- Bounce tracking apabila provider mendukung.
+- Suppression list.
+- Unsubscribe untuk email nontransaksional.
+- Email history.
+- Usage quota.
+
+### 21. EMAIL TEMPLATE
+
+Sediakan template pusat dan template per aplikasi.
+
+Contoh variabel:
+
+- `{{nama}}`
+- `{{email}}`
+- `{{nomor_pendaftaran}}`
+- `{{status}}`
+- `{{nama_program}}`
+- `{{tautan}}`
+- `{{tanggal}}`
+
+Sediakan preview dan pengujian sebelum pengiriman.
+
+Variabel yang tidak tersedia harus terdeteksi sebelum email dikirim.
+
+Jangan mengirim email apabila template memiliki variabel wajib yang kosong.
+
+### 22. BULK EMAIL DAN ANTI-SPAM
+
+Wajib:
+
+- Queue.
+- Rate limit.
+- Per-batch processing.
+- Deduplication.
+- Idempotency.
+- Retry dengan exponential backoff.
+- Suppression.
+- Pengelolaan bounce.
+- Pembatasan pengiriman.
+- Audit.
+- Pemantauan provider.
+
+Jangan mengirim seluruh email sekaligus melalui satu request panjang.
+
+Jangan menjanjikan email terkirim jika provider hanya menerima antrean.
+
+Bedakan status:
+
+- Queued.
+- Processing.
+- Accepted.
+- Delivered jika terkonfirmasi.
+- Bounced.
+- Failed.
+- Suppressed.
+
+Email harus dikirim sesuai kebijakan komunikasi DPBI dan persetujuan penerima.
+
+---
+
+# BAGIAN VII — IMPORT DAN EXPORT AS A SERVICE
+
+### 23. CENTRAL IMPORT ENGINE
+
+Bangun import engine untuk berbagai aplikasi.
+
+Format yang didukung sesuai kebutuhan:
+
+- CSV.
+- XLSX.
+- JSON.
+- ZIP untuk paket file.
+- PDF hanya sebagai dokumen, bukan data tabular yang diasumsikan otomatis dapat diimpor.
+
+Fitur:
+
+- Upload.
+- Preview.
+- Field mapping.
+- Validation.
+- Duplicate detection.
+- Error report.
+- Dry run.
+- Batch processing.
+- Commit.
+- Rollback jika memungkinkan.
+- Import history.
+
+Jangan langsung memasukkan data tanpa preview.
+
+### 24. CENTRAL EXPORT ENGINE
+
+Sediakan ekspor:
+
+- CSV.
+- XLSX.
+- JSON.
+- PDF untuk laporan.
+- ZIP untuk paket dokumen.
+
+Fitur:
+
+- Pilih data.
+- Pilih kolom.
+- Filter.
+- Rentang tanggal.
+- Preview.
+- Permission check.
+- Background job.
+- Download link.
+- Expiration.
+- Export history.
+- Audit.
+
+Ekspor harus mematuhi izin data.
+
+Jangan memberikan ekspor semua data hanya karena aplikasi memiliki izin membaca sebagian data.
+
+### 25. IMPORT PENGUMUMAN KE PERSONALIA
+
+Buat integrasi khusus untuk alur pengumuman hasil seleksi.
+
+Contoh:
+
+Website seleksi mengirim hasil akhir melalui API.
+
+SATU DPBI menerima data dalam staging area.
+
+Pengelola melihat preview.
+
+Sistem melakukan:
+
+- Pemetaan peserta.
+- Pencocokan identitas.
+- Pemeriksaan nomor pendaftaran.
+- Pemeriksaan duplikasi.
+- Pemeriksaan batch.
+- Pemeriksaan wilayah.
+- Pemeriksaan status.
+- Pemeriksaan dokumen pendukung.
+- Pemeriksaan konflik dengan data personalia yang ada.
+
+Setelah divalidasi dan disetujui, data dapat diproses menjadi entri pada modul personalia sesuai workflow resmi.
+
+Jangan langsung membuat akun anggota resmi hanya berdasarkan file impor.
+
+### 26. IMPORT HASIL SELEKSI
+
+Dukung tiga tahap seleksi:
+
+1. Seleksi administrasi.
+2. Seleksi CBT.
+3. Seleksi video profil.
+
+Website pendaftaran dan CBT merupakan aplikasi eksternal.
+
+SATU DPBI menjadi pusat penerimaan dan integrasi data hasil seleksi.
+
+Sediakan struktur data yang dapat menampung:
+
+- Application ID.
+- Participant ID.
+- Batch.
+- Tahapan seleksi.
+- Status tahapan.
+- Nilai.
+- Hasil.
+- Catatan.
+- Penilai atau sistem sumber.
+- Waktu proses.
+- Referensi bukti.
+- Versi hasil.
+- Riwayat perubahan.
+
+Nilai dan hasil seleksi harus mempunyai sumber, waktu, dan jejak perubahan.
+
+Jangan mengizinkan website eksternal mengubah data personalia resmi tanpa persetujuan yang ditentukan.
+
+---
+
+# BAGIAN VIII — WEBHOOK DAN EVENT SYSTEM
+
+### 27. CENTRAL WEBHOOK
+
+Bangun sistem webhook dua arah.
+
+Aplikasi dapat menerima pemberitahuan peristiwa dari SATU DPBI apabila telah mendaftarkan endpoint yang disetujui.
+
+Contoh event:
+
+- application.created
+- application.updated
+- application.status_changed
+- selection.result_published
+- announcement.published
+- member.created
+- member.updated
+- document.created
+- document.revoked
+- activity.created
+- storage.file_uploaded
+- storage.file_deleted
+- email.delivered
+- email.failed
+
+Nama event di atas adalah rancangan. Sesuaikan dengan event yang benar-benar tersedia.
+
+### 28. WEBHOOK MANAGEMENT
+
+Fitur:
+
+- Create endpoint.
+- Edit.
+- Disable.
+- Delete.
+- Secret rotation.
+- Event subscription.
+- Delivery logs.
+- Retry.
+- Replay.
+- Test event.
+- Failure monitoring.
+
+Keamanan:
+
+- HMAC signature.
+- Timestamp.
+- Replay protection.
+- Idempotency.
+- Timeout.
+- Retry policy.
+- Endpoint allowlist sesuai kebutuhan.
+- Pembatasan request.
+
+Jangan mengirim data sensitif secara default.
+
+Gunakan payload minimum dan mekanisme pengambilan data terautentikasi apabila diperlukan.
+
+### 29. EVENT BUS DAN QUEUE
+
+Gunakan event-driven architecture.
+
+Setiap tindakan penting dapat menghasilkan event yang diproses oleh worker.
+
+Contoh:
+
+- Pengiriman email.
+- Import.
+- Export.
+- Webhook.
+- Sinkronisasi personalia.
+- Pemrosesan dokumen.
+- Cleanup.
+- Backup.
+
+Gunakan job ID, status, retry, dead-letter handling, dan audit.
+
+Jangan menjalankan pekerjaan berat secara sinkron pada request HTTP pengguna.
+
+---
+
+# BAGIAN IX — SISTEM SELEKSI DAN PENGUMUMAN
+
+### 30. POSISI SATU DPBI DALAM PROSES SELEKSI
+
+SATU DPBI bukan pengganti website pendaftaran dan CBT.
+
+SATU DPBI adalah pusat administrasi dan integrasi hasil.
+
+Alur yang dituju:
+
+1. Peserta mendaftar di website pendaftaran eksternal.
+2. Data pendaftaran dikirim ke SATU DPBI.
+3. SATU DPBI menyimpan referensi dan status administrasi sesuai kewenangan.
+4. Seleksi administrasi dilakukan oleh petugas.
+5. Hasil seleksi administrasi diteruskan melalui integrasi.
+6. Peserta yang memenuhi syarat diarahkan ke CBT eksternal.
+7. Hasil CBT dikirim kembali ke pusat.
+8. Peserta yang memenuhi ketentuan melanjutkan ke tahap video profil.
+9. Hasil penilaian video dikirim kembali ke pusat.
+10. Sistem menyiapkan rekapitulasi.
+11. Pihak berwenang memeriksa dan menyetujui hasil final.
+12. Pengumuman dipublikasikan melalui CMS.
+13. Hasil yang disetujui dapat disinkronkan ke personalia sesuai workflow resmi.
+
+### 31. SELECTION DATA MANAGEMENT
+
+Buat halaman khusus pengelolaan seleksi.
+
+Fitur:
+
+- Periode seleksi.
+- Tahapan.
+- Peserta per tahap.
+- Status.
+- Nilai.
+- Bobot.
+- Rubrik.
+- Penilai.
+- Rekap.
+- Ranking jika memang digunakan.
+- Batas kelulusan.
+- Riwayat.
+- Import hasil.
+- Export hasil.
+- Pemeriksaan konflik.
+- Approval.
+
+Nilai akhir dihitung berdasarkan formula resmi yang ditentukan pengelola.
+
+Formula harus dapat dikonfigurasi sesuai ketentuan batch.
+
+Jangan membuat bobot atau passing grade sendiri.
+
+Sediakan validasi dan pengujian rumus.
+
+### 32. CMS JADWAL SELEKSI
+
+Buat CMS khusus untuk mengelola:
+
+- Periode pendaftaran.
+- Pembukaan.
+- Penutupan.
+- Pengumuman administrasi.
+- Jadwal CBT.
+- Jadwal video profil.
+- Pengumuman final.
+- Informasi perpanjangan.
+- Informasi perubahan jadwal.
+
+Jadwal dapat diatur otomatis berdasarkan waktu dan zona waktu Asia/Jakarta.
+
+Sediakan preview sebelum publikasi.
+
+Sediakan riwayat perubahan.
+
+### 33. PENGUMUMAN
+
+Buat sistem pengumuman yang dapat digunakan untuk publikasi umum dan informasi individual.
+
+Kategori:
+
+- Pengumuman publik.
+- Pengumuman batch.
+- Pengumuman tahap seleksi.
+- Pengumuman personal.
+- Pengumuman internal.
+
+Fitur:
+
+- Draft.
+- Preview.
+- Jadwal tayang.
+- Publish.
+- Pin.
+- Expiration.
+- Revision.
+- Import.
+- Export.
+- Attachment.
+- Audit.
+
+### 34. PENGUMUMAN DAN PERSONALIA
+
+Hasil akhir yang disetujui harus dapat diproses ke modul personalia.
+
+Sediakan halaman integrasi:
+
+`/admin/api/selection-sync`
+
+Alur:
+
+- Pilih batch.
+- Pilih pengumuman hasil final.
+- Preview data.
+- Cocokkan peserta.
+- Validasi identitas.
+- Validasi duplikasi.
+- Validasi wilayah.
+- Validasi persyaratan.
+- Tampilkan data yang dapat disinkronkan.
+- Tampilkan data yang bermasalah.
+- Minta persetujuan.
+- Jalankan sinkronisasi.
+- Tampilkan hasil.
+
+Jangan menyinkronkan peserta yang belum mendapat persetujuan resmi.
+
+Setelah sinkronisasi, simpan referensi antara ID pengajuan dan ID personalia.
+
+Jika sinkronisasi gagal sebagian, sediakan retry hanya untuk item yang gagal.
+
+---
+
+# BAGIAN X — KETAHANAN SERVER DAN PERFORMA
+
+### 35. TUJUAN KAPASITAS
+
+Rancang sistem agar dapat menangani peningkatan pengguna tanpa menyebabkan seluruh layanan berhenti.
+
+Jangan memberikan janji bahwa satu server dapat menangani pengguna tidak terbatas.
+
+Buat perencanaan kapasitas berdasarkan pengukuran.
+
+Uji skenario:
+
+- 100 pengguna bersamaan.
+- 500 pengguna bersamaan.
+- 1.000 pengguna bersamaan.
+- Lonjakan unggahan.
+- Lonjakan request.
+- Bulk email.
+- Import data besar.
+- Export data besar.
+- Banyak koneksi database.
+- Beban kombinasi.
+
+Angka tersebut adalah target pengujian bertahap, bukan klaim kapasitas server.
+
+### 36. DATABASE PERFORMANCE
+
+Optimalkan:
+
+- Query.
+- Index.
+- Connection management.
+- Transaction.
+- WAL.
+- Lock contention.
+- Pagination.
+- Batch processing.
+- Query timeout.
+- Database size.
+- Vacuum dan maintenance sesuai kebutuhan.
+
+Jika SQLite tetap digunakan, pahami batas concurrent writer dan kapasitas penyimpanan lokal.
+
+Jangan menganggap SQLite otomatis cocok untuk beban multi-tenant dan penulisan bersamaan dalam skala besar.
+
+Rancang adapter dan jalur migrasi ke PostgreSQL apabila kebutuhan pertumbuhan mengharuskannya.
+
+Jangan melakukan migrasi database produksi secara langsung tanpa audit, backup, pengujian kompatibilitas, dan rencana rollback.
+
+### 37. QUEUE DAN BACKGROUND WORKER
+
+Pisahkan proses berat dari request utama.
+
+Gunakan queue untuk:
+
+- Email.
+- Webhook.
+- Import.
+- Export.
+- Backup.
+- File processing.
+- Sinkronisasi.
+- Report generation.
+- Cleanup.
+
+Setiap job mempunyai:
+
+- ID.
+- Jenis.
+- Pemilik aplikasi.
+- Status.
+- Progress.
+- Created at.
+- Started at.
+- Completed at.
+- Retry count.
+- Error.
+- Result.
+
+Sediakan halaman monitoring queue.
+
+### 38. RATE LIMITING DAN QUOTA
+
+Terapkan batas:
+
+- Per API Key.
+- Per aplikasi.
+- Per IP.
+- Per endpoint.
+- Per periode.
+- Per ukuran request.
+- Per ukuran upload.
+- Per pengiriman email.
+- Per concurrent job.
+
+Gunakan response yang jelas saat batas terlampaui.
+
+Misalnya HTTP 429 dan informasi retry yang sesuai.
+
+### 39. CACHE
+
+Gunakan cache hanya untuk data yang sesuai.
+
+Pertimbangkan:
+
+- Cache metadata.
+- Cache konfigurasi.
+- Cache data publik.
+- Cache reference data.
+- Cache hasil query yang aman.
+
+Jangan melakukan cache data sensitif antar aplikasi.
+
+Sediakan invalidation dan expiration.
+
+### 40. STORAGE GROWTH CONTROL
+
+Buat sistem pengendalian pertumbuhan storage.
+
+Fitur:
+
+- Kuota per aplikasi.
+- Upload limit.
+- File size limit.
+- Monitoring harian.
+- Alert penggunaan.
+- Duplicate detection.
+- Cleanup.
+- Retention policy.
+- Temporary upload expiration.
+- Orphan file detection.
+- Backup retention.
+- Storage forecasting.
+
+Jangan membuat backup bertumpuk tanpa kebijakan retensi.
+
+Jangan menghapus backup terbaru yang masih diperlukan untuk pemulihan.
+
+### 41. PROTEKSI SAAT SERVER LEMOT
+
+Jika beban meningkat:
+
+- Berikan health status.
+- Batasi pekerjaan berat.
+- Tunda job nonprioritas.
+- Terapkan queue.
+- Terapkan backpressure.
+- Berikan retry yang terkendali.
+- Lindungi database.
+- Hindari request berulang.
+- Berikan informasi kepada pengguna.
+
+Sediakan circuit breaker untuk layanan eksternal apabila sesuai.
+
+Jangan membuat retry tanpa batas.
+
+---
+
+# BAGIAN XI — MONITORING DAN SYSTEM HEALTH
+
+### 42. CENTRAL MONITORING
+
+Buat dashboard monitoring terpisah.
+
+Tampilkan:
+
+- CPU.
+- Memory.
+- Disk.
+- Storage.
+- Database.
+- Database size.
+- Connection.
+- Queue.
+- Worker.
+- Request rate.
+- Latency.
+- Error rate.
+- HTTP status.
+- Email provider.
+- Webhook.
+- Backup.
+- API usage.
+- Application health.
+
+Jika hosting tidak menyediakan metrik tertentu, tampilkan sebagai tidak tersedia. Jangan mengarang angka.
+
+### 43. ALERTING
+
+Sediakan peringatan:
+
+- Storage mendekati penuh.
+- Database membesar.
+- Queue menumpuk.
+- Email gagal.
+- Webhook gagal.
+- Error rate meningkat.
+- API Key disalahgunakan.
+- Aplikasi tidak aktif.
+- Backup gagal.
+- Integrasi putus.
+
+Notifikasi hanya dikirim kepada pihak yang berwenang.
+
+### 44. INCIDENT MANAGEMENT
+
+Buat sistem penanganan insiden:
+
+- Incident ID.
+- Severity.
+- Affected service.
+- Start time.
+- Detected time.
+- Description.
+- Action.
+- Owner.
+- Resolution.
+- Root cause.
+- Follow-up.
+
+Sediakan status:
+
+- Investigating.
+- Identified.
+- Monitoring.
+- Resolved.
+
+---
+
+# BAGIAN XII — BACKUP, RESTORE, DAN PEMULIHAN
+
+### 45. CENTRAL BACKUP
+
+Buat backup terstruktur untuk:
+
+- Database.
+- File storage.
+- Konfigurasi yang aman.
+- Metadata.
+- Integrasi.
+- Audit sesuai kebijakan.
+
+Backup harus memiliki:
+
+- ID.
+- Waktu.
+- Ukuran.
+- Jenis.
+- Status.
+- Checksum.
+- Retention.
+- Lokasi.
+- Hasil verifikasi.
+
+### 46. RESTORE
+
+Sediakan:
+
+- Restore database.
+- Restore file.
+- Restore aplikasi.
+- Restore metadata.
+- Restore selektif apabila aman.
+
+Sebelum restore:
+
+1. Periksa backup.
+2. Verifikasi checksum.
+3. Periksa kompatibilitas versi.
+4. Buat backup kondisi saat ini.
+5. Minta konfirmasi.
+6. Jalankan restore.
+7. Verifikasi integritas.
+8. Catat hasil.
+
+Jangan menyediakan tombol restore tanpa perlindungan.
+
+### 47. DISASTER RECOVERY
+
+Dokumentasikan:
+
+- RPO.
+- RTO.
+- Backup frequency.
+- Retention.
+- Recovery procedure.
+- Database corruption handling.
+- Storage failure.
+- Server outage.
+- Credential compromise.
+
+Nilai RPO dan RTO harus ditetapkan berdasarkan kapasitas nyata, bukan janji.
+
+---
+
+# BAGIAN XIII — KEAMANAN DAN TATA KELOLA
+
+### 48. DATA GOVERNANCE
+
+Semua penyimpanan dan pemrosesan data berada di bawah tata kelola DPBI.
+
+Tetapkan:
+
+- Data owner.
+- Application owner.
+- Data classification.
+- Retention.
+- Access policy.
+- Export policy.
+- Sharing policy.
+- Deletion policy.
+- Backup policy.
+
+Kategori data:
+
+- Publik.
+- Internal.
+- Rahasia.
+- Sangat terbatas.
+
+Data pribadi peserta dan anggota tidak boleh tersedia bagi aplikasi lain tanpa dasar akses yang sah.
+
+### 49. SECURITY REQUIREMENTS
+
+Wajib:
+
+- Authentication.
+- Authorization.
+- Tenant isolation.
+- Least privilege.
+- Encryption in transit.
+- Encryption at rest apabila didukung.
+- Secure key storage.
+- Secret rotation.
+- Input validation.
+- SQL injection prevention.
+- XSS protection.
+- CSRF protection.
+- SSRF protection.
+- File upload security.
+- Rate limiting.
+- Audit logging.
+- Session security.
+- Backup security.
+
+### 50. AUDIT LOG
+
+Catat:
+
+- API Key dibuat.
+- API Key digunakan sesuai kebijakan pencatatan.
+- API Key dicabut.
+- Data dibuat.
+- Data diperbarui.
+- Data dihapus.
+- File diunggah.
+- File dihapus.
+- Email dikirim.
+- Import.
+- Export.
+- Webhook.
+- Backup.
+- Restore.
+- Perubahan permission.
+- Perubahan konfigurasi.
+
+Jangan pernah mencatat secret lengkap, password, atau konten sensitif yang tidak diperlukan.
+
+---
+
+# BAGIAN XIV — DASHBOARD API DAN PENGALAMAN PENGELOLA
+
+### 51. STRUKTUR HALAMAN
+
+Jangan menumpuk semua fungsi API dalam satu halaman.
+
+Setiap fungsi penting harus mempunyai halaman tersendiri.
+
+Struktur yang disarankan:
+
+`/admin/api`
+
+`/admin/api/applications`
+
+`/admin/api/applications/:id`
+
+`/admin/api/keys`
+
+`/admin/api/scopes`
+
+`/admin/api/database`
+
+`/admin/api/database/:applicationId`
+
+`/admin/api/storage`
+
+`/admin/api/storage/:applicationId`
+
+`/admin/api/email`
+
+`/admin/api/email/templates`
+
+`/admin/api/email/logs`
+
+`/admin/api/import`
+
+`/admin/api/export`
+
+`/admin/api/webhooks`
+
+`/admin/api/events`
+
+`/admin/api/queues`
+
+`/admin/api/usage`
+
+`/admin/api/monitoring`
+
+`/admin/api/health`
+
+`/admin/api/backups`
+
+`/admin/api/incidents`
+
+`/admin/api/audit`
+
+`/admin/api/documentation`
+
+Sesuaikan dengan pola routing existing.
+
+### 52. DEVELOPER CONSOLE
+
+Buat halaman khusus bagi pengelola aplikasi.
+
+Isi:
+
+- API base URL.
+- API version.
+- Application ID.
+- Key management.
+- Scope.
+- Endpoint catalog.
+- Request examples.
+- Response examples.
+- Error codes.
+- Webhook documentation.
+- Rate limit.
+- Quota.
+- SDK atau contoh penggunaan.
+- Changelog.
+- Status API.
+
+Sediakan API playground yang aman.
+
+Jangan pernah menjalankan request berbahaya atau operasi produksi tanpa konfirmasi.
+
+### 53. API DOCUMENTATION
+
+Dokumentasi wajib dibuat berdasarkan endpoint yang benar-benar tersedia.
+
+Gunakan OpenAPI.
+
+Untuk setiap endpoint, jelaskan:
+
+- Method.
+- URL.
+- Authentication.
+- Scope.
+- Parameter.
+- Request body.
+- Response.
+- Error.
+- Rate limit.
+- Contoh.
+- Idempotency.
+- Data ownership.
+
+Pastikan dokumentasi diperbarui ketika API berubah.
+
+---
+
+# BAGIAN XV — REFERENSI ALUR SELEKSI EKSTERNAL
+
+### 54. ANALISIS REFERENSI DPPI
+
+Periksa website:
+
+https://pemilihandppi.vercel.app/
+
+Gunakan browser untuk memeriksa halaman yang dapat diakses.
+
+Analisis:
+
+- Halaman utama.
+- Informasi seleksi.
+- Tahapan.
+- Jadwal.
+- Pengumuman.
+- Pengalaman peserta.
+- Informasi status.
+- Perubahan periode.
+- Halaman yang tersedia ketika pendaftaran belum dibuka.
+- Tampilan mobile.
+- Alur navigasi.
+- Pengalaman pengguna.
+
+Jangan menyalin identitas visual, logo, konten, atau kode website tersebut.
+
+Ambil prinsip alur yang relevan untuk diterapkan pada sistem seleksi DPBI.
+
+Portal seleksi tetap menjadi aplikasi eksternal. SATU DPBI harus menyediakan API, database, event, dan sinkronisasi untuk mendukungnya.
+
+### 55. PENGUMUMAN PERIODE DAN HALAMAN STATUS
+
+API pusat harus mendukung aplikasi eksternal mengelola periode.
+
+Sediakan data:
+
+- Registration period.
+- Start date.
+- End date.
+- Timezone.
+- Current stage.
+- Stage schedule.
+- Announcement schedule.
+- Publication status.
+- Closed reason.
+- Next stage.
+
+Aplikasi eksternal dapat menggunakan informasi ini untuk menampilkan halaman:
+
+- Pendaftaran dibuka.
+- Pendaftaran akan dibuka.
+- Pendaftaran ditutup.
+- Seleksi administrasi.
+- CBT berlangsung.
+- Seleksi video.
+- Pengumuman.
+- Periode selesai.
+
+Jika periode tidak aktif, aplikasi eksternal dapat menampilkan halaman informasi periode atau halaman status yang sesuai.
+
+Jangan memaksakan semua aplikasi menggunakan satu halaman error generik.
+
+Status periode harus dapat diatur melalui CMS dan API.
+
+---
+
+# BAGIAN XVI — DESAIN VISUAL
+
+### 56. UI/UX API CENTER
+
+Gunakan identitas SATU DPBI.
+
+Arah desain:
+
+- Institusional.
+- Modern.
+- Elegan.
+- Bersih.
+- Glassmorphism ringan.
+- Navy, putih, emas, dan warna netral.
+- Hierarki informasi jelas.
+- Navigasi mudah dipahami.
+
+Jangan membuat seluruh halaman berisi card.
+
+Gunakan:
+
+- Tabel untuk data.
+- Chart untuk analitik.
+- Detail page untuk aplikasi.
+- Tab untuk informasi yang memang berkaitan.
+- Timeline untuk riwayat.
+- Drawer hanya untuk tindakan ringan.
+- Halaman terpisah untuk operasi penting.
+
+### 57. ACTION FEEDBACK
+
+Setiap tindakan harus memiliki:
+
+- Loading.
+- Progress.
+- Success.
+- Error.
+- Retry apabila aman.
+- Timestamp.
+- Audit.
+
+Contoh operasi:
+
+- Generate API Key.
+- Upload file.
+- Import.
+- Export.
+- Send email.
+- Restore backup.
+- Revoke application.
+- Rotate secret.
+
+Jangan menampilkan animasi loading tanpa akhir.
+
+---
+
+# BAGIAN XVII — MIGRASI DAN KOMPATIBILITAS
+
+### 58. DATABASE MIGRATION
+
+Audit seluruh migration existing.
+
+Buat migration baru yang:
+
+- Berurutan.
+- Idempotent apabila memungkinkan.
+- Aman.
+- Memiliki rollback plan.
+- Memiliki indeks yang tepat.
+- Mempertahankan relasi existing.
+
+Jangan mengubah atau menghapus data produksi tanpa backup.
+
+Jangan mengasumsikan migrasi tertentu sudah diterapkan sebelum memeriksa database aktual.
+
+### 59. BACKWARD COMPATIBILITY
+
+API lama yang sudah digunakan aplikasi lain harus tetap berfungsi.
+
+Gunakan versioning.
+
+Contoh:
+
+`/api/v1/...`
+
+Jika ada perubahan breaking, buat versi baru atau masa transisi.
+
+Sediakan changelog.
+
+Jangan memutus integrasi yang sedang berjalan secara mendadak.
+
+---
+
+# BAGIAN XVIII — PENGUJIAN DAN ACCEPTANCE CRITERIA
+
+### 60. TESTING WAJIB
+
+**Tenant isolation**
+- Aplikasi A tidak dapat membaca data B.
+- Aplikasi A tidak dapat menghapus file B.
+- API Key A tidak dapat menggunakan scope B.
+- Domain yang tidak terdaftar tidak dapat melakukan akses yang dilarang.
+
+**Database**
+- Insert.
+- Read.
+- Update.
+- Delete.
+- Pagination.
+- Filtering.
+- Transaction.
+- Import.
+- Export.
+- Concurrent requests.
+
+**Storage**
+- Upload.
+- Download.
+- Replace.
+- Delete.
+- Restore.
+- Public URL.
+- Signed URL.
+- Quota.
+- File isolation.
+
+**Email**
+- Single send.
+- Bulk send.
+- Template.
+- Variables.
+- Invalid recipient.
+- Queue.
+- Retry.
+- Suppression.
+- Provider failure.
+
+**Webhook**
+- Signature valid.
+- Signature invalid.
+- Duplicate event.
+- Timeout.
+- Retry.
+- Replay attempt.
+
+**Selection integration**
+- Import hasil administrasi.
+- Import hasil CBT.
+- Import hasil video.
+- Rekap.
+- Approval.
+- Pengumuman.
+- Sinkronisasi personalia.
+- Duplicate detection.
+
+**Performance**
+- Load testing.
+- Stress testing.
+- Spike testing.
+- Soak testing.
+- Storage growth testing.
+- Database contention testing.
+
+### 61. ACCEPTANCE CRITERIA
+
+Fitur dinyatakan selesai hanya jika:
+
+1. Backend benar-benar tersedia.
+2. Frontend terhubung dengan backend.
+3. Database menyimpan data dengan benar.
+4. Tenant isolation teruji.
+5. Permission teruji.
+6. Error handling tersedia.
+7. Audit tersedia.
+8. Loading dan feedback benar.
+9. Dokumentasi tersedia.
+10. Pengujian berhasil.
+11. Tidak merusak fitur existing.
+12. Tidak mengandung secret di frontend.
+
+Jangan menyatakan fitur selesai hanya karena tombol tampil atau endpoint mengembalikan HTTP 200.
+
+---
+
+# BAGIAN XIX — PRIORITAS PENGERJAAN
+
+Kerjakan dalam urutan berikut:
+
+**Prioritas 1 — Fondasi**
+- Audit API.
+- Application registry.
+- API Key.
+- Scope.
+- Tenant isolation.
+- API documentation.
+
+**Prioritas 2 — Core Platform**
+- Database API.
+- Storage API.
+- File permission.
+- Quota.
+- Monitoring.
+
+**Prioritas 3 — Data Services**
+- Import.
+- Export.
+- Email.
+- Webhook.
+- Queue.
+- Event system.
+
+**Prioritas 4 — Integrasi SATU DPBI**
+- Personalia.
+- Angkatan.
+- Alumni.
+- Wilayah.
+- Pengumuman.
+- Dokumen.
+- Kalender.
+- Persetujuan.
+
+**Prioritas 5 — Selection Integration**
+- Tahapan seleksi.
+- Nilai.
+- Rekap.
+- Hasil akhir.
+- Pengumuman.
+- Sinkronisasi personalia.
+
+**Prioritas 6 — Reliability**
+- Performance.
+- Backup.
+- Restore.
+- Disaster recovery.
+- Monitoring.
+- Alerting.
+- Load testing.
+
+**Prioritas 7 — Developer Experience**
+- API console.
+- OpenAPI.
+- Examples.
+- Changelog.
+- Developer documentation.
+
+Jangan mengerjakan semua secara serampangan sekaligus. Setiap tahap harus diuji sebelum berlanjut.
+
+---
+
+# BAGIAN XX — OUTPUT WAJIB
+
+Setelah pengembangan, hasilkan:
+
+1. Laporan audit existing.
+2. Arsitektur Central Platform.
+3. Diagram alur aplikasi eksternal.
+4. Diagram tenant isolation.
+5. Diagram database.
+6. Diagram storage.
+7. Diagram email.
+8. Diagram import-export.
+9. Diagram webhook dan event.
+10. Diagram seleksi.
+11. Dokumentasi API OpenAPI.
+12. Dokumentasi integrasi aplikasi.
+13. Dokumentasi pengelolaan API Key.
+14. Dokumentasi storage.
+15. Dokumentasi email.
+16. Dokumentasi import-export.
+17. Dokumentasi monitoring.
+18. Dokumentasi backup dan restore.
+19. Dokumentasi deployment.
+20. Hasil pengujian.
+21. Daftar fitur yang belum tersedia.
+22. Daftar risiko dan batas kapasitas.
+23. Rencana pengembangan berikutnya.
+
+Sertakan screenshot halaman API aktual setelah implementasi.
+
+---
+
+# INSTRUKSI PENUTUP
+
+Saya tidak meminta sekadar menambahkan beberapa endpoint.
+
+Saya ingin SATU DPBI berkembang menjadi **pusat infrastruktur digital organisasi DPBI**.
+
+Website lain dapat tetap berdiri sebagai website sendiri, mempunyai domain sendiri, frontend sendiri, dashboard sendiri, dan alur sendiri, tetapi menggunakan layanan backend, database, storage, email, dan integrasi yang dikelola oleh SATU DPBI.
+
+SATU DPBI harus menjadi pusat kontrol, pusat data, pusat penyimpanan, pusat integrasi, dan pusat tata kelola.
+
+Namun, seluruh aplikasi harus tetap terisolasi dan tidak dapat mengakses data aplikasi lain tanpa izin.
+
+Fokus utama adalah API dan infrastruktur pusat, bukan membuat ulang website eksternal.
+
+Jangan mengorbankan keamanan demi kelengkapan fitur.
+
+Jangan menjanjikan skalabilitas tanpa pengujian.
+
+Jangan membuat fitur palsu.
+
+Jangan menampilkan data dummy.
+
+Jangan merusak fitur existing.
+
+Jangan menghapus backup penting.
+
+Jangan melakukan deployment produksi sebelum seluruh pengujian, backup, dan prosedur rollback siap.
+
+**Hasil akhir harus merupakan platform yang benar-benar berfungsi, terukur, aman, terdokumentasi, dan dapat dikembangkan secara bertahap di bawah pengelolaan DPBI.**

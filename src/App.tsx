@@ -12,6 +12,26 @@ const PublicDirectoryPage = lazy(() => import('./pages/PublicDirectoryPage').the
 const PublicRegionsPage = lazy(() => import('./pages/PublicRegionsPage').then((m) => ({ default: m.PublicRegionsPage })));
 const RegionalBoardManagementPage = lazy(() => import('./pages/RegionalBoardManagementPage').then((m) => ({ default: m.RegionalBoardManagementPage })));
 const ApiIntegrationCenterPage = lazy(() => import('./pages/ApiIntegrationCenterPage').then((m) => ({ default: m.ApiIntegrationCenterPage })));
+const ApiOverviewPage = lazy(() => import('./pages/adminApi/ApiOverviewAndAppsPages').then((m) => ({ default: m.ApiOverviewPage })));
+const ApiApplicationsPage = lazy(() => import('./pages/adminApi/ApiOverviewAndAppsPages').then((m) => ({ default: m.ApiApplicationsPage })));
+const ApiApplicationDetailPage = lazy(() => import('./pages/adminApi/ApiOverviewAndAppsPages').then((m) => ({ default: m.ApiApplicationDetailPage })));
+const ApiKeysManagementPage = lazy(() => import('./pages/adminApi/ApiOverviewAndAppsPages').then((m) => ({ default: m.ApiKeysManagementPage })));
+const ApiScopesCatalogPage = lazy(() => import('./pages/adminApi/ApiOverviewAndAppsPages').then((m) => ({ default: m.ApiScopesCatalogPage })));
+const ApiDatabaseListPage = lazy(() => import('./pages/adminApi/ApiDataStoragePages').then((m) => ({ default: m.ApiDatabaseListPage })));
+const ApiDatabaseWorkspacePage = lazy(() => import('./pages/adminApi/ApiDataStoragePages').then((m) => ({ default: m.ApiDatabaseWorkspacePage })));
+const ApiStorageListPage = lazy(() => import('./pages/adminApi/ApiDataStoragePages').then((m) => ({ default: m.ApiStorageListPage })));
+const ApiStorageWorkspacePage = lazy(() => import('./pages/adminApi/ApiDataStoragePages').then((m) => ({ default: m.ApiStorageWorkspacePage })));
+const ApiEmailServicePage = lazy(() => import('./pages/adminApi/ApiServicesPages').then((m) => ({ default: m.ApiEmailServicePage })));
+const ApiImportEnginePage = lazy(() => import('./pages/adminApi/ApiServicesPages').then((m) => ({ default: m.ApiImportEnginePage })));
+const ApiExportEnginePage = lazy(() => import('./pages/adminApi/ApiServicesPages').then((m) => ({ default: m.ApiExportEnginePage })));
+const ApiWebhooksPage = lazy(() => import('./pages/adminApi/ApiServicesPages').then((m) => ({ default: m.ApiWebhooksPage })));
+const ApiQueuesPage = lazy(() => import('./pages/adminApi/ApiServicesPages').then((m) => ({ default: m.ApiQueuesPage })));
+const ApiSelectionSyncPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiSelectionSyncPage })));
+const ApiMonitoringPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiMonitoringPage })));
+const ApiBackupsPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiBackupsPage })));
+const ApiIncidentsAlertsPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiIncidentsAlertsPage })));
+const ApiAuditLogsPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiAuditLogsPage })));
+const ApiDocumentationPage = lazy(() => import('./pages/adminApi/ApiSelectionMonitorPages').then((m) => ({ default: m.ApiDocumentationPage })));
 const PublicLegalPage = lazy(() => import('./pages/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage })));
 const HelpPage = lazy(() => import('./pages/HelpPage').then((m) => ({ default: m.HelpPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
@@ -193,6 +213,49 @@ function renderMatchedPage(route: MatchedPrivateRoute): React.ReactNode {
       return <GalleryAdminPage />;
     case 'partner_admin':
       return <PartnerAdminPage />;
+    case 'admin_api':
+      switch (route.section) {
+        case 'overview':
+          return <ApiOverviewPage />;
+        case 'applications':
+          return <ApiApplicationsPage />;
+        case 'application_detail':
+          return <ApiApplicationDetailPage applicationId={route.appId || ''} />;
+        case 'keys':
+          return <ApiKeysManagementPage />;
+        case 'scopes':
+          return <ApiScopesCatalogPage />;
+        case 'database':
+          return <ApiDatabaseListPage />;
+        case 'database_app':
+          return <ApiDatabaseWorkspacePage applicationId={route.appId || ''} />;
+        case 'storage':
+          return <ApiStorageListPage />;
+        case 'storage_app':
+          return <ApiStorageWorkspacePage applicationId={route.appId || ''} />;
+        case 'email':
+          return <ApiEmailServicePage />;
+        case 'import':
+          return <ApiImportEnginePage />;
+        case 'export':
+          return <ApiExportEnginePage />;
+        case 'webhooks':
+          return <ApiWebhooksPage />;
+        case 'queues':
+          return <ApiQueuesPage />;
+        case 'selection_sync':
+          return <ApiSelectionSyncPage />;
+        case 'monitoring':
+          return <ApiMonitoringPage />;
+        case 'backups':
+          return <ApiBackupsPage />;
+        case 'incidents':
+          return <ApiIncidentsAlertsPage />;
+        case 'audit':
+          return <ApiAuditLogsPage />;
+        case 'documentation':
+          return <ApiDocumentationPage />;
+      }
   }
 }
 

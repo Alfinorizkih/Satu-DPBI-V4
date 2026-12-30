@@ -67,8 +67,8 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       appVer: { value: string } | undefined;
     };
 
-    assert.equal(parsed.migs1.maxVer, 43);
-    assert.equal(parsed.migs2.maxVer, 43);
+    assert.equal(parsed.migs1.maxVer, 44);
+    assert.equal(parsed.migs2.maxVer, 44);
     assert.equal(parsed.integ.integrity_check, 'ok');
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.eta?.value ?? '', '');
@@ -161,6 +161,23 @@ console.log(JSON.stringify({ dbPath: DB_PATH, migs1, migs2, integ, fkLen: fk.len
       'api_key_scopes',
       'api_usage_logs',
       'api_audit_logs',
+      'platform_db_spaces',
+      'platform_db_tables',
+      'platform_db_rows',
+      'platform_storage_buckets',
+      'platform_storage_objects',
+      'platform_storage_versions',
+      'platform_signed_urls',
+      'platform_email_dispatches',
+      'platform_jobs',
+      'platform_import_jobs',
+      'platform_export_jobs',
+      'selection_batches',
+      'selection_schedules',
+      'selection_participants',
+      'selection_stage_results',
+      'selection_announcements',
+      'platform_incidents',
     ]) {
       assert.ok(tblNames.has(reqTbl), `Expected Migration table '${reqTbl}'`);
     }
@@ -228,11 +245,12 @@ test('Migration 40 rollbackMigration40 and clean re-apply preserves schema & for
     fs.writeFileSync(
       runnerPath,
       `
-import { getDb, resetDbConnection, rollbackMigration40, rollbackMigration41, rollbackMigration42, rollbackMigration43 } from ${JSON.stringify(repoDbModule)};
+import { getDb, resetDbConnection, rollbackMigration40, rollbackMigration41, rollbackMigration42, rollbackMigration43, rollbackMigration44 } from ${JSON.stringify(repoDbModule)};
 import { ensureSeeded } from ${JSON.stringify(repoSeedModule)};
 
 const db1 = getDb();
 ensureSeeded(db1);
+rollbackMigration44(db1);
 rollbackMigration43(db1);
 rollbackMigration42(db1);
 rollbackMigration41(db1);
@@ -261,7 +279,7 @@ console.log(JSON.stringify({ maxAfterRb, maxAfterReapply, fkLen: fk.length, chap
       chapters: { c: number };
     };
     assert.equal(parsed.maxAfterRb.maxVer, 39);
-    assert.equal(parsed.maxAfterReapply.maxVer, 43);
+    assert.equal(parsed.maxAfterReapply.maxVer, 44);
     assert.equal(parsed.fkLen, 0);
     assert.equal(parsed.chapters.c, 38);
   } finally {

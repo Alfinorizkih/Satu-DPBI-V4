@@ -1,0 +1,1989 @@
+# MASTER PROMPT TAMBAHAN
+# SATU DPBI CENTRAL PLATFORM
+## Private Backend-as-a-Service, Multi-Website Hosting Infrastructure, Central Storage & Integrated Recruitment Management
+
+**STATUS: PENGEMBANGAN ARSITEKTUR DAN PENYEMPURNAAN SATU DPBI v5.0.0 MENJADI PLATFORM TERPADU**
+
+Kamu bertindak sebagai Principal Software Architect, Backend Engineer, Database Architect, DevOps Engineer, Security Engineer, Cloud Infrastructure Engineer, Product Designer, dan Recruitment System Architect.
+
+Saya ingin mengembangkan SATU DPBI menjadi platform infrastruktur digital terpusat milik Duta Pelajar Berbudaya Indonesia (DPBI).
+
+SATU DPBI tidak lagi hanya menjadi sistem administrasi internal. Sistem ini harus mampu menjadi pusat layanan backend, database, file storage, API, autentikasi, email, notifikasi, otomatisasi, serta pengelolaan berbagai website dan aplikasi yang berada di bawah naungan DPBI.
+
+Konsep pengembangannya mengambil inspirasi arsitektur dan pengalaman layanan seperti Supabase, tetapi implementasinya harus disesuaikan dengan infrastruktur, kapasitas server, kebutuhan, keamanan, dan anggaran DPBI.
+
+Seluruh layanan bersifat privat dan khusus untuk organisasi serta aplikasi yang mendapatkan izin dari DPBI.
+
+**PENTING: Ini adalah pengembangan dan penyempurnaan, bukan rombak total. Audit implementasi SATU DPBI v5.0.0 terlebih dahulu. Pertahankan fitur yang sudah baik dan bekerja. Jangan menghilangkan fungsi yang masih diperlukan.**
+
+---
+
+# BAGIAN I — DPBI CENTRAL PLATFORM
+
+## 1. Konsep utama
+
+Bangun sistem bernama:
+
+**SATU DPBI Central Platform**
+
+Platform ini menjadi infrastruktur pusat untuk menghubungkan berbagai website dan aplikasi yang berada di bawah naungan DPBI.
+
+Contoh:
+
+- Portal Pendaftaran DPBI.
+- Website program DPBI.
+- Website komunitas regional.
+- Website kegiatan.
+- Website publikasi.
+- Website internal lainnya yang mendapat persetujuan.
+
+Setiap website merupakan aplikasi tersendiri, tetapi menggunakan infrastruktur pusat SATU DPBI.
+
+Website yang terhubung tetap memiliki:
+
+- Domain sendiri.
+- Halaman publik sendiri.
+- Desain sendiri.
+- Dashboard sendiri.
+- Pengguna sendiri.
+- Login sendiri.
+- Struktur data sendiri.
+- Pengaturan sendiri.
+- Fitur sendiri.
+
+Namun penyimpanan, database, autentikasi terintegrasi, email, dan layanan backend dapat menggunakan platform pusat sesuai izin yang diberikan.
+
+Jangan membuat semua website menjadi satu frontend atau satu dashboard yang bercampur.
+
+**Satu platform pusat, banyak aplikasi mandiri.**
+
+## 2. Struktur arsitektur
+
+Bangun arsitektur seperti berikut:
+
+```text
+SATU DPBI CENTRAL PLATFORM
+│
+├── API GATEWAY
+│   ├── API Authentication
+│   ├── Application Registry
+│   ├── API Key Management
+│   ├── Rate Limiting
+│   ├── API Versioning
+│   └── Request Monitoring
+│
+├── DATABASE SERVICE
+│   ├── Tenant Isolation
+│   ├── Database Management
+│   ├── Data CRUD
+│   ├── Query Service
+│   ├── Import
+│   ├── Export
+│   └── Backup & Recovery
+│
+├── STORAGE SERVICE
+│   ├── Private File Storage
+│   ├── Image Storage
+│   ├── Document Storage
+│   ├── File Upload
+│   ├── File Download
+│   ├── File Sharing
+│   └── Storage Quotas
+│
+├── AUTH SERVICE
+│   ├── Application Authentication
+│   ├── User Authentication
+│   ├── Token Management
+│   ├── Role & Permission
+│   └── SSO (Optional)
+│
+├── EMAIL SERVICE
+│   ├── Email API
+│   ├── Email Templates
+│   ├── Bulk Email
+│   ├── Transactional Email
+│   ├── Queue
+│   ├── Delivery Tracking
+│   └── Bounce & Complaint Handling
+│
+├── EVENT & AUTOMATION SERVICE
+│   ├── Webhooks
+│   ├── Event Processing
+│   ├── Scheduled Jobs
+│   ├── Retry
+│   └── Automation
+│
+├── MONITORING SERVICE
+│   ├── Application Health
+│   ├── Storage Monitoring
+│   ├── Database Monitoring
+│   ├── API Usage
+│   ├── Resource Monitoring
+│   └── Incident Management
+│
+└── CONNECTED APPLICATIONS
+    ├── Portal Pendaftaran
+    ├── Website Program
+    ├── Website Regional
+    ├── Website Kegiatan
+    └── Website Lainnya
+```
+
+Jangan membuat seluruh fungsi hanya sebagai menu frontend. Setiap layanan harus mempunyai backend, database, permission, validasi, dan pengujian yang benar-benar bekerja.
+
+---
+
+# BAGIAN II — SISTEM MULTI-TENANT DAN PENGELOLAAN APLIKASI
+
+## 3. Application Registry
+
+Buat halaman khusus bernama **Manajemen Aplikasi Terhubung**.
+
+Fungsinya untuk mendaftarkan website yang ingin menggunakan layanan pusat.
+
+Setiap aplikasi memiliki identitas unik.
+
+Informasi aplikasi:
+
+- Nama aplikasi.
+- Application ID.
+- Deskripsi.
+- Pemilik atau unit pengelola.
+- Domain utama.
+- Domain tambahan yang diizinkan.
+- URL callback.
+- Status aplikasi.
+- Tanggal dibuat.
+- Tanggal terakhir digunakan.
+- Lingkungan development atau production.
+- Batas penyimpanan.
+- Batas penggunaan API.
+- Hak akses.
+- Status integrasi.
+
+Status aplikasi:
+
+- Aktif.
+- Nonaktif.
+- Menunggu persetujuan.
+- Ditangguhkan.
+- Dicabut aksesnya.
+
+Setiap aplikasi harus melalui persetujuan administrator pusat sebelum memperoleh akses produksi.
+
+## 4. Isolasi tenant
+
+Ini merupakan persyaratan paling penting.
+
+Setiap website yang terhubung harus mempunyai ruang data sendiri.
+
+Contoh:
+
+```text
+DPBI CENTRAL
+│
+├── TENANT: PORTAL PENDAFTARAN
+│   ├── Database Namespace
+│   ├── Storage Namespace
+│   ├── Email Configuration
+│   └── API Permissions
+│
+├── TENANT: WEBSITE PROGRAM
+│   ├── Database Namespace
+│   ├── Storage Namespace
+│   ├── Email Configuration
+│   └── API Permissions
+│
+└── TENANT: WEBSITE REGIONAL
+    ├── Database Namespace
+    ├── Storage Namespace
+    ├── Email Configuration
+    └── API Permissions
+```
+
+Aturan:
+
+1. Tenant tidak boleh membaca data tenant lain.
+2. Tenant tidak boleh mengubah data tenant lain.
+3. Tenant tidak boleh menghapus file tenant lain.
+4. Tenant tidak boleh menggunakan API Key aplikasi lain.
+5. Tenant tidak boleh memanipulasi tenant ID melalui request.
+6. Backend wajib memeriksa tenant berdasarkan identitas kredensial yang tervalidasi, bukan mempercayai tenant ID dari frontend.
+7. Seluruh operasi harus mempunyai audit trail.
+8. Administrator pusat memiliki akses lintas tenant berdasarkan kewenangan dan tujuan operasional yang sah.
+9. Akses administrator juga harus tercatat.
+10. Tenant yang ditangguhkan tidak boleh tetap mengakses layanan produksi.
+
+Gunakan desain database yang tepat. Pilih isolasi menggunakan tenant_id dengan kontrol akses kuat, schema terpisah, atau database terpisah berdasarkan kebutuhan risiko dan kapasitas.
+
+Jangan mengklaim isolasi aman hanya karena setiap aplikasi mempunyai API Key berbeda.
+
+## 5. API Key Management
+
+Buat halaman khusus untuk mengelola API Key.
+
+Fitur:
+
+- Generate API Key.
+- Revoke API Key.
+- Rotate API Key.
+- Membuat beberapa key untuk satu aplikasi.
+- Menentukan scope.
+- Menentukan masa berlaku.
+- Menentukan status.
+- Melihat waktu penggunaan terakhir.
+- Melihat penggunaan berdasarkan aplikasi.
+- Membatasi domain untuk akses browser apabila relevan.
+- Memisahkan development dan production.
+- Menampilkan key hanya ketika dibuat atau dirotasi.
+
+API Key tidak boleh disimpan dalam bentuk plaintext yang dapat dibaca petugas.
+
+Sediakan penyimpanan rahasia yang aman, rotasi, dan pencabutan.
+
+Gunakan scope granular, misalnya:
+
+- `database:read`
+- `database:write`
+- `database:delete`
+- `storage:read`
+- `storage:upload`
+- `storage:delete`
+- `storage:export`
+- `storage:import`
+- `email:send`
+- `email:templates:read`
+- `email:templates:write`
+- `webhooks:manage`
+- `events:read`
+- `members:read`
+- `members:write`
+- `applications:read`
+- `applications:write`
+
+Scope hanya contoh desain. Sesuaikan dengan endpoint yang benar-benar dibangun.
+
+Sediakan prinsip least privilege: aplikasi hanya mendapatkan izin yang diperlukan.
+
+---
+
+# BAGIAN III — DATABASE AS A SERVICE
+
+## 6. Central Database Service
+
+Bangun layanan database yang memungkinkan setiap website membuat dan mengelola struktur datanya sendiri melalui platform pusat.
+
+Fitur yang dibutuhkan:
+
+### Database Explorer
+
+- Melihat database yang dimiliki aplikasi.
+- Melihat tabel.
+- Melihat kolom.
+- Melihat tipe data.
+- Melihat relasi.
+- Melihat indeks.
+- Melihat jumlah data.
+- Melihat penggunaan penyimpanan.
+- Melihat waktu perubahan terakhir.
+
+### Table Management
+
+- Membuat tabel.
+- Mengubah struktur tabel.
+- Menambahkan kolom.
+- Mengubah kolom.
+- Menghapus kolom dengan pemeriksaan dependensi.
+- Membuat relasi.
+- Membuat indeks.
+- Menentukan primary key.
+- Menentukan foreign key.
+- Menentukan unique constraint.
+- Menentukan default value.
+
+### Data Management
+
+- Create.
+- Read.
+- Update.
+- Delete.
+- Search.
+- Filter.
+- Sort.
+- Pagination.
+- Bulk insert.
+- Bulk update.
+- Bulk delete dengan validasi.
+
+### Query Management
+
+Sediakan query builder yang aman dan terkontrol.
+
+Jangan memberikan akses SQL mentah tanpa pembatasan kepada semua aplikasi.
+
+Jika menyediakan SQL editor, batasi berdasarkan role, tenant, database, operasi, dan kebijakan keamanan.
+
+Gunakan parameterized queries.
+
+### Schema Management
+
+Sediakan:
+
+- Schema versioning.
+- Migration history.
+- Rollback yang aman.
+- Schema diff.
+- Dependency inspection.
+- Migration preview.
+
+Jangan membiarkan satu aplikasi mengubah struktur tabel aplikasi lain.
+
+## 7. Database Import dan Export
+
+Fitur wajib:
+
+### Export
+
+- CSV.
+- JSON.
+- SQL dump apabila aman dan sesuai.
+- XLSX untuk kebutuhan laporan.
+- ZIP untuk paket data dan lampiran.
+- Export tabel tertentu.
+- Export seluruh database tenant sesuai izin.
+
+### Import
+
+- CSV.
+- JSON.
+- XLSX.
+- SQL dump yang sudah divalidasi.
+- ZIP dengan manifest dan validasi file.
+
+Sediakan:
+
+- Preview.
+- Mapping kolom.
+- Pemeriksaan duplikasi.
+- Pemeriksaan tipe data.
+- Pemeriksaan relasi.
+- Validasi sebelum impor.
+- Laporan data berhasil.
+- Laporan data gagal.
+- Mekanisme pembatalan atau rollback jika aman.
+- Batas ukuran dan waktu proses.
+
+Jangan langsung mengimpor data tanpa preview.
+
+Jangan memperbolehkan file impor menjalankan SQL atau kode yang tidak aman.
+
+Untuk data sensitif, wajib ada otorisasi tambahan.
+
+---
+
+# BAGIAN IV — PRIVATE STORAGE AS A SERVICE
+
+## 8. Penyimpanan privat milik DPBI
+
+Buat sistem penyimpanan khusus untuk aplikasi yang berada di bawah naungan DPBI.
+
+Penyimpanan ini bukan layanan publik yang dapat digunakan siapa saja.
+
+Hanya aplikasi yang sudah disetujui dan pengguna yang mempunyai izin yang boleh menggunakannya.
+
+Jangan membuat konsep bahwa semua file otomatis dapat diakses publik hanya karena berada di satu hosting.
+
+### Struktur penyimpanan
+
+```text
+DPBI PRIVATE STORAGE
+│
+├── PORTAL PENDAFTARAN
+│   ├── Peserta
+│   ├── Dokumen
+│   ├── Foto
+│   └── Lampiran
+│
+├── WEBSITE PROGRAM
+│   ├── Dokumentasi
+│   ├── Gambar
+│   └── Berkas
+│
+├── WEBSITE REGIONAL
+│   ├── Dokumen Wilayah
+│   ├── Foto
+│   └── Laporan
+│
+└── SYSTEM STORAGE
+    ├── Temporary
+    ├── Export Jobs
+    ├── Import Jobs
+    └── Backup
+```
+
+Setiap tenant memiliki namespace dan kebijakan penyimpanan sendiri.
+
+### Storage Explorer
+
+Buat halaman pengelolaan file seperti file manager modern.
+
+Fitur:
+
+- Folder.
+- Subfolder.
+- Upload.
+- Multi-upload.
+- Drag and drop.
+- Download.
+- Preview.
+- Rename.
+- Move.
+- Copy.
+- Delete.
+- Restore.
+- Search.
+- Filter.
+- Sort.
+- Bulk selection.
+- File details.
+- File history.
+- Storage usage.
+
+### Dukungan format
+
+Dokumen:
+
+- PDF.
+- DOCX.
+- XLSX.
+- PPTX.
+- TXT.
+
+Gambar:
+
+- JPG.
+- JPEG.
+- PNG.
+- WEBP.
+- SVG dengan sanitasi ketat.
+
+Media:
+
+- MP4.
+- MP3.
+- Format lain sesuai kebijakan dan kemampuan infrastruktur.
+
+### File URL
+
+Sediakan tiga jenis akses:
+
+1. Private object: hanya dapat diakses melalui otorisasi.
+2. Temporary signed URL: memiliki masa berlaku dan scope tertentu.
+3. Public object: hanya untuk file yang secara eksplisit dipublikasikan oleh tenant yang berwenang.
+
+Jangan menjadikan URL file privat sebagai URL publik permanen.
+
+Jangan menebak atau membuat URL yang bisa melewati kontrol akses.
+
+### File Lifecycle
+
+- Temporary upload.
+- Active.
+- Archived.
+- Soft deleted.
+- Permanently deleted.
+
+Sediakan aturan retensi dan pembersihan otomatis untuk file sementara yang sudah kedaluwarsa.
+
+Pastikan penghapusan file tidak menghapus objek yang masih digunakan oleh referensi aktif.
+
+---
+
+# BAGIAN V — EMAIL AS A SERVICE
+
+## 9. Central Email Service
+
+Buat layanan email terpusat yang dapat digunakan aplikasi terhubung.
+
+Website lain tidak harus memiliki konfigurasi SMTP sendiri apabila menggunakan layanan email pusat DPBI.
+
+Fitur:
+
+### Email API
+
+Setiap aplikasi dapat mengirim email melalui API dengan izin `email:send`.
+
+Contoh rancangan endpoint:
+
+```text
+POST /api/v1/platform/email/send
+POST /api/v1/platform/email/bulk
+GET  /api/v1/platform/email/status/:id
+GET  /api/v1/platform/email/logs
+```
+
+Endpoint di atas merupakan rancangan baru, bukan klaim bahwa endpoint tersebut sudah tersedia. Implementasikan dan dokumentasikan seluruh endpoint yang benar-benar dibuat.
+
+### Email Composer
+
+- Penerima.
+- CC.
+- BCC.
+- Subjek.
+- HTML body.
+- Plain-text body.
+- Template.
+- Attachment.
+- Variabel.
+- Preview.
+- Test email.
+- Jadwal pengiriman.
+
+### Email Templates
+
+Setiap tenant mempunyai template sendiri.
+
+Contoh:
+
+- Pendaftaran diterima.
+- Verifikasi email.
+- Pendaftaran berhasil dikirim.
+- Permintaan perbaikan.
+- Pengumuman.
+- Informasi jadwal CBT.
+- Informasi seleksi video profil.
+- Hasil akhir.
+
+### Variable Engine
+
+Contoh:
+
+```text
+{{participant_name}}
+{{registration_number}}
+{{program_name}}
+{{batch_name}}
+{{province}}
+{{announcement_url}}
+{{deadline}}
+```
+
+Buat sistem pemeriksaan variabel sebelum email dikirim.
+
+Jika variabel tidak tersedia, jangan mengirim email dengan placeholder mentah.
+
+### Email Queue
+
+Jangan mengirim ribuan email secara bersamaan dari satu request.
+
+Gunakan antrean:
+
+- Pending.
+- Processing.
+- Sent.
+- Delivered jika provider mengonfirmasi.
+- Bounced.
+- Failed.
+- Retrying.
+- Cancelled.
+
+Sediakan:
+
+- Rate limiting.
+- Retry bertahap.
+- Dead-letter queue.
+- Provider monitoring.
+- Email log.
+- Suppression list.
+- Unsubscribe untuk komunikasi yang memerlukannya.
+- Pembatasan pengiriman.
+
+Gunakan provider email yang sah dan dikonfigurasi oleh administrator DPBI.
+
+Atur SPF, DKIM, dan DMARC pada domain pengirim.
+
+Jangan mengizinkan aplikasi mengirim email dengan identitas pengirim domain lain yang tidak terverifikasi.
+
+---
+
+# BAGIAN VI — WEBHOOK, EVENT DAN OTOMATISASI
+
+## 10. Event Service
+
+Buat sistem event-driven untuk menghubungkan website dan SATU DPBI.
+
+Contoh event:
+
+- `application.created`
+- `application.submitted`
+- `application.status_changed`
+- `participant.approved`
+- `participant.rejected`
+- `document.uploaded`
+- `announcement.published`
+- `cbt.started`
+- `cbt.completed`
+- `video.submitted`
+- `selection.completed`
+
+Setiap event mempunyai:
+
+- Event ID.
+- Tenant ID.
+- Application ID.
+- Event type.
+- Timestamp.
+- Payload.
+- Delivery status.
+- Retry count.
+
+Jangan mengirimkan data pribadi yang tidak diperlukan dalam payload.
+
+### Webhook Manager
+
+- Tambah endpoint.
+- Uji koneksi.
+- Pilih event.
+- Aktif/nonaktif.
+- Secret rotation.
+- Delivery history.
+- Retry.
+- Replay dengan otorisasi.
+- Signature verification.
+
+Gunakan HMAC-SHA256 untuk signature webhook jika sesuai.
+
+Terapkan timestamp, proteksi replay, dan idempotency.
+
+### Automation Builder
+
+Buat pembangun otomatisasi dengan alur:
+
+```text
+TRIGGER
+   ↓
+CONDITION
+   ↓
+ACTION
+   ↓
+RESULT
+```
+
+Contoh:
+
+Ketika pendaftaran berhasil dikirim:
+
+1. Buat event.
+2. Catat status.
+3. Kirim email konfirmasi.
+4. Perbarui dashboard peserta.
+5. Kirim notifikasi ke petugas.
+6. Masukkan pengajuan ke antrean SATU DPBI.
+
+Jika satu proses gagal, jangan membuat seluruh proses kehilangan data.
+
+Gunakan transactional outbox atau mekanisme andal yang setara.
+
+---
+
+# BAGIAN VII — MONITORING DAN PERLINDUNGAN KAPASITAS
+
+## 11. Sistem anti-down dan pengelolaan lonjakan pengguna
+
+Ini merupakan kebutuhan utama.
+
+Saya tidak ingin website pendaftaran down ketika banyak peserta mengakses secara bersamaan.
+
+Saya juga tidak ingin penyimpanan penuh akibat foto, video, PDF, dan dokumen yang diunggah secara berlebihan.
+
+Jangan hanya membuat indikator monitoring. Sistem harus mempunyai mekanisme tindakan.
+
+### A. Traffic Protection
+
+- Rate limiting per aplikasi.
+- Rate limiting per akun.
+- Rate limiting per IP dengan kebijakan yang proporsional.
+- Request throttling.
+- Connection limits.
+- Timeout.
+- Request validation.
+- Proteksi brute force.
+- Proteksi bot yang mengganggu.
+- Caching untuk konten publik.
+- Pagination pada seluruh daftar besar.
+
+### B. Database Protection
+
+- Connection pooling jika sesuai database.
+- Query timeout.
+- Slow query monitoring.
+- Indeks yang tepat.
+- Batas hasil query.
+- Pagination.
+- Background processing.
+- Transaction management.
+- Database backup.
+- Database integrity checks.
+
+Jangan membiarkan satu tenant menghabiskan seluruh kapasitas database.
+
+### C. Storage Protection
+
+Setiap aplikasi mempunyai kuota:
+
+- Storage total.
+- Maksimum ukuran file.
+- Maksimum jumlah file.
+- Maksimum ukuran upload harian.
+- Batas jenis file.
+- Batas sementara.
+- Batas file arsip.
+
+Buat indikator penggunaan.
+
+Contoh status:
+
+- Normal.
+- Mendekati batas.
+- Peringatan.
+- Kritis.
+- Kuota tercapai.
+
+Sediakan notifikasi otomatis.
+
+### D. File Upload Protection
+
+Gunakan:
+
+- Streaming upload.
+- Validasi MIME.
+- Pemeriksaan ukuran.
+- Pemeriksaan ekstensi.
+- Pemeriksaan konten.
+- Antivirus scanning jika tersedia.
+- Penyimpanan sementara.
+- Finalisasi setelah validasi.
+
+Jangan memuat seluruh file berukuran besar ke RAM.
+
+### E. Traffic Spike Management
+
+Buat sistem antrean untuk proses berat.
+
+Contoh:
+
+- Pengiriman email massal.
+- Import data.
+- Export data.
+- Pemrosesan video.
+- Kompresi gambar.
+- Pembuatan laporan.
+- Backup.
+
+Gunakan worker yang dapat dibatasi kapasitasnya.
+
+Jika kapasitas penuh:
+
+1. Terima pekerjaan apabila masih aman.
+2. Masukkan ke antrean.
+3. Berikan nomor pekerjaan.
+4. Tampilkan status.
+5. Proses secara bertahap.
+6. Beri tahu ketika selesai.
+7. Sediakan retry apabila gagal.
+
+### F. Graceful Degradation
+
+Jika sebagian layanan mengalami gangguan, jangan langsung membuat seluruh website tidak dapat diakses.
+
+Contoh:
+
+- Email bermasalah: pendaftaran tetap dapat tersimpan.
+- Export bermasalah: proses masuk antrean.
+- Storage lambat: tampilkan status upload dan pertahankan data formulir.
+- Analytics bermasalah: fungsi utama tetap berjalan.
+- API pusat terganggu: simpan pekerjaan secara aman untuk sinkronisasi ulang jika desain integrasi memungkinkan.
+
+Jangan pernah menyatakan pendaftaran berhasil jika data belum benar-benar diterima atau disimpan secara aman.
+
+### G. Infrastructure Reality Check
+
+Sebelum menjanjikan kapasitas, audit server produksi:
+
+- CPU.
+- RAM.
+- Disk I/O.
+- Bandwidth.
+- Database.
+- Jumlah koneksi.
+- PHP/Node runtime jika relevan.
+- Batas proses hosting.
+- Kapasitas storage.
+- Backup.
+- Batas provider.
+
+Jangan menganggap satu shared hosting otomatis mampu menjadi layanan Supabase berskala besar.
+
+Buat rancangan bertahap:
+
+1. Optimasi infrastruktur saat ini.
+2. Pisahkan pekerjaan berat melalui worker.
+3. Gunakan penyimpanan objek privat jika diperlukan.
+4. Tambahkan database server terpisah ketika kapasitas menuntut.
+5. Tambahkan load balancer dan beberapa application worker ketika infrastruktur memungkinkan.
+6. Siapkan pemindahan layanan secara bertahap tanpa merusak API dan data.
+
+Berikan estimasi kapasitas berdasarkan hasil load testing, bukan angka perkiraan tanpa dasar.
+
+---
+
+# BAGIAN VIII — PORTAL PENDAFTARAN DAN SISTEM SELEKSI DPBI
+
+## 12. Tujuan
+
+Kembangkan portal pendaftaran DPBI menjadi pusat informasi resmi bagi seluruh calon peserta.
+
+Portal menjadi sumber utama informasi pendaftaran, tahapan, jadwal, pengumuman, materi seleksi, dan hasil.
+
+Grup WhatsApp hanya menjadi saluran komunikasi pendukung, bukan tempat penyimpanan informasi resmi yang tidak terdokumentasi.
+
+Referensi alur yang harus diperiksa:
+
+https://pemilihandppi.vercel.app/
+
+Agent wajib membuka website tersebut melalui browser dan melakukan audit manual:
+
+- Halaman awal.
+- Struktur navigasi.
+- Informasi pemilihan.
+- Halaman pendaftaran.
+- Login.
+- Dashboard peserta jika dapat diakses.
+- Informasi tahapan.
+- Pengumuman.
+- Tampilan mobile.
+- Respons interaksi.
+- Struktur URL.
+- Pengalaman pengguna.
+
+Jika halaman membutuhkan autentikasi, jangan mencoba melewati autentikasi. Catat bagian yang tidak dapat diperiksa.
+
+Gunakan referensi sebagai inspirasi pengalaman pengguna, bukan menyalin desain atau identitasnya.
+
+## 13. Struktur portal pendaftaran
+
+Buat halaman publik:
+
+- Beranda.
+- Tentang program.
+- Informasi pendaftaran.
+- Persyaratan.
+- Tahapan seleksi.
+- Jadwal.
+- Panduan peserta.
+- FAQ.
+- Pengumuman.
+- Hasil seleksi.
+- Kontak bantuan.
+- Masuk.
+- Daftar.
+
+Setiap halaman memiliki URL sendiri.
+
+## 14. Recruitment CMS
+
+Buat CMS khusus untuk mengelola seluruh informasi pendaftaran.
+
+Pengelola dapat mengubah:
+
+- Nama program.
+- Nama batch.
+- Judul halaman.
+- Subjudul.
+- Deskripsi.
+- Banner.
+- Logo.
+- Foto.
+- Persyaratan.
+- Jadwal.
+- Tahapan.
+- Informasi biaya jika ada.
+- FAQ.
+- Kontak.
+- Pengumuman.
+- Informasi seleksi.
+- Instruksi peserta.
+- Link grup resmi.
+
+Sediakan preview, draft, jadwal publikasi, versi konten, dan riwayat perubahan.
+
+Jangan hardcode jadwal pendaftaran di frontend.
+
+## 15. Periode pendaftaran dan halaman penutupan
+
+Buat pengaturan periode:
+
+- Coming Soon.
+- Open Registration.
+- Registration Closing Soon.
+- Closed.
+- Selection Period.
+- Announcement Period.
+- Completed.
+- Archived.
+
+Ketika pendaftaran belum dibuka:
+
+Tampilkan halaman informasi Coming Soon.
+
+Ketika pendaftaran berlangsung:
+
+Tampilkan tombol daftar dan formulir.
+
+Ketika pendaftaran ditutup:
+
+- Tombol pengiriman dinonaktifkan.
+- Draft lama tetap dapat diakses sesuai kebijakan.
+- Pengguna tidak dapat membuat pengajuan baru.
+- Tampilkan informasi bahwa pendaftaran telah ditutup.
+- Arahkan peserta ke jadwal atau pengumuman yang relevan.
+
+Jangan hanya mengarahkan semua kondisi ke halaman error.
+
+Buat halaman status khusus untuk setiap keadaan.
+
+Gunakan waktu server dan timezone Asia/Jakarta secara konsisten.
+
+## 16. Dashboard peserta
+
+Dashboard peserta wajib mempunyai:
+
+- Beranda.
+- Profil.
+- Data pendaftaran.
+- Kelengkapan.
+- Dokumen.
+- Status seleksi.
+- Jadwal.
+- Pengumuman.
+- CBT.
+- Video profil.
+- Riwayat.
+- Bantuan.
+
+Tampilkan tindakan berikutnya berdasarkan status masing-masing peserta.
+
+Jangan menampilkan tombol yang tidak relevan.
+
+---
+
+# BAGIAN IX — TIGA TAHAP SELEKSI
+
+Sistem harus mendukung tiga tahapan:
+
+1. Seleksi administrasi.
+2. Seleksi CBT.
+3. Seleksi video profil.
+
+Setiap tahap memiliki konfigurasi, jadwal, syarat kelulusan, petugas, penilaian, dan pengumuman masing-masing.
+
+## 17. Seleksi Administrasi
+
+Buat halaman khusus pengelolaan seleksi administrasi.
+
+Fitur:
+
+- Antrean peserta.
+- Filter batch.
+- Filter provinsi.
+- Filter status.
+- Pemeriksaan dokumen.
+- Pemeriksaan kelengkapan.
+- Catatan pemeriksa.
+- Permintaan perbaikan.
+- Riwayat perubahan.
+- Penetapan hasil sesuai kewenangan.
+
+Setiap pemeriksa hanya dapat melihat peserta yang menjadi tanggung jawabnya.
+
+Sediakan daftar pemeriksaan yang terstruktur.
+
+Contoh:
+
+- Identitas.
+- Domisili.
+- Pendidikan.
+- Persyaratan.
+- Surat pernyataan.
+- Lampiran.
+- Kelengkapan.
+
+Status:
+
+- Belum diperiksa.
+- Sedang diperiksa.
+- Lengkap.
+- Perlu perbaikan.
+- Memenuhi persyaratan.
+- Tidak memenuhi persyaratan.
+
+Hasil harus memiliki alasan dan jejak audit.
+
+Jangan membuat sistem meluluskan peserta hanya karena seluruh file berhasil diunggah.
+
+## 18. Seleksi Computer Based Test (CBT)
+
+Buat modul CBT khusus dengan halaman peserta dan dashboard pengelola.
+
+### Dashboard CBT pengelola
+
+- Buat ujian.
+- Atur nama ujian.
+- Atur deskripsi.
+- Atur jadwal.
+- Atur durasi.
+- Atur jumlah soal.
+- Atur bobot nilai.
+- Atur passing grade jika ditetapkan.
+- Atur peserta.
+- Atur sesi.
+- Atur percobaan.
+- Atur hasil.
+- Atur publikasi hasil.
+
+### Question Bank
+
+- Pilihan ganda.
+- Benar/salah.
+- Isian singkat jika diperlukan.
+- Kategori.
+- Tingkat kesulitan.
+- Bobot.
+- Pembahasan internal.
+- Status aktif.
+- Riwayat perubahan.
+
+Soal tidak boleh dikirim seluruhnya ke browser sebelum peserta mengerjakan ujian.
+
+### Pelaksanaan CBT
+
+- Halaman instruksi.
+- Konfirmasi kesiapan.
+- Timer server-side.
+- Navigasi soal.
+- Autosave jawaban.
+- Penanda soal.
+- Ringkasan jawaban.
+- Submit.
+- Penanganan koneksi terputus.
+- Pemulihan sesi sesuai aturan.
+- Pencatatan aktivitas ujian.
+
+Jangan menjadikan timer frontend sebagai sumber kebenaran.
+
+Terapkan aturan ujian yang transparan dan diumumkan sebelum peserta mulai.
+
+### Penilaian CBT
+
+- Penilaian otomatis untuk tipe soal yang dapat dinilai secara objektif.
+- Bobot sesuai konfigurasi.
+- Perhitungan skor.
+- Riwayat penilaian.
+- Validasi hasil.
+- Rekapitulasi.
+- Export hasil.
+
+Jangan mengklaim bahwa sistem dapat menjamin tidak ada kecurangan. Sediakan pencatatan aktivitas dan prosedur pemeriksaan yang proporsional.
+
+## 19. Seleksi Video Profil
+
+Buat halaman peserta untuk mengirim video profil.
+
+Fitur:
+
+- Panduan video.
+- Durasi minimum dan maksimum.
+- Format yang diterima.
+- Batas ukuran.
+- Tenggat waktu.
+- Upload.
+- Progress.
+- Resume upload apabila didukung.
+- Preview.
+- Penggantian sebelum deadline jika diperbolehkan.
+- Status verifikasi.
+
+Video tidak boleh langsung disimpan sebagai file publik.
+
+Gunakan penyimpanan privat.
+
+Untuk file besar, gunakan multipart/resumable upload apabila infrastruktur mendukung.
+
+### Dashboard penilai video
+
+- Daftar peserta.
+- Video.
+- Identitas peserta yang diperlukan.
+- Rubrik penilaian.
+- Catatan.
+- Skor.
+- Status penilaian.
+- Riwayat revisi.
+- Penugasan penilai.
+
+Rubrik dapat dikonfigurasi, misalnya:
+
+- Kejelasan perkenalan.
+- Komunikasi.
+- Pemahaman terhadap program.
+- Motivasi.
+- Gagasan kontribusi.
+- Kesesuaian dengan kriteria resmi.
+
+Bobot harus ditentukan oleh pengelola, bukan dibuat sebagai standar yang dianggap resmi oleh developer.
+
+Sediakan penilaian oleh beberapa penilai jika dibutuhkan.
+
+Tampilkan perbedaan skor untuk ditinjau apabila terjadi selisih yang signifikan.
+
+---
+
+# BAGIAN X — SISTEM PENILAIAN TERPADU
+
+## 20. Selection Scoring Engine
+
+Bangun mesin penilaian yang fleksibel.
+
+Jangan mengunci bobot nilai ke dalam kode.
+
+Contoh struktur:
+
+```text
+PESERTA
+│
+├── SELEKSI ADMINISTRASI
+│   ├── Status kelengkapan
+│   └── Keputusan pemeriksaan
+│
+├── SELEKSI CBT
+│   ├── Nilai objektif
+│   └── Hasil validasi
+│
+└── SELEKSI VIDEO PROFIL
+    ├── Penilai 1
+    ├── Penilai 2
+    └── Penilai 3
+          │
+          ↓
+     REKAP PENILAIAN
+          │
+          ↓
+     HASIL AKHIR
+```
+
+Pengelola dapat menentukan:
+
+- Tahap yang wajib dilalui.
+- Bobot nilai.
+- Ambang kelulusan.
+- Aturan pembulatan.
+- Kriteria penilaian.
+- Jumlah penilai.
+- Mekanisme peninjauan.
+- Aturan peserta tidak memenuhi syarat.
+
+Pisahkan hasil otomatis dengan keputusan akhir yang membutuhkan pengesahan pejabat berwenang.
+
+Sediakan:
+
+- Score calculation.
+- Score history.
+- Reviewer assignment.
+- Conflict review.
+- Recalculation.
+- Approval.
+- Finalization.
+
+Setiap perubahan nilai wajib tercatat.
+
+Tidak boleh ada pengubahan nilai diam-diam.
+
+Jangan menjadikan nilai otomatis sebagai keputusan resmi sebelum proses pengesahan yang ditetapkan organisasi.
+
+---
+
+# BAGIAN XI — SISTEM PENGUMUMAN DAN HASIL SELEKSI
+
+## 21. Announcement Management
+
+Buat modul pengumuman tersendiri.
+
+Jenis pengumuman:
+
+- Pembukaan pendaftaran.
+- Perubahan jadwal.
+- Informasi administrasi.
+- Hasil seleksi administrasi.
+- Jadwal CBT.
+- Hasil CBT.
+- Instruksi video profil.
+- Hasil seleksi video.
+- Pengumuman final.
+- Pengumuman umum.
+
+Setiap pengumuman mempunyai:
+
+- Judul.
+- Isi.
+- Kategori.
+- Batch.
+- Tanggal publikasi.
+- Status.
+- Lampiran.
+- Penulis.
+- Riwayat revisi.
+- Jadwal publikasi.
+- Status pin.
+
+## 22. Pengumuman hasil
+
+Sediakan dua jenis publikasi:
+
+### A. Pengumuman umum
+
+Berisi informasi resmi yang dapat dibaca semua pengunjung.
+
+### B. Hasil personal peserta
+
+Peserta login untuk melihat hasil masing-masing.
+
+Jangan menampilkan dokumen identitas, nilai pribadi, atau informasi sensitif secara publik.
+
+Untuk daftar peserta yang diumumkan secara publik, gunakan informasi minimum yang telah disetujui organisasi dan sesuai kebijakan privasi.
+
+### Fitur pengumuman
+
+- Publish.
+- Schedule.
+- Draft.
+- Preview.
+- Pin.
+- Archive.
+- Edit.
+- Export.
+- Import.
+- Version history.
+
+Sediakan notifikasi email setelah publikasi jika dikonfigurasi.
+
+Jangan mengirim email massal tanpa validasi penerima dan persetujuan pengiriman.
+
+## 23. Export dan import hasil pengumuman
+
+Ini wajib terhubung dengan SATU DPBI.
+
+Sediakan export:
+
+- CSV.
+- XLSX.
+- JSON.
+- PDF.
+
+Sediakan import hasil:
+
+1. Upload file.
+2. Preview.
+3. Mapping kolom.
+4. Validasi peserta.
+5. Pemeriksaan duplikasi.
+6. Pemeriksaan batch.
+7. Pemeriksaan status.
+8. Preview hasil perubahan.
+9. Konfirmasi.
+10. Proses sinkronisasi.
+11. Laporan keberhasilan dan kegagalan.
+
+### Integrasi dengan fitur Personalia SATU DPBI
+
+Ketika peserta telah memperoleh keputusan akhir dan disetujui sesuai mekanisme organisasi, sediakan tindakan:
+
+**Sinkronkan ke Personalia SATU DPBI.**
+
+Alur:
+
+```text
+HASIL AKHIR
+    ↓
+VALIDASI IDENTITAS
+    ↓
+PEMERIKSAAN DUPLIKASI
+    ↓
+PERSETUJUAN SINKRONISASI
+    ↓
+SATU DPBI API
+    ↓
+MODUL PERSONALIA
+    ↓
+VERIFIKASI HASIL
+```
+
+Jangan langsung memasukkan seluruh pendaftar ke Personalia.
+
+Hanya peserta yang memenuhi kriteria pengangkatan dan telah memperoleh persetujuan resmi yang dapat disinkronkan.
+
+Sebelum sinkronisasi:
+
+- Cocokkan identitas.
+- Cocokkan email.
+- Cocokkan batch.
+- Cocokkan wilayah.
+- Periksa kemungkinan anggota yang sudah terdaftar.
+- Tampilkan perbedaan data.
+- Minta konfirmasi.
+
+Gunakan idempotency untuk mencegah data anggota ganda.
+
+Jangan mengarang endpoint Personalia. Audit API SATU DPBI terlebih dahulu.
+
+Jika endpoint yang dibutuhkan belum tersedia, buat spesifikasi integrasi dan implementasikan dengan persetujuan, tanpa membuat seolah-olah sinkronisasi sudah berhasil.
+
+---
+
+# BAGIAN XII — DASHBOARD PENGELOLA PENDAFTARAN
+
+## 24. Recruitment Management Dashboard
+
+Buat dashboard khusus dengan ringkasan:
+
+- Total akun.
+- Total pendaftar.
+- Draft.
+- Pendaftaran terkirim.
+- Administrasi menunggu.
+- Administrasi selesai.
+- Peserta CBT.
+- CBT selesai.
+- Video masuk.
+- Video belum masuk.
+- Penilaian belum selesai.
+- Hasil siap diumumkan.
+- Peserta final.
+- Sinkronisasi Personalia.
+
+Sediakan statistik berdasarkan:
+
+- Provinsi.
+- Batch.
+- Tahapan.
+- Status.
+- Periode.
+
+Gunakan data asli.
+
+### Menu pengelola
+
+1. Beranda.
+2. Peserta.
+3. Pendaftaran.
+4. Seleksi Administrasi.
+5. Question Bank.
+6. CBT.
+7. Penilaian CBT.
+8. Video Profil.
+9. Penilaian Video.
+10. Rekap Penilaian.
+11. Pengumuman.
+12. Jadwal.
+13. Batch.
+14. CMS.
+15. Email.
+16. Integrasi SATU DPBI.
+17. Sinkronisasi Personalia.
+18. Laporan.
+19. Audit Log.
+20. Pengaturan.
+
+Setiap menu yang merupakan proses kompleks harus mempunyai halaman sendiri, bukan sekadar modal besar dalam satu halaman.
+
+---
+
+# BAGIAN XIII — INTEGRASI DENGAN MODUL SATU DPBI
+
+## 25. Hubungan antarfitur pusat
+
+SATU DPBI dan portal pendaftaran harus saling terhubung melalui API dan mekanisme event yang terkontrol.
+
+Contoh hubungan:
+
+| Portal Pendaftaran | Modul SATU DPBI |
+|---|---|
+| Pendaftar | Data pengajuan |
+| Peserta diterima | Personalia setelah persetujuan |
+| Batch | Angkatan sesuai pemetaan |
+| Wilayah | Data wilayah |
+| Dokumen pendaftaran | Pusat dokumen sesuai izin |
+| Pengumuman | Pengumuman |
+| Hasil seleksi | Arsip dan administrasi |
+| Email | Pusat email atau Email Service |
+| Aktivitas | Audit log |
+| Lampiran | Private Storage |
+
+Jangan membuat dua sumber data yang saling bertentangan.
+
+Tetapkan system of record untuk setiap jenis data.
+
+Contoh:
+
+- Data pengajuan: layanan pendaftaran sampai diterima oleh sistem pusat.
+- Data anggota resmi: Personalia SATU DPBI.
+- Data dokumen pribadi: layanan penyimpanan privat dengan referensi yang jelas.
+- Hasil seleksi: Recruitment System, dengan salinan keputusan resmi sesuai kebutuhan administrasi.
+
+## 26. Pusat integrasi
+
+Buat halaman:
+
+**Integrasi Aplikasi DPBI**
+
+Fitur:
+
+- Daftar aplikasi.
+- Status koneksi.
+- API usage.
+- Webhook status.
+- Event log.
+- Sync history.
+- Failed jobs.
+- Retry.
+- Reconciliation.
+- Permission management.
+
+Jika satu website mengirim data, SATU DPBI harus mengetahui asal aplikasi dan identitas tenant-nya.
+
+---
+
+# BAGIAN XIV — AUDIT, BACKUP, DAN PEMULIHAN
+
+## 27. Audit log pusat
+
+Catat:
+
+- Aplikasi.
+- Tenant.
+- Pengguna.
+- Tindakan.
+- Objek.
+- Timestamp.
+- IP atau informasi koneksi yang relevan.
+- Request ID.
+- Hasil.
+- Perubahan yang diizinkan untuk dicatat.
+
+Jangan menyimpan password, token, API Key, atau isi dokumen sensitif dalam audit log.
+
+Audit log harus terlindungi dari manipulasi oleh tenant.
+
+## 28. Backup dan recovery
+
+Buat:
+
+- Backup database.
+- Backup metadata.
+- Backup file.
+- Backup konfigurasi.
+- Backup tenant.
+- Backup seluruh platform sesuai kebijakan.
+- Retention policy.
+- Backup verification.
+- Restore testing.
+
+Sediakan pemulihan per tenant apabila arsitektur mendukungnya.
+
+Jangan menganggap backup berhasil hanya karena file backup dibuat.
+
+Lakukan verifikasi integritas dan pengujian restore berkala.
+
+Simpan backup pada lokasi atau media yang tidak bergantung sepenuhnya pada disk produksi yang sama.
+
+---
+
+# BAGIAN XV — KEAMANAN DAN KEBIJAKAN ORGANISASI
+
+## 29. Platform privat DPBI
+
+Platform ini khusus untuk kepentingan DPBI dan aplikasi yang secara resmi mendapat izin.
+
+Jangan menjadikannya layanan penyimpanan publik atau hosting terbuka bagi siapa saja.
+
+Setiap website harus mempunyai:
+
+- Identitas aplikasi.
+- Pemilik yang jelas.
+- Persetujuan penggunaan.
+- Hak akses.
+- Kuota.
+- Kebijakan penyimpanan.
+- Kebijakan retensi.
+- Kebijakan privasi.
+- Kontak penanggung jawab.
+
+Sediakan kemampuan untuk:
+
+- Menangguhkan aplikasi.
+- Mencabut API Key.
+- Membekukan tenant.
+- Menghentikan pekerjaan yang mencurigakan.
+- Mengisolasi file bermasalah.
+- Mengembalikan akses setelah pemeriksaan.
+
+Tindakan administratif wajib memiliki alasan dan audit log.
+
+## 30. Perlindungan data peserta
+
+Portal pendaftaran menangani data peserta, termasuk kemungkinan peserta di bawah usia 18 tahun.
+
+Wajib menerapkan:
+
+- Pengumpulan data minimum.
+- Tujuan pemrosesan yang jelas.
+- Persetujuan yang sesuai.
+- Persetujuan orang tua/wali jika diwajibkan.
+- Pembatasan akses.
+- Enkripsi data sensitif.
+- Retensi.
+- Penghapusan sesuai kebijakan.
+- Perlindungan file.
+- Pengamanan ekspor.
+- Audit akses.
+
+Jangan membagikan data peserta kepada website lain hanya karena sama-sama berada di bawah DPBI.
+
+Akses lintas tenant harus diberikan secara eksplisit berdasarkan tujuan, kewenangan, dan persetujuan yang tepat.
+
+---
+
+# BAGIAN XVI — UI/UX CENTRAL PLATFORM
+
+## 31. Dashboard pusat
+
+Buat dashboard pusat yang menggambarkan seluruh infrastruktur.
+
+Ringkasan:
+
+- Jumlah aplikasi terhubung.
+- Aplikasi aktif.
+- API requests.
+- Error rate.
+- Database usage.
+- Storage usage.
+- Email usage.
+- Queue pending.
+- Queue failed.
+- Webhook delivery.
+- Worker health.
+- Server resources.
+- Backup status.
+- Security alerts.
+
+Jangan hanya menampilkan angka.
+
+Setiap indikator harus dapat dibuka untuk melihat sumber dan detailnya.
+
+## 32. Struktur navigasi pusat
+
+Buat menu:
+
+**OVERVIEW**
+- Dashboard.
+- Status Sistem.
+- Monitoring.
+
+**APPLICATIONS**
+- Aplikasi Terhubung.
+- Manajemen Tenant.
+- API Key.
+- Domain dan Callback.
+
+**DATABASE**
+- Database Explorer.
+- Tables.
+- Data Browser.
+- Query Tools.
+- Import.
+- Export.
+- Migrations.
+
+**STORAGE**
+- Storage Explorer.
+- File Manager.
+- Upload Jobs.
+- Sharing.
+- Quota.
+- Retention.
+
+**EMAIL**
+- Email Dashboard.
+- Composer.
+- Templates.
+- Queue.
+- Logs.
+- Provider Settings.
+
+**INTEGRATION**
+- API Explorer.
+- Webhooks.
+- Events.
+- Automation.
+- Sync History.
+
+**SECURITY**
+- Roles.
+- Permissions.
+- API Security.
+- Audit Logs.
+- Incidents.
+
+**SYSTEM**
+- Backup.
+- Recovery.
+- Workers.
+- Scheduler.
+- Settings.
+
+Setiap menu harus memiliki halaman yang sesuai.
+
+Jangan menggabungkan semua fungsi dalam satu dashboard yang penuh panel.
+
+---
+
+# BAGIAN XVII — PERSYARATAN IMPLEMENTASI TEKNIS
+
+## 33. Audit sebelum coding
+
+Sebelum melakukan perubahan:
+
+1. Audit repository SATU DPBI.
+2. Periksa struktur server.
+3. Periksa database.
+4. Periksa migration.
+5. Periksa API Gateway.
+6. Periksa integrasi yang sudah ada.
+7. Periksa storage.
+8. Periksa Email Center.
+9. Periksa Authentication.
+10. Periksa Role dan Permission.
+11. Periksa Scheduler.
+12. Periksa Backup.
+13. Periksa kondisi server produksi.
+
+Buat daftar:
+
+- Sudah tersedia.
+- Tersedia tetapi belum lengkap.
+- Belum tersedia.
+- Rusak.
+- Duplikat.
+- Berpotensi konflik.
+
+Jangan membuat modul baru sebelum memeriksa apakah fungsi serupa sudah ada.
+
+## 34. Prinsip implementasi
+
+- Backend-first untuk fungsi keamanan.
+- Validasi server-side.
+- Tenant isolation.
+- Least privilege.
+- Transactional operations.
+- Idempotency.
+- Background jobs.
+- Rate limiting.
+- Pagination.
+- Structured logging.
+- Versioned API.
+- Safe migrations.
+- Backward compatibility.
+- Automated testing.
+- Observability.
+
+Gunakan teknologi yang kompatibel dengan repository dan hosting saat ini.
+
+Jangan menambahkan teknologi hanya karena sedang populer.
+
+Jika infrastruktur sekarang tidak cukup untuk fitur tertentu, dokumentasikan batasan dan berikan rancangan peningkatan yang realistis.
+
+## 35. Tidak boleh sekadar UI
+
+Dilarang membuat:
+
+- Tombol yang tidak berfungsi.
+- API palsu.
+- Data dummy yang dianggap data produksi.
+- Statistik hasil perhitungan palsu.
+- Simulasi pengiriman email tanpa provider.
+- Status upload palsu.
+- Status sinkronisasi palsu.
+- Dashboard monitoring yang tidak membaca sumber sebenarnya.
+- Fitur export yang hanya mengunduh contoh.
+- Fitur import yang tidak menyimpan data.
+- Webhook yang tidak memverifikasi signature.
+- Database Explorer yang hanya menampilkan data hardcode.
+
+Setiap fitur wajib mempunyai backend, otorisasi, proses, respons, error handling, dan pengujian.
+
+---
+
+# BAGIAN XVIII — PENGUJIAN MENYELURUH
+
+## 36. Multi-tenant testing
+
+Uji:
+
+- Tenant A membaca data sendiri.
+- Tenant B membaca data sendiri.
+- Tenant A tidak dapat membaca data Tenant B.
+- Tenant A tidak dapat mengubah data Tenant B.
+- Tenant A tidak dapat menghapus file Tenant B.
+- API Key dicabut.
+- API Key kedaluwarsa.
+- Scope tidak mencukupi.
+- Aplikasi ditangguhkan.
+- Akses lintas tenant tanpa izin.
+
+## 37. Storage testing
+
+Uji:
+
+- Upload.
+- Multi-upload.
+- Download.
+- Preview.
+- Rename.
+- Move.
+- Copy.
+- Delete.
+- Restore.
+- Permanent delete.
+- Signed URL.
+- Expired URL.
+- File invalid.
+- File terlalu besar.
+- Kuota tercapai.
+- File orphan.
+- File reference integrity.
+
+## 38. Email testing
+
+Uji:
+
+- Email tunggal.
+- Bulk email.
+- Template.
+- Variable.
+- Attachment.
+- Invalid recipient.
+- Bounce.
+- Provider failure.
+- Queue.
+- Retry.
+- Duplicate prevention.
+- Rate limit.
+
+## 39. Recruitment testing
+
+Uji seluruh alur:
+
+1. Pengunjung membuka portal.
+2. Membaca persyaratan.
+3. Membuat akun.
+4. Login.
+5. Mengisi formulir.
+6. Upload dokumen.
+7. Mengirim pendaftaran.
+8. Pemeriksaan administrasi.
+9. Permintaan perbaikan.
+10. Seleksi administrasi selesai.
+11. Peserta mengerjakan CBT.
+12. Sistem menghitung nilai.
+13. Peserta mengunggah video profil.
+14. Penilai melakukan penilaian.
+15. Rekapitulasi.
+16. Pengesahan hasil.
+17. Pengumuman.
+18. Peserta memeriksa hasil.
+19. Peserta yang disetujui disinkronkan ke Personalia.
+20. Sistem mencatat seluruh riwayat.
+
+## 40. Load testing
+
+Lakukan pengujian menggunakan skenario yang realistis dan bertahap.
+
+Ukur:
+
+- Concurrent users.
+- Request per second.
+- Response time.
+- Error rate.
+- Database latency.
+- CPU.
+- RAM.
+- Disk I/O.
+- Storage growth.
+- Upload throughput.
+- Queue backlog.
+
+Jangan melakukan load test agresif pada produksi tanpa izin dan batas yang disepakati.
+
+Lakukan di lingkungan pengujian terlebih dahulu.
+
+Hasil pengujian harus menjadi dasar penentuan kapasitas dan batas pemakaian.
+
+---
+
+# BAGIAN XIX — HASIL AKHIR YANG WAJIB DISERAHKAN
+
+Agent wajib menghasilkan:
+
+1. Audit arsitektur SATU DPBI.
+2. Arsitektur Central Platform.
+3. Multi-tenant application management.
+4. API Gateway yang terdokumentasi.
+5. Database as a Service.
+6. Private Storage as a Service.
+7. Email as a Service.
+8. Webhook Service.
+9. Event Service.
+10. Automation Service.
+11. Monitoring.
+12. Quota Management.
+13. Backup dan Recovery.
+14. Recruitment CMS.
+15. Portal publik pendaftaran.
+16. Dashboard peserta.
+17. Dashboard pengelola.
+18. Seleksi administrasi.
+19. Modul CBT.
+20. Seleksi video profil.
+21. Scoring Engine.
+22. Announcement Management.
+23. Export dan Import.
+24. Integrasi Personalia SATU DPBI.
+25. Audit Log.
+26. Dokumentasi API.
+27. Dokumentasi database.
+28. Dokumentasi storage.
+29. Dokumentasi email.
+30. Dokumentasi deployment.
+31. Dokumentasi kapasitas.
+32. Laporan keamanan.
+33. Laporan pengujian.
+34. Daftar batasan infrastruktur.
+
+---
+
+# BAGIAN XX — TAHAPAN PELAKSANAAN
+
+Kerjakan secara berurutan agar tidak merusak sistem yang sudah berjalan.
+
+**FASE 1 — AUDIT DAN PERENCANAAN**
+
+Audit seluruh sistem, repository, API, database, storage, server, dan kebutuhan integrasi.
+
+**FASE 2 — CENTRAL PLATFORM FOUNDATION**
+
+Bangun application registry, tenant isolation, API Key, scope, dan API Gateway.
+
+**FASE 3 — DATABASE SERVICE**
+
+Bangun database explorer, data management, import, export, dan migration management.
+
+**FASE 4 — PRIVATE STORAGE**
+
+Bangun file manager, tenant storage, upload, download, sharing, quota, dan lifecycle.
+
+**FASE 5 — EMAIL SERVICE**
+
+Bangun email API, templates, queue, logs, delivery monitoring, dan bulk email.
+
+**FASE 6 — EVENT DAN AUTOMATION**
+
+Bangun webhook, event processing, scheduled jobs, retry, dan automation.
+
+**FASE 7 — MONITORING DAN PROTEKSI**
+
+Bangun capacity monitoring, resource control, rate limit, backup, recovery, dan incident handling.
+
+**FASE 8 — RECRUITMENT PLATFORM**
+
+Bangun portal pendaftaran dan seluruh dashboard.
+
+**FASE 9 — SELECTION MANAGEMENT**
+
+Bangun administrasi, CBT, video profil, scoring, dan rekapitulasi.
+
+**FASE 10 — ANNOUNCEMENT DAN PERSONALIA**
+
+Bangun pengumuman, hasil, export, import, dan sinkronisasi anggota yang disetujui ke SATU DPBI.
+
+**FASE 11 — SECURITY DAN LOAD TESTING**
+
+Lakukan pengujian keamanan, isolasi tenant, integrasi, beban, dan pemulihan.
+
+**FASE 12 — DEPLOYMENT BERTAHAP**
+
+Deploy dengan backup, migration yang aman, health checks, rollback, dan pemeriksaan setelah rilis.
+
+Jangan menjalankan migrasi produksi yang belum diuji.
+
+Jangan menghapus backup produksi secara otomatis.
+
+Jangan menimpa database dan storage yang sudah ada.
+
+---
+
+# PENEGASAN AKHIR
+
+Saya tidak ingin SATU DPBI hanya memiliki halaman API yang menampilkan API Key dan dokumentasi sederhana.
+
+Saya ingin SATU DPBI berkembang menjadi **infrastruktur digital pusat yang benar-benar dapat digunakan oleh berbagai website di bawah naungan DPBI**.
+
+Website lain tetap berdiri sebagai website sendiri, tetapi menggunakan layanan pusat untuk:
+
+- Menyimpan data.
+- Membuat tabel.
+- Mengelola database.
+- Mengunggah file.
+- Menyimpan gambar.
+- Membaca dan mengubah data.
+- Menghapus data sesuai izin.
+- Mengirim email.
+- Mengelola notifikasi.
+- Menjalankan otomatisasi.
+- Menggunakan webhook.
+- Melakukan import.
+- Melakukan export.
+- Memantau penggunaan.
+- Mengelola backup.
+- Menghubungkan data dengan sistem pusat.
+
+Seluruh penyimpanan merupakan fasilitas privat di bawah pengelolaan DPBI, bukan layanan penyimpanan publik untuk umum.
+
+Saya juga ingin portal pendaftaran DPBI menjadi sistem rekrutmen yang terintegrasi penuh, mulai dari administrasi, CBT, video profil, penilaian, pengumuman, sampai sinkronisasi peserta yang telah disetujui ke Personalia SATU DPBI.
+
+**Prioritas utama:**
+
+1. Benar-benar berfungsi.
+2. Aman dan terisolasi.
+3. Tidak mudah down.
+4. Tidak membuat storage penuh tanpa kendali.
+5. Tidak menimbulkan duplikasi data.
+6. Mudah dikelola.
+7. Otomatis ketika memungkinkan.
+8. Memiliki audit dan pemulihan.
+9. Tidak merusak sistem lama.
+10. Dapat dikembangkan dalam jangka panjang.
+
+Jangan menyatakan pekerjaan selesai hanya karena halaman sudah dibuat. Pekerjaan dinyatakan selesai apabila backend, database, storage, API, alur, permission, dan pengujian telah membuktikan fungsi tersebut berjalan.
+
+Jika suatu fitur belum dapat dilakukan karena batasan server, provider, atau API, jelaskan secara spesifik. Jangan menyamarkan keterbatasan dengan simulasi.
+
+**Bangun platform pusat DPBI yang dapat bertumbuh secara bertahap, terukur, aman, dan dapat dipertanggungjawabkan.**

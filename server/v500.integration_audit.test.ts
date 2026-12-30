@@ -19,6 +19,7 @@ const {
   resetDbConnection,
   rollbackMigration42,
   rollbackMigration43,
+  rollbackMigration44,
 } = await import('./db');
 const { ensureSeeded } = await import('./seed');
 const { registerCoreRoutes } = await import('./routes');
@@ -39,6 +40,10 @@ const { registerTrashAndDraftRoutes } = await import('./routes_trash_drafts');
 const { registerV411Routes } = await import('./routes_v411');
 const { registerOrgBoardAndPartnersRoutes } = await import('./routes_org_board');
 const { registerApiGatewayAndCenterRoutes } = await import('./routes_api_gateway');
+const { registerPlatformCoreRoutes } = await import('./routes_platform_core');
+const { registerPlatformServicesRoutes } = await import('./routes_platform_services');
+const { registerSelectionPlatformRoutes } = await import('./routes_selection_platform');
+const { registerPlatformReliabilityRoutes } = await import('./routes_platform_reliability');
 const { readAppVersion, requireNotInMaintenance, requireSafeOrigin } = await import('./security');
 const { signTenantWebhookPayload } = await import('./v500Helpers');
 
@@ -142,6 +147,10 @@ before(async () => {
   registerV411Routes(app);
   registerOrgBoardAndPartnersRoutes(app);
   registerApiGatewayAndCenterRoutes(app);
+  registerPlatformCoreRoutes(app);
+  registerPlatformServicesRoutes(app);
+  registerSelectionPlatformRoutes(app);
+  registerPlatformReliabilityRoutes(app);
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -172,9 +181,9 @@ test('v5.0.0 I1: Version 5.0.0, Migration 42 schema & deep system status diagnos
   assert.equal(dbHealth?.integrityOk, true);
   assert.equal(dbHealth?.fkViolations, 0);
   const latestMig = dbHealth?.latestMigration as Record<string, unknown>;
-  assert.equal(latestMig?.version, 43);
+  assert.equal(latestMig?.version, 44);
 
-  // Verify Migration 43 + 42 rollback on isolated copy leaves SQLite intact
+  // Verify Migration 44 + 43 + 42 rollback on isolated copy leaves SQLite intact
   const copyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dpbi-m42-rollback-'));
   try {
     const db = getDb();
@@ -182,6 +191,7 @@ test('v5.0.0 I1: Version 5.0.0, Migration 42 schema & deep system status diagnos
     db.exec(`VACUUM INTO '${copyPath.replace(/'/g, "''")}'`);
     const { DatabaseSync } = await import('node:sqlite');
     const copyDb = new DatabaseSync(copyPath);
+    rollbackMigration44(copyDb);
     rollbackMigration43(copyDb);
     rollbackMigration42(copyDb);
     const maxAfterRb = (copyDb.prepare('SELECT MAX(version) AS m FROM schema_migrations').get() as { m: number }).m;

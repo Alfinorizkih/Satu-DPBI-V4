@@ -26,6 +26,10 @@ import { registerTrashAndDraftRoutes } from './server/routes_trash_drafts';
 import { registerV411Routes } from './server/routes_v411';
 import { registerOrgBoardAndPartnersRoutes } from './server/routes_org_board';
 import { registerApiGatewayAndCenterRoutes } from './server/routes_api_gateway';
+import { registerPlatformCoreRoutes } from './server/routes_platform_core';
+import { registerPlatformServicesRoutes } from './server/routes_platform_services';
+import { registerSelectionPlatformRoutes } from './server/routes_selection_platform';
+import { registerPlatformReliabilityRoutes } from './server/routes_platform_reliability';
 import { computeRetryAfterSeconds, getMaintenanceSnapshot, isActiveSuperAdminRequest, readAppVersion, recordApiMetric, recordSystemError, requireNotInMaintenance, requireSafeOrigin } from './server/security';
 import { LEGACY_VERIFY_HOST, OFFICIAL_VERIFY_BASE_URL } from './src/lib/documentVerify';
 
@@ -549,6 +553,10 @@ async function startServer() {
   registerV411Routes(app);
   registerOrgBoardAndPartnersRoutes(app);
   registerApiGatewayAndCenterRoutes(app);
+  registerPlatformCoreRoutes(app);
+  registerPlatformServicesRoutes(app);
+  registerSelectionPlatformRoutes(app);
+  registerPlatformReliabilityRoutes(app);
 
   // API 404 handler (prevent falling through to HTML for unknown /api/* calls)
   app.use('/api', (_req, res) => {

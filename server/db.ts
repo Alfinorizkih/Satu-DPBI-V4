@@ -37,6 +37,7 @@ export function getDb(): DatabaseSync {
   if (!dbInstance) {
     dbInstance = new DatabaseSync(DB_PATH);
     dbInstance.exec('PRAGMA journal_mode = WAL;');
+    dbInstance.exec('PRAGMA busy_timeout = 5000;');
     dbInstance.exec('PRAGMA foreign_keys = ON;');
     initSchema(dbInstance);
   }
@@ -4735,6 +4736,450 @@ function initSchema(db: DatabaseSync): void {
   `);
 
   migStmt.run(43, 'v501_doc_revoke_reissue_delete_tombstones', migNow);
+
+  // Migration 44: v510 Central Digital Infrastructure (Registry, Granular Keys, DBaaS, Storage, Email, Queues, Import/Export, Selection, Incidents)
+  addColumnIfMissing('api_tenants', 'owner_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_tenants', 'org_unit', "TEXT NOT NULL DEFAULT 'Sekretariat Nasional'");
+  addColumnIfMissing('api_tenants', 'primary_domain', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_tenants', 'frontend_url', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_tenants', 'callback_url', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_tenants', 'logo_file_id', 'TEXT');
+  addColumnIfMissing('api_tenants', 'approval_status', "TEXT NOT NULL DEFAULT 'aktif'");
+  addColumnIfMissing('api_tenants', 'approval_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_tenants', 'production_approved_by', 'TEXT');
+  addColumnIfMissing('api_tenants', 'production_approved_at', 'TEXT');
+  addColumnIfMissing('api_tenants', 'integration_version', "TEXT NOT NULL DEFAULT 'v1'");
+  addColumnIfMissing('api_tenants', 'last_active_at', 'TEXT');
+  addColumnIfMissing('api_tenants', 'data_classification', "TEXT NOT NULL DEFAULT 'internal'");
+  addColumnIfMissing('api_tenants', 'retention_days', 'INTEGER NOT NULL DEFAULT 365');
+  addColumnIfMissing('api_tenants', 'environment', "TEXT NOT NULL DEFAULT 'production'");
+  addColumnIfMissing('api_tenants', 'model_mode', "TEXT NOT NULL DEFAULT 'model_a_shared'");
+  addColumnIfMissing('api_tenants', 'deployment_notes', "TEXT NOT NULL DEFAULT ''");
+
+  addColumnIfMissing('api_keys', 'key_type', "TEXT NOT NULL DEFAULT 'server_secret'");
+  addColumnIfMissing('api_keys', 'ip_allowlist_json', "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing('api_keys', 'owner_name', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_keys', 'description', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('api_keys', 'origin_policy', "TEXT NOT NULL DEFAULT 'strict'");
+  addColumnIfMissing('api_keys', 'last_rotated_at', 'TEXT');
+  addColumnIfMissing('api_keys', 'revoked_at', 'TEXT');
+  addColumnIfMissing('api_keys', 'revoked_by', 'TEXT');
+  addColumnIfMissing('api_keys', 'revoke_reason', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS platform_db_spaces (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL UNIQUE,
+      space_slug TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      quota_rows INTEGER NOT NULL DEFAULT 50000,
+      quota_tables INTEGER NOT NULL DEFAULT 30,
+      read_only INTEGER NOT NULL DEFAULT 0,
+      description TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_db_tables (
+      id TEXT PRIMARY KEY,
+      space_id TEXT NOT NULL,
+      tenant_id TEXT NOT NULL,
+      table_name TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      schema_columns_json TEXT NOT NULL DEFAULT '[]',
+      relations_json TEXT NOT NULL DEFAULT '[]',
+      indexes_json TEXT NOT NULL DEFAULT '[]',
+      allow_public_read INTEGER NOT NULL DEFAULT 0,
+      row_level_policy TEXT NOT NULL DEFAULT 'tenant_strict',
+      is_locked INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(tenant_id, table_name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pdb_tables_tenant ON platform_db_tables(tenant_id, table_name);
+
+    CREATE TABLE IF NOT EXISTS platform_db_rows (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      table_id TEXT NOT NULL,
+      table_name TEXT NOT NULL,
+      external_ref TEXT,
+      data_json TEXT NOT NULL DEFAULT '{}',
+      version INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'aktif',
+      created_by_key_id TEXT,
+      updated_by_key_id TEXT,
+      soft_deleted_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pdb_rows_scope ON platform_db_rows(tenant_id, table_name, status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pdb_rows_extref ON platform_db_rows(tenant_id, table_name, external_ref);
+
+    CREATE TABLE IF NOT EXISTS platform_storage_buckets (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      bucket_slug TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'private',
+      adapter_mode TEXT NOT NULL DEFAULT 'local_private',
+      max_file_size_bytes INTEGER NOT NULL DEFAULT 10485760,
+      allowed_mime_csv TEXT NOT NULL DEFAULT 'image/png,image/jpeg,image/webp,application/pdf,text/csv,application/json',
+      retention_days INTEGER NOT NULL DEFAULT 365,
+      versioning_enabled INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(tenant_id, bucket_slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pst_buckets_tenant ON platform_storage_buckets(tenant_id, bucket_slug);
+
+    CREATE TABLE IF NOT EXISTS platform_storage_objects (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      bucket_id TEXT NOT NULL,
+      bucket_slug TEXT NOT NULL,
+      folder_path TEXT NOT NULL DEFAULT '/',
+      object_key TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      stored_file_id TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      checksum_sha256 TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'private',
+      current_version INTEGER NOT NULL DEFAULT 1,
+      reference_count INTEGER NOT NULL DEFAULT 0,
+      referenced_by_json TEXT NOT NULL DEFAULT '[]',
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      uploaded_by_key_id TEXT,
+      uploaded_by_user TEXT,
+      soft_deleted_at TEXT,
+      expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(tenant_id, bucket_slug, object_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pst_obj_scope ON platform_storage_objects(tenant_id, bucket_slug, soft_deleted_at, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pst_obj_sha ON platform_storage_objects(tenant_id, checksum_sha256);
+
+    CREATE TABLE IF NOT EXISTS platform_storage_versions (
+      id TEXT PRIMARY KEY,
+      object_id TEXT NOT NULL,
+      tenant_id TEXT NOT NULL,
+      version_number INTEGER NOT NULL,
+      stored_file_id TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      checksum_sha256 TEXT NOT NULL,
+      change_note TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pst_ver_obj ON platform_storage_versions(object_id, version_number DESC);
+
+    CREATE TABLE IF NOT EXISTS platform_signed_urls (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      object_id TEXT NOT NULL,
+      tenant_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 0,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pst_signed_exp ON platform_signed_urls(expires_at);
+
+    CREATE TABLE IF NOT EXISTS email_suppression_list (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      reason TEXT NOT NULL DEFAULT 'unsubscribed',
+      source_tenant_id TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_email_dispatches (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      key_id TEXT,
+      idempotency_key TEXT,
+      recipient_email TEXT NOT NULL,
+      recipient_name TEXT NOT NULL DEFAULT '',
+      template_key TEXT,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      body_html TEXT,
+      variables_json TEXT NOT NULL DEFAULT '{}',
+      email_kind TEXT NOT NULL DEFAULT 'transactional',
+      status TEXT NOT NULL DEFAULT 'Queued',
+      provider_mode TEXT NOT NULL DEFAULT 'sandbox_outbox',
+      provider_message_id TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 3,
+      next_retry_at TEXT,
+      last_error TEXT,
+      sent_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(tenant_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pemail_tenant ON platform_email_dispatches(tenant_id, status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS platform_jobs (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT,
+      job_type TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 5,
+      idempotency_key TEXT,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      result_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'pending',
+      progress_pct INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 3,
+      next_run_at TEXT NOT NULL,
+      started_at TEXT,
+      completed_at TEXT,
+      dead_lettered_at TEXT,
+      last_error TEXT,
+      created_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_pjobs_due ON platform_jobs(status, next_run_at, priority);
+    CREATE INDEX IF NOT EXISTS idx_pjobs_tenant ON platform_jobs(tenant_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS platform_import_jobs (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT,
+      target_kind TEXT NOT NULL,
+      target_table TEXT,
+      source_format TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      stored_file_id TEXT,
+      mapping_json TEXT NOT NULL DEFAULT '{}',
+      preview_rows_json TEXT NOT NULL DEFAULT '[]',
+      validation_report_json TEXT NOT NULL DEFAULT '{}',
+      total_rows INTEGER NOT NULL DEFAULT 0,
+      valid_rows INTEGER NOT NULL DEFAULT 0,
+      duplicate_rows INTEGER NOT NULL DEFAULT 0,
+      error_rows INTEGER NOT NULL DEFAULT 0,
+      committed_rows INTEGER NOT NULL DEFAULT 0,
+      created_ids_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'staged',
+      dry_run_ok INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL DEFAULT '',
+      committed_by TEXT,
+      rolled_back_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_export_jobs (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT,
+      source_kind TEXT NOT NULL,
+      export_format TEXT NOT NULL,
+      filters_json TEXT NOT NULL DEFAULT '{}',
+      selected_columns_json TEXT NOT NULL DEFAULT '[]',
+      row_count INTEGER NOT NULL DEFAULT 0,
+      stored_file_id TEXT,
+      download_token_hash TEXT,
+      expires_at TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      error_message TEXT,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_webhook_inbound_logs (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      tenant_slug TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      delivery_id TEXT NOT NULL,
+      signature_valid INTEGER NOT NULL DEFAULT 0,
+      timestamp_header TEXT,
+      payload_sha256 TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      processing_status TEXT NOT NULL DEFAULT 'accepted',
+      error_message TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(tenant_id, delivery_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS selection_batches (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT,
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      registration_state TEXT NOT NULL DEFAULT 'upcoming',
+      current_stage TEXT NOT NULL DEFAULT 'pendaftaran',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
+      rubric_json TEXT NOT NULL DEFAULT '{}',
+      passing_grade REAL NOT NULL DEFAULT 75.0,
+      closed_reason TEXT NOT NULL DEFAULT '',
+      public_banner_note TEXT NOT NULL DEFAULT '',
+      is_published INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS selection_schedules (
+      id TEXT PRIMARY KEY,
+      selection_batch_id TEXT NOT NULL,
+      stage_key TEXT NOT NULL,
+      stage_label TEXT NOT NULL,
+      starts_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      announcement_at TEXT,
+      extension_note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'terjadwal',
+      revision_no INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(selection_batch_id, stage_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS selection_participants (
+      id TEXT PRIMARY KEY,
+      selection_batch_id TEXT NOT NULL,
+      external_application_id TEXT NOT NULL,
+      external_participant_id TEXT NOT NULL,
+      registration_number TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      province_code TEXT,
+      regency TEXT NOT NULL DEFAULT '',
+      school_name TEXT NOT NULL DEFAULT '',
+      current_stage TEXT NOT NULL DEFAULT 'administrasi',
+      final_score REAL,
+      rank_position INTEGER,
+      final_status TEXT NOT NULL DEFAULT 'proses',
+      conflict_flag INTEGER NOT NULL DEFAULT 0,
+      conflict_reason TEXT NOT NULL DEFAULT '',
+      approval_status TEXT NOT NULL DEFAULT 'menunggu',
+      approved_by TEXT,
+      approved_at TEXT,
+      synced_personnel_id TEXT,
+      synced_at TEXT,
+      source_tenant_id TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(selection_batch_id, external_application_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sel_part_batch ON selection_participants(selection_batch_id, final_status, approval_status);
+
+    CREATE TABLE IF NOT EXISTS selection_stage_results (
+      id TEXT PRIMARY KEY,
+      selection_batch_id TEXT NOT NULL,
+      participant_id TEXT NOT NULL,
+      stage_key TEXT NOT NULL,
+      stage_status TEXT NOT NULL DEFAULT 'belum_dinilai',
+      score REAL NOT NULL DEFAULT 0,
+      rubric_breakdown_json TEXT NOT NULL DEFAULT '{}',
+      notes TEXT NOT NULL DEFAULT '',
+      evaluator_name TEXT NOT NULL DEFAULT '',
+      source_system TEXT NOT NULL DEFAULT 'portal_seleksi',
+      evidence_ref TEXT NOT NULL DEFAULT '',
+      result_version INTEGER NOT NULL DEFAULT 1,
+      processed_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(participant_id, stage_key, result_version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sel_res_part ON selection_stage_results(participant_id, stage_key, result_version DESC);
+
+    CREATE TABLE IF NOT EXISTS selection_announcements (
+      id TEXT PRIMARY KEY,
+      selection_batch_id TEXT,
+      category TEXT NOT NULL DEFAULT 'publik',
+      stage_key TEXT,
+      target_participant_id TEXT,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      scheduled_at TEXT,
+      published_at TEXT,
+      expires_at TEXT,
+      revision_no INTEGER NOT NULL DEFAULT 1,
+      attachment_file_id TEXT,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS selection_sync_logs (
+      id TEXT PRIMARY KEY,
+      selection_batch_id TEXT NOT NULL,
+      announcement_id TEXT,
+      participant_id TEXT NOT NULL,
+      personnel_id TEXT,
+      sync_status TEXT NOT NULL,
+      error_message TEXT,
+      synced_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_incidents (
+      id TEXT PRIMARY KEY,
+      incident_code TEXT NOT NULL UNIQUE,
+      severity TEXT NOT NULL DEFAULT 'sedang',
+      affected_service TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      action_taken TEXT NOT NULL DEFAULT '',
+      root_cause TEXT NOT NULL DEFAULT '',
+      follow_up TEXT NOT NULL DEFAULT '',
+      owner_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Investigating',
+      started_at TEXT NOT NULL,
+      detected_at TEXT NOT NULL,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_alert_rules (
+      id TEXT PRIMARY KEY,
+      rule_key TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      metric_key TEXT NOT NULL,
+      threshold_value REAL NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'sedang',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_alerts (
+      id TEXT PRIMARY KEY,
+      rule_key TEXT NOT NULL,
+      tenant_id TEXT,
+      severity TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      metric_value REAL,
+      status TEXT NOT NULL DEFAULT 'open',
+      acknowledged_by TEXT,
+      acknowledged_at TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  migStmt.run(44, 'v510_central_platform_dbaas_storage_selection_reliability', migNow);
 }
 
 export function rollbackMigration40(db: DatabaseSync): void {
@@ -4801,6 +5246,34 @@ export function rollbackMigration43(db: DatabaseSync): void {
     DROP TABLE IF EXISTS deleted_document_tombstones;
   `);
   db.prepare('DELETE FROM schema_migrations WHERE version = 43').run();
+}
+
+export function rollbackMigration44(db: DatabaseSync): void {
+  db.exec(`
+    DROP TABLE IF EXISTS platform_alerts;
+    DROP TABLE IF EXISTS platform_alert_rules;
+    DROP TABLE IF EXISTS platform_incidents;
+    DROP TABLE IF EXISTS selection_sync_logs;
+    DROP TABLE IF EXISTS selection_announcements;
+    DROP TABLE IF EXISTS selection_stage_results;
+    DROP TABLE IF EXISTS selection_participants;
+    DROP TABLE IF EXISTS selection_schedules;
+    DROP TABLE IF EXISTS selection_batches;
+    DROP TABLE IF EXISTS platform_webhook_inbound_logs;
+    DROP TABLE IF EXISTS platform_export_jobs;
+    DROP TABLE IF EXISTS platform_import_jobs;
+    DROP TABLE IF EXISTS platform_jobs;
+    DROP TABLE IF EXISTS platform_email_dispatches;
+    DROP TABLE IF EXISTS email_suppression_list;
+    DROP TABLE IF EXISTS platform_signed_urls;
+    DROP TABLE IF EXISTS platform_storage_versions;
+    DROP TABLE IF EXISTS platform_storage_objects;
+    DROP TABLE IF EXISTS platform_storage_buckets;
+    DROP TABLE IF EXISTS platform_db_rows;
+    DROP TABLE IF EXISTS platform_db_tables;
+    DROP TABLE IF EXISTS platform_db_spaces;
+  `);
+  db.prepare('DELETE FROM schema_migrations WHERE version = 44').run();
 }
 
 export function createWalSafeSqliteSnapshot(db: DatabaseSync, destFilePath: string): void {

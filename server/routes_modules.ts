@@ -3406,7 +3406,7 @@ export function registerModuleRoutes(app: Express): void {
   const executeBackupRestoreArchive = async (
     backupId: string,
     actor: { id: string; fullName: string; role: string }
-  ): Promise<{ backupName: string }> => {
+  ): Promise<{ backupName: string; preRestoreRollbackName: string | null }> => {
     if (activeBackupLock) {
       throw Object.assign(new Error(`Operasi backup '${activeBackupLock.op}' sedang berlangsung.`), { statusCode: 409 });
     }
@@ -3431,10 +3431,92 @@ export function registerModuleRoutes(app: Express): void {
         throw Object.assign(new Error('Berkas database.sqlite tidak ada di dalam arsip backup.'), { statusCode: 422 });
       }
       const restoredDbBuf = await dbEntry.async('nodebuffer');
+
+      // 1. Verifikasi integritas & kompatibilitas skema pada berkas sementara sebelum menyentuh DB live
+      const tmpRestoreCheck = path.join(BACKUP_STORAGE_DIR, `tmp_restore_verify_${crypto.randomBytes(6).toString('hex')}.sqlite`);
+      try {
+        fs.writeFileSync(tmpRestoreCheck, restoredDbBuf);
+        const integrity = verifySqliteSnapshotIntegrity(tmpRestoreCheck);
+        if (!integrity.ok) {
+          throw Object.assign(
+            new Error(
+              `Database pada arsip gagal verifikasi integritas (integrity=${integrity.integrityCheck}, fk=${integrity.foreignKeyViolations}). Pemulihan dibatalkan.`
+            ),
+            { statusCode: 422 }
+          );
+        }
+        const { DatabaseSync } = await import('node:sqlite');
+        const checkSchemaDb = new DatabaseSync(tmpRestoreCheck, { readOnly: true });
+        try {
+          const migRow = checkSchemaDb.prepare('SELECT MAX(version) AS maxVer FROM schema_migrations').get() as { maxVer?: number } | undefined;
+          if (!migRow || Number(migRow.maxVer || 0) < 40) {
+            throw Object.assign(
+              new Error(`Versi skema backup (${migRow?.maxVer ?? 'tidak ada'}) tidak kompatibel dengan platform v5.0+.`),
+              { statusCode: 422 }
+            );
+          }
+        } finally {
+          checkSchemaDb.close();
+        }
+      } finally {
+        if (fs.existsSync(tmpRestoreCheck)) {
+          fs.unlinkSync(tmpRestoreCheck);
+        }
+      }
+
+      // 2. Buat snapshot rollback WAL-safe otomatis sebelum menimpa DB live
+      let rollbackMeta: { id: string; name: string; size: number; checksum: string; createdAt: string } | null = null;
+      if (fs.existsSync(DB_PATH)) {
+        const rbNow = new Date();
+        const rbStamp = rbNow.toISOString().replace(/[:.]/g, '-');
+        const rbName = `pre_restore_rollback_${rbStamp}.zip`;
+        const rbSnap = path.join(BACKUP_STORAGE_DIR, `tmp_prerestore_${crypto.randomBytes(6).toString('hex')}.sqlite`);
+        try {
+          createWalSafeSqliteSnapshot(db, rbSnap);
+          const rbZip = new JSZip();
+          rbZip.file('database.sqlite', fs.readFileSync(rbSnap));
+          rbZip.file(
+            'manifest.json',
+            JSON.stringify({ type: 'pre_restore_rollback', targetBackup: String(b.backup_name), createdAt: rbNow.toISOString() }, null, 2)
+          );
+          const rbBuf = await rbZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+          const rbPath = resolveSafeBackupPath(rbName);
+          fs.writeFileSync(rbPath, rbBuf);
+          rollbackMeta = {
+            id: `rb-${crypto.randomUUID().slice(0, 10)}`,
+            name: rbName,
+            size: rbBuf.length,
+            checksum: sha256(rbBuf),
+            createdAt: rbNow.toISOString(),
+          };
+        } finally {
+          if (fs.existsSync(rbSnap)) fs.unlinkSync(rbSnap);
+        }
+      }
+
+      // 3. Swap database live secara aman setelah sidecar -wal/-shm dibersihkan
       resetDbConnection();
       cleanupSqliteSidecarFiles(DB_PATH);
       fs.writeFileSync(DB_PATH, restoredDbBuf);
       const freshDb = getDb();
+
+      if (rollbackMeta) {
+        freshDb
+          .prepare(
+            `INSERT OR IGNORE INTO backups (id, backup_name, backup_type, size_bytes, checksum_sha256, status, notes, created_by, created_at)
+             VALUES (?, ?, 'rollback', ?, ?, 'berhasil', ?, ?, ?)`
+          )
+          .run(
+            rollbackMeta.id,
+            rollbackMeta.name,
+            rollbackMeta.size,
+            rollbackMeta.checksum,
+            `Snapshot rollback otomatis sebelum pemulihan dari ${String(b.backup_name)}.`,
+            actor.fullName,
+            rollbackMeta.createdAt
+          );
+      }
+
       writeAuditLog(
         freshDb,
         actor,
@@ -3442,9 +3524,9 @@ export function registerModuleRoutes(app: Express): void {
         'backup',
         String(b.backup_name),
         'berhasil',
-        'Database dipulihkan (sidecar -wal/-shm dibersihkan) setelah validasi SHA-256.'
+        `Database dipulihkan setelah verifikasi integritas & skema. Pre-restore rollback: ${rollbackMeta?.name || '-'}.`
       );
-      return { backupName: String(b.backup_name) };
+      return { backupName: String(b.backup_name), preRestoreRollbackName: rollbackMeta?.name ?? null };
     } finally {
       activeBackupLock = null;
     }
