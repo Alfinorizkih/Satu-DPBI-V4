@@ -399,12 +399,27 @@ test('Central Infrastructure Platform End-to-End Verification', async () => {
   });
   assert.equal(tblCreate.status, 201, tblCreate.text);
 
+  const apiTableCreate = await reqApi('/api/v1/platform/database/schema', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${appAServerKey}` },
+    body: { tableName: 'admission_records', displayName: 'ADMISSION Records', columns: [{ name: 'record_key', type: 'text', required: true }, { name: 'payload', type: 'json', required: true }] },
+  });
+  assert.equal(apiTableCreate.status, 201, apiTableCreate.text);
+
   const insertA = await reqApi('/api/v1/platform/data/berkas_pendaftar', {
     method: 'POST',
     headers: { authorization: `Bearer ${appAServerKey}` },
     body: { externalRef: 'ext-1', data: { nama: 'Siti Aisyah', nilai: 88 } },
   });
   assert.equal(insertA.status, 201, insertA.text);
+
+  const createdRowId = String(insertA.json?.data?.id || '');
+  assert.ok(createdRowId, 'DBaaS insert must return row id');
+  const singleRowA = await reqApi(`/api/v1/platform/data/berkas_pendaftar/${encodeURIComponent(createdRowId)}`, {
+    headers: { authorization: `Bearer ${appAServerKey}` },
+  });
+  assert.equal(singleRowA.status, 200, singleRowA.text);
+  assert.equal(singleRowA.json?.data?.data?.nama, 'Siti Aisyah');
 
   // App B MUST NOT see App A's table or data
   const crossTenantRead = await reqApi('/api/v1/platform/data/berkas_pendaftar', {
