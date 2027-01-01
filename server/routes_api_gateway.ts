@@ -2716,15 +2716,17 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
           patch: { summary: 'Perbarui baris DBaaS aplikasi', tags: ['DBaaS'] },
           delete: { summary: 'Hapus baris DBaaS aplikasi (soft/hard)', tags: ['DBaaS'] },
         },
-        '/platform/data/batch': {
-          post: { summary: 'Eksekusi batch transaksi atomik (rollback penuh jika satu operasi gagal)', tags: ['DBaaS'] },
+        '/platform/data/{resource}/batch': {
+          post: { summary: 'Eksekusi batch transaksi atomik dalam satu tabel (rollback penuh jika satu operasi gagal)', tags: ['DBaaS'] },
         },
         '/platform/storage/buckets': {
           get: { summary: 'Daftar bucket penyimpanan terisolasi milik aplikasi', tags: ['Storage'] },
           post: { summary: 'Buat bucket private/public milik aplikasi', tags: ['Storage'] },
         },
-        '/platform/storage/objects': {
-          get: { summary: 'Daftar objek berkas milik aplikasi beserta versi & status referensi', tags: ['Storage'] },
+        '/platform/storage/{bucket}/objects': {
+          get: { summary: 'Daftar objek berkas dalam bucket aplikasi', tags: ['Storage'] },
+        },
+        '/platform/storage/{bucket}/upload': {
           post: { summary: 'Unggah objek berkas (multipart field "file") ke bucket aplikasi', tags: ['Storage'] },
         },
         '/platform/storage/objects/{objectId}/signed-url': {
@@ -2734,6 +2736,7 @@ export function registerApiGatewayAndCenterRoutes(app: Express): void {
           get: { summary: 'Unduh berkas privat menggunakan signed URL valid', tags: ['Storage'] },
         },
         '/platform/storage/objects/{objectId}': {
+          get: { summary: 'Ambil metadata atau unduh objek (?download=1)', tags: ['Storage'] },
           delete: { summary: 'Hapus objek storage (diblokir HTTP 409 jika masih direferensikan)', tags: ['Storage'] },
         },
         '/platform/email/send': { post: { summary: 'Antrekan pengiriman email transaksional terpusat + cek suppression & variabel', tags: ['Layanan Email'] } },

@@ -414,7 +414,7 @@ function ensureTenantDbSpace(db: DatabaseSync, tenantId: string, actorName: stri
     const now = new Date().toISOString();
     db.prepare(
       `INSERT INTO platform_db_spaces (id, tenant_id, space_slug, display_name, quota_rows, quota_tables, read_only, description, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 50000, 30, 0, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, 50000, 50, 0, ?, ?, ?, ?)`
     ).run(id, tenant.id, tenant.slug, `DB Space — ${tenant.name}`, `Ruang database logis terisolasi untuk ${tenant.name}`, actorName, now, now);
     space = db.prepare('SELECT * FROM platform_db_spaces WHERE id = ? LIMIT 1').get(id) as Record<string, unknown>;
   }
@@ -1438,6 +1438,72 @@ export function registerPlatformCoreRoutes(app: Express): void {
   });
 
   // External DBaaS APIs
+  // External DBaaS schema creation. A tenant can create tables only inside its own logical space.
+  app.post('/api/v1/platform/database/schema', authenticatePlatformGateway('database:schema'), (req, res) => {
+    const ctx = (req as PlatformGatewayReq).platformContext!;
+    const db = getDb();
+    const space = ensureTenantDbSpace(db, ctx.tenantId, `key:${ctx.keyPrefix}`);
+    if (!space) {
+      res.status(404).json({ success: false, error: { code: 'DB_SPACE_NOT_FOUND', message: 'Ruang database aplikasi tidak ditemukan.' } });
+      return;
+    }
+    if (Number(space.read_only || 0) === 1) {
+      res.status(403).json({ success: false, error: { code: 'DB_SPACE_READ_ONLY', message: 'Ruang database aplikasi sedang dalam mode hanya-baca.' } });
+      return;
+    }
+    const b = req.body ?? {};
+    const tableName = String(b.tableName || '').trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_]{1,48}$/.test(tableName)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_TABLE_NAME', message: 'Nama tabel harus diawali huruf kecil dan hanya berisi a-z, 0-9, serta underscore (2-49 karakter).' } });
+      return;
+    }
+    if (db.prepare('SELECT id FROM platform_db_tables WHERE tenant_id = ? AND table_name = ? LIMIT 1').get(ctx.tenantId, tableName)) {
+      res.status(409).json({ success: false, error: { code: 'TABLE_EXISTS', message: `Tabel '${tableName}' sudah ada di ruang database aplikasi.` } });
+      return;
+    }
+    const currentTables = Number((db.prepare('SELECT COUNT(*) AS c FROM platform_db_tables WHERE tenant_id = ?').get(ctx.tenantId) as { c: number }).c || 0);
+    const tableQuota = Math.max(1, Number(space.quota_tables || 50));
+    if (currentTables >= tableQuota) {
+      res.status(413).json({ success: false, error: { code: 'TABLE_QUOTA_EXCEEDED', message: `Kuota tabel DBaaS (${tableQuota}) tercapai.` } });
+      return;
+    }
+    const rawColumns = Array.isArray(b.columns) ? b.columns : [];
+    if (rawColumns.length === 0 || rawColumns.length > 100) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_COLUMNS', message: 'Definisikan 1–100 kolom skema.' } });
+      return;
+    }
+    const allowedTypes = new Set(['text', 'number', 'boolean', 'date', 'json']);
+    const columns: TableColumnDef[] = [];
+    const columnNames = new Set<string>();
+    for (const raw of rawColumns) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        res.status(422).json({ success: false, error: { code: 'INVALID_COLUMN', message: 'Definisi kolom harus berupa objek.' } });
+        return;
+      }
+      const c = raw as Record<string, unknown>;
+      const name = String(c.name || '').trim().toLowerCase();
+      const type = String(c.type || 'text').trim().toLowerCase();
+      if (!/^[a-z][a-z0-9_]{0,48}$/.test(name) || !allowedTypes.has(type) || columnNames.has(name)) {
+        res.status(422).json({ success: false, error: { code: 'INVALID_COLUMN', message: `Definisi kolom '${name || '(kosong)'}' tidak valid atau duplikat.` } });
+        return;
+      }
+      columnNames.add(name);
+      const column: TableColumnDef = { name, type: type as TableColumnDef['type'], required: c.required === true, filterable: c.filterable !== false, sortable: c.sortable !== false };
+      if (Object.prototype.hasOwnProperty.call(c, 'defaultValue')) column.defaultValue = c.defaultValue;
+      columns.push(column);
+    }
+    const relations = Array.isArray(b.relations) ? b.relations.slice(0, 100) : [];
+    const indexes = Array.isArray(b.indexes) ? b.indexes.slice(0, 100) : [];
+    const id = `ptbl-${crypto.randomUUID().slice(0, 10)}`;
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO platform_db_tables (id, space_id, tenant_id, table_name, display_name, description, schema_columns_json, relations_json, indexes_json, allow_public_read, row_level_policy, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'tenant_strict', ?, ?, ?)`
+    ).run(id, String(space.id), ctx.tenantId, tableName, String(b.displayName || tableName).trim().slice(0, 120), String(b.description || '').trim().slice(0, 500), JSON.stringify(columns), JSON.stringify(relations), JSON.stringify(indexes), `key:${ctx.keyPrefix}`, now, now);
+    recordPlatformAudit(db, `key:${ctx.keyPrefix}`, 'DBAAS_CREATE_TABLE', 'platform_db_tables', id, `tenant=${ctx.tenantSlug}; table=${tableName}`, ctx.integrationId);
+    sendPlatformEnvelope(req, res, { table: { id, tableName, displayName: String(b.displayName || tableName), columns, relations, indexes, rowLevelPolicy: 'tenant_strict' } }, { tenant: ctx.tenantSlug }, 201);
+  });
+
   app.get('/api/v1/platform/database/schema', authenticatePlatformGateway('database:schema'), (req, res) => {
     const ctx = (req as PlatformGatewayReq).platformContext!;
     const db = getDb();
@@ -1573,6 +1639,26 @@ export function registerPlatformCoreRoutes(app: Express): void {
 
     recordPlatformAudit(db, `key:${ctx.keyPrefix}`, 'DBAAS_INSERT_ROW', `platform_db_rows:${tableName}`, rowId, `tenant=${ctx.tenantSlug}`, ctx.integrationId);
     sendPlatformEnvelope(req, res, { id: rowId, resource: tableName, externalRef, data: check.data, version: 1, createdAt: now }, { tenant: ctx.tenantSlug }, 201);
+  });
+
+  app.get('/api/v1/platform/data/:resource/:id', authenticatePlatformGateway('database:read'), (req, res) => {
+    const ctx = (req as PlatformGatewayReq).platformContext!;
+    const db = getDb();
+    const tableName = String(req.params.resource || '').trim().toLowerCase();
+    const rowId = String(req.params.id || '').trim();
+    const tbl = db.prepare('SELECT id FROM platform_db_tables WHERE tenant_id = ? AND table_name = ? LIMIT 1').get(ctx.tenantId, tableName) as { id: string } | undefined;
+    if (!tbl) {
+      res.status(404).json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `Tabel '${tableName}' tidak ditemukan di ruang database aplikasi.` } });
+      return;
+    }
+    const row = db.prepare('SELECT * FROM platform_db_rows WHERE id = ? AND tenant_id = ? AND table_id = ? AND soft_deleted_at IS NULL LIMIT 1').get(rowId, ctx.tenantId, String(tbl.id)) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ success: false, error: { code: 'ROW_NOT_FOUND', message: 'Baris data tidak ditemukan pada ruang database aplikasi ini.' } });
+      return;
+    }
+    let data: Record<string, unknown> = {};
+    try { data = JSON.parse(String(row.data_json || '{}')) as Record<string, unknown>; } catch { data = {}; }
+    sendPlatformEnvelope(req, res, { id: String(row.id), resource: tableName, externalRef: row.external_ref ? String(row.external_ref) : null, version: Number(row.version || 1), status: String(row.status || 'aktif'), data, createdAt: String(row.created_at), updatedAt: String(row.updated_at) }, { tenant: ctx.tenantSlug });
   });
 
   app.patch('/api/v1/platform/data/:resource/:id', authenticatePlatformGateway('database:write'), (req, res) => {
